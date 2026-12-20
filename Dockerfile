@@ -1096,7 +1096,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # /app/geoip/.missing so the runtime can report it. The database lives in /app/geoip, outside the data volume, so a
 # volume mounted over /app/data does not hide it. Operators can place a newer copy in /app/data/geoip, which takes
 # precedence. The build does not fail: the image then ships without a database and country access lists refuse requests.
-ARG GEOLITE2_COUNTRY_SHA256=1d68d040664933d2282fa9acecdb972a88e1eb9bb88944043f14a9d8b3951f59
+ARG GEOLITE2_COUNTRY_SHA256=de67280f64400fb01000c536aa32a0df09c97430b8e3bd13a7611c0d0bbb5fbd
 RUN mkdir -p /app/geoip && \
     db=/app/geoip/GeoLite2-Country.mmdb && \
     if [ "$CI" = "true" ] || [ "$CI" = "1" ]; then \
