@@ -918,7 +918,7 @@ RUN set -e; \
     # renovate: datasource=go depName=github.com/Azure/go-ntlmssp
     _retry go get github.com/Azure/go-ntlmssp@v0.1.1; \
     # renovate: datasource=go depName=github.com/quic-go/quic-go
-    _retry go get github.com/quic-go/quic-go@v0.66.0; \
+    _retry go get github.com/quic-go/quic-go@v0.67.0; \
     _retry go get github.com/buger/jsonparser@v${JSONPARSER_VERSION}; \
     _retry go get github.com/getkin/kin-openapi@v0.153.0; \
     # CVE-2026-56864 / CVE-2026-56865: golang.org/x/mod/sumdb GOSUMDB tile-verification bypass
