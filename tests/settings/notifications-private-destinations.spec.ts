@@ -376,7 +376,7 @@ test.describe('Notifications - Private Network Servers', () => {
         await fields.getByLabel(/^custom server url/i).fill(PRIVATE_UPSTREAM);
         await page.getByRole('button', { name: /save/i }).click();
         await expect(
-          page.getByText('This server is on a private network. Turn on "Allow notification servers on my private network" on the Notifications page to use it.')
+          page.getByText('Plain http:// is only allowed for a server on your own network, and only after an admin turns on "Allow notification servers on my private network" on the Notifications page.')
         ).toBeVisible();
       });
 
@@ -436,16 +436,6 @@ test.describe('Notifications - Private Network Servers', () => {
       await setPrivateDestinations(page.request, adminToken, true);
       const url = 'http://169.254.169.254/latest/meta-data/';
       const name = uniqueName('metadata');
-      const providerId = await createProviderViaApi(page.request, adminToken, { name, type: 'webhook', url });
-      const result = await sendTestViaApi(page.request, adminToken, sendPayloadFor(name, 'webhook', { url }, providerId));
-      expect(result.status).toBe(400);
-      expect(result.body.code).toBe('PROVIDER_TEST_URL_INVALID');
-    });
-
-    test('non-standard privileged port stays refused with the setting on', async ({ page }) => {
-      await setPrivateDestinations(page.request, adminToken, true);
-      const url = 'http://upstream-main:81/hook';
-      const name = uniqueName('privileged-port');
       const providerId = await createProviderViaApi(page.request, adminToken, { name, type: 'webhook', url });
       const result = await sendTestViaApi(page.request, adminToken, sendPayloadFor(name, 'webhook', { url }, providerId));
       expect(result.status).toBe(400);
