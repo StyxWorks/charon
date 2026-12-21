@@ -72,7 +72,7 @@ func TestNotifyClientFactoryAllowsLocalhostWhenAllowHTTPTrue(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := notifyClientFactoryFor(notifyAddressPolicy{envAllowHTTP: true})(true, 0)
+	client := notifyClientFactoryFor(notifyAddressPolicy{envAllowHTTP: true}, nil)(true, 0)
 	resp, err := client.Get(server.URL)
 	if err != nil {
 		t.Fatalf("expected localhost request to succeed with allowHTTP=true, got error: %v", err)
@@ -90,7 +90,7 @@ func TestNotifyClientFactoryBlocksLocalhostWhenAllowHTTPFalse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := notifyClientFactoryFor(notifyAddressPolicy{})(false, 0)
+	client := notifyClientFactoryFor(notifyAddressPolicy{}, nil)(false, 0)
 	resp, err := client.Get(server.URL)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -135,7 +135,7 @@ func TestNewNotifyTransportWrapperEndToEnd(t *testing.T) {
 	}))
 	defer server.Close()
 
-	wrapper := newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false))
+	wrapper := newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false), nil)
 	if wrapper == nil {
 		t.Fatal("expected a non-nil transport.Wrapper")
 	}
@@ -162,7 +162,7 @@ func TestNewNotifyTransportWrapperBlocksExternalHTTPOutsideTestEnv(t *testing.T)
 	}))
 	defer server.Close()
 
-	wrapper := newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false))
+	wrapper := newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false), nil)
 
 	_, err := wrapper.Send(context.Background(), transport.Request{
 		URL:  server.URL,

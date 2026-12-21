@@ -334,7 +334,7 @@ func TestPingletRedirect_DoesNotForwardAuthorization(t *testing.T) {
 		Namespace: "acme", Topic: "alerts", BaseURL: redirector.URL,
 	}, "minimal", "")
 
-	sender, err := buildNotifySender(provider, newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false)))
+	sender, err := buildNotifySender(provider, newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false), nil))
 	require.NoError(t, err)
 	require.NoError(t, sender.Send(context.Background(), notify.Message{Body: "hi"}))
 

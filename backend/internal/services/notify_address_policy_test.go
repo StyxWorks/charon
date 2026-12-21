@@ -122,7 +122,7 @@ func TestAddressPolicyForCarriesEnvPathForEveryType(t *testing.T) {
 }
 
 func TestWrapperForUsesOverrideWhenSet(t *testing.T) {
-	override := newNotifyTransportWrapper(notifyAddressPolicy{})
+	override := newNotifyTransportWrapper(notifyAddressPolicy{}, nil)
 	s := NewNotificationService(nil, nil, WithNotifyTransportWrapper(override))
 
 	assert.Same(t, override, s.wrapperFor("gotify"))

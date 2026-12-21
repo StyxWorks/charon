@@ -141,7 +141,7 @@ func (s *NotificationService) wrapperFor(providerType string) *transport.Wrapper
 	if s.notifyWrapper != nil {
 		return s.notifyWrapper
 	}
-	return newNotifyTransportWrapper(s.addressPolicyFor(providerType))
+	return newNotifyTransportWrapper(s.addressPolicyFor(providerType), s.reservedGuard.Check)
 }
 
 var allowedDiscordWebhookHosts = map[string]struct{}{

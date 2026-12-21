@@ -83,14 +83,18 @@ func resolveNotifyMaxRedirects() int {
 
 // notifyClientFactoryFor returns the transport.ClientFactory for policy, backed by Charon's SSRF-safe
 // HTTP client (internal/network) — Seam 1 of the extraction spec (§3.2). Hermes passes its own allowHTTP
-// argument, which is ignored because the policy is fixed for the dispatch.
-func notifyClientFactoryFor(policy notifyAddressPolicy) transport.ClientFactory {
+// argument, which is ignored because the policy is fixed for the dispatch. guard, when non-nil, refuses
+// literal destinations on top of the policy (the reserved-port check on this machine).
+func notifyClientFactoryFor(policy notifyAddressPolicy, guard network.DialGuard) transport.ClientFactory {
 	return func(_ bool, maxRedirects int) *http.Client {
 		opts := []network.Option{
 			network.WithTimeout(notifyClientTimeout),
 			network.WithMaxRedirects(maxRedirects),
 		}
 		opts = append(opts, policy.clientOptions()...)
+		if guard != nil {
+			opts = append(opts, network.WithDialGuard(guard))
+		}
 		return network.NewSafeHTTPClient(opts...)
 	}
 }
@@ -118,9 +122,9 @@ func validateNotifyDestination(rawURL string, policy notifyAddressPolicy) (strin
 // packages are injected with (§3.6 step 3 of the extraction spec), for one policy. The retry policy,
 // timeout and redirect limit match the previous shared wrapper. CHARON_NOTIFY_MAX_REDIRECTS is read
 // here, as it was when the wrapper was built.
-func newNotifyTransportWrapper(policy notifyAddressPolicy) *transport.Wrapper {
+func newNotifyTransportWrapper(policy notifyAddressPolicy, guard network.DialGuard) *transport.Wrapper {
 	return transport.NewWrapper(
-		transport.WithClientFactory(notifyClientFactoryFor(policy)),
+		transport.WithClientFactory(notifyClientFactoryFor(policy, guard)),
 		transport.WithURLValidator(notifyURLValidatorFor(policy)),
 		transport.WithRetryPolicy(transport.RetryPolicy{
 			MaxAttempts: 3,
