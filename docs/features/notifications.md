@@ -116,7 +116,7 @@ After going back to an older version of Charon, enter notification provider toke
 
 Every provider type is set up on this same page, including Gotify and its token. Charon accepts the token here and stores it locked with your encryption key when one is set.
 
-> **Receivers on the same host:** Notification webhooks cannot target loopback addresses (`localhost`, `127.0.0.1`, `::1`). If your receiver runs on the same machine as Charon, use the host's non-loopback address instead (for example its LAN IP or a Docker network hostname).
+> **Receivers on your own network:** Notification webhooks cannot target loopback addresses (`localhost`, `127.0.0.1`, `::1`), a LAN address, or a Docker network hostname. A public HTTPS address or a Tailscale address works today.
 
 ### JSON Template Support
 
