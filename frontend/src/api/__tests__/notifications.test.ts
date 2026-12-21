@@ -14,6 +14,8 @@ import {
   updateExternalTemplate,
   deleteExternalTemplate,
   previewExternalTemplate,
+  getNotificationNetworkSettings,
+  updateNotificationNetworkSettings,
 } from '../notifications'
 
 vi.mock('../client', () => ({
@@ -95,5 +97,31 @@ describe('notifications api', () => {
     const result = await previewExternalTemplate('ext', 'tpl', { id: 1 })
     expect(result).toEqual({ id: 'ext2' })
     expect(client.post).toHaveBeenCalledWith('/notifications/external-templates/preview', { template_id: 'ext', template: 'tpl', data: { id: 1 } })
+  })
+})
+
+describe('notification network settings api', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it('reads the setting from the typed network endpoint', async () => {
+    vi.mocked(client.get).mockResolvedValue({ data: { allow_private_destinations: true } })
+
+    await expect(getNotificationNetworkSettings()).resolves.toEqual({ allow_private_destinations: true })
+    expect(client.get).toHaveBeenCalledWith('/notifications/settings/network')
+  })
+
+  it('writes the setting to the typed network endpoint and returns the stored value', async () => {
+    vi.mocked(client.put).mockResolvedValue({ data: { allow_private_destinations: false } })
+
+    await expect(updateNotificationNetworkSettings({ allow_private_destinations: false })).resolves.toEqual({ allow_private_destinations: false })
+    expect(client.put).toHaveBeenCalledWith('/notifications/settings/network', { allow_private_destinations: false })
+  })
+
+  it('propagates a refused write', async () => {
+    vi.mocked(client.put).mockRejectedValue(new Error('forbidden'))
+
+    await expect(updateNotificationNetworkSettings({ allow_private_destinations: true })).rejects.toThrow('forbidden')
   })
 })

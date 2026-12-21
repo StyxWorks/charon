@@ -17,6 +17,7 @@ import {
 import { getProviders, createProvider, updateProvider, deleteProvider, testProvider, getTemplates, previewProvider, type NotificationProvider, getExternalTemplates, previewExternalTemplate, type ExternalTemplate, createExternalTemplate, updateExternalTemplate, deleteExternalTemplate, type NotificationTemplate, provisionWebPush, getWebPushVapidPublicKey, subscribeWebPush, listWebPushSubscriptions, unsubscribeWebPush, type WebPushSubscription } from '../api/notifications';
 import { PingletProviderFields } from '../components/notifications/PingletProviderFields';
 import { EMPTY_PINGLET_SETTINGS, PINGLET_TEMPLATE_PRESETS } from '../components/notifications/pingletSettings';
+import { PrivateNetworkCard } from '../components/notifications/PrivateNetworkCard';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { useAuth } from '../hooks/useAuth';
@@ -1047,6 +1048,8 @@ const Notifications: FC = () => {
           </div>
         )}
       </div>
+
+      <PrivateNetworkCard isAdmin={isAdmin} />
     </div>
   );
 };

@@ -38,16 +38,27 @@ export const isValidPingletTopic = (value: string): boolean =>
   value.length <= TOPIC_MAX_LENGTH && TOPIC_CHARACTERS.test(value) && TOPIC_END.test(value);
 
 /**
- * True when a custom server URL is blank (default server) or an https URL. The backend allows plain http
- * only when the operator opts in for development (CHARON_NOTIFY_ALLOW_HTTP with CHARON_ENV set). The
- * browser cannot read that flag, so it requires https; the server stays authoritative.
+ * True when a custom server URL is blank (default server), an https URL, or an http URL while
+ * `allowPrivateHttp` is true. `allowPrivateHttp` mirrors the admin "private network servers" setting.
+ * The server decides whether the host is actually private, so this check is best-effort and the
+ * server stays authoritative.
  */
-export const isValidPingletBaseUrl = (value: string | undefined): boolean => {
+export const isValidPingletBaseUrl = (value: string | undefined, allowPrivateHttp = false): boolean => {
   const trimmed = value?.trim() ?? '';
   if (trimmed === '') return true;
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' && parsed.host !== '';
+    const schemeAllowed = parsed.protocol === 'https:' || (allowPrivateHttp && parsed.protocol === 'http:');
+    return schemeAllowed && parsed.host !== '';
+  } catch {
+    return false;
+  }
+};
+
+/** True when a custom server URL parses and uses plain http://. */
+export const isPlainHttpPingletBaseUrl = (value: string | undefined): boolean => {
+  try {
+    return new URL((value ?? '').trim()).protocol === 'http:';
   } catch {
     return false;
   }
