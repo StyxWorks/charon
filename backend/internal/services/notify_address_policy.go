@@ -2,8 +2,15 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
+	"strconv"
+	"time"
 
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/network"
 	"github.com/styxworks/charon/backend/internal/security"
 )
@@ -103,4 +110,52 @@ func (p notifyAddressPolicy) clientOptions() []network.Option {
 		opts = append(opts, network.WithAllowExact(notifyTestExactAllow))
 	}
 	return opts
+}
+
+// NotificationNetworkSettings is the typed view of the private-network opt-in, as the settings endpoint
+// returns and accepts it.
+type NotificationNetworkSettings struct {
+	AllowPrivateDestinations bool `json:"allow_private_destinations"`
+}
+
+// NotificationNetworkSettings returns the stored opt-in. A missing row means off; any other read error is
+// returned to the caller.
+func (s *NotificationService) NotificationNetworkSettings() (NotificationNetworkSettings, error) {
+	var setting models.Setting
+	err := s.DB.Where("key = ?", NotificationAllowPrivateDestinationsKey).First(&setting).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return NotificationNetworkSettings{}, nil
+	}
+	if err != nil {
+		return NotificationNetworkSettings{}, fmt.Errorf("read notification network settings: %w", err)
+	}
+	return NotificationNetworkSettings{AllowPrivateDestinations: parseFeatureFlag(setting.Value)}, nil
+}
+
+// UpdateNotificationNetworkSettings stores the opt-in and reports whether the stored value changed. A write
+// that matches the current value touches nothing, so the caller can skip the audit entry for it.
+func (s *NotificationService) UpdateNotificationNetworkSettings(in NotificationNetworkSettings) (bool, error) {
+	current, err := s.NotificationNetworkSettings()
+	if err != nil {
+		return false, err
+	}
+	if current == in {
+		return false, nil
+	}
+
+	row := models.Setting{
+		Key:       NotificationAllowPrivateDestinationsKey,
+		Value:     strconv.FormatBool(in.AllowPrivateDestinations),
+		Type:      "bool",
+		Category:  "notifications",
+		UpdatedAt: time.Now(),
+	}
+	err = s.DB.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"value", "type", "category", "updated_at"}),
+	}).Create(&row).Error
+	if err != nil {
+		return false, fmt.Errorf("save notification network settings: %w", err)
+	}
+	return true, nil
 }

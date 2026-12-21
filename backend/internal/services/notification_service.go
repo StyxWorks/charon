@@ -292,7 +292,12 @@ func (s *NotificationService) getFeatureFlagValue(key string, fallback bool) boo
 		return fallback
 	}
 
-	v := strings.ToLower(strings.TrimSpace(setting.Value))
+	return parseFeatureFlag(setting.Value)
+}
+
+// parseFeatureFlag reads a stored boolean setting: "1", "true" or "yes" (any case, surrounding space ignored) are on.
+func parseFeatureFlag(value string) bool {
+	v := strings.ToLower(strings.TrimSpace(value))
 	return v == "1" || v == "true" || v == "yes"
 }
 
