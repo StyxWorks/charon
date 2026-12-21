@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/styxworks/hermes/transport"
+	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/models"
 )
@@ -182,4 +183,33 @@ func TestDiagnosePrivateTestDestination_PublicServiceIsNotDiagnosed(t *testing.T
 	s := NewNotificationService(nil, nil)
 	err := s.diagnosePrivateTestDestination(models.NotificationProvider{Type: "discord", URL: "http://192.168.1.5/hook"})
 	assert.NoError(t, err)
+}
+
+// countSettingsQueries counts every GORM query issued through db until the test ends.
+func countSettingsQueries(t *testing.T, db *gorm.DB) *int {
+	t.Helper()
+	queries := new(int)
+	const name = "test:count_settings_queries"
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register(name, func(*gorm.DB) { *queries++ }))
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(name) })
+	return queries
+}
+
+// Public-service types resolve their policy without any settings read. The control case proves the counter sees
+// the query that self-hosted types make, so a zero count for public types is meaningful.
+func TestAddressPolicyFor_PublicTypesMakeNoSettingsQuery(t *testing.T) {
+	db := setupNotificationTestDB(t)
+	s := NewNotificationService(db, nil)
+	storePrivateDestinationsSetting(t, s, "true")
+	queries := countSettingsQueries(t, db)
+
+	for _, providerType := range []string{"discord", "slack", "telegram", "pushover", "webpush"} {
+		*queries = 0
+		assert.False(t, s.addressPolicyFor(providerType).privateNetworks, "%s keeps the public-service policy", providerType)
+		assert.Zero(t, *queries, "%s must not read the settings or feature flags", providerType)
+	}
+
+	*queries = 0
+	assert.True(t, s.addressPolicyFor("gotify").privateNetworks, "control: a self-hosted type follows the setting")
+	assert.NotZero(t, *queries, "control: the counter observes the settings read for a self-hosted type")
 }

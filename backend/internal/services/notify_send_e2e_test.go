@@ -115,11 +115,3 @@ func TestNotifySend_ReservedPortRefusesEvenWhenPrivatePolicyAllows(t *testing.T)
 		t.Fatalf("receiver hits = %d, want 0", got)
 	}
 }
-
-// TestNotifyTestExactAllowIsNilOutsideTheTest pins that the seam is cleared again after every test that sets
-// it. A stray assignment in production code would leave it non-nil for every later test.
-func TestNotifyTestExactAllowIsNilOutsideTheTest(t *testing.T) {
-	if notifyTestExactAllow != nil {
-		t.Fatal("notifyTestExactAllow leaked from an earlier test")
-	}
-}

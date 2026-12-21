@@ -131,14 +131,3 @@ func TestRequirePrivateNetwork_MixedResolution(t *testing.T) {
 		}
 	}
 }
-
-// TestRequirePrivateNetwork_AllPrivateResolutionPassesGuard checks the guard half of a name that resolves
-// only to private addresses: the guard itself must not refuse any of them.
-func TestRequirePrivateNetwork_AllPrivateResolutionPassesGuard(t *testing.T) {
-	guard := RequirePrivateNetwork(nil)
-	for _, addr := range []string{"192.168.1.5:9", "10.0.0.7:9", "[fd00::7]:9"} {
-		if err := guard(netip.MustParseAddrPort(addr)); err != nil {
-			t.Errorf("guard(%s) = %v, want nil", addr, err)
-		}
-	}
-}

@@ -60,7 +60,12 @@ func setupNetworkSettingsRouter(t *testing.T, svc networkSettingsStore) networkS
 		svc = services.NewNotificationService(db, nil)
 	}
 	handler := handlers.NewNotificationSettingsHandler(svc, security, t.TempDir())
+	return networkSettingsFixture{router: mountNetworkSettingsRouter(handler), db: db, security: security}
+}
 
+// mountNetworkSettingsRouter registers the handler routes on a fresh gin engine. The caller role comes from the
+// X-Test-Role header (default admin).
+func mountNetworkSettingsRouter(handler *handlers.NotificationSettingsHandler) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
@@ -75,7 +80,7 @@ func setupNetworkSettingsRouter(t *testing.T, svc networkSettingsStore) networkS
 	api := router.Group("/api/v1")
 	api.GET("/notifications/settings/network", handler.GetNetworkSettings)
 	api.PUT("/notifications/settings/network", handler.UpdateNetworkSettings)
-	return networkSettingsFixture{router: router, db: db, security: security}
+	return router
 }
 
 func doNetworkSettingsRequest(t *testing.T, router *gin.Engine, method, role, body string) *httptest.ResponseRecorder {
@@ -212,4 +217,30 @@ func TestNotificationSettingsHandler_PutNetworkSettings_WriteError(t *testing.T)
 
 	require.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Equal(t, "Failed to save notification network settings", decodeJSONMap(t, w)["error"])
+}
+
+// A nil audit service must not panic: the setting is still saved and the response is unchanged, only the audit
+// entry is skipped.
+func TestNotificationSettingsHandler_PutNetworkSettings_NilSecurityServiceSkipsAudit(t *testing.T) {
+	db := testutil.OpenMemoryDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Setting{}, &models.SecurityAudit{}))
+	svc := services.NewNotificationService(db, nil)
+	handler := handlers.NewNotificationSettingsHandler(svc, nil, t.TempDir())
+	router := mountNetworkSettingsRouter(handler)
+
+	var w *httptest.ResponseRecorder
+	require.NotPanics(t, func() {
+		w = doNetworkSettingsRequest(t, router, http.MethodPut, "admin", `{"allow_private_destinations": true}`)
+	})
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, map[string]any{"allow_private_destinations": true}, decodeJSONMap(t, w))
+
+	var stored models.Setting
+	require.NoError(t, db.Where("key = ?", services.NotificationAllowPrivateDestinationsKey).First(&stored).Error)
+	assert.Equal(t, "true", stored.Value)
+
+	var audits []models.SecurityAudit
+	require.NoError(t, db.Where("action = ?", "notifications_private_destinations").Find(&audits).Error)
+	assert.Empty(t, audits)
 }

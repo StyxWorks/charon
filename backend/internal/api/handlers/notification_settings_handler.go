@@ -25,7 +25,8 @@ type NotificationSettingsHandler struct {
 	dataRoot    string                    // path shown by respondPermissionError
 }
 
-// NewNotificationSettingsHandler creates the handler. securitySvc is the process-wide audit service.
+// NewNotificationSettingsHandler creates the handler. securitySvc is the process-wide audit service; nil disables
+// auditing (the settings change is still saved and the response is unchanged).
 func NewNotificationSettingsHandler(svc notificationNetworkSettingsStore, securitySvc *services.SecurityService, dataRoot string) *NotificationSettingsHandler {
 	return &NotificationSettingsHandler{svc: svc, securitySvc: securitySvc, dataRoot: dataRoot}
 }
@@ -80,6 +81,9 @@ func (h *NotificationSettingsHandler) UpdateNetworkSettings(c *gin.Context) {
 // logAudit writes one audit entry for a changed opt-in. A failed audit write is logged and never changes the
 // response.
 func (h *NotificationSettingsHandler) logAudit(c *gin.Context, in services.NotificationNetworkSettings) {
+	if h.securitySvc == nil {
+		return
+	}
 	details, err := json.Marshal(in)
 	if err != nil {
 		details = []byte("{}")
