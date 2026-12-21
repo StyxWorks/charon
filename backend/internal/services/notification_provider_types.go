@@ -8,24 +8,33 @@ import (
 // providerTypeSpec is Charon's policy for one provider type. The table below is the single source of
 // truth for the allowlist, JSON-template support, credential handling and dispatch feature flags.
 type providerTypeSpec struct {
-	JSONTemplates bool   // dispatched through the JSON-template notify path
-	HasToken      bool   // carries a sealed credential in token/token_enc (true for webpush: server-generated VAPID key)
-	FlagKey       string // feature flag gating dispatch; "" means always dispatchable (discord)
-	FlagDefault   bool   // value used when the flag has no stored setting
+	JSONTemplates    bool   // dispatched through the JSON-template notify path
+	HasToken         bool   // carries a sealed credential in token/token_enc (true for webpush: server-generated VAPID key)
+	FlagKey          string // feature flag gating dispatch; "" means always dispatchable (discord)
+	FlagDefault      bool   // value used when the flag has no stored setting
+	SelfHostedServer bool   // the admin types in this type's server address; the private-network setting applies to it
 }
 
 // notificationProviderTypes lists every provider type Charon accepts.
 var notificationProviderTypes = map[string]providerTypeSpec{
 	"discord":  {JSONTemplates: true, FlagKey: "", FlagDefault: true},
 	"email":    {FlagKey: FlagEmailServiceEnabled, FlagDefault: false},
-	"gotify":   {JSONTemplates: true, HasToken: true, FlagKey: FlagGotifyServiceEnabled, FlagDefault: true},
-	"webhook":  {JSONTemplates: true, FlagKey: FlagWebhookServiceEnabled, FlagDefault: true},
+	"gotify":   {JSONTemplates: true, HasToken: true, FlagKey: FlagGotifyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
+	"webhook":  {JSONTemplates: true, FlagKey: FlagWebhookServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"telegram": {JSONTemplates: true, HasToken: true, FlagKey: FlagTelegramServiceEnabled, FlagDefault: true},
 	"slack":    {JSONTemplates: true, HasToken: true, FlagKey: FlagSlackServiceEnabled, FlagDefault: true},
 	"pushover": {JSONTemplates: true, HasToken: true, FlagKey: FlagPushoverServiceEnabled, FlagDefault: true},
-	"ntfy":     {JSONTemplates: true, HasToken: true, FlagKey: FlagNtfyServiceEnabled, FlagDefault: true},
+	"ntfy":     {JSONTemplates: true, HasToken: true, FlagKey: FlagNtfyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"webpush":  {JSONTemplates: true, HasToken: true, FlagKey: FlagWebPushServiceEnabled, FlagDefault: true},
-	"pinglet":  {JSONTemplates: true, HasToken: true, FlagKey: FlagPingletServiceEnabled, FlagDefault: true},
+	"pinglet":  {JSONTemplates: true, HasToken: true, FlagKey: FlagPingletServiceEnabled, FlagDefault: true, SelfHostedServer: true},
+}
+
+// providerUsesSelfHostedServer reports whether the private-network setting applies to providerType.
+// Only types whose server address the admin types in qualify. Unknown types, including the legacy
+// "generic" alias, get the public-service policy, so they fail safe.
+func providerUsesSelfHostedServer(providerType string) bool {
+	spec, ok := lookupProviderType(providerType)
+	return ok && spec.SelfHostedServer
 }
 
 // legacyJSONTemplateAliases are type names accepted by supportsJSONTemplates but not by the allowlist.

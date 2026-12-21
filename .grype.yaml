@@ -61,32 +61,6 @@ ignore:
       GHSA-mgcc-cww5-fp2q entry above.
     expiry: "2027-01-01"
 
-  # CVE-2026-38755: BusyBox ash heap overflow (DoS) — busybox / busybox-binsh / busybox-extras
-  # 1.38.0-r10 (Alpine 3.25 base)
-  # Severity: HIGH
-  #   - CVE-2026-38755: heap overflow in evalcommand() (shell/ash.c) via crafted shell input
-  # Status: Grype still matches it at 1.38.0-r10 (re-verified 2026-12-17); Trivy no longer does.
-  #
-  # Risk Assessment: ACCEPTED (no attacker-controlled invocation path)
-  # - DoS-only crash in the `ash` shell evaluator, not RCE. Exploiting it requires feeding a
-  #   crafted shell command to busybox's ash.
-  # - busybox provides `/bin/sh` (ash) at runtime only for `.docker/docker-entrypoint.sh`
-  #   (ENTRYPOINT), a static, developer-authored script with a fixed `#!/bin/sh` shebang — no
-  #   attacker-controlled script content or arguments are parsed by ash.
-  #
-  # Review: 2027-01-01 — remove once a rebuild scans clean in Grype too.
-  #
-  # ID-only match (no `package:` block) so the entry covers all three busybox apk sub-packages
-  # at once; mirrors the .trivyignore entry.
-  #
-  # Reference: https://nvd.nist.gov/vuln/detail/CVE-2026-38755
-  - vulnerability: CVE-2026-38755
-    reason: |
-      HIGH — BusyBox ash heap overflow in evalcommand() (busybox 1.38.0-r10, Alpine 3.25 base). No
-      upstream fix. ash (`/bin/sh`) at runtime only executes the static docker-entrypoint.sh; no
-      attacker-controlled shell input reaches it. See block comment above.
-    expiry: "2027-01-01"
-
 # Match exclusions (patterns to ignore during scanning)
 # Use sparingly - prefer specific CVE suppressions above
 match:

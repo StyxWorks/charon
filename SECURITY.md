@@ -93,49 +93,6 @@ here, in `.trivyignore`, and in `.grype.yaml`.)*
 
 ---
 
-### [HIGH] CVE-2026-38755 · BusyBox ash DoS
-
-| Field | Value |
-| --- | --- |
-| **ID** | CVE-2026-38755 |
-| **Severity** | High |
-| **Status** | Awaiting Upstream (suppressed in `.trivyignore` + `.grype.yaml`) |
-
-**What**
-A heap overflow in the BusyBox `ash` shell (`evalcommand()`, `shell/ash.c`) allows a denial of
-service via crafted shell input. Grype still reports it against busybox 1.38.0-r10 (2026-12-17);
-Trivy no longer does.
-
-**Who**
-
-- Discovered by: Automated scan (Grype) on the Alpine 3.25 toolchain-image rebuild
-- Reported: 2026-12-04
-- Affects: Container runtime environment; Charon does not pass untrusted input to busybox ash/awk
-
-**Where**
-
-- Component: Alpine 3.25 base image (`busybox` / `busybox-binsh` / `busybox-extras` 1.38.0-r10)
-- Versions affected: Busybox 1.38.0-r10 (Grype match)
-
-**When**
-
-- Discovered: 2026-12-04
-- Disclosed (if public): Public (NVD)
-- Target fix: When Alpine Security publishes a patched busybox APK
-
-**How**
-The flaw requires feeding a crafted shell command to busybox's `ash`. `/bin/sh` (ash) is used at
-runtime only to run the static `.docker/docker-entrypoint.sh` (container `ENTRYPOINT`), whose
-content and arguments are not attacker-controlled. No runtime code path hands untrusted shell
-source to busybox.
-
-**Planned Remediation**
-Monitor Alpine for a patched busybox APK. No immediate action required — the vulnerable code
-paths are not exercised. Suppressed in `.trivyignore` and `.grype.yaml`; review 2027-01-01,
-remove once a patched APK ships and a rebuild scans clean.
-
----
-
 ### [HIGH] CVE-2026-119586 · SQLite (arm64 only)
 
 | Field | Value |
@@ -204,6 +161,7 @@ attackers from using the application to access internal resources or cloud metad
 
 - Security notification webhooks
 - Custom webhook notifications
+- Notification servers on private networks: allowed only for self-hosted provider types, and only after an admin turns on the audited "Private network servers" setting. Loopback, link-local and metadata addresses stay blocked.
 - CrowdSec hub synchronization
 - External URL connectivity testing (admin-only)
 

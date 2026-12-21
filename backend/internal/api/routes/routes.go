@@ -743,6 +743,12 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		management.GET("/notifications/settings/security", securityNotificationHandler.GetSettings)
 		management.PUT("/notifications/settings/security", securityNotificationHandler.UpdateSettings)
 
+		// Private-network opt-in for notification servers. GET is open to every management role; PUT is admin-only
+		// (the handler also checks, as the provider handler does).
+		notificationSettingsHandler := handlers.NewNotificationSettingsHandler(notificationService, securityService, dataRoot)
+		management.GET("/notifications/settings/network", notificationSettingsHandler.GetNetworkSettings)
+		management.PUT("/notifications/settings/network", middleware.RequireRole(models.RoleAdmin), notificationSettingsHandler.UpdateNetworkSettings)
+
 		// System permissions diagnostics and repair
 		systemPermissionsHandler := handlers.NewSystemPermissionsHandler(cfg, securityService, nil)
 		management.GET("/system/permissions", systemPermissionsHandler.GetPermissions)

@@ -9,16 +9,20 @@ import (
 	"fmt"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/styxworks/hermes/providers/webpush"
 	"github.com/styxworks/hermes/transport"
 	"gorm.io/gorm"
 
+	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
 )
 
@@ -390,4 +394,55 @@ func TestRecordWebPushSendResult_AmbiguousFailureNoStatusStillCountsAsFailure(t 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
 	assert.Equal(t, 1, reloaded.FailureCount)
+}
+
+// --- dispatchWebPushViaNotify: private destinations ---
+
+// A Web Push subscription on a private address is refused through the real dispatch path (no transport override)
+// even with the private-destinations setting on. Web Push is a public-service type, so it keeps the strict policy.
+// If the adapter's provider type string drifted from "webpush", the self-hosted policy would apply here instead.
+func TestDispatchWebPushViaNotify_PrivateEndpointRefusedWithSettingOn(t *testing.T) {
+	db := setupWebPushAdapterTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Setting{}))
+	provider := validWebPushProvider(t)
+	require.NoError(t, db.Create(&provider).Error)
+
+	p256dh, auth := validSubscriberKeys(t)
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://192.168.1.5/push/sub", P256dh: p256dh, LegacyAuth: auth}
+	require.NoError(t, db.Create(&sub).Error)
+
+	svc := NewNotificationService(db, nil)
+	storePrivateDestinationsSetting(t, svc, "true")
+	hook := captureWebPushLogs(t)
+
+	svc.dispatchWebPushViaNotify(context.Background(), provider, "test", "Title", "Message", nil)
+
+	var reloaded models.WebPushSubscription
+	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
+	assert.Equal(t, 1, reloaded.FailureCount, "the refused send is recorded as an ordinary failure")
+	assert.True(t, webPushLogMentions(hook, "destination URL validation failed"), "refusal must come from the URL validator, not from a dial")
+}
+
+// captureWebPushLogs attaches a test hook to the shared logger and detaches it when the test ends.
+func captureWebPushLogs(t *testing.T) *logtest.Hook {
+	t.Helper()
+	lg := logger.Log().Logger
+	original := make(logrus.LevelHooks, len(lg.Hooks))
+	for level, hooks := range lg.Hooks {
+		original[level] = append([]logrus.Hook(nil), hooks...)
+	}
+	hook := logtest.NewLocal(lg)
+	t.Cleanup(func() { lg.ReplaceHooks(original) })
+	return hook
+}
+
+func webPushLogMentions(hook *logtest.Hook, substr string) bool {
+	for _, entry := range hook.AllEntries() {
+		if v, ok := entry.Data[logrus.ErrorKey]; ok {
+			if err, isErr := v.(error); isErr && strings.Contains(err.Error(), substr) {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -141,6 +141,12 @@ func classifyProviderTestFailure(err error) (code, category, message string) {
 		return "PROVIDER_CREDENTIAL_UNREADABLE", "validation", "The stored provider credential cannot be opened with the configured encryption keys"
 	}
 
+	// Checked before the generic URL branch: the wrapper reduces validator errors to "destination url
+	// validation failed", so the specific diagnosis must be matched on the sentinel.
+	if errors.Is(err, services.ErrPrivateDestinationDisabled) {
+		return "PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", "validation", `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+	}
+
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
 
 	if strings.Contains(errText, "destination url validation failed") ||

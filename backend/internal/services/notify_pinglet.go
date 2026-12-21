@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -41,11 +42,14 @@ var (
 	pingletLevels     = map[string]bool{"info": true, "success": true, "warning": true, "error": true}
 )
 
+// pingletPrivateDisabledMessage is the base URL message when the server is private and the opt-in is off.
+const pingletPrivateDisabledMessage = `This server is on a private network. Turn on "Allow notification servers on my private network" on the Notifications page to use it.`
+
 // validatePingletBaseURLFunc is a test hook for the network part of base URL validation (DNS resolution
-// and private or loopback blocking). Production uses notifyURLValidator, the same check the transport
-// wrapper applies at dispatch. Unit tests replace it so that they never touch DNS.
-var validatePingletBaseURLFunc = func(rawURL string, allowHTTP bool) error {
-	_, err := notifyURLValidator(rawURL, allowHTTP)
+// and private or loopback blocking). Production uses validateNotifyDestination, the same check the
+// transport wrapper applies at dispatch. Unit tests replace it so that they never touch DNS.
+var validatePingletBaseURLFunc = func(rawURL string, policy notifyAddressPolicy) error {
+	_, err := validateNotifyDestination(rawURL, policy)
 	return err
 }
 
@@ -61,7 +65,7 @@ type pingletServiceConfig struct {
 
 // normalizePingletSettings validates the typed settings from a request and returns the form to store.
 // Each returned error is a *ProviderValidationError naming the offending pinglet field.
-func normalizePingletSettings(settings *models.PingletSettings, allowHTTP bool) (pingletServiceConfig, error) {
+func normalizePingletSettings(settings *models.PingletSettings, policy notifyAddressPolicy) (pingletServiceConfig, error) {
 	if settings == nil {
 		return pingletServiceConfig{}, &ProviderValidationError{Field: "pinglet", Message: "Pinglet settings are required"}
 	}
@@ -92,7 +96,7 @@ func normalizePingletSettings(settings *models.PingletSettings, allowHTTP bool) 
 		return pingletServiceConfig{}, &ProviderValidationError{Field: "pinglet.level", Message: "Level must be info, success, warning or error"}
 	}
 
-	baseURL, err := normalizePingletBaseURL(settings.BaseURL, allowHTTP)
+	baseURL, err := normalizePingletBaseURL(settings.BaseURL, policy)
 	if err != nil {
 		return pingletServiceConfig{}, err
 	}
@@ -123,7 +127,7 @@ func normalizePingletEnum(value string, allowed map[string]bool) (string, bool) 
 
 // normalizePingletBaseURL runs the structural checks first and the network check second. It returns
 // the base URL without a trailing slash, or "" when the default server applies.
-func normalizePingletBaseURL(raw string, allowHTTP bool) (string, error) {
+func normalizePingletBaseURL(raw string, policy notifyAddressPolicy) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", nil
@@ -134,21 +138,31 @@ func normalizePingletBaseURL(raw string, allowHTTP bool) (string, error) {
 	if err == nil {
 		scheme = strings.ToLower(parsed.Scheme)
 	}
-	structurallyValid := err == nil &&
+	httpPossible := policy.envAllowHTTP || policy.privateNetworks
+	// shapeValid covers everything except the scheme, which decides whether plain HTTP is possible.
+	shapeValid := err == nil &&
 		parsed.Host != "" &&
 		parsed.User == nil &&
 		parsed.RawQuery == "" && !parsed.ForceQuery &&
-		parsed.Fragment == "" && !strings.Contains(trimmed, "#") &&
-		(scheme == "https" || (scheme == "http" && allowHTTP))
+		parsed.Fragment == "" && !strings.Contains(trimmed, "#")
+	structurallyValid := shapeValid && (scheme == "https" || (scheme == "http" && httpPossible))
+	normalized := strings.TrimRight(trimmed, "/")
 	if !structurallyValid {
-		return "", &ProviderValidationError{
-			Field:   "pinglet.base_url",
-			Message: "Server URL must be an HTTPS address with a host and no username, query or fragment",
+		// A plain-HTTP address to a private host fails here only because the opt-in is off. Name the setting.
+		if shapeValid && scheme == "http" && !httpPossible && isPrivateDisabledDiagnosis(normalized, policy) {
+			return "", &ProviderValidationError{Field: "pinglet.base_url", Message: pingletPrivateDisabledMessage}
 		}
+		message := "Server URL must be an HTTPS address with a host and no username, query or fragment"
+		if httpPossible {
+			message = "Server URL must be an http or https address with a host and no username, query or fragment"
+		}
+		return "", &ProviderValidationError{Field: "pinglet.base_url", Message: message}
 	}
 
-	normalized := strings.TrimRight(trimmed, "/")
-	if err := validatePingletBaseURLFunc(normalized, allowHTTP); err != nil {
+	if err := validatePingletBaseURLFunc(normalized, policy); err != nil {
+		if isPrivateDisabledDiagnosis(normalized, policy) {
+			return "", &ProviderValidationError{Field: "pinglet.base_url", Message: pingletPrivateDisabledMessage, Err: err}
+		}
 		return "", &ProviderValidationError{
 			Field:   "pinglet.base_url",
 			Message: "Server URL could not be resolved or is not allowed",
@@ -156,6 +170,12 @@ func normalizePingletBaseURL(raw string, allowHTTP bool) (string, error) {
 		}
 	}
 	return normalized, nil
+}
+
+// isPrivateDisabledDiagnosis reports whether rawURL is refused only because it is on a private network and the
+// opt-in is off. It validates through validatePingletBaseURLFunc, the same hook as the network check.
+func isPrivateDisabledDiagnosis(rawURL string, policy notifyAddressPolicy) bool {
+	return errors.Is(diagnosePrivateDestinationWith(rawURL, policy, validatePingletBaseURLFunc), ErrPrivateDestinationDisabled)
 }
 
 // pingletBaseURL returns the server a stored config sends to.
@@ -415,8 +435,8 @@ func storePingletSettings(provider *models.NotificationProvider, cfg pingletServ
 // preparePingletUpdate validates Pinglet settings on update and stores the server-built config. A stored
 // key is never sent to a different server: changing the effective host, or having no readable stored
 // config to compare against, requires a replacement key.
-func preparePingletUpdate(provider *models.NotificationProvider, existing models.NotificationProvider, replaceCredential bool, credential string) error {
-	cfg, err := normalizePingletSettings(provider.Pinglet, resolveNotifyAllowHTTP())
+func preparePingletUpdate(provider *models.NotificationProvider, existing models.NotificationProvider, replaceCredential bool, credential string, policy notifyAddressPolicy) error {
+	cfg, err := normalizePingletSettings(provider.Pinglet, policy)
 	if err != nil {
 		return err
 	}

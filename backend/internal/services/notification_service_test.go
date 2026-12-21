@@ -1947,9 +1947,8 @@ func TestIsDispatchEnabled_TelegramDisabledByFlag(t *testing.T) {
 // TestNotificationService_TestProvider_TelegramUsesNotifyPath verifies
 // Telegram TestProvider dispatch after cutover to the extracted notify
 // module (buildNotifySender). buildNotifySender leaves telegram.Config's
-// BaseURL empty (notify_provider_adapter.go), so — unlike the old
-// svc.telegramAPIBaseURL test seam — dispatch always targets the real
-// Telegram Bot API; a capturing fake RoundTripper (via
+// BaseURL empty (notify_provider_adapter.go), so dispatch always targets
+// the real Telegram Bot API; a capturing fake RoundTripper (via
 // WithNotifyTransportWrapper) intercepts before any real network call,
 // same as the Discord/Slack/Pushover notify-path tests.
 func TestNotificationService_TestProvider_TelegramUsesNotifyPath(t *testing.T) {
@@ -2354,9 +2353,8 @@ func TestIsDispatchEnabled_PushoverDisabledByFlag(t *testing.T) {
 // TestNotificationService_TestProvider_PushoverUsesNotifyPath verifies
 // Pushover TestProvider dispatch after cutover to the extracted notify
 // module (buildNotifySender). buildNotifySender leaves pushover.Config's
-// BaseURL empty (notify_provider_adapter.go), so — unlike the old
-// svc.pushoverAPIBaseURL test seam — dispatch always targets Pushover's
-// real production API; a capturing fake RoundTripper (via
+// BaseURL empty (notify_provider_adapter.go), so dispatch always targets
+// Pushover's real production API; a capturing fake RoundTripper (via
 // WithNotifyTransportWrapper) intercepts before any real network call,
 // same as the Discord/Slack notify-path tests.
 func TestNotificationService_TestProvider_PushoverUsesNotifyPath(t *testing.T) {

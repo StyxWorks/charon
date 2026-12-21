@@ -420,7 +420,7 @@ See exactly how your sites are performing — right from the home screen. The Da
 
 ### 🔔 Notifications
 
-Get alerted when it matters. Charon sends notifications through Discord, Gotify, Ntfy, Pinglet, Pushover, Slack, Telegram, Email, Custom Webhook, and Web Push providers. Choose a built-in JSON template or write your own to control exactly what your alerts look like, or turn on Web Push for alerts that land right on your phone or computer — no extra app required.
+Get alerted when it matters. Charon sends notifications through Discord, Gotify, Ntfy, Pinglet, Pushover, Slack, Telegram, Email, Custom Webhook, and Web Push providers. Choose a built-in JSON template or write your own to control exactly what your alerts look like, or turn on Web Push for alerts that land right on your phone or computer — no extra app required. Notification servers you run on your own home network work once an admin turns on the Private network servers setting.
 
 → [Learn More](features/notifications.md)
 

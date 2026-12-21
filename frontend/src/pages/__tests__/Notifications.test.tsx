@@ -18,6 +18,8 @@ vi.mock('react-i18next', () => ({
 vi.mock('../../api/notifications', () => ({
   SUPPORTED_NOTIFICATION_PROVIDER_TYPES: ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'webpush'],
   getProviders: vi.fn(),
+  getNotificationNetworkSettings: vi.fn(),
+  updateNotificationNetworkSettings: vi.fn(),
   createProvider: vi.fn(),
   updateProvider: vi.fn(),
   deleteProvider: vi.fn(),

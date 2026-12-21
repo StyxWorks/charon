@@ -72,7 +72,7 @@ func TestNotifyClientFactoryAllowsLocalhostWhenAllowHTTPTrue(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := notifyClientFactory(true, 0)
+	client := notifyClientFactoryFor(notifyAddressPolicy{envAllowHTTP: true}, nil)(true, 0)
 	resp, err := client.Get(server.URL)
 	if err != nil {
 		t.Fatalf("expected localhost request to succeed with allowHTTP=true, got error: %v", err)
@@ -90,7 +90,7 @@ func TestNotifyClientFactoryBlocksLocalhostWhenAllowHTTPFalse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := notifyClientFactory(false, 0)
+	client := notifyClientFactoryFor(notifyAddressPolicy{}, nil)(false, 0)
 	resp, err := client.Get(server.URL)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -101,7 +101,7 @@ func TestNotifyClientFactoryBlocksLocalhostWhenAllowHTTPFalse(t *testing.T) {
 }
 
 func TestNotifyURLValidatorAllowsLocalhostHTTPWhenAllowed(t *testing.T) {
-	validated, err := notifyURLValidator("http://127.0.0.1:8080/webhook", true)
+	validated, err := validateNotifyDestination("http://127.0.0.1:8080/webhook", notifyAddressPolicy{envAllowHTTP: true})
 	if err != nil {
 		t.Fatalf("expected localhost http URL to validate with allowHTTP=true, got error: %v", err)
 	}
@@ -111,14 +111,14 @@ func TestNotifyURLValidatorAllowsLocalhostHTTPWhenAllowed(t *testing.T) {
 }
 
 func TestNotifyURLValidatorRejectsHTTPWhenNotAllowed(t *testing.T) {
-	_, err := notifyURLValidator("http://example.com/webhook", false)
+	_, err := validateNotifyDestination("http://example.com/webhook", notifyAddressPolicy{})
 	if err == nil {
 		t.Fatal("expected http URL to be rejected when allowHTTP=false")
 	}
 }
 
 func TestNotifyURLValidatorRejectsPrivateIPWithoutOverride(t *testing.T) {
-	_, err := notifyURLValidator("https://192.168.1.5/webhook", false)
+	_, err := validateNotifyDestination("https://192.168.1.5/webhook", notifyAddressPolicy{})
 	if err == nil {
 		t.Fatal("expected private IP destination to be rejected")
 	}
@@ -135,7 +135,7 @@ func TestNewNotifyTransportWrapperEndToEnd(t *testing.T) {
 	}))
 	defer server.Close()
 
-	wrapper := NewNotifyTransportWrapper()
+	wrapper := newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false), nil)
 	if wrapper == nil {
 		t.Fatal("expected a non-nil transport.Wrapper")
 	}
@@ -162,7 +162,7 @@ func TestNewNotifyTransportWrapperBlocksExternalHTTPOutsideTestEnv(t *testing.T)
 	}))
 	defer server.Close()
 
-	wrapper := NewNotifyTransportWrapper()
+	wrapper := newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false), nil)
 
 	_, err := wrapper.Send(context.Background(), transport.Request{
 		URL:  server.URL,

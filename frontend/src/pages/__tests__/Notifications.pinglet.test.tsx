@@ -17,6 +17,8 @@ vi.mock('react-i18next', () => ({
 
 vi.mock('../../api/notifications', () => ({
   getProviders: vi.fn(),
+  getNotificationNetworkSettings: vi.fn(),
+  updateNotificationNetworkSettings: vi.fn(),
   createProvider: vi.fn(),
   updateProvider: vi.fn(),
   deleteProvider: vi.fn(),

@@ -93,7 +93,7 @@ func TestPingletLive(t *testing.T) {
 		require.NoError(t, db.First(&saved, "id = ?", provider.ID).Error)
 		opened, err := svc.providerWithCredential(saved)
 		require.NoError(t, err)
-		sender, err := buildNotifySender(opened, svc.notifyWrapper)
+		sender, err := buildNotifySender(opened, svc.wrapperFor(pingletProviderType))
 		require.NoError(t, err)
 
 		extras := map[string]any{"Title": "Live", "Message": "Detailed data", "EventType": "test", "HostName": "live-host", "Services": []string{"web", "api"}}

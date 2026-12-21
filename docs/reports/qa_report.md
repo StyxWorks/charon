@@ -1,83 +1,85 @@
-# QA Report: Pinglet Notification Provider
+# QA Report: Private Network Notification Servers
 
-- **Branch:** `feat/pinglet` (12 commits on top of `development`, `a3dc3abfb..0e264cb12`)
-- **Spec:** `docs/plans/pinglet_provider_spec.md` (§5 security, §6 test plan, §9 gates, §13 notes)
-- **Date:** 2026-12-18
-- **Verdict:** **Pass for code, tests, lint and static security.** Merge still waits on the §6.4 live smoke test with a real Pinglet key and on CI (E2E and container scans). One documentation deliverable is missing (see Findings).
+- **Branch:** `feat/notify-private-network-destinations` (13 commits on top of `development`, `735ffe396..d76541266`)
+- **Spec:** `docs/plans/current_spec.md` (approved Rev 2, committed as `9390376e5`)
+- **Date:** 2026-12-21
+- **Verdict:** **Pass on every Definition of Done gate.** One item is blocking under the suppression-hygiene rule: this branch changes `SECURITY.md`, which triggers the mandatory audit, and that audit found one stale suppression (`CVE-2026-38755`). The stale entry comes from a base-image update, not from this feature's code. See Findings F1.
 
 ## Definition of Done results
 
 | # | Gate | Result | Numbers / notes |
 | --- | --- | --- | --- |
-| 1 | Playwright E2E (targeted, firefox) | **Deferred to CI** | The local E2E container cannot start on this host because port 8080 is held by an unrelated container. The user decided E2E runs only in CI. Static checks pass: `npx playwright test tests/settings/pinglet-notification-provider.spec.ts tests/settings/notifications-payload.spec.ts --project=firefox --list` lists 27 tests in 3 files; `npm run typecheck:e2e` passes; eslint on both specs passes. |
-| 1.5 | GORM security scan | **Pass** | `./scripts/scan-gorm-security.sh --check`: 0 critical, 0 high, 0 medium, 3 info (existing missing-index suggestions, not in this diff). `Pinglet` is `gorm:"-"`. |
-| 2 | Local patch coverage | **Pass** | Overall 97.3% (469/482), backend 97.1% (373/384), frontend 98.0% (96/98). See "Uncovered changed lines". |
-| 3 | CodeQL Go + JS | **Pass** | `lefthook run codeql` (CLI 2.27.6): Go 1 result, already suppressed (`auth_handler.go:210`, unrelated, review date 2027-01-01); JS 0 results; 0 blocking. Parity check passes. |
-| 3 | Trivy container scan | **Deferred to CI** | `make trivy` runs `aquasec/trivy` in Docker; Docker commands are not allowed in this session and `trivy` is not installed on the host. Substitute: `grype dir:backend` with an empty ignore list found **no findings for any `go.mod` dependency**, including `github.com/styxworks/hermes v0.5.0`. Its only hits came from a stale, git-ignored 2025 binary (`backend/api`, old module path, go1.25.4) and esbuild in `node_modules`, neither part of this branch. `govulncheck` could not load the packages (the installed binary predates go1.27); CI runs it. |
-| 4 | `lefthook run pre-commit --all-files` | **Pass** | All 23 hooks pass, including golangci-lint-fast, semgrep (0 findings), frontend lint, locales lint, type-check, e2e-lint and current-spec-citation-guard. |
-| 5 | Staticcheck / `make lint-fast` | **Pass** | 0 issues (backend and agent). |
-| 5 | `make lint-backend` (full gosec, run last) | **Pass after fix** | First run: 4 gosec G101 findings in test fixtures added by this branch. Fixed (see "QA edits"). Final run after the last edit: **0 issues**. |
-| 6 | Backend coverage | **Pass** | `scripts/go-test-coverage.sh`: 94.6% statements, 93.7% lines (gate 87%). Zero failing tests. `internal/services` 93.4%, `internal/api/handlers` 94.1%, `internal/models` 97.5%. |
-| 6 | Frontend coverage | **Pass** | `scripts/frontend-test-coverage.sh`: 432 files, 5435 passed, 2 todo, 0 failed. Statements 92.26%, branches 87.55%, functions 89.38%, lines 93.42% (gate 87%). |
+| 1 | Playwright E2E (targeted, firefox) | **Pass** | Rebuilt the E2E image first: the running image (21:53:09Z) predated the commit times of `8e226dbf6` and `775edcf77`. `notifications-private-destinations.spec.ts`: **14/14 passed** (43.5s). Neighbouring specs (`notifications`, `notifications-payload`, `pinglet-notification-provider`, `ntfy-notification-provider`): **69/69 passed**. |
+| 1.5 | GORM security scan | **Pass** | 0 critical, 0 high, 0 medium, 3 info (existing suggestions), 1 suppressed. |
+| 2 | Local patch coverage | **Pass** | The first run read stale coverage files dated 2026-12-18, so it was invalid. Re-run after fresh coverage: overall **95.2%** (339/356), backend **94.7%** (303/320), frontend **100%** (36/36). |
+| 3 | CodeQL Go + JS | **Pass** | `lefthook run codeql` (CLI 2.27.5): Go has 1 result, the existing `go/cookie-secure-not-set` at `auth_handler.go:210`. This branch does not touch that file and it is already suppressed. JS: 0 results. Findings gate and parity check pass. |
+| 3 | Trivy container scan | **Pass** | Trivy 0.77.0 on `charon:local` (built from HEAD) with **ignores disabled**: 1 HIGH and 2 MEDIUM, all `go-jose/v3 v3.0.5` in the bundled Caddy binary, all suppressed and documented, with no upstream fix. Nothing new. Grype (DB built 2026-12-21) with an empty ignore list reports the same go-jose set (GHSA aliases plus `GO-2026-6813`) and nothing else. |
+| 4 | `lefthook run pre-commit --all-files` | **Pass** | 23/23 hooks pass (semgrep, golangci-lint-fast, frontend lint, locales lint, e2e-lint, current-spec citation guard, and the rest). The working tree was unchanged afterwards. |
+| 5 | `make lint-fast` | **Pass** | 0 issues (backend and agent). |
+| 5 | `make lint-backend` (full gosec, run last) | **Pass** | 0 issues. |
+| 6 | Backend coverage | **Pass** | `scripts/go-test-coverage.sh` (`-race`): **94.6% statements, 93.6% lines** (gate 87%). `internal/network` 97.4%, `internal/services` 93.4%, `internal/api/handlers` 94.0%, `internal/api/routes` 96.1%. |
+| 6 | Frontend coverage | **Pass** | `scripts/frontend-test-coverage.sh`: 437 files, 5471 passed, 2 todo, 0 failed. Statements 92.3%, branches 87.62%, functions 89.42%, **lines 93.46%**. |
 | 7 | Type safety | **Pass** | `npm run type-check` clean. |
-| 8 | Builds | **Pass** | `npm run build` (initial chunk check passes); `go build ./...`; `go vet -tags pinglet_live ./internal/services/`. |
-| 9 | All tests green | **Pass** | No failures in either suite. |
-| 10 | Clean-up | **Pass** | No stray debug output in the diff. Test runs left no stray changes (`backend/internal/changelog/data/changelog.json` unchanged). |
-| - | Frontend `npm run lint` | **Pass** | 0 warnings (`--max-warnings 0`). |
-| - | `npm run lint:locales` | **Pass** | 0 errors; 27 `i18n-json/identical-keys` key-order warnings that already exist on `development`. None involve Pinglet keys. |
-| - | current_spec citation check | **Pass** | `scripts/ci/check-no-current-spec-refs.sh --all` passes. |
+| 8 | Builds | **Pass** | `go build ./...` and `npm run build` (initial chunk check passes). |
+| 9 | All tests green | **Pass** | 0 failures in the full backend suite and the full frontend suite. No pre-existing failures found. |
+| 10 | Clean-up | **Pass** | The diff adds no `fmt.Print*`, `console.log`, `debugger`, `.only` or `.skip`, and no commented-out code. |
 
-### Uncovered changed lines (all defensive, none blocking)
+### Uncovered changed lines (defensive, not blocking)
 
-| File | Lines | What they are |
-| --- | --- | --- |
-| `backend/internal/services/notify_pinglet.go` | 179-180, 341-342, 354-355, 408-409 | `url.Parse` failure on an already-validated URL, preview render error wrap, `json.Marshal` failures on plain maps or structs. Not reachable without fault injection. |
-| `backend/internal/services/notify_pinglet.go` | 327 | Preview falls back to the minimal template when the template is neither built-in nor custom with config. Reachable; an optional follow-up test. |
-| `backend/internal/services/notification_service.go` | 718, 749 | `storePingletSettings` error return (marshal of a fixed struct) and a legacy wrap. |
-| `frontend/src/pages/Notifications.tsx` | 797 | `updateMutation` `onError` toast. |
-| `frontend/src/components/notifications/pingletSettings.ts` | 52 | One helper branch. |
+- `backend/internal/network/dial_guard.go:76-77, 80-81`: invalid resolved address or port in `checkResolvedGuards`. The resolver cannot normally produce these.
+- `backend/internal/api/handlers/notification_settings_handler.go:70-71, 89-90, 99-100`: error branches.
+- `backend/internal/network/private_network.go:30-31`: one branch.
+- `backend/internal/services/notify_client_adapter.go:155-156, 188-189, 196`: error and default branches.
 
-## QA edits (left in the working tree, not committed)
+## Security review
 
-Test-only annotations, following the repo's existing `#nosec G101 -- <reason>` convention. These fixtures are fake values, not credentials:
+### Admin-only write (`PUT /api/v1/notifications/settings/network`)
 
-- `backend/internal/api/handlers/notification_provider_handler_test.go:768` (`tokenWriteOnlyMessage` response text)
-- `backend/internal/api/handlers/notification_provider_validation_response_test.go:86` and `:123` (`https://example.com/not-slack`)
-- `backend/internal/services/notification_provider_validation_error_test.go:57` (same URL)
+Verified at three layers:
 
-Suggested commit: `test(notifications): annotate fake credential fixtures for gosec`.
+- **Live:** an unauthenticated PUT or GET returns 401. The E2E test with a real `user`-role token returns 403, and the value stays off.
+- **Routing:** the route sits inside the `management` group, so `passthrough` users are refused by `RequireManagementAccess`. It also has `RequireRole(models.RoleAdmin)` (`routes.go:750`), the handler checks the role again, and the route is `CredentialSessionOnly`, so an API key cannot write it.
+- **Generic writers:** both writers in `settings_handler.go` refuse the key, with case- and whitespace-normalised matching: the single update at line 436 and the patch-config path at line 665.
 
-## Security review of the Pinglet diff
+### Shared `safeDialer` hardening (all-resolved-address guard check)
 
-| Check | Result | Evidence |
-| --- | --- | --- |
-| API key never in a response | Pass | `NotificationProvider.Token` is `json:"-"`. `presentProvider` sets `has_token`, clears `Token` and builds `pinglet` from `service_config`, which never holds the key (`pingletServiceConfig` has no key field). Test: `TestNotificationProviderHandler_CreatePinglet_ReturnsTypedSettingsWithoutTheKey`. |
-| Key never in logs or errors | Pass | Validation messages are fixed strings. Hermes errors are key-free. `TestPingletDispatch_FailureLogsNeverContainTheKeyOrBearer` captures logs and the error from a 401 send and asserts neither the key nor `Bearer` appears. |
-| Key never in the preview | Pass | `renderPingletPreview` uses only the template, message data and priority/level defaults from the request's `pinglet`. |
-| Non-admin redaction | Pass | `notificationProviderRedactedFields` now includes `pinglet` with `url`, `config`, `service_config` and `legacy_url`; `has_url` and `has_token` remain. Test: `TestNotificationProviderHandler_ListRedactsPingletSettingsForNonAdmins`. |
-| Write-only token on `/test` and `/preview` | Pass | `rejectCredentialInBody` rejects any non-blank body `token` with `TOKEN_WRITE_ONLY` and a generic message, whatever `type` claims. This also closes the missing Ntfy case (F2). |
-| Key re-entry on host change | Pass | `preparePingletUpdate` requires a new key when the effective host (lower-cased, with port) changes or the stored config cannot be read. Tests: `TestUpdateProvider_PingletHostChangeWithoutKeyIsRejected`, `...WithCorruptStoredConfigRequiresKey`, and the handler variant. |
-| SSRF at save | Pass | `normalizePingletBaseURL` rejects userinfo, query, fragment and non-HTTPS (HTTP only under the test/dev opt-in), then runs `notifyURLValidator` (private and loopback blocked). |
-| SSRF at send | Pass | Dispatch goes through the shared notify transport wrapper (URL validator plus dial-time IP checks). The `url` column is display-only and never read (`TestPingletDispatch_NeverUsesTheURLColumn`). |
-| Redirects do not forward Authorization | Pass | `TestPingletRedirect_DoesNotForwardAuthorization` (127.0.0.1 to localhost, `CHARON_NOTIFY_MAX_REDIRECTS=1`). |
-| `service_config` only for Pinglet | Pass | The handler copies `pinglet` only when the request type is Pinglet. Create stores it only for Pinglet. Update adds `service_config` to `updates` only for Pinglet. Type changes on update are still blocked. Tests: `TestUpdateProvider_NonPingletDoesNotWriteServiceConfig`, `TestUpdateProvider_WebPushRowKeepsItsServiceConfig`, `TestCreateProvider_NonPingletKeepsPresetServiceConfig`, `TestProvisionWebPush_StoresAndReadsServiceConfigAfterPingletSupport`, `TestNotificationProviderHandler_PingletIgnoredForOtherTypes`. |
-| Header injection | Pass | `validatePingletAPIKey` rejects whitespace and control characters and caps the key at 256 characters. |
-| Secrets in fixtures and the live test | Pass | Fixtures use obvious fake sequential-hex keys (`pinglet_0123…`). `pinglet_live_test.go` reads the key only from the environment, never prints it, and fails rather than skips when a variable is missing. It sits behind the `pinglet_live` build tag, so CI never builds it. |
-| Gotify token review | Pass | No tokens in logs, artifacts, examples or query strings in this diff. |
-| Suppression hygiene | Not triggered | `SECURITY.md`, `.trivyignore`, `.grype.yaml` and `audit-ci.json` are unchanged on this branch. |
+`safeclient.go:632-638` now runs dial guards against every resolved address. The only guard users are:
 
-No critical, high or medium security findings.
+- notifications: the reserved-port guard and `RequirePrivateNetwork`
+- `ProbeHTTPOptions` in `probe_policy.go:350`: `ReservedListenerGuard`, used for uptime and forward-target probes
+
+For probes, the only change is stricter behaviour. A hostname with several addresses is now refused if any one of them is this machine on a Charon-reserved port. Before, only the address that was picked got checked. If the reserved-port set cannot be read, the probe now fails closed for any this-machine address in the resolution set. `NewProbeDialer` (raw TCP) does not use `safeDialer` and is unchanged. Literal `localhost` keeps its shortcut through the guarded dialer. The full `internal/services` suite passed under `-race`, including the uptime and probe tests. Nothing unexpected found.
+
+### Production-only path (no `CHARON_ENV=test` override)
+
+Playwright cannot reach this path in CI. Unit tests cover it well with `envAllowHTTP=false`:
+
+- `notify_private_policy_test.go`: literal matrix; plain HTTP to a public address refused under the private policy; mixed public/private and private/link-local resolutions refused; empty and failed lookups refused.
+- `notify_address_policy_test.go`: truth table, `requiresPrivateForHTTP`, validation and client options, and a check that the test-only exact-allow seam is nil in production.
+- `notify_client_adapter_test.go`: `TestNewNotifyTransportWrapperBlocksExternalHTTPOutsideTestEnv`, and localhost blocked when HTTP is not allowed.
+- `private_network_test.go`: `RequirePrivateNetwork` with mixed resolution.
+- `notify_reserved_guard_test.go`, `notify_private_destinations_test.go`: reserved-port refusal, and the setting applying only to self-hosted types, with fail-closed reads.
+
+Assessment: adequate.
+
+### Other checks
+
+- **Gotify and other tokens:** no tokens in the diff, in URL query strings, or in the E2E container logs.
+- **Suppression audit:** see F1. npm audit, root and `frontend/`: 0 vulnerabilities, and both `audit-ci.json` allowlists are empty. The go-jose entries are still present and valid. The two arm64-only entries (`CVE-2026-119586`, `CVE-2026-38753`) could not be re-scanned locally on amd64; CI's multi-arch scan covers them.
 
 ## Findings
 
-| ID | Severity | Finding | Remediation |
-| --- | --- | --- | --- |
-| Q1 | Low (docs) | `docs/issues/pinglet-notification-provider-manual-testing.md`, listed as a new file in spec §7, does not exist. The §6.4 checklist has no home outside the plan. | Dispatch `docs-writer` to create it from spec §6.4, modelled on the Ntfy manual-testing doc. |
-| Q2 | Low (docs) | The live test reads `PINGLET_LIVE_KEY`, `PINGLET_LIVE_NAMESPACE` and `PINGLET_LIVE_TOPIC` (`backend/internal/services/pinglet_live_test.go:7,40-42`), but spec §6.1 names `PINGLET_API_KEY`, `PINGLET_NAMESPACE` and `PINGLET_TOPIC`. The test's own header comment is correct. | Use the test's names in the manual-testing doc (Q1). No code change. |
-| Q3 | Info | `presentProvider` compares `p.Type == "pinglet"` exactly (`notification_provider_handler.go`). This is safe today because create always stores the type lower-cased and update cannot change it. | None required. |
+### F1: Stale `CVE-2026-38755` suppression (blocking under suppression-hygiene policy; not a code defect)
 
-## Deferred to CI or the user
+- **Severity:** Low (housekeeping). It blocks approval because CLAUDE.md requires the audit whenever `SECURITY.md` changes, and this branch changes `SECURITY.md`.
+- **Evidence:** the shipped image now carries `busybox`, `busybox-binsh` and `busybox-extras` at **1.38.0-r13**. The suppression was written for r10. Neither Trivy 0.77.0 nor Grype (DB built 2026-12-21) matches `CVE-2026-38755` with all ignores disabled. The `.grype.yaml` note says to "remove once a rebuild scans clean in Grype too", and it now does.
+- **Remediation:** delete the entry from all three places in one change:
+  - `SECURITY.md:96` (the whole `### [HIGH] CVE-2026-38755 · BusyBox ash DoS` section, lines 96-137, through the `---` that ends it)
+  - `.trivyignore` lines 23-31 (comment block plus ID)
+  - `.grype.yaml` lines 64-88 (comment block plus entry)
+- **Scope:** a `chore:` commit in this PR. It does not affect the feature code.
 
-1. **Playwright E2E** (`pinglet-notification-provider.spec.ts`, `notifications-payload.spec.ts` and the full cross-browser suite): port 8080 conflict on this host, user decision.
-2. **Trivy image scan and govulncheck**: these need Docker or a go1.27-built govulncheck, neither available here. CI runs both on every PR.
-3. **§6.4 live smoke test (merge blocker)**: needs the user's real Pinglet key. Run `cd backend && PINGLET_LIVE_KEY=… PINGLET_LIVE_NAMESPACE=… PINGLET_LIVE_TOPIC=… go test -tags pinglet_live ./internal/services/ -run TestPingletLive -v`, then the UI checks against the PR image. Record the results here.
+### Informational (not blocking)
+
+- `ProbeHTTPOptions` probes are now stricter for multi-address hostnames (see above). This is the intended hardening, so no action is needed.
+- No `make trivy` target exists, though CLAUDE.md refers to one. This run used `aquasec/trivy` directly against the rootless Docker socket.

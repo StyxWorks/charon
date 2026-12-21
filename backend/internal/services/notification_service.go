@@ -58,12 +58,16 @@ func (ad *atomicDuration) Store(d time.Duration) {
 }
 
 type NotificationService struct {
-	DB                 *gorm.DB
-	notifyWrapper      *transport.Wrapper
-	mailService        MailServiceInterface
-	telegramAPIBaseURL string
-	pushoverAPIBaseURL string
-	validateSlackURL   func(string) error
+	DB *gorm.DB
+	// notifyWrapper overrides the per-dispatch wrapper (wrapperFor). It is nil in production and set
+	// only by WithNotifyTransportWrapper in tests.
+	notifyWrapper    *transport.Wrapper
+	mailService      MailServiceInterface
+	validateSlackURL func(string) error
+	// envAllowHTTP is the CHARON_ENV / CHARON_NOTIFY_ALLOW_HTTP resolution, read once at construction.
+	envAllowHTTP bool
+	// reservedGuard refuses destinations that are this machine on a port Charon keeps for itself.
+	reservedGuard *ReservedListenerGuard
 	// secrets seals and opens stored credentials. Nil when no encryption key is configured.
 	secrets crypto.VersionedCipher
 	// lifetime is the application context. When it ends, every send in flight stops. Nil means
@@ -103,7 +107,7 @@ func WithSlackURLValidator(fn func(string) error) NotificationServiceOption {
 // packages (buildNotifySender, notify_provider_adapter.go). Intended for
 // tests that need to intercept outbound requests (e.g. a fake
 // http.RoundTripper) without hitting a real network destination —
-// production code always uses the wrapper built by NewNotifyTransportWrapper.
+// production code builds a wrapper per dispatch in wrapperFor.
 func WithNotifyTransportWrapper(w *transport.Wrapper) NotificationServiceOption {
 	return func(s *NotificationService) {
 		s.notifyWrapper = w
@@ -112,17 +116,53 @@ func WithNotifyTransportWrapper(w *transport.Wrapper) NotificationServiceOption 
 
 func NewNotificationService(db *gorm.DB, mailService MailServiceInterface, opts ...NotificationServiceOption) *NotificationService {
 	s := &NotificationService{
-		DB:                 db,
-		notifyWrapper:      NewNotifyTransportWrapper(),
-		mailService:        mailService,
-		telegramAPIBaseURL: "https://api.telegram.org",
-		pushoverAPIBaseURL: "https://api.pushover.net",
-		validateSlackURL:   validateSlackWebhookURL,
+		DB:               db,
+		mailService:      mailService,
+		envAllowHTTP:     resolveNotifyAllowHTTP(),
+		reservedGuard:    NewReservedListenerGuard(db),
+		validateSlackURL: validateSlackWebhookURL,
 	}
 	for _, opt := range opts {
 		opt(s)
 	}
 	return s
+}
+
+// privateDestinationsAllowed reads the private-network opt-in. A missing row, a read error or no database
+// means off, so the strict policy is the fallback.
+func (s *NotificationService) privateDestinationsAllowed() bool {
+	if s.DB == nil {
+		return false
+	}
+	return s.getFeatureFlagValue(NotificationAllowPrivateDestinationsKey, false)
+}
+
+// addressPolicyFor resolves the outbound address policy for one provider type. The opt-in is read only for
+// self-hosted server types, so public-service dispatch makes no settings query.
+func (s *NotificationService) addressPolicyFor(providerType string) notifyAddressPolicy {
+	selfHosted := providerUsesSelfHostedServer(providerType)
+	privateOptIn := selfHosted && s.privateDestinationsAllowed()
+	return resolveNotifyAddressPolicy(s.envAllowHTTP, selfHosted, privateOptIn)
+}
+
+// diagnosePrivateTestDestination returns ErrPrivateDestinationDisabled for a self-hosted provider whose
+// server is private while the opt-in is off. Public-service types are never diagnosed.
+func (s *NotificationService) diagnosePrivateTestDestination(provider models.NotificationProvider) error {
+	destination, ok := providerDestinationURL(provider)
+	if !ok {
+		return nil
+	}
+	return diagnosePrivateDestination(destination, s.addressPolicyFor(provider.Type))
+}
+
+// wrapperFor returns the transport wrapper for one dispatch to providerType. The test override wins when
+// set. Otherwise a wrapper is built for addressPolicyFor(providerType), so the policy follows the
+// destination class of each provider.
+func (s *NotificationService) wrapperFor(providerType string) *transport.Wrapper {
+	if s.notifyWrapper != nil {
+		return s.notifyWrapper
+	}
+	return newNotifyTransportWrapper(s.addressPolicyFor(providerType), s.reservedGuard.Check)
 }
 
 var allowedDiscordWebhookHosts = map[string]struct{}{
@@ -252,7 +292,12 @@ func (s *NotificationService) getFeatureFlagValue(key string, fallback bool) boo
 		return fallback
 	}
 
-	v := strings.ToLower(strings.TrimSpace(setting.Value))
+	return parseFeatureFlag(setting.Value)
+}
+
+// parseFeatureFlag reads a stored boolean setting: "1", "true" or "yes" (any case, surrounding space ignored) are on.
+func parseFeatureFlag(value string) bool {
+	v := strings.ToLower(strings.TrimSpace(value))
 	return v == "1" || v == "true" || v == "yes"
 }
 
@@ -407,7 +452,7 @@ func notifyMessageDataFor(providerType string, data map[string]any) map[string]a
 // (title/message/eventType plus the HostName/HostIP/ServiceCount/Services
 // extras a caller may have supplied), then dispatches it through the
 // provider-specific Sender, which routes through the shared
-// *transport.Wrapper (s.notifyWrapper) — gaining that wrapper's
+// *transport.Wrapper (wrapperFor) — gaining that wrapper's
 // retry/backoff behavior for every dispatch that goes through this path.
 func (s *NotificationService) dispatchViaNotify(ctx context.Context, p models.NotificationProvider, eventType, title, message string, data map[string]any) {
 	p, err := s.providerWithCredential(p)
@@ -415,7 +460,7 @@ func (s *NotificationService) dispatchViaNotify(ctx context.Context, p models.No
 		logger.Log().WithError(err).WithField("provider_id", p.ID).Warn("Stored notification credential could not be opened")
 		return
 	}
-	sender, err := buildNotifySender(p, s.notifyWrapper)
+	sender, err := buildNotifySender(p, s.wrapperFor(p.Type))
 	if err != nil {
 		logger.Log().WithError(err).WithField("provider", util.SanitizeForLog(p.Name)).Error("Failed to build notify sender")
 		return
@@ -528,7 +573,10 @@ func (s *NotificationService) testProviderViaNotify(provider models.Notification
 	if err != nil {
 		return err
 	}
-	sender, err := buildNotifySender(provider, s.notifyWrapper)
+	if diagErr := s.diagnosePrivateTestDestination(provider); diagErr != nil {
+		return diagErr
+	}
+	sender, err := buildNotifySender(provider, s.wrapperFor(provider.Type))
 	if err != nil {
 		return fmt.Errorf("build notify sender: %w", err)
 	}
@@ -707,7 +755,7 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 	}
 
 	if provider.Type == pingletProviderType {
-		cfg, err := normalizePingletSettings(provider.Pinglet, resolveNotifyAllowHTTP())
+		cfg, err := normalizePingletSettings(provider.Pinglet, s.addressPolicyFor(pingletProviderType))
 		if err != nil {
 			return err
 		}
@@ -774,7 +822,7 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 	}
 
 	if provider.Type == pingletProviderType {
-		if err := preparePingletUpdate(provider, existing, replaceCredential, credential); err != nil {
+		if err := preparePingletUpdate(provider, existing, replaceCredential, credential, s.addressPolicyFor(pingletProviderType)); err != nil {
 			return err
 		}
 	}

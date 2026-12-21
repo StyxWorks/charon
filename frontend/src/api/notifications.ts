@@ -330,3 +330,29 @@ export const listWebPushSubscriptions = async () => {
 export const unsubscribeWebPush = async (id: string) => {
   await client.delete(`/notifications/providers/webpush/subscriptions/${id}`);
 };
+
+/** Admin-controlled setting that lets notification servers sit on private addresses (see docs/features/notifications.md). */
+export interface NotificationNetworkSettings {
+  allow_private_destinations: boolean;
+}
+
+/**
+ * Fetches the private-network notification setting. Readable by admins and standard users.
+ * @returns Promise resolving to the stored setting
+ * @throws {AxiosError} If the request fails
+ */
+export const getNotificationNetworkSettings = async () => {
+  const response = await client.get<NotificationNetworkSettings>('/notifications/settings/network');
+  return response.data;
+};
+
+/**
+ * Updates the private-network notification setting. Admin only.
+ * @param settings - The new setting value
+ * @returns Promise resolving to the stored setting
+ * @throws {AxiosError} 403 for non-admins, 400 when the value is not a boolean
+ */
+export const updateNotificationNetworkSettings = async (settings: NotificationNetworkSettings) => {
+  const response = await client.put<NotificationNetworkSettings>('/notifications/settings/network', settings);
+  return response.data;
+};

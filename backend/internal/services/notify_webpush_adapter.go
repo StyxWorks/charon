@@ -128,6 +128,7 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 	// One total limit covers every subscription of this provider. Subscriptions not reached before it
 	// ends are skipped and do not count as failures.
 	fanCtx, cancelFan := context.WithTimeout(ctx, webPushFanOutTimeout.Load())
+	wrapper := s.wrapperFor("webpush")
 	defer cancelFan()
 
 	for i, sub := range subscriptions {
@@ -153,7 +154,7 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 			Auth:            auth,
 			Template:        tmpl,
 			CustomTemplate:  customTemplate,
-		}, s.notifyWrapper)
+		}, wrapper)
 
 		sendCtx, cancelSend := sendContext(fanCtx)
 		sendErr := client.Send(sendCtx, msg)

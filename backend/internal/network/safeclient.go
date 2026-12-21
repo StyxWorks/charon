@@ -629,6 +629,14 @@ func safeDialer(opts *ClientOptions) func(ctx context.Context, network, addr str
 			}
 		}
 
+		// The dial guards get the same all-addresses treatment: a guard such as RequirePrivateNetwork must
+		// refuse a name that resolves to any disallowed address, not only the one the dialer picks.
+		for _, ip := range ips {
+			if err := checkResolvedGuards(ip.IP, port, opts.dialGuards); err != nil {
+				return nil, fmt.Errorf("connection to host %s refused by destination guard: %w", host, err)
+			}
+		}
+
 		// Select the first IP that passes the same policy predicate, so a
 		// blocked address can never be chosen even if the loops drift apart.
 		var selectedIP net.IP
