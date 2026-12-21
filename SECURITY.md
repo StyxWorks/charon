@@ -204,6 +204,7 @@ attackers from using the application to access internal resources or cloud metad
 
 - Security notification webhooks
 - Custom webhook notifications
+- Notification servers on private networks: allowed only for self-hosted provider types, and only after an admin turns on the audited "Private network servers" setting. Loopback, link-local and metadata addresses stay blocked.
 - CrowdSec hub synchronization
 - External URL connectivity testing (admin-only)
 

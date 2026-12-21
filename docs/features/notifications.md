@@ -54,7 +54,7 @@ Only requests that Charon refuses count. If your own app answers with a `403` or
 3. Tick the security events that provider should receive: **Web application firewall**, **Access list**, **Rate limit** and/or **CrowdSec**
 4. Save
 
-Every provider type can receive security events, including Discord, Slack, Gotify, Pushover, Ntfy, Pinglet, Telegram, Custom Webhook, Web Push and Email. All four boxes start off. The boxes on each provider are the only control. There is no separate on/off switch anywhere else.
+Every provider type can receive security events, including Discord, Slack, Gotify, Pushover, Ntfy, Pinglet, Telegram, Custom Webhook, Web Push and Email. All four boxes start off. The boxes on each provider are the only control for security events.
 
 **How alerts are grouped:** one client can cause many refusals in a short time, so Charon groups them:
 
@@ -116,7 +116,43 @@ After going back to an older version of Charon, enter notification provider toke
 
 Every provider type is set up on this same page, including Gotify and its token. Charon accepts the token here and stores it locked with your encryption key when one is set.
 
-> **Receivers on your own network:** Notification webhooks cannot target loopback addresses (`localhost`, `127.0.0.1`, `::1`), a LAN address, or a Docker network hostname. A public HTTPS address or a Tailscale address works today.
+> **Receivers on your own network:** By default, notifications cannot reach `localhost`, a home network address, or a Docker network name. A public HTTPS address or a Tailscale address works. To use a server on your own network, an admin can turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
+### Notification Servers on Your Own Network
+
+By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, or a self-hosted Pinglet server, you can allow it.
+
+**Turn it on (admins only)**
+
+1. Go to **Settings** → **Notifications**.
+2. Find the **Private network servers** card below your providers.
+3. Turn on **Allow notification servers on my private network**.
+
+Only admins can change this switch. Other users can see it but cannot change it. Every change is saved to the audit log.
+
+**What the switch allows**
+
+- **Plain `http://` to your own network.** Once the switch is on, a server on your home network can use `http://`. This works only for addresses on your own network. Anything on the internet still needs `https://`.
+- **Your home network ranges.** These include the `192.168.x.x`, `10.x.x.x` and `172.16.x.x` to `172.31.x.x` addresses that home routers hand out, plus Tailscale addresses (`100.64.x.x` to `100.127.x.x`).
+
+**What stays blocked, even with the switch on**
+
+- `localhost` and `127.0.0.1`, which point at the Charon machine itself.
+- Link-local and cloud metadata addresses, such as `169.254.169.254`. Cloud providers use these for internal settings.
+- Ports Charon keeps for its own internal use on this machine.
+- Public internet addresses over plain `http://`.
+
+Discord, Slack, Telegram, Pushover and Web Push are not affected by this switch.
+
+**Examples**
+
+- `http://192.168.1.20:8080` for a server on another computer in your home.
+- `http://gotify:80` for a Gotify service in the same Docker setup as Charon, named `gotify`.
+- `http://host.docker.internal:8080` for a server on the computer that runs Charon. This works only when that name points to an address on your own network.
+
+**Self-signed certificates.** If your home server uses a self-signed certificate (one your computer does not recognize), `https://` will fail. Use `http://` for that server instead. Charon does not skip the certificate check.
+
+**OrbStack and rootless Podman.** On these setups, `host.docker.internal` (OrbStack) or `host.containers.internal` (rootless Podman) points to an address that Charon always blocks, so it will not work. Use your host computer's own LAN IP address instead, such as `http://192.168.1.20:8080`.
 
 ### JSON Template Support
 
@@ -325,6 +361,8 @@ Ntfy delivers push notifications to your phone or desktop using a simple HTTP-ba
 5. (Optional) Add an access token if your topic requires authentication
 6. Configure notification triggers and save
 
+If your ntfy server runs on your own network, an admin must turn on the **Private network servers** switch first. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
 > **Security:** Your access token is stored securely and is never shown in API responses.
 
 #### Basic Message
@@ -387,7 +425,7 @@ Open the closed **Advanced** section on the form to change these. You can leave 
 
 - **Priority:** how urgent the alert feels. Choose **Default**, **Silent**, **Normal** or **Urgent**.
 - **Level:** the kind of alert. Choose **Default**, **Info**, **Success**, **Warning** or **Error**.
-- **Custom server URL:** leave this blank to use pinglet.dev. Only fill it in if Pinglet tells you to.
+- **Custom server URL:** leave this blank to use pinglet.dev. Only fill it in if Pinglet tells you to. If your own Pinglet server is on your home network, an admin must first turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
 
 > **Important:** If you change the Custom server URL, Charon asks you to enter the API key again before you can save. This keeps your key from being sent to an address you didn't type in on purpose.
 
@@ -576,6 +614,14 @@ Before saving, always test your template:
   ]
 }
 ```
+
+### Private Network Server Refused
+
+**Message:** `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+
+**Symptom:** The **Send Test** button shows this message and nothing is delivered.
+
+**Solution:** An admin must turn on the **Private network servers** switch on the Notifications page. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network). If the switch is already on, check that the address is on your own network and not `localhost`.
 
 ## Best Practices
 

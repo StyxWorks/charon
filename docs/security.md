@@ -1622,6 +1622,8 @@ Charon implements four-layer SSRF protection to prevent attacks against internal
 - Cloud metadata endpoints (169.254.169.254/32)
 - IPv6 private ranges (fc00::/7)
 
+**Notification servers on your own network (opt-in)**: An admin can turn on the "Private network servers" setting on the Notifications page. It lets self-hosted notification servers (Gotify, ntfy, custom webhook, Pinglet custom server) use addresses on your home network, including plain `http://` to those addresses only. Loopback, link-local, cloud metadata and Charon's own ports stay blocked, and the setting is off by default. See [Notification Servers on Your Own Network](features/notifications.md#notification-servers-on-your-own-network).
+
 **Where Applied**:
 
 - Security notification webhooks
