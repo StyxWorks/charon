@@ -76,9 +76,8 @@ func resolveTemplateFields(provider models.NotificationProvider) (template, cust
 // extracted-module HTTP-based provider's Factory expects (per
 // docs/plans/notify_provider_registry_spec.md §3.4: "transport" for the
 // shared *transport.Wrapper, provider-specific fields under the lowercase
-// snake_case name of their typed Config struct field). w is the single
-// shared *transport.Wrapper built by NewNotifyTransportWrapper
-// (notify_client_adapter.go), injected into every HTTP-based provider.
+// snake_case name of their typed Config struct field). w is the
+// *transport.Wrapper for the dispatch (see wrapperFor in notification_service.go)
 //
 // Field mappings below. provider.Token is the opened credential, placed on the
 // row copy by providerWithCredential; the stored form is never read here.

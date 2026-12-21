@@ -81,56 +81,53 @@ func resolveNotifyMaxRedirects() int {
 	return value
 }
 
-// notifyClientFactory implements transport.ClientFactory, backed by Charon's
-// existing SSRF-safe HTTP client (internal/network) — Seam 1 of the
-// extraction spec (§3.2).
-func notifyClientFactory(allowHTTP bool, maxRedirects int) *http.Client {
-	opts := []network.Option{
-		network.WithTimeout(notifyClientTimeout),
-		network.WithMaxRedirects(maxRedirects),
-		network.WithAllowCGNAT(),
+// notifyClientFactoryFor returns the transport.ClientFactory for policy, backed by Charon's SSRF-safe
+// HTTP client (internal/network) — Seam 1 of the extraction spec (§3.2). Hermes passes its own allowHTTP
+// argument, which is ignored because the policy is fixed for the dispatch.
+func notifyClientFactoryFor(policy notifyAddressPolicy) transport.ClientFactory {
+	return func(_ bool, maxRedirects int) *http.Client {
+		opts := []network.Option{
+			network.WithTimeout(notifyClientTimeout),
+			network.WithMaxRedirects(maxRedirects),
+		}
+		opts = append(opts, policy.clientOptions()...)
+		return network.NewSafeHTTPClient(opts...)
 	}
-	if allowHTTP {
-		opts = append(opts, network.WithAllowLocalhost())
-	}
-	return network.NewSafeHTTPClient(opts...)
 }
 
-// notifyURLValidator implements transport.URLValidator, backed by Charon's
-// existing SSRF-safe URL validation (internal/security) — Seam 2 of the
-// extraction spec (§3.2).
-func notifyURLValidator(rawURL string, allowHTTP bool) (string, error) {
-	opts := []security.ValidationOption{security.WithAllowCGNAT()}
-	if allowHTTP {
-		opts = append(opts, security.WithAllowHTTP(), security.WithAllowLocalhost())
+// notifyURLValidatorFor returns the transport.URLValidator for policy, backed by Charon's SSRF-safe URL
+// validation (internal/security) — Seam 2 of the extraction spec (§3.2). The allowHTTP argument Hermes
+// passes is ignored: the policy is fixed for the dispatch.
+func notifyURLValidatorFor(policy notifyAddressPolicy) transport.URLValidator {
+	return func(rawURL string, _ bool) (string, error) {
+		return validateNotifyDestination(rawURL, policy)
 	}
+}
 
-	validated, err := security.ValidateExternalURL(rawURL, opts...)
+// validateNotifyDestination validates a notification destination URL against policy. It is the body of
+// the validator returned by notifyURLValidatorFor, and the pre-check used by the Pinglet save path.
+func validateNotifyDestination(rawURL string, policy notifyAddressPolicy) (string, error) {
+	validated, err := security.ValidateExternalURL(rawURL, policy.validationOptions()...)
 	if err != nil {
 		return "", fmt.Errorf("notify client adapter: validate destination URL: %w", err)
 	}
 	return validated, nil
 }
 
-// NewNotifyTransportWrapper builds the single shared *transport.Wrapper
-// instance that every extracted notify-module provider package's
-// New(cfg, wrapper) call is injected with (§3.6 step 3 of the extraction
-// spec). It wires Charon's existing SSRF infrastructure
-// (internal/network, internal/security) into the module's
-// ClientFactory/URLValidator DI seams, and resolves the same
-// CHARON_NOTIFY_ALLOW_HTTP / CHARON_NOTIFY_MAX_REDIRECTS env vars the old
-// internal/notifications.HTTPWrapper read, keeping the same env var names for
-// backward compatibility with existing deployments.
-func NewNotifyTransportWrapper() *transport.Wrapper {
+// newNotifyTransportWrapper builds the *transport.Wrapper that the extracted notify-module provider
+// packages are injected with (§3.6 step 3 of the extraction spec), for one policy. The retry policy,
+// timeout and redirect limit match the previous shared wrapper. CHARON_NOTIFY_MAX_REDIRECTS is read
+// here, as it was when the wrapper was built.
+func newNotifyTransportWrapper(policy notifyAddressPolicy) *transport.Wrapper {
 	return transport.NewWrapper(
-		transport.WithClientFactory(notifyClientFactory),
-		transport.WithURLValidator(notifyURLValidator),
+		transport.WithClientFactory(notifyClientFactoryFor(policy)),
+		transport.WithURLValidator(notifyURLValidatorFor(policy)),
 		transport.WithRetryPolicy(transport.RetryPolicy{
 			MaxAttempts: 3,
 			BaseDelay:   200 * time.Millisecond,
 			MaxDelay:    2 * time.Second,
 		}),
-		transport.WithAllowHTTP(resolveNotifyAllowHTTP()),
+		transport.WithAllowHTTP(policy.envAllowHTTP),
 		transport.WithMaxRedirects(resolveNotifyMaxRedirects()),
 	)
 }
