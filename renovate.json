@@ -9,8 +9,7 @@
   "baseBranchPatterns": [
     "development"
   ],
-  "semanticCommitType": "deps",
-  "semanticCommitScope": null,
+  "semanticCommitType": "fix(deps)",
   "postUpdateOptions": [
     "npmDedupe",
     "gomodTidy"
@@ -21,8 +20,6 @@
     "enabled": true
   },
   "dependencyDashboardApproval": true,
-  "prConcurrentLimit": 10,
-  "prHourlyLimit": 0,
   "labels": [
     "dependencies"
   ],
@@ -1008,22 +1005,6 @@
       "enabled": false
     },
     {
-      "description": "Group GitHub Actions non-major updates into one PR",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchUpdateTypes": [
-        "major",
-        "minor",
-        "patch",
-        "pin",
-        "digest"
-      ],
-      "groupName": "github-actions",
-      "groupSlug": "github-actions",
-      "semanticCommitType": "fix(deps)"
-    },
-    {
       "description": "Never let the built-in gomod manager bump the `go` directive: it resolves against go.dev releases, which land before the golang Docker image does and break the build (GOTOOLCHAIN=local). The directive is tracked by the custom regex manager against golang-alpine tags instead.",
       "matchManagers": [
         "gomod"
@@ -1035,37 +1016,6 @@
         "golang-version"
       ],
       "enabled": false
-    },
-    {
-      "description": "Group Go non-major updates into one PR",
-      "matchDatasources": [
-        "go",
-        "golang-version"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "pin",
-        "digest"
-      ],
-      "groupName": "go-non-major",
-      "groupSlug": "go-non-major",
-      "semanticCommitType": "fix(deps)"
-    },
-    {
-      "description": "Group NPM non-major updates into one PR",
-      "matchDatasources": [
-        "npm"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "pin",
-        "digest"
-      ],
-      "groupName": "npm-non-major",
-      "groupSlug": "npm-non-major",
-      "semanticCommitType": "fix(deps)"
     },
     {
       "description": "Dockerfile ARG trackers that do NOT feed the toolchain image (npm, gosu, delve, Alpine apk floors) group here; toolchain-key pins are pulled out by the toolchain rules below — placed after the datasource group rules so it wins",
