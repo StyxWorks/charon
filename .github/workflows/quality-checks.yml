@@ -16,7 +16,7 @@ permissions:
   checks: write
 
 env:
-  NODE_VERSION: '26.15.0'
+  NODE_VERSION: '26.15.1'
   GOTOOLCHAIN: auto
   # Shard counts for the unit-test matrices; keep in sync with the matrix lists.
   BACKEND_TEST_SHARDS: '3'
@@ -278,10 +278,10 @@ jobs:
           bash scripts/ci/apt-install.sh bats shellcheck jq
 
       - name: shellcheck (shell severity=error)
-        run: shellcheck --severity=error scripts/ci/cosign-ci.sh scripts/ci/release-assets.sh scripts/ci/supply-chain-binding.sh scripts/ci/verify-expr-lang-floor.sh scripts/ci/vuln-report.sh
+        run: shellcheck --severity=error scripts/ci/cosign-ci.sh scripts/ci/credit-contributors.sh scripts/ci/lib/cli-common.sh scripts/ci/release-assets.sh scripts/ci/supply-chain-binding.sh scripts/ci/verify-expr-lang-floor.sh scripts/ci/vuln-report.sh
 
       - name: bats
-        run: bats scripts/tests/cosign-ci.bats scripts/tests/release-assets.bats scripts/tests/supply-chain-binding.bats scripts/tests/supply-chain-workflow.bats scripts/tests/vuln-report.bats scripts/tests/workflow-run-expressions.bats scripts/tests/workflow-propagation-order.bats scripts/tests/verify-expr-lang-floor.bats scripts/tests/docker-build-entrypoint.bats
+        run: bats scripts/tests/cli-common.bats scripts/tests/cosign-ci.bats scripts/tests/credit-contributors.bats scripts/tests/release-assets.bats scripts/tests/supply-chain-binding.bats scripts/tests/supply-chain-workflow.bats scripts/tests/vuln-report.bats scripts/tests/workflow-run-expressions.bats scripts/tests/workflow-propagation-order.bats scripts/tests/verify-expr-lang-floor.bats scripts/tests/docker-build-entrypoint.bats
 
   cscli-hub-mirror-tests:
     name: CrowdSec hub mirror helper (shell)
@@ -536,7 +536,7 @@ jobs:
       # Full lint for the bundled PowerDNS plugin module (go.work member). Uses
       # the same shared config as backend/ and agent/ (not duplicated).
       - name: Run golangci-lint (plugins/powerdns, full config)
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           # renovate: datasource=github-releases depName=golangci/golangci-lint
           version: v2.16.0
@@ -618,7 +618,7 @@ jobs:
           PERF_MAX_US_REQUEST_FILTER_ASSET: 60us
           PERF_MAX_US_REQUEST_FILTER_QUERY: 400us
         run: |
-          go test -run TestPerf -v ./internal/api/handlers ./internal/caddy -count=1 2>&1 | tee perf-output.txt; PERF_STATUS="${PIPESTATUS[0]}"
+          go test -run 'TestPerf' -v ./internal/api/handlers ./internal/caddy ./internal/services -count=1 2>&1 | tee perf-output.txt; PERF_STATUS="${PIPESTATUS[0]}"
           {
             echo "## 🔍 Running performance assertions (TestPerf)"
             cat perf-output.txt
@@ -630,7 +630,7 @@ jobs:
       # continue-on-error.
       - name: Run golangci-lint
         if: ${{ !cancelled() }}
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           # renovate: datasource=github-releases depName=golangci/golangci-lint
           version: v2.16.0
@@ -706,7 +706,7 @@ jobs:
       # lives in backend/ (not duplicated); blocking, no continue-on-error.
       - name: Run golangci-lint (full config)
         if: ${{ !cancelled() }}
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           # renovate: datasource=github-releases depName=golangci/golangci-lint
           version: v2.16.0

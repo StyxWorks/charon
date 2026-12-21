@@ -28,7 +28,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
         # Update go/toolchain directives so Renovate's golang updates have nothing to do
         go get go@latest toolchain@latest
         # -t includes test-only dependencies, which Renovate also tracks
-        go get github.com/mattn/go-sqlite3
+        go get github.com/gabriel-vasile/mimetype
         go mod tidy
         go mod verify
 

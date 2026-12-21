@@ -13,12 +13,12 @@
     "lint:md:fix": "markdownlint-cli2 --fix '**/*.md' '#node_modules/**' '#.venv/**' '#test-results/**' '#codeql-db/**' '#codeql-agent-results/**'"
   },
   "engines": {
-    "node": "26.15.0"
+    "node": "26.15.1"
   },
   "overrides": {
     "smol-toml": "^1.9.1",
     "js-yaml": "^4.3.0",
-    "markdown-it": "^15.1.0",
+    "markdown-it": "^15.1.1",
     "braces": "^3.0.3",
     "katex": "^0.19.1"
   },
@@ -26,25 +26,25 @@
     "@axe-core/playwright": "^4.14.1",
     "@bgotink/playwright-coverage": "^0.3.2",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@types/eslint-plugin-jsx-a11y": "6.10.0",
     "@types/node": "^26.6.12",
     "@typescript-eslint/eslint-plugin": "^8.76.0",
     "@typescript-eslint/parser": "^8.76.0",
     "@typescript-eslint/utils": "^8.76.0",
-    "@typescript/native": "npm:typescript@^7.1.0-dev.20261202.1",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "audit-ci": "^8.0.1",
     "dotenv": "^18.0.10",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-playwright": "^2.12.3",
-    "knip": "^6.56.2",
+    "knip": "^6.57.0",
     "lefthook": "^2.3.3",
-    "markdownlint-cli2": "^0.24.2",
-    "playwright": "^1.66.0",
+    "markdownlint-cli2": "^0.25.0",
+    "playwright": "^1.66.1",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "tar": "^8.1.9",
+    "tar": "^8.1.10",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.76.0"
   }

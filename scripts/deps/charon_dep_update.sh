@@ -1,9 +1,10 @@
 #!/bin/bash
 #
-# Usage: charon_dep_update.sh [go|npm|all]
-#   go   - bash scripts/charon_dep_update.sh go
-#   npm  - bash scripts/charon_dep_update.sh npm
-#   all  - update both (default)
+# Usage: charon_dep_update.sh [go|npm|docs|all]
+#   go   - bash scripts/deps/charon_dep_update.sh go
+#   npm  - bash scripts/deps/charon_dep_update.sh npm
+#   docs - bash scripts/deps/charon_dep_update.sh docs (docs-site Zensical requirements)
+#   all  - update everything (default)
 # Run from the repo root; the script resolves its own location.
 
 set -euo pipefail
@@ -12,9 +13,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PHASE="${1:-all}"
 
 case "$PHASE" in
-    go|npm|all) ;;
+    go|npm|docs|all) ;;
     *)
-        echo "Usage: $0 [go|npm|all]" >&2
+        echo "Usage: $0 [go|npm|docs|all]" >&2
         exit 1
         ;;
 esac
@@ -75,7 +76,38 @@ update_go() {
 # npm modules
 # ---------------------------------------------------------------------------
 
+# Refuses to run if any git worktree's node_modules (root or frontend) is a
+# symlink pointing outside that worktree's own tree. A dev agent working in a
+# worktree has been observed to symlink its frontend/node_modules to this
+# checkout's real one, to reuse already-installed packages instead of running
+# its own `npm install`. The `rm -rf node_modules` below then deletes *through*
+# that symlink, wiping the target directory's real contents (this checkout's
+# packages) while npm reifies a fresh, independent node_modules back in the
+# worktree — silently corrupting whichever checkout the packages were still
+# needed in. Catch that up front instead of letting `rm -rf` follow a stale
+# symlink into another worktree's install.
+check_no_foreign_node_modules_symlinks() {
+    local worktree_path sub nm_path target
+    while IFS= read -r worktree_path; do
+        [ -z "$worktree_path" ] && continue
+        for sub in "" "frontend"; do
+            nm_path="$worktree_path${sub:+/$sub}/node_modules"
+            [ -L "$nm_path" ] || continue
+            target="$(cd "$(dirname "$nm_path")" && readlink -f "$(basename "$nm_path")" 2>/dev/null || true)"
+            case "$target" in
+                "$worktree_path"/*) continue ;;  # symlink stays inside its own worktree; fine
+            esac
+            echo "ERROR: $nm_path is a symlink to $target, outside its own worktree ($worktree_path)." >&2
+            echo "Running this script would 'rm -rf' through it and corrupt that target." >&2
+            echo "Fix it first: remove the symlink and run a real 'npm install' in $worktree_path instead." >&2
+            exit 1
+        done
+    done < <(git -C "$REPO_ROOT" worktree list --porcelain | awk '/^worktree /{print $2}')
+}
+
 update_npm() {
+    check_no_foreign_node_modules_symlinks
+
     echo "============================================================================"
     echo "Updating Global npm Environment"
     echo "============================================================================"
@@ -112,8 +144,9 @@ echo "Now using npm $(npm -v) ($(command -v npm))"
         cd "$MODULE" || exit 1
 
         # Update prod, dev, optional, peer, and packageManager dependencies.
-        # Exclude typescript: v7 crashes @typescript-eslint until upstream
-        # catches up; keep pinned to ^6.0.3 until that's resolved.
+        # Exclude typescript: it aliases @typescript/typescript6, the API that
+        # typescript-eslint imports until it supports TS 7. TS 7 itself (tsc) is
+        # the @typescript/native alias, which is deliberately still updated.
         # Exclude @types/eslint-plugin-jsx-a11y: 6.10.1+ regressed to a real
         # eslint@^9 dependency (vs. the types-only @types/eslint@* in 6.10.0),
         # reintroducing GHSA-mh99-v99m-4gvg (brace-expansion DoS). Keep
@@ -179,11 +212,56 @@ echo "Now using npm $(npm -v) ($(command -v npm))"
 }
 
 # ---------------------------------------------------------------------------
+# Docs site (Zensical) requirements
+# ---------------------------------------------------------------------------
+
+update_docs() {
+    DOCS_SITE="$REPO_ROOT/docs-site"
+    REQUIREMENTS="$DOCS_SITE/requirements.txt"
+    VENV="$DOCS_SITE/.venv"
+
+    echo "============================================================================"
+    echo "Updating: $REQUIREMENTS"
+    echo "============================================================================"
+
+    [ -d "$VENV" ] || python3 -m venv "$VENV"
+    "$VENV/bin/python" -m pip install --quiet --upgrade pip
+
+    # Rewrite each exact pin (pkg==x.y.z) to the latest release on PyPI;
+    # comments and blank lines are preserved.
+    while IFS= read -r LINE; do
+        if [[ "$LINE" =~ ^([A-Za-z0-9._-]+)==([^[:space:]#]+) ]]; then
+            PKG="${BASH_REMATCH[1]}"
+            LATEST="$("$VENV/bin/python" -I -c "
+import json, sys, urllib.request
+with urllib.request.urlopen('https://pypi.org/pypi/' + sys.argv[1] + '/json', timeout=30) as r:
+    print(json.load(r)['info']['version'])
+" "$PKG")"
+            echo "$PKG: ${BASH_REMATCH[2]} -> $LATEST" >&2
+            echo "$PKG==$LATEST"
+        else
+            echo "$LINE"
+        fi
+    done < "$REQUIREMENTS" > "$REQUIREMENTS.new"
+    mv "$REQUIREMENTS.new" "$REQUIREMENTS"
+
+    "$VENV/bin/python" -m pip install --quiet --upgrade -r "$REQUIREMENTS"
+
+    # Verify the site still builds with the new version (same as the docs deploy workflow).
+    bash "$DOCS_SITE/scripts/sync-docs.sh"
+    (cd "$DOCS_SITE" && "$VENV/bin/zensical" build --strict)
+
+    echo ""
+    echo "Docs site requirements updated successfully."
+}
+
+# ---------------------------------------------------------------------------
 # Dispatch
 # ---------------------------------------------------------------------------
 
 case "$PHASE" in
     go) update_go ;;
     npm) update_npm ;;
-    all) update_go && update_npm ;;
+    docs) update_docs ;;
+    all) update_go && update_npm && update_docs ;;
 esac

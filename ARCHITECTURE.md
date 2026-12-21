@@ -131,7 +131,7 @@ graph TB
 | **WebSocket** | coder/websocket | Latest | Real-time log streaming |
 | **Crypto** | golang.org/x/crypto | Latest | Password hashing, encryption |
 | **Metrics** | Prometheus Client | Latest | Application metrics |
-| **Notifications** | github.com/styxworks/hermes v0.4.0 | Current | External delivery-engine module (Discord, Slack, Gotify, Pushover, Ntfy, Telegram, generic webhook, Web Push, and email) consumed via Charon-supplied outbound-request, SMTP and template adapters — see Service Layer below |
+| **Notifications** | github.com/styxworks/hermes v0.5.0 | Current | External delivery-engine module (Discord, Slack, Gotify, Pushover, Ntfy, Telegram, generic webhook, Web Push, Pinglet, and email) consumed via Charon-supplied outbound-request, SMTP and template adapters — see Service Layer below |
 | **Docker Client** | Docker SDK | Latest | Container discovery |
 | **Logging** | Logrus + Lumberjack | Latest | Structured logging with rotation |
 | **Backup Archive Encryption** | filippo.io/age | Latest | Passphrase (scrypt) encryption of backup archives; audited, pure Go, streaming AEAD — avoids buffering whole archives in RAM or hand-rolling chunked AES-GCM |
@@ -385,7 +385,7 @@ fork/offline fallback.
 - **CertificateService:** ACME certificate provisioning and renewal
 - **DockerService:** Container discovery and monitoring; also exposes a lightweight local-socket availability probe (`GET /docker/status`) that the Proxy Host form uses to grey out the "Local (Docker Socket)" source when no usable socket is mounted
 - **MailService:** SMTP transport and branded HTML templates for certificate-expiry and other system emails
-- **NotificationService:** GORM CRUD for providers/templates and event-type-to-provider routing (`internal/services/notification_service.go`); outbound dispatch for all eight provider types (Discord, Slack, Gotify, Pushover, Ntfy, Telegram, generic webhook, Web Push) plus email is delegated to the external `github.com/styxworks/hermes` module (`v0.4.0`) through three Charon-supplied adapters — `notify_client_adapter.go` (outbound address checks and URL validation, wired to `internal/network`/`internal/security`), `notify_provider_adapter.go`, and `notify_email_adapter.go` (wraps `MailService` behind the module's `Mailer`/`TemplateRenderer` interfaces). `notify_provider_adapter.go`'s `buildNotifySender` maps a `NotificationProvider` row into a `map[string]any` config (`providerConfigMap`) and constructs the `Sender` by calling the module's self-registering provider factory registry (`notify.New(provider.Type, config)`) rather than a hardcoded per-provider switch/constructor call — `notify_providers_import.go` hand-picks the blank imports (`providers/discord`, `providers/slack`, `providers/gotify`, `providers/pushover`, `providers/ntfy`, `providers/telegram`, `providers/webhook`, `providers/webpush`, `providers/email`) that register those factories at `init()` time, deliberately not importing `providers/all`. Charon's own supported-provider allowlist (`isSupportedNotificationProviderType`, `notification_service.go`) remains independently hardcoded and is not derived from the registry; a unit test asserts it stays a subset of `notify.RegisteredTypes()`. Start-up and post-restore reconciliation (`services/notification_provider_states.go`, `ReconcileNotificationProviderStates`) disables only providers whose type `isSupportedNotificationProviderType` does not accept and leaves a supported provider's `enabled` setting alone. `SendExternal` runs each send on a context detached from the originating request (values kept, cancellation ignored), with a per-send limit (`notificationSendTimeout`, 60 s; Web Push fan-out `webPushFanOutTimeout`, 3 min), and ends in-flight sends when the service lifetime context (`WithLifetime`) is cancelled at shutdown.
+- **NotificationService:** GORM CRUD for providers/templates and event-type-to-provider routing (`internal/services/notification_service.go`); outbound dispatch for all nine provider types (Discord, Slack, Gotify, Pushover, Ntfy, Telegram, generic webhook, Web Push, Pinglet) plus email is delegated to the external `github.com/styxworks/hermes` module (`v0.5.0`) through three Charon-supplied adapters — `notify_client_adapter.go` (outbound address checks and URL validation, wired to `internal/network`/`internal/security`), `notify_provider_adapter.go`, and `notify_email_adapter.go` (wraps `MailService` behind the module's `Mailer`/`TemplateRenderer` interfaces). `notify_provider_adapter.go`'s `buildNotifySender` maps a `NotificationProvider` row into a `map[string]any` config (`providerConfigMap`) and constructs the `Sender` by calling the module's self-registering provider factory registry (`notify.New(provider.Type, config)`) rather than a hardcoded per-provider switch/constructor call — `notify_providers_import.go` hand-picks the blank imports (`providers/discord`, `providers/slack`, `providers/gotify`, `providers/pushover`, `providers/ntfy`, `providers/telegram`, `providers/webhook`, `providers/webpush`, `providers/pinglet`, `providers/email`) that register those factories at `init()` time, deliberately not importing `providers/all`. Provider-type policy (JSON-template support, whether the type holds a credential, its feature flag) is one metadata table in `notification_provider_types.go`. Pinglet keeps its typed settings (namespace, topic, priority, level, optional server address) as JSON in the existing `service_config` column; its API key is sealed in the same encrypted `token` column every other credential uses, and the `url` column is a display-only value that dispatch never reads. Charon's own supported-provider allowlist (`isSupportedNotificationProviderType`, `notification_service.go`) remains independently hardcoded and is not derived from the registry; a unit test asserts it stays a subset of `notify.RegisteredTypes()`. Start-up and post-restore reconciliation (`services/notification_provider_states.go`, `ReconcileNotificationProviderStates`) disables only providers whose type `isSupportedNotificationProviderType` does not accept and leaves a supported provider's `enabled` setting alone. `SendExternal` runs each send on a context detached from the originating request (values kept, cancellation ignored), with a per-send limit (`notificationSendTimeout`, 60 s; Web Push fan-out `webPushFanOutTimeout`, 3 min), and ends in-flight sends when the service lifetime context (`WithLifetime`) is cancelled at shutdown.
   - **Web Push** is the one provider type that isn't a single destination: one `NotificationProvider` row (`Type = "webpush"`, a DB-enforced singleton) holds the shared VAPID application identity, while each subscribed browser/device is a row in a separate `WebPushSubscription` model (`internal/models/webpush_subscription.go`) — FK'd to that provider row, with its own `notify_webpush_adapter.go` fan-out path that sends to every subscription individually and auto-prunes rows the push service reports as gone.
 - **SecurityEventNotifier** (`internal/services/security_event_notifier.go`): sends the four security event kinds (`security_waf`, `security_acl`, `security_rate_limit`, `security_crowdsec`) through `SendExternal`, the same path as every other kind. Notices come from two origins. Charon's own management interface reports access list refusals from `Cerberus.managementAllows` and groups them per kind for one minute. Proxied hosts report blocked entries from `LogWatcher` (`NotifyLogEntry`) and group them per kind for five minutes. The grouped count is appended to the next notice of that kind. Before the grouping bucket is touched, the notifier checks `SecurityEventSubscriptions`, a set of kinds that at least one enabled provider receives, cached for 5 seconds (`securitySubscriptionTTL`); a kind nobody receives never consumes a bucket. `NotificationService.SecurityNotificationSummary` (`notification_security_summary.go`) reports the same set for `GET /notifications/settings/security`. Each provider's security event boxes are the only control; there is no separate switch.
 - **SettingsService:** Application settings management
@@ -401,6 +401,7 @@ Powers the post-login "What's New" modal. `internal/changelog.Service` reads a `
 - **Cap:** every status response returns at most the newest 3 entries, whatever the user's stored version is. The full history is available only through the browse route, which the UI pages 10 at a time.
 - **Anchor:** "dismiss permanently" stores only the bare `X.Y.Z` of the running build (build labels removed). The stored version never moves backwards, so a downgrade cannot re-show old notes.
 - **Validation:** a Security entry whose commit ID is not 7 to 40 hexadecimal characters is dropped before it reaches the browser.
+- **Privacy:** `backend/internal/changelog` holds commit subjects only, never contributor identities. GitHub logins are credited only in GitHub's own release notes (see "Release Workflow" step 5), never in the app.
 
 #### Stats Subsystem (`internal/services/stats_*`, `internal/api/handlers/stats_*`)
 
@@ -2231,6 +2232,14 @@ user-facing walkthrough; summarized here:
    lands on `main`, publishing the `X.Y.Z` and `X.Y` Orthrus agent images.
    The `v*` tag is not the trigger: release-please creates tags with
    `GITHUB_TOKEN`, and events from that token never start workflows.
+5. **`credit-contributors.yml` runs once the release is public:** on
+   `workflow_run` completion of `release-please` or `Release Assets` (the
+   automated path), or on `release: published` when a person publishes a draft.
+   It appends a marker-delimited "## 🙏 Thanks" section to the GitHub release
+   notes, crediting issue reporters and PR authors whose GraphQL
+   `authorAssociation` is not OWNER, MEMBER, or COLLABORATOR, minus any logins
+   in the optional `CREDIT_EXCLUDE_LOGINS` variable. The section never reaches the
+   in-app changelog.
 
 Outside of release commits, the Orthrus image is only rebuilt when `agent/**`
 (code, `go.mod`/`go.sum`, `Dockerfile`) changes: `orthrus-build.yml` path-filters
@@ -2249,7 +2258,7 @@ push, not the release tag):
 2. **Smoke test:** `smoke-whats-new.sh` starts the built amd64 image and checks its version, its What's New list and the modal behavior for a new user. Publishing waits for this to pass. Fork pull requests skip the smoke test, because the job cannot pull their image.
 3. **Security:** Scan for vulnerabilities (block if Critical/High)
 4. **SBOM:** Generate Software Bill of Materials (Syft) and attest it to the image on GHCR and Docker Hub
-5. **Sign:** Keyless Cosign v3.1.6 signature on GHCR and Docker Hub (`scripts/ci/cosign-ci.sh`)
+5. **Sign:** Keyless Cosign v3.1.7 signature on GHCR and Docker Hub (`scripts/ci/cosign-ci.sh`)
 6. **Verify:** Check every signature and SBOM attestation against the workflow identity right after signing; a failed check fails the build
 7. **Publish:** Push to Docker Hub and GHCR
 
@@ -2302,7 +2311,7 @@ keeps its own `nightly-<sha>` naming. See `VERSION.md` ("Build Versions") for th
    - Semgrep: Static analysis for security anti-patterns (Go, JS/TS, React, secrets, Dockerfile)
 
 3. **Cryptographic Signing:**
-   - Cosign v3.1.6 signs images with keyless signing (OIDC); signatures are stored in the registry next to the image
+   - Cosign v3.1.7 signs images with keyless signing (OIDC); signatures are stored in the registry next to the image
    - Signing and verification are in `scripts/ci/cosign-ci.sh`, shared by the image and release workflows
    - Verification pins the exact, case-sensitive identity of the building workflow (`docker-build.yml` on `main`, or `nightly-build.yml` for nightly images); regexps must be anchored
    - Build-origin records (SLSA provenance, Build L2: GitHub-hosted runner with signed provenance) are attached to images built after this change ships, on the GHCR copy only (`docker-build.yml`, verified in the same workflow). They are not on the Docker Hub copy, the nightly image, or older releases
@@ -2370,7 +2379,7 @@ curl -X POST https://your-charon-instance/api/v1/backups/backup_2026-01-27_03-00
    - External plugins: loaded as described above
 
 2. **Notification Channels:**
-    - All current notification provider types are available (Discord, Slack, Gotify, Pushover, Ntfy, Telegram, custom webhook, Web Push, and email)
+    - All current notification provider types are available (Discord, Slack, Gotify, Pushover, Ntfy, Telegram, custom webhook, Web Push, Pinglet, and email)
     - Additional services can be added in later validated releases
 
 3. **Authentication Providers:**
