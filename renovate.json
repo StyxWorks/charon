@@ -1037,37 +1037,6 @@
       "enabled": false
     },
     {
-      "description": "Group Go non-major updates into one PR",
-      "matchDatasources": [
-        "go",
-        "golang-version"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "pin",
-        "digest"
-      ],
-      "groupName": "go-non-major",
-      "groupSlug": "go-non-major",
-      "semanticCommitType": "fix(deps)"
-    },
-    {
-      "description": "Group NPM non-major updates into one PR",
-      "matchDatasources": [
-        "npm"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "pin",
-        "digest"
-      ],
-      "groupName": "npm-non-major",
-      "groupSlug": "npm-non-major",
-      "semanticCommitType": "fix(deps)"
-    },
-    {
       "description": "Dockerfile ARG trackers that do NOT feed the toolchain image (npm, gosu, delve, Alpine apk floors) group here; toolchain-key pins are pulled out by the toolchain rules below — placed after the datasource group rules so it wins",
       "matchManagers": [
         "custom.regex"
