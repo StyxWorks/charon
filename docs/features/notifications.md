@@ -116,7 +116,7 @@ After going back to an older version of Charon, enter notification provider toke
 
 Every provider type is set up on this same page, including Gotify and its token. Charon accepts the token here and stores it locked with your encryption key when one is set.
 
-> **Receivers on your own network:** By default, notifications cannot reach `localhost`, a home network address, or a Docker network name. A public HTTPS address or a Tailscale address works. To use a server on your own network, an admin can turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+> **Receivers on your own network:** By default, notifications cannot reach `localhost`, a home network address, or a Docker network name. A public HTTPS address works, and so does a Tailscale address over HTTPS. To reach a server on your own network over plain HTTP, an admin can turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
 
 ### Notification Servers on Your Own Network
 
@@ -140,6 +140,7 @@ Only admins can change this switch. Other users can see it but cannot change it.
 - `localhost` and `127.0.0.1`, which point at the Charon machine itself.
 - Link-local and cloud metadata addresses, such as `169.254.169.254`. Cloud providers use these for internal settings.
 - Ports Charon keeps for its own internal use on this machine.
+- Any other port below 1024 besides 80 and 443, such as `81`. This applies even to an address on your own network — use a higher port on your notification server if you can.
 - Public internet addresses over plain `http://`.
 
 Discord, Slack, Telegram, Pushover and Web Push are not affected by this switch.
