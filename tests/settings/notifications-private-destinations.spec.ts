@@ -9,15 +9,14 @@
  * - Refusals that stay in force with the setting on (link-local, privileged port)
  * - Admin-only write, generic settings refusal and the audit entry on change
  *
- * Every test is test.fixme until the feature lands. Later commits on the same PR enable them
- * one at a time. Private destinations use the upstream-main compose service, a Docker-bridge
- * address in the RFC 1918 range, so no extra container is needed.
+ * Private destinations use the upstream-main compose service, a Docker-bridge address in the
+ * RFC 1918 range, so no extra container is needed.
  */
 
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 
-import { test, expect, loginUser } from '../fixtures/auth-fixtures';
-import { getAuthTokenFromPage } from '../utils/api-helpers';
+import { test, expect, loginUser, TEST_PASSWORD } from '../fixtures/auth-fixtures';
+import { getAuthTokenFromPage, suppressChangelogModal } from '../utils/api-helpers';
 import { waitForLoadingComplete } from '../utils/wait-helpers';
 
 const NETWORK_SETTINGS_ENDPOINT = '/api/v1/notifications/settings/network';
@@ -89,6 +88,29 @@ async function sendTestViaApi(
   };
 }
 
+// The row "Send Test" button reports its result through window.alert, so the assertion
+// has to capture the dialog rather than look for DOM text.
+async function clickRowSendTest(page: Page, providerId: string): Promise<string> {
+  const dialogShown = page.waitForEvent('dialog');
+  await page.getByTestId(`provider-row-${providerId}`).getByRole('button', { name: /send test/i }).click();
+  const dialog = await dialogShown;
+  const message = dialog.message();
+  await dialog.dismiss();
+  return message;
+}
+
+// The API refuses a credential in a test-send body (TOKEN_WRITE_ONLY). A test send resolves a
+// saved provider's credentials by id, so the payload keeps every non-secret field and drops tokens.
+function sendPayloadFor(
+  name: string,
+  type: string,
+  data: Record<string, unknown>,
+  providerId?: string
+): Record<string, unknown> {
+  const nonSecret = Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'token'));
+  return { ...(providerId ? { id: providerId } : {}), name, type, ...nonSecret };
+}
+
 async function deleteTestProviders(request: APIRequestContext, token: string): Promise<void> {
   const listResponse = await request.get(PROVIDERS_ENDPOINT, {
     headers: { Authorization: `Bearer ${token}` },
@@ -129,7 +151,7 @@ test.describe('Notifications - Private Network Servers', () => {
   });
 
   test.describe('Card and default state', () => {
-    test.fixme('admin sees the Private network servers card with the switch off by default', async ({ page }) => {
+    test('admin sees the Private network servers card with the switch off by default', async ({ page }) => {
       await test.step('Card is rendered after the provider list', async () => {
         const card = page.getByTestId('private-network-card');
         await expect(card).toBeVisible();
@@ -154,11 +176,12 @@ test.describe('Notifications - Private Network Servers', () => {
       });
     });
 
-    test.fixme('admin turns the setting on and it persists across a reload', async ({ page }) => {
+    test('admin turns the setting on and it persists across a reload', async ({ page }) => {
       const toggle = page.getByRole('switch', { name: SWITCH_NAME });
 
       await test.step('Turn the switch on', async () => {
-        await toggle.click();
+        // The input is visually hidden behind its wrapping <label>, which is what a user clicks.
+        await toggle.locator('xpath=..').click();
         await expect(toggle).toBeChecked();
       });
 
@@ -176,12 +199,14 @@ test.describe('Notifications - Private Network Servers', () => {
       });
     });
 
-    test.fixme('non-admin sees the card read-only with the current value and an explanation', async ({ page, regularUser }) => {
+    test('non-admin sees the card read-only with the current value and an explanation', async ({ page, regularUser }) => {
       await test.step('Set the value as admin first', async () => {
         await setPrivateDestinations(page.request, adminToken, true);
       });
 
       await test.step('Log in as a non-admin and open the Notifications page', async () => {
+        // regularUser keeps the "What's New" modal eligible; dismiss it or it blocks the page.
+        await suppressChangelogModal(page, regularUser.email, TEST_PASSWORD);
         await loginUser(page, regularUser);
         await waitForLoadingComplete(page);
         await page.goto('/settings/notifications');
@@ -200,7 +225,7 @@ test.describe('Notifications - Private Network Servers', () => {
   });
 
   test.describe('Admin-only write and generic refusal', () => {
-    test.fixme('non-admin PUT is refused with 403 and the value is unchanged', async ({ page, regularUser }) => {
+    test('non-admin PUT is refused with 403 and the value is unchanged', async ({ page, regularUser }) => {
       await test.step('Non-admin attempts the change', async () => {
         const response = await page.request.put(NETWORK_SETTINGS_ENDPOINT, {
           headers: { Authorization: `Bearer ${regularUser.token}` },
@@ -217,7 +242,7 @@ test.describe('Notifications - Private Network Servers', () => {
       });
     });
 
-    test.fixme('PUT with a non-boolean value returns 400 with the typed error code', async ({ page }) => {
+    test('PUT with a non-boolean value returns 400 with the typed error code', async ({ page }) => {
       const response = await page.request.put(NETWORK_SETTINGS_ENDPOINT, {
         headers: { Authorization: `Bearer ${adminToken}` },
         data: { allow_private_destinations: 'yes' },
@@ -231,7 +256,7 @@ test.describe('Notifications - Private Network Servers', () => {
       );
     });
 
-    test.fixme('generic settings endpoint refuses the key, including a differently cased spelling', async ({ page }) => {
+    test('generic settings endpoint refuses the key, including a differently cased spelling', async ({ page }) => {
       for (const key of ['notifications.allow_private_destinations', 'Notifications.Allow_Private_Destinations']) {
         const response = await page.request.post(GENERIC_SETTINGS_ENDPOINT, {
           headers: { Authorization: `Bearer ${adminToken}` },
@@ -244,39 +269,41 @@ test.describe('Notifications - Private Network Servers', () => {
       }
     });
 
-    test.fixme('a change writes one audit entry, and a no-op write writes none', async ({ page }) => {
-      const countEntries = async (): Promise<number> => {
-        const response = await page.request.get(
-          `${AUDIT_LOGS_ENDPOINT}?action=${AUDIT_ACTION}&event_category=notifications&limit=100`,
-          { headers: { Authorization: `Bearer ${adminToken}` } }
-        );
+    test('a change writes one audit entry, and a no-op write writes none', async ({ page }) => {
+      // The audit list is capped at 100 and keeps entries from earlier runs, so the count is
+      // limited to entries written after this test starts (start_date is RFC 3339, ms included).
+      const since = new Date().toISOString();
+      const listEntries = async (): Promise<Array<{ details?: string }>> => {
+        const params = new URLSearchParams({
+          action: AUDIT_ACTION,
+          event_category: 'notifications',
+          start_date: since,
+          limit: '100',
+        });
+        const response = await page.request.get(`${AUDIT_LOGS_ENDPOINT}?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        });
         expect(response.status()).toBe(200);
         const body = (await response.json()) as { audit_logs: Array<{ details?: string }> };
-        return body.audit_logs.length;
+        return body.audit_logs;
       };
-
-      const before = await countEntries();
 
       await test.step('Turning the setting on writes one entry with the new value', async () => {
         await setPrivateDestinations(page.request, adminToken, true);
-        const response = await page.request.get(
-          `${AUDIT_LOGS_ENDPOINT}?action=${AUDIT_ACTION}&event_category=notifications&limit=100`,
-          { headers: { Authorization: `Bearer ${adminToken}` } }
-        );
-        const body = (await response.json()) as { audit_logs: Array<{ details?: string }> };
-        expect(body.audit_logs).toHaveLength(before + 1);
-        expect(body.audit_logs[0].details).toContain('"allow_private_destinations":true');
+        const entries = await listEntries();
+        expect(entries).toHaveLength(1);
+        expect(entries[0].details).toContain('"allow_private_destinations":true');
       });
 
       await test.step('Writing the same value again writes nothing', async () => {
         await setPrivateDestinations(page.request, adminToken, true);
-        expect(await countEntries()).toBe(before + 1);
+        expect(await listEntries()).toHaveLength(1);
       });
     });
   });
 
   test.describe('Test send with the setting off', () => {
-    test.fixme('webhook to a private address fails with PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED and sends nothing', async ({ page }) => {
+    test('webhook to a private address fails with PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED and sends nothing', async ({ page }) => {
       const name = uniqueName('webhook-off');
       const providerId = await createProviderViaApi(page.request, adminToken, {
         name,
@@ -297,15 +324,13 @@ test.describe('Notifications - Private Network Servers', () => {
       });
 
       await test.step('UI shows the same message from Send Test', async () => {
-        const row = page.getByTestId(`provider-row-${providerId}`);
-        await row.getByRole('button', { name: /send test/i }).click();
-        await expect(page.getByText(PRIVATE_DISABLED_MESSAGE)).toBeVisible();
+        expect(await clickRowSendTest(page, providerId)).toContain(PRIVATE_DISABLED_MESSAGE);
       });
     });
   });
 
   test.describe('Test send with the setting on', () => {
-    test.fixme('Gotify, ntfy and webhook reach a private HTTP destination', async ({ page }) => {
+    test('Gotify, ntfy and webhook reach a private HTTP destination', async ({ page }) => {
       await setPrivateDestinations(page.request, adminToken, true);
 
       const cases: Array<{ type: string; data: Record<string, unknown> }> = [
@@ -318,13 +343,13 @@ test.describe('Notifications - Private Network Servers', () => {
         await test.step(`${type} test send succeeds`, async () => {
           const name = uniqueName(type);
           const providerId = await createProviderViaApi(page.request, adminToken, { name, type, ...data });
-          const result = await sendTestViaApi(page.request, adminToken, { id: providerId, name, type, ...data });
+          const result = await sendTestViaApi(page.request, adminToken, sendPayloadFor(name, type, data, providerId));
           expect(result.status, `${type} body ${JSON.stringify(result.body)}`).toBe(200);
         });
       }
     });
 
-    test.fixme('webhook to a private address succeeds in the UI with the setting on', async ({ page }) => {
+    test('webhook to a private address succeeds in the UI with the setting on', async ({ page }) => {
       await setPrivateDestinations(page.request, adminToken, true);
       const name = uniqueName('webhook-on');
       const providerId = await createProviderViaApi(page.request, adminToken, {
@@ -336,12 +361,10 @@ test.describe('Notifications - Private Network Servers', () => {
       await page.reload();
       await waitForLoadingComplete(page);
 
-      const row = page.getByTestId(`provider-row-${providerId}`);
-      await row.getByRole('button', { name: /send test/i }).click();
-      await expect(page.getByText('Test notification sent')).toBeVisible();
+      expect(await clickRowSendTest(page, providerId)).toContain('Test notification sent');
     });
 
-    test.fixme('Pinglet custom server URL accepts http:// to a private address only when the setting is on', async ({ page }) => {
+    test('Pinglet custom server URL accepts http:// to a private address only when the setting is on', async ({ page }) => {
       await test.step('With the setting off, the form rejects http:// and shows the private-network message on save', async () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await page.getByTestId('provider-type').selectOption('pinglet');
@@ -349,6 +372,7 @@ test.describe('Notifications - Private Network Servers', () => {
         await fields.getByLabel(/^namespace/i).fill('acme');
         await fields.getByLabel(/^topic/i).fill('charon-alerts');
         await fields.getByLabel(/^api key/i).fill(VALID_PINGLET_KEY);
+        await fields.getByText('Advanced', { exact: true }).click();
         await fields.getByLabel(/^custom server url/i).fill(PRIVATE_UPSTREAM);
         await page.getByRole('button', { name: /save/i }).click();
         await expect(
@@ -357,24 +381,29 @@ test.describe('Notifications - Private Network Servers', () => {
       });
 
       await test.step('With the setting on, the same URL saves', async () => {
+        const name = uniqueName('pinglet-on');
         await setPrivateDestinations(page.request, adminToken, true);
         await page.reload();
         await waitForLoadingComplete(page);
         await page.getByRole('button', { name: /add.*provider/i }).click();
+        await page.getByTestId('provider-form').getByRole('textbox', { name: 'Name', exact: true }).fill(name);
         await page.getByTestId('provider-type').selectOption('pinglet');
         const fields = page.getByTestId('provider-pinglet-fields');
         await fields.getByLabel(/^namespace/i).fill('acme');
         await fields.getByLabel(/^topic/i).fill('charon-alerts');
         await fields.getByLabel(/^api key/i).fill(VALID_PINGLET_KEY);
+        await fields.getByText('Advanced', { exact: true }).click();
         await fields.getByLabel(/^custom server url/i).fill(PRIVATE_UPSTREAM);
         await page.getByRole('button', { name: /save/i }).click();
-        await expect(page.getByText('Provider saved')).toBeVisible();
+        // A successful create closes the form without a toast; the new provider appears in the list.
+        await expect(page.getByRole('heading', { name: 'Add New Provider' })).toBeHidden();
+        await expect(page.getByRole('heading', { name, level: 3 })).toBeVisible();
       });
     });
   });
 
   test.describe('Public-service types and refusals that stay in force', () => {
-    test.fixme('Discord, Slack, Telegram and Pushover give the same test result with the setting on or off', async ({ page }) => {
+    test('Discord, Slack, Telegram and Pushover give the same test result with the setting on or off', async ({ page }) => {
       // Public-service types never use the private policy, so the result must match exactly
       // whichever way the setting is set. Telegram and Pushover target public hosts, so the
       // private-destination code must never appear for them.
@@ -387,10 +416,13 @@ test.describe('Notifications - Private Network Servers', () => {
 
       for (const { type, data } of publicTypes) {
         await test.step(`${type} result is identical with the setting off and on`, async () => {
+          // No saved provider is created: these hosts are public and cannot be reached from CI,
+          // and the send is compared by its response alone.
+          const payload = sendPayloadFor(uniqueName(type), type, data);
           await setPrivateDestinations(page.request, adminToken, false);
-          const off = await sendTestViaApi(page.request, adminToken, { name: uniqueName(type), type, ...data });
+          const off = await sendTestViaApi(page.request, adminToken, payload);
           await setPrivateDestinations(page.request, adminToken, true);
-          const on = await sendTestViaApi(page.request, adminToken, { name: uniqueName(type), type, ...data });
+          const on = await sendTestViaApi(page.request, adminToken, payload);
 
           expect(off.body.code).not.toBe('PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED');
           expect(on.body.code).not.toBe('PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED');
@@ -400,24 +432,22 @@ test.describe('Notifications - Private Network Servers', () => {
       }
     });
 
-    test.fixme('link-local metadata address stays refused with the setting on', async ({ page }) => {
+    test('link-local metadata address stays refused with the setting on', async ({ page }) => {
       await setPrivateDestinations(page.request, adminToken, true);
-      const result = await sendTestViaApi(page.request, adminToken, {
-        name: uniqueName('metadata'),
-        type: 'webhook',
-        url: 'http://169.254.169.254/latest/meta-data/',
-      });
+      const url = 'http://169.254.169.254/latest/meta-data/';
+      const name = uniqueName('metadata');
+      const providerId = await createProviderViaApi(page.request, adminToken, { name, type: 'webhook', url });
+      const result = await sendTestViaApi(page.request, adminToken, sendPayloadFor(name, 'webhook', { url }, providerId));
       expect(result.status).toBe(400);
       expect(result.body.code).toBe('PROVIDER_TEST_URL_INVALID');
     });
 
-    test.fixme('non-standard privileged port stays refused with the setting on', async ({ page }) => {
+    test('non-standard privileged port stays refused with the setting on', async ({ page }) => {
       await setPrivateDestinations(page.request, adminToken, true);
-      const result = await sendTestViaApi(page.request, adminToken, {
-        name: uniqueName('privileged-port'),
-        type: 'webhook',
-        url: 'http://upstream-main:81/hook',
-      });
+      const url = 'http://upstream-main:81/hook';
+      const name = uniqueName('privileged-port');
+      const providerId = await createProviderViaApi(page.request, adminToken, { name, type: 'webhook', url });
+      const result = await sendTestViaApi(page.request, adminToken, sendPayloadFor(name, 'webhook', { url }, providerId));
       expect(result.status).toBe(400);
       expect(result.body.code).toBe('PROVIDER_TEST_URL_INVALID');
     });
