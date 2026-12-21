@@ -1,11 +1,51 @@
 package services
 
 import (
+	"errors"
 	"net/netip"
 
 	"github.com/styxworks/charon/backend/internal/network"
 	"github.com/styxworks/charon/backend/internal/security"
 )
+
+// NotificationAllowPrivateDestinationsKey is the settings row for the private-network opt-in. Its absence
+// means off.
+const NotificationAllowPrivateDestinationsKey = "notifications.allow_private_destinations"
+
+// ErrPrivateDestinationDisabled marks a destination refused only because it is on a private network and the
+// opt-in is off. The admin test-send and Pinglet save paths return it so the admin sees the setting by name.
+var ErrPrivateDestinationDisabled = errors.New("notification destination is on a private network and private destinations are off")
+
+// diagnosePrivateDestination returns ErrPrivateDestinationDisabled when rawURL fails the current policy but
+// passes the same policy with privateNetworks on. Otherwise it returns nil. It runs only on admin-initiated
+// paths (test send, Pinglet save), so the extra DNS lookups never touch event dispatch.
+func diagnosePrivateDestination(rawURL string, current notifyAddressPolicy) error {
+	return diagnosePrivateDestinationWith(rawURL, current, validateNotifyDestinationError)
+}
+
+// diagnosePrivateDestinationWith is diagnosePrivateDestination with the validation step injected, so the
+// Pinglet save path can use its own network-check hook and stay testable without DNS.
+func diagnosePrivateDestinationWith(rawURL string, current notifyAddressPolicy, validate func(string, notifyAddressPolicy) error) error {
+	if current.privateNetworks {
+		return nil
+	}
+	if validate(rawURL, current) == nil {
+		return nil
+	}
+	widened := current
+	widened.privateNetworks = true
+	if validate(rawURL, widened) != nil {
+		return nil
+	}
+	return ErrPrivateDestinationDisabled
+}
+
+// validateNotifyDestinationError adapts validateNotifyDestination to the validation shape used by the
+// diagnosis.
+func validateNotifyDestinationError(rawURL string, policy notifyAddressPolicy) error {
+	_, err := validateNotifyDestination(rawURL, policy)
+	return err
+}
 
 // notifyAddressPolicy is the outbound address policy for one notification dispatch. The zero value is
 // the strictest policy: HTTPS to public addresses only (CGNAT allowed, as today).

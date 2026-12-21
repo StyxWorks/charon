@@ -43,7 +43,7 @@ func TestNotifyPoliciesRefuseThisMachineOnReservedPort(t *testing.T) {
 	for name, policy := range policies {
 		t.Run(name, func(t *testing.T) {
 			client := notifyClientFactoryFor(policy, guard.Check)(false, 0)
-			assert.True(t, dialPolicyProbe(t, notifyTransportFor(t, client), addr),
+			assert.True(t, dialPolicyProbe(t, notifyTransportFor(t, client, "https"), addr),
 				"this machine on a Charon-reserved port must be refused")
 		})
 	}

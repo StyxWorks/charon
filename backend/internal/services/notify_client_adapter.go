@@ -1,8 +1,12 @@
 package services
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -87,16 +91,109 @@ func resolveNotifyMaxRedirects() int {
 // literal destinations on top of the policy (the reserved-port check on this machine).
 func notifyClientFactoryFor(policy notifyAddressPolicy, guard network.DialGuard) transport.ClientFactory {
 	return func(_ bool, maxRedirects int) *http.Client {
-		opts := []network.Option{
-			network.WithTimeout(notifyClientTimeout),
-			network.WithMaxRedirects(maxRedirects),
+		base := network.NewSafeHTTPClient(notifyClientOptions(policy, guard, maxRedirects)...)
+		if !policy.requiresPrivateForHTTP() {
+			return base
 		}
-		opts = append(opts, policy.clientOptions()...)
-		if guard != nil {
-			opts = append(opts, network.WithDialGuard(guard))
+		// Plain HTTP gets its own transport whose dial guard refuses any connected address that is not
+		// private. The pre-check alone could be defeated by DNS changing between check and connect.
+		httpOpts := append(notifyClientOptions(policy, guard, maxRedirects),
+			network.WithDialGuard(network.RequirePrivateNetwork(notifyTestExactAllow)))
+		privateOnly := network.NewSafeHTTPClient(httpOpts...)
+		return &http.Client{
+			Timeout:       notifyClientTimeout,
+			Transport:     notifySchemeRouter{https: base.Transport, http: privateOnly.Transport},
+			CheckRedirect: base.CheckRedirect,
 		}
-		return network.NewSafeHTTPClient(opts...)
 	}
+}
+
+// notifyClientOptions is the option list for one safe client under policy, with the reserved-port guard.
+func notifyClientOptions(policy notifyAddressPolicy, guard network.DialGuard, maxRedirects int) []network.Option {
+	opts := []network.Option{
+		network.WithTimeout(notifyClientTimeout),
+		network.WithMaxRedirects(maxRedirects),
+	}
+	opts = append(opts, policy.clientOptions()...)
+	if guard != nil {
+		opts = append(opts, network.WithDialGuard(guard))
+	}
+	return opts
+}
+
+// notifySchemeRouter sends https requests through the base transport and http requests through the
+// private-only transport. Any other scheme is refused.
+type notifySchemeRouter struct {
+	https http.RoundTripper
+	http  http.RoundTripper
+}
+
+// RoundTrip implements http.RoundTripper.
+func (r notifySchemeRouter) RoundTrip(req *http.Request) (*http.Response, error) {
+	switch req.URL.Scheme {
+	case "https":
+		return r.https.RoundTrip(req)
+	case "http":
+		return r.http.RoundTrip(req)
+	default:
+		return nil, fmt.Errorf("notify client adapter: unsupported scheme %q", req.URL.Scheme)
+	}
+}
+
+// notifyLookupHost resolves a host for the private-only HTTP check. It is a package variable so unit tests
+// can supply mixed-resolution answers; production uses network.LookupHostIPs.
+var notifyLookupHost = network.LookupHostIPs
+
+// notifyPrivateCheckLookupTimeout bounds the DNS lookup of the private-only HTTP check.
+const notifyPrivateCheckLookupTimeout = 3 * time.Second
+
+// requirePrivateHTTPHost enforces the plain-HTTP rule on the pre-check: when rawURL uses http, every address
+// the host resolves to must be private. A single public address refuses the whole destination.
+func requirePrivateHTTPHost(rawURL string) error {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("parse destination URL: %w", err)
+	}
+	if !strings.EqualFold(parsed.Scheme, "http") {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), notifyPrivateCheckLookupTimeout)
+	defer cancel()
+	addrs, err := notifyLookupHost(ctx, parsed.Hostname())
+	if err != nil {
+		return fmt.Errorf("resolve destination host: %w", err)
+	}
+	if len(addrs) == 0 {
+		return fmt.Errorf("resolve destination host: no addresses: %w", network.ErrBlockedAddress)
+	}
+	for _, addr := range addrs {
+		if !notifyAddressAllowedForHTTP(addr.IP) {
+			return fmt.Errorf("plain http is allowed only to private network addresses: %w", network.ErrBlockedAddress)
+		}
+	}
+	return nil
+}
+
+// notifyAddressAllowedForHTTP reports whether one resolved address may carry plain HTTP: a private address,
+// or an exact test-seam address.
+func notifyAddressAllowedForHTTP(ip net.IP) bool {
+	if network.IsPrivateNetwork(ip) {
+		return true
+	}
+	if notifyTestExactAllow == nil {
+		return false
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	addr = addr.WithZone("").Unmap()
+	for _, allowed := range notifyTestExactAllow() {
+		if allowed.WithZone("").Unmap() == addr {
+			return true
+		}
+	}
+	return false
 }
 
 // notifyURLValidatorFor returns the transport.URLValidator for policy, backed by Charon's SSRF-safe URL
@@ -114,6 +211,11 @@ func validateNotifyDestination(rawURL string, policy notifyAddressPolicy) (strin
 	validated, err := security.ValidateExternalURL(rawURL, policy.validationOptions()...)
 	if err != nil {
 		return "", fmt.Errorf("notify client adapter: validate destination URL: %w", err)
+	}
+	if policy.requiresPrivateForHTTP() {
+		if err := requirePrivateHTTPHost(validated); err != nil {
+			return "", fmt.Errorf("notify client adapter: validate destination URL: %w", err)
+		}
 	}
 	return validated, nil
 }

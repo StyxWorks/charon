@@ -128,10 +128,31 @@ func NewNotificationService(db *gorm.DB, mailService MailServiceInterface, opts 
 	return s
 }
 
-// addressPolicyFor resolves the outbound address policy for one provider type. The private-network
-// setting is not read yet, so the opt-in is off for every type and only the env path can widen the policy.
+// privateDestinationsAllowed reads the private-network opt-in. A missing row, a read error or no database
+// means off, so the strict policy is the fallback.
+func (s *NotificationService) privateDestinationsAllowed() bool {
+	if s.DB == nil {
+		return false
+	}
+	return s.getFeatureFlagValue(NotificationAllowPrivateDestinationsKey, false)
+}
+
+// addressPolicyFor resolves the outbound address policy for one provider type. The opt-in is read only for
+// self-hosted server types, so public-service dispatch makes no settings query.
 func (s *NotificationService) addressPolicyFor(providerType string) notifyAddressPolicy {
-	return resolveNotifyAddressPolicy(s.envAllowHTTP, providerUsesSelfHostedServer(providerType), false)
+	selfHosted := providerUsesSelfHostedServer(providerType)
+	privateOptIn := selfHosted && s.privateDestinationsAllowed()
+	return resolveNotifyAddressPolicy(s.envAllowHTTP, selfHosted, privateOptIn)
+}
+
+// diagnosePrivateTestDestination returns ErrPrivateDestinationDisabled for a self-hosted provider whose
+// server is private while the opt-in is off. Public-service types are never diagnosed.
+func (s *NotificationService) diagnosePrivateTestDestination(provider models.NotificationProvider) error {
+	destination, ok := providerDestinationURL(provider)
+	if !ok {
+		return nil
+	}
+	return diagnosePrivateDestination(destination, s.addressPolicyFor(provider.Type))
 }
 
 // wrapperFor returns the transport wrapper for one dispatch to providerType. The test override wins when
@@ -546,6 +567,9 @@ func (s *NotificationService) testProviderViaNotify(provider models.Notification
 	provider, err := s.providerWithCredential(provider)
 	if err != nil {
 		return err
+	}
+	if diagErr := s.diagnosePrivateTestDestination(provider); diagErr != nil {
+		return diagErr
 	}
 	sender, err := buildNotifySender(provider, s.wrapperFor(provider.Type))
 	if err != nil {

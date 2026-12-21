@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -40,6 +41,9 @@ var (
 	pingletPriorities = map[string]bool{"silent": true, "normal": true, "urgent": true}
 	pingletLevels     = map[string]bool{"info": true, "success": true, "warning": true, "error": true}
 )
+
+// pingletPrivateDisabledMessage is the base URL message when the server is private and the opt-in is off.
+const pingletPrivateDisabledMessage = `This server is on a private network. Turn on "Allow notification servers on my private network" on the Notifications page to use it.`
 
 // validatePingletBaseURLFunc is a test hook for the network part of base URL validation (DNS resolution
 // and private or loopback blocking). Production uses validateNotifyDestination, the same check the
@@ -135,13 +139,19 @@ func normalizePingletBaseURL(raw string, policy notifyAddressPolicy) (string, er
 		scheme = strings.ToLower(parsed.Scheme)
 	}
 	httpPossible := policy.envAllowHTTP || policy.privateNetworks
-	structurallyValid := err == nil &&
+	// shapeValid covers everything except the scheme, which decides whether plain HTTP is possible.
+	shapeValid := err == nil &&
 		parsed.Host != "" &&
 		parsed.User == nil &&
 		parsed.RawQuery == "" && !parsed.ForceQuery &&
-		parsed.Fragment == "" && !strings.Contains(trimmed, "#") &&
-		(scheme == "https" || (scheme == "http" && httpPossible))
+		parsed.Fragment == "" && !strings.Contains(trimmed, "#")
+	structurallyValid := shapeValid && (scheme == "https" || (scheme == "http" && httpPossible))
+	normalized := strings.TrimRight(trimmed, "/")
 	if !structurallyValid {
+		// A plain-HTTP address to a private host fails here only because the opt-in is off. Name the setting.
+		if shapeValid && scheme == "http" && !httpPossible && isPrivateDisabledDiagnosis(normalized, policy) {
+			return "", &ProviderValidationError{Field: "pinglet.base_url", Message: pingletPrivateDisabledMessage}
+		}
 		message := "Server URL must be an HTTPS address with a host and no username, query or fragment"
 		if httpPossible {
 			message = "Server URL must be an http or https address with a host and no username, query or fragment"
@@ -149,8 +159,10 @@ func normalizePingletBaseURL(raw string, policy notifyAddressPolicy) (string, er
 		return "", &ProviderValidationError{Field: "pinglet.base_url", Message: message}
 	}
 
-	normalized := strings.TrimRight(trimmed, "/")
 	if err := validatePingletBaseURLFunc(normalized, policy); err != nil {
+		if isPrivateDisabledDiagnosis(normalized, policy) {
+			return "", &ProviderValidationError{Field: "pinglet.base_url", Message: pingletPrivateDisabledMessage, Err: err}
+		}
 		return "", &ProviderValidationError{
 			Field:   "pinglet.base_url",
 			Message: "Server URL could not be resolved or is not allowed",
@@ -158,6 +170,12 @@ func normalizePingletBaseURL(raw string, policy notifyAddressPolicy) (string, er
 		}
 	}
 	return normalized, nil
+}
+
+// isPrivateDisabledDiagnosis reports whether rawURL is refused only because it is on a private network and the
+// opt-in is off. It validates through validatePingletBaseURLFunc, the same hook as the network check.
+func isPrivateDisabledDiagnosis(rawURL string, policy notifyAddressPolicy) bool {
+	return errors.Is(diagnosePrivateDestinationWith(rawURL, policy, validatePingletBaseURLFunc), ErrPrivateDestinationDisabled)
 }
 
 // pingletBaseURL returns the server a stored config sends to.
