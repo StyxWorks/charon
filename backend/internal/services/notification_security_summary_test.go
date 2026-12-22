@@ -94,10 +94,11 @@ func TestSecurityEventSubscriptions_HasMatchesSendExternalDispatch(t *testing.T)
 			kind:         NotificationEventSecurityACL,
 		},
 		{
-			name:         "email with the box ticked and email sending off by default",
+			name:         "email with the box ticked and email sending explicitly off",
 			providerType: "email",
 			enabled:      true,
 			box:          func(p *models.NotificationProvider) { p.NotifySecurityWAFBlocks = true },
+			flags:        []flag{{FlagEmailServiceEnabled, "false"}},
 			kind:         NotificationEventSecurityWAF,
 		},
 		{

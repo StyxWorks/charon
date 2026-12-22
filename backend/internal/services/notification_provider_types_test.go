@@ -21,7 +21,7 @@ func TestNotificationProviderTypes_PinsCurrentPolicy(t *testing.T) {
 		flagDefault  bool
 	}{
 		{"discord", true, false, "", true},
-		{"email", false, false, FlagEmailServiceEnabled, false},
+		{"email", false, false, FlagEmailServiceEnabled, true},
 		{"gotify", true, true, FlagGotifyServiceEnabled, true},
 		{"webhook", true, false, FlagWebhookServiceEnabled, true},
 		{"telegram", true, true, FlagTelegramServiceEnabled, true},
@@ -97,8 +97,8 @@ func TestIsDispatchEnabled_FromTable(t *testing.T) {
 
 	// Discord has no flag and is always dispatchable.
 	assert.True(t, svc.isDispatchEnabled("discord"))
-	// Email is off by default; the other flagged types are on by default.
-	assert.False(t, svc.isDispatchEnabled("email"))
+	// Email is on by default; the other flagged types are on by default.
+	assert.True(t, svc.isDispatchEnabled("email"))
 	assert.True(t, svc.isDispatchEnabled("gotify"))
 	assert.True(t, svc.isDispatchEnabled(" WebPush "))
 	// Unknown types are never dispatchable.

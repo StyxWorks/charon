@@ -1444,20 +1444,20 @@ func TestIsSupportedNotificationProviderType_Email(t *testing.T) {
 	assert.True(t, isSupportedNotificationProviderType("email"))
 }
 
-func TestIsDispatchEnabled_EmailDefaultFalse(t *testing.T) {
+func TestIsDispatchEnabled_EmailDefaultTrue(t *testing.T) {
 	db := setupNotificationTestDB(t)
 	_ = db.AutoMigrate(&models.Setting{})
 	svc := NewNotificationService(db, nil)
 
-	// No feature flag row — email defaults to false
-	assert.False(t, svc.isDispatchEnabled("email"))
+	// No feature flag row — email defaults to true
+	assert.True(t, svc.isDispatchEnabled("email"))
 
-	// Explicitly set flag to true — should now return true
+	// Explicitly stored off keeps its effect — the default only applies when no row exists.
 	require.NoError(t, db.Create(&models.Setting{
 		Key:   FlagEmailServiceEnabled,
-		Value: "true",
+		Value: "false",
 	}).Error)
-	assert.True(t, svc.isDispatchEnabled("email"))
+	assert.False(t, svc.isDispatchEnabled("email"))
 }
 
 // TestSendExternal_EmailProvider_NilMailService_DoesNotPanic verifies that when an
