@@ -176,7 +176,7 @@ func TestUpdateProvider_AppriseOriginChangeWithNewCredentialSucceeds(t *testing.
 	svc, created := createdAppriseProvider(t)
 
 	update := models.NotificationProvider{
-		ID: created.ID, Name: "Moved", Enabled: true, Template: "minimal", Token: "new:credential",
+		ID: created.ID, Name: "Moved", Enabled: true, Template: "minimal", Token: "new:credential", // #nosec G101 -- test fixture with a non-functional credential
 		Apprise: &models.AppriseSettings{BaseURL: "https://apprise.other", ConfigKey: "charon"},
 	}
 	require.NoError(t, svc.UpdateProvider(&update))
