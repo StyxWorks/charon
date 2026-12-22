@@ -462,71 +462,30 @@ func TestServeProxy_StreamingResponseTerminatesOnWriterClose(t *testing.T) {
 }
 
 // TestFilter_ServeProxy_DockerWriteError_ReturnsError targets muzzle.go's
-// req.Write(conn) failure branch: ServeProxy successfully dials the fake
-// Docker socket, but the write of the forwarded request to it fails.
+// req.Write(conn) failure branch: ServeProxy dials the Docker socket
+// successfully, but writing the forwarded request fails.
 //
-// Getting *specifically* the write to fail (as opposed to the dial, or the
-// later response read) is an inherently racy thing to force from outside
-// with a real kernel socket, and no amount of server-side cleverness makes
-// it deterministic, because ServeProxy dials and writes back-to-back with
-// no hook this test can synchronize against:
-//
-//   - Accepting the connection and then abortively closing it (SO_LINGER=0)
-//     was tried first and found flaky: the request's header write is small
-//     enough that the kernel routinely buffers it locally and returns
-//     success from req.Write's underlying write(2) before the peer's close
-//     has propagated, so the error surfaces later instead, on the response
-//     read - not on the write itself.
-//   - Closing the *listener* without ever accepting - so the connection
-//     ServeProxy just dialed is torn down while still sitting unaccepted in
-//     the backlog - reliably produces a write failure with the right
-//     message *when the race lands in that window*, but measured directly,
-//     it only lands in that window on ~40-50% of attempts under `-race`;
-//     the rest either close before the dial completes (a *dial* error,
-//     wrong branch) or after the write already succeeded (a *read* error,
-//     wrong branch).
-//
-// So this test retries with a fresh socket/listener each time, accepting
-// only the specific error this line actually produces and discarding any
-// other outcome as an inconclusive attempt. Measured per-attempt success
-// rate is roughly 40-50%, but attempts within one process are not fully
-// independent (occasional short losing streaks were observed) - a
-// retryLimit of 25 was empirically observed to exhaust in about 1 in 30
-// full `go test` runs under `-race`, so retryLimit=200 is used instead;
-// with that limit, 100+ single-binary `-count=N` runs and 40+ separate
-// freshly-exec'd process runs (thousands of attempts total) produced zero
-// exhaustions. This is the same bounded-retry technique Go's own standard
-// library networking tests use for OS-timing-dependent behavior; it is a
-// deliberate, documented trade-off, not an oversight.
+// The failure is forced deterministically by declaring a Content-Length
+// longer than the body actually sent. http.ReadRequest accepts the header
+// as-is, and copying the truncated body during req.Write then fails with
+// io.ErrUnexpectedEOF. The listener is kept open (never closed mid-dial) so
+// the dial always succeeds and the error surfaces on the write, not earlier.
 func TestFilter_ServeProxy_DockerWriteError_ReturnsError(t *testing.T) {
 	f := muzzle.New(false)
 
-	const retryLimit = 200
-	reqStr := "GET /containers/json HTTP/1.1\r\nHost: localhost\r\n\r\n"
+	sockPath := filepath.Join(t.TempDir(), "docker.sock")
+	ln, err := net.Listen("unix", sockPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
 
-	for attempt := 1; attempt <= retryLimit; attempt++ {
-		sockPath := filepath.Join(t.TempDir(), fmt.Sprintf("docker-%d.sock", attempt))
-		ln, err := net.Listen("unix", sockPath)
-		require.NoError(t, err)
+	// Content-Length says 10 bytes but only 3 follow.
+	reqStr := "GET /containers/json HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\nabc"
 
-		// Deliberately never call ln.Accept(). Closing the listener while
-		// ServeProxy's own net.Dial connection may still be sitting
-		// unaccepted in the backlog is what can make the subsequent write
-		// fail - see the determinism discussion above for why this only
-		// sometimes lands on the write specifically.
-		go func() {
-			_ = ln.Close()
-		}()
+	var buf bytes.Buffer
+	serveErr := f.ServeProxy(sockPath, strings.NewReader(reqStr), &buf)
 
-		var buf bytes.Buffer
-		serveErr := f.ServeProxy(sockPath, strings.NewReader(reqStr), &buf)
-
-		if serveErr != nil && strings.Contains(serveErr.Error(), "forward request to docker") {
-			return
-		}
-	}
-
-	t.Fatalf("did not observe a docker-write error within %d attempts (target branch: muzzle.go ServeProxy's req.Write(conn) failure path)", retryLimit)
+	require.Error(t, serveErr)
+	assert.Contains(t, serveErr.Error(), "forward request to docker")
 }
 
 // --- Write-mode tests ---
