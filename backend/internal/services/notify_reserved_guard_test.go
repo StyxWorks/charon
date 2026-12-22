@@ -42,7 +42,7 @@ func TestNotifyPoliciesRefuseThisMachineOnReservedPort(t *testing.T) {
 	}
 	for name, policy := range policies {
 		t.Run(name, func(t *testing.T) {
-			client := notifyClientFactoryFor(policy, guard.Check)(false, 0)
+			client := notifyClientFactoryFor(policy, guard.Check, notifyClientTimeout)(false, 0)
 			assert.True(t, dialPolicyProbe(t, notifyTransportFor(t, client, "https"), addr),
 				"this machine on a Charon-reserved port must be refused")
 		})
@@ -52,7 +52,7 @@ func TestNotifyPoliciesRefuseThisMachineOnReservedPort(t *testing.T) {
 func TestNotifyWrapperRefusesThisMachineOnReservedPort(t *testing.T) {
 	setHostSideAddrs(t, thisMachineCGNATAddr)
 	guard := caddyOnlyReservedGuard(nil)
-	wrapper := newNotifyTransportWrapper(notifyAddressPolicy{}, guard.Check)
+	wrapper := newNotifyTransportWrapper(notifyAddressPolicy{}, guard.Check, defaultNotifyTransportProfile)
 
 	_, err := wrapper.Send(context.Background(), transport.Request{
 		URL:  "https://" + thisMachineCGNATAddr + ":" + strconv.Itoa(caddyAdminAPIPort) + "/hook",
@@ -72,7 +72,7 @@ func TestNotifyEphemeralHTTPTestPortStillPasses(t *testing.T) {
 	defer server.Close()
 
 	guard := caddyOnlyReservedGuard(nil)
-	wrapper := newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false), guard.Check)
+	wrapper := newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false), guard.Check, defaultNotifyTransportProfile)
 	result, err := wrapper.Send(context.Background(), transport.Request{
 		URL:  server.URL,
 		Body: []byte(`{"message":"hi"}`),

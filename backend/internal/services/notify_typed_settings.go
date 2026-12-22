@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/net/idna"
+
+	notify "github.com/styxworks/hermes"
 )
 
 // privateDestinationDisabledMessage is the base URL message when the server is private and the opt-in is off.
@@ -93,6 +95,17 @@ func payloadEnumValid(payload map[string]any, key string, allowed map[string]boo
 func hasNonEmptyStringField(payload map[string]any, key string) bool {
 	s, ok := payload[key].(string)
 	return ok && s != ""
+}
+
+// previewMessageFor builds the notify.Message a preview renders for providerType from the flat preview payload. The
+// message fields and the provider-specific Data are the same ones a real dispatch builds.
+func previewMessageFor(providerType string, data map[string]any) notify.Message {
+	return notify.Message{
+		Title:     previewStringField(data, "Title"),
+		Body:      previewStringField(data, "Message"),
+		EventType: previewStringField(data, "EventType"),
+		Data:      notifyMessageDataFor(providerType, data),
+	}
 }
 
 // previewStringField reads a string value from a preview payload, or "" when it is absent.

@@ -291,3 +291,65 @@ func prepareAppriseUpdate(provider *models.NotificationProvider, existing models
 	}
 	return clearCredential, nil
 }
+
+// apprisePreviewTemplate is a local copy of the built-in template of Hermes providers/apprise v0.6.0. Its minimal
+// and detailed templates are identical (Decision D4), so one constant serves both selectors. The drift test pins it
+// against the real sender.
+const apprisePreviewTemplate = `{"body": {{toJSON .Message}}{{if .Title}}, "title": {{toJSON .Title}}{{end}}}`
+
+// renderApprisePreview renders the payload the Hermes Apprise sender would POST for an unsaved form. The template
+// is the custom one only when Hermes would use it (hermesUsesCustomTemplate, the same rule as save and send). The
+// defaults come from the request's apprise settings, never from the stored ServiceConfig, and Apprise never makes a
+// network request for a preview.
+func renderApprisePreview(p models.NotificationProvider, data map[string]any) (resp string, parsed any, err error) {
+	tmpl := apprisePreviewTemplate
+	if hermesUsesCustomTemplate(p.Template, p.Config) {
+		tmpl = p.Config
+	}
+	rendered, _, err := webhook.RenderPreview(tmpl, previewMessageFor(appriseProviderType, data))
+	if err != nil {
+		return "", nil, fmt.Errorf("render apprise preview: %w", err)
+	}
+
+	payload, err := parseApprisePayload(rendered)
+	if err != nil {
+		return "", nil, err
+	}
+	if defaultsErr := applyAppriseDefaults(payload, p.Apprise); defaultsErr != nil {
+		return "", nil, defaultsErr
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", nil, fmt.Errorf("marshal apprise preview: %w", err)
+	}
+	return string(body), payload, nil
+}
+
+// applyAppriseDefaults adds the configured type, format and tag when the payload does not set them, as Hermes does.
+// Configured type and format values are lower-cased first, and an unsupported value is an error.
+func applyAppriseDefaults(payload map[string]any, settings *models.AppriseSettings) error {
+	if settings == nil {
+		return nil
+	}
+	notifyType, ok := normalizeConfiguredEnum(settings.NotifyType, appriseNotifyTypes)
+	if !ok {
+		return &ProviderValidationError{Field: "apprise.notify_type", Message: "Notify type must be info, success, warning or failure"}
+	}
+	format, ok := normalizeConfiguredEnum(settings.Format, appriseFormats)
+	if !ok {
+		return &ProviderValidationError{Field: "apprise.format", Message: "Format must be text, markdown or html"}
+	}
+	tag := strings.TrimSpace(settings.Tag)
+
+	if _, set := payload["type"]; !set && notifyType != "" {
+		payload["type"] = notifyType
+	}
+	if _, set := payload["format"]; !set && format != "" {
+		payload["format"] = format
+	}
+	if _, set := payload["tag"]; !set && tag != "" {
+		payload["tag"] = tag
+	}
+	return nil
+}

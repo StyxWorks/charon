@@ -142,6 +142,20 @@ type providerSettingsErrorRule struct{ prefix, message string }
 // "failed to send <type> notification: ...", so the prefix keeps them out of the settings branch.
 var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
 	"pinglet": {"pinglet ", "Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template"},
+	"apprise": {"apprise ", "Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template"},
+}
+
+// providerStatusRule is the fixed answer for one HTTP status that a provider type's own server returns.
+type providerStatusRule struct{ code, message string }
+
+// providerStatusMessages gives per-type hints for statuses whose meaning depends on the type. Only Apprise has
+// entries: its 404 means no configuration is saved under the key, and its 424 means nothing was delivered or no
+// destination matched the tag. Its 401 and 403 keep the generic auth message.
+var providerStatusMessages = map[string]map[string]providerStatusRule{
+	"apprise": {
+		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "Your Apprise server has no configuration saved under this key. Check the config key"},
+		"424": {"PROVIDER_TEST_REMOTE_REJECTED", "Your Apprise server could not deliver to at least one destination, or no destination matched the tag. Check the Apprise server's logs and the tag"},
+	},
 }
 
 func classifyProviderTestFailure(providerType string, err error) (code, category, message string) {
@@ -161,6 +175,12 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 		return "PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", "validation", `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
 	}
 
+	// A refused custom template is checked before the settings rules. The guard runs before Hermes, so its refusal
+	// never reaches the Hermes errors that the settings rules match.
+	if errors.Is(err, services.ErrCustomTemplatePayloadRefused) {
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format and tag"
+	}
+
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
 
 	if strings.Contains(errText, "destination url validation failed") ||
@@ -173,6 +193,9 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 		hint := ""
 		if len(statusMatch) >= 3 && strings.TrimSpace(statusMatch[2]) != "" {
 			hint = ": " + strings.TrimSpace(statusMatch[2])
+		}
+		if rule, ok := providerStatusMessages[providerType][statusMatch[1]]; ok {
+			return rule.code, "dispatch", rule.message
 		}
 		switch statusMatch[1] {
 		case "401", "403":

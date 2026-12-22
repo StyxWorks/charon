@@ -9,7 +9,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	notify "github.com/styxworks/hermes"
 	"github.com/styxworks/hermes/providers/webhook"
 
 	"github.com/styxworks/charon/backend/internal/models"
@@ -278,13 +277,7 @@ func pingletPreviewTemplate(p models.NotificationProvider) string {
 // renderPingletPreview renders the payload the Hermes sender would POST for an unsaved form. The defaults
 // come from the request's pinglet settings (p.Pinglet), never from the stored ServiceConfig.
 func renderPingletPreview(p models.NotificationProvider, data map[string]any) (resp string, parsed any, err error) {
-	msg := notify.Message{
-		Title:     previewStringField(data, "Title"),
-		Body:      previewStringField(data, "Message"),
-		EventType: previewStringField(data, "EventType"),
-		Data:      notifyMessageDataFor(pingletProviderType, data),
-	}
-	rendered, _, err := webhook.RenderPreview(pingletPreviewTemplate(p), msg)
+	rendered, _, err := webhook.RenderPreview(pingletPreviewTemplate(p), previewMessageFor(pingletProviderType, data))
 	if err != nil {
 		return "", nil, fmt.Errorf("render pinglet preview: %w", err)
 	}

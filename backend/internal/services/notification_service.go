@@ -162,7 +162,7 @@ func (s *NotificationService) wrapperFor(providerType string) *transport.Wrapper
 	if s.notifyWrapper != nil {
 		return s.notifyWrapper
 	}
-	return newNotifyTransportWrapper(s.addressPolicyFor(providerType), s.reservedGuard.Check)
+	return newNotifyTransportWrapper(s.addressPolicyFor(providerType), s.reservedGuard.Check, notifyTransportProfileFor(providerType))
 }
 
 var allowedDiscordWebhookHosts = map[string]struct{}{
@@ -677,6 +677,9 @@ func (s *NotificationService) DeleteTemplate(id string) error {
 func (s *NotificationService) RenderTemplate(p models.NotificationProvider, data map[string]any) (resp string, parsed any, err error) {
 	if normalizeProviderType(p.Type) == pingletProviderType {
 		return renderPingletPreview(p, data)
+	}
+	if normalizeProviderType(p.Type) == appriseProviderType {
+		return renderApprisePreview(p, data)
 	}
 
 	// Built-in templates

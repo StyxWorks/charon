@@ -56,7 +56,7 @@ func dialPolicyProbe(t *testing.T, transport *http.Transport, addr string) bool 
 func TestOutboundClients_OverlayDestinations(t *testing.T) {
 	clients := map[string]*http.Client{
 		"uptime": newUptimeChecker(&UptimeService{}).httpClient,
-		"notify": notifyClientFactoryFor(notifyAddressPolicy{envAllowHTTP: true}, nil)(true, 0),
+		"notify": notifyClientFactoryFor(notifyAddressPolicy{envAllowHTTP: true}, nil, notifyClientTimeout)(true, 0),
 	}
 	for name, client := range clients {
 		if dialPolicyProbe(t, notifyTransportFor(t, client, "https"), "100.64.0.1:9") {

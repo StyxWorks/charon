@@ -100,6 +100,11 @@ func resolveTemplateFields(provider models.NotificationProvider) (template, cust
 //     settings in ServiceConfig (an unreadable config is an error, so nothing
 //     is sent with partial settings); api_key <- provider.Token. provider.URL
 //     is a display value and is never read.
+//   - apprise: base_url, config_key, tag, notify_type and format <- the typed settings in ServiceConfig
+//     (an unreadable config is an error); basic_auth_user and basic_auth_password <- provider.Token split on its
+//     first colon (an unsplittable credential is an error, so nothing is sent with half a credential). urls is
+//     never set: Charon only uses the Apprise server's saved configuration (stateful mode). provider.URL is a
+//     display value and is never read.
 //
 // This per-type field mapping is a Charon persistence-schema fact (which
 // GORM column means what for which provider type), not something the
@@ -143,14 +148,32 @@ func providerConfigMap(provider models.NotificationProvider, w *transport.Wrappe
 		config["priority"] = cfg.Priority
 		config["level"] = cfg.Level
 		config["api_key"] = provider.Token
+	case appriseProviderType:
+		cfg, err := parseAppriseServiceConfig(provider.ServiceConfig)
+		if err != nil {
+			return nil, fmt.Errorf("apprise provider settings: %w", err)
+		}
+		user, password, err := parseAppriseBasicAuth(provider.Token)
+		if err != nil {
+			return nil, fmt.Errorf("apprise provider credential: %w", err)
+		}
+		config["base_url"] = cfg.BaseURL
+		config["config_key"] = cfg.ConfigKey
+		config["tag"] = cfg.Tag
+		config["notify_type"] = cfg.NotifyType
+		config["format"] = cfg.Format
+		if provider.Token != "" {
+			config["basic_auth_user"] = user
+			config["basic_auth_password"] = password
+		}
 	}
 
 	return config, nil
 }
 
 // providerDestinationURL returns the server URL a self-hosted provider row sends to: the admin-typed URL for
-// gotify, ntfy and webhook, and the Pinglet server (the default when blank). It returns false for public
-// service types and for a Pinglet row whose settings cannot be read.
+// gotify, ntfy and webhook, the Pinglet server (the default when blank) and the stored Apprise base URL. It
+// returns false for public service types and for a Pinglet or Apprise row whose settings cannot be read.
 func providerDestinationURL(provider models.NotificationProvider) (string, bool) {
 	if !providerUsesSelfHostedServer(provider.Type) {
 		return "", false
@@ -161,6 +184,13 @@ func providerDestinationURL(provider models.NotificationProvider) (string, bool)
 			return "", false
 		}
 		return pingletBaseURL(cfg), true
+	}
+	if normalizeProviderType(provider.Type) == appriseProviderType {
+		cfg, err := parseAppriseServiceConfig(provider.ServiceConfig)
+		if err != nil {
+			return "", false
+		}
+		return cfg.BaseURL, true
 	}
 	return strings.TrimSpace(provider.URL), true
 }
@@ -204,5 +234,5 @@ func buildNotifySender(provider models.NotificationProvider, w *transport.Wrappe
 	if err != nil {
 		return nil, fmt.Errorf("notify provider adapter: %w", err)
 	}
-	return sender, nil
+	return wrapWithTemplateGuard(sender, provider, tmpl, customTemplate), nil
 }
