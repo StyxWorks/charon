@@ -27,6 +27,9 @@ const notifyClientTimeout = 10 * time.Second
 // every destination of the fan-out has been tried, so the default 10 s would cut off a healthy slow delivery.
 const appriseClientTimeout = 30 * time.Second
 
+// notifyMaxAttempts is the attempt budget per send for every provider type.
+const notifyMaxAttempts = 3
+
 // notifyTransportProfile is the timeout and retry budget for one provider type's dispatch.
 type notifyTransportProfile struct {
 	timeout     time.Duration
@@ -34,11 +37,13 @@ type notifyTransportProfile struct {
 }
 
 // defaultNotifyTransportProfile is the budget every provider type had before per-type profiles: 10 s, 3 attempts.
-var defaultNotifyTransportProfile = notifyTransportProfile{timeout: notifyClientTimeout, maxAttempts: 3}
+var defaultNotifyTransportProfile = notifyTransportProfile{timeout: notifyClientTimeout, maxAttempts: notifyMaxAttempts}
 
-// appriseTransportProfile is one attempt with no retries (D2). Apprise's /notify fans out to every destination
-// before it answers, so a retry re-runs the whole fan-out and can duplicate notifications.
-var appriseTransportProfile = notifyTransportProfile{timeout: appriseClientTimeout, maxAttempts: 1}
+// appriseTransportProfile uses the longer appriseClientTimeout because Apprise's /notify answers only after its
+// whole fan-out has finished. Its retries are safe because Hermes (v0.6.2) sets RetryOnlyIfUnsent on Apprise
+// requests, so a retry happens only after a failed dial or an HTTP 429. A timeout or 5xx, where the request may
+// already have been delivered, is never repeated, so raising maxAttempts cannot duplicate alerts on those.
+var appriseTransportProfile = notifyTransportProfile{timeout: appriseClientTimeout, maxAttempts: notifyMaxAttempts}
 
 // notifyTransportProfileFor returns the dispatch profile for providerType. Only Apprise differs from the default.
 func notifyTransportProfileFor(providerType string) notifyTransportProfile {
