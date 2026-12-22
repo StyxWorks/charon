@@ -929,14 +929,17 @@
         "mcr.microsoft.com/playwright"
       ],
       "groupName": "playwright",
-      "groupSlug": "playwright"
+      "groupSlug": "playwright",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Release gating: bumps default to deps: (a release-triggering prefix for release-please) so a dependency that ships in the container cuts a patch release. CI-only tooling — GitHub Actions pins, and custom.regex trackers under .github/workflows, scripts, and .claude/skills (golangci-lint, gotestsum, govulncheck, gopls, Syft, Grype, Semgrep image, CodeQL CLI, NODE_VERSION/GO_VERSION) — does not ship, so force it back to chore: (non-releasable).",
       "matchManagers": [
         "github-actions"
       ],
-      "semanticCommitType": "fix(deps)"
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "See above: CI-only custom.regex trackers stay chore:, not deps:.",
@@ -949,7 +952,8 @@
         ".claude/skills/**",
         "Makefile"
       ],
-      "semanticCommitType": "fix(deps)"
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Docs tooling: the Zensical version pinned in docs-site/requirements.txt is tracked by Renovate's native pip_requirements manager. It does not ship in the Charon container, so bumps stay chore:, not deps:.",
@@ -959,7 +963,8 @@
       "matchFileNames": [
         "docs-site/requirements.txt"
       ],
-      "semanticCommitType": "fix(deps)"
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "The ghcr.io/styxworks/charon-toolchain digest pin (Dockerfile ARG CHARON_TOOLCHAIN_TAG / CHARON_TOOLCHAIN_DIGEST) is owned by .github/workflows/toolchain-image.yml's bot PR, NOT Renovate: its content-hash tag (caddy-crowdsec-<hex>) has no version series to follow (spec N7). Disabled here so a stray digest bump cannot land without the matching key change the freshness guard requires.",
@@ -977,7 +982,9 @@
         "indirect"
       ],
       "enabled": true,
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Indirect Go dependencies: patch and minor only. Major bumps of transitive modules are the most likely to break the build, so they are left to the direct dependency that pulls them in.",
@@ -990,7 +997,9 @@
       "matchUpdateTypes": [
         "major"
       ],
-      "enabled": false
+      "enabled": false,
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "The bundled powerdns plugin consumes the in-repo backend module through a local replace directive; never let Renovate resolve or bump it.",
@@ -1003,7 +1012,9 @@
       "matchPackageNames": [
         "github.com/styxworks/charon/backend"
       ],
-      "enabled": false
+      "enabled": false,
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Never let the built-in gomod manager bump the `go` directive: it resolves against go.dev releases, which land before the golang Docker image does and break the build (GOTOOLCHAIN=local). The directive is tracked by the custom regex manager against golang-alpine tags instead.",
@@ -1016,7 +1027,9 @@
       "matchDatasources": [
         "golang-version"
       ],
-      "enabled": false
+      "enabled": false,
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Dockerfile ARG trackers that do NOT feed the toolchain image (npm, gosu, delve, Alpine apk floors) group here; toolchain-key pins are pulled out by the toolchain rules below — placed after the datasource group rules so it wins",
@@ -1037,8 +1050,8 @@
       "addLabels": [
         "dockerfile"
       ],
-      "semanticCommitType": "fix(deps)"
-      ,
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps",
       "automerge": true,
       "dependencyDashboardApproval": false
     },
@@ -1137,7 +1150,9 @@
         "pin",
         "digest"
       ],
-      "automerge": false
+      "automerge": false,
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Preserve your custom Caddy patch labels but allow them to group into a single PR",
@@ -1156,7 +1171,8 @@
         "/quic-go/quic-go/",
         "/smallstep/certificates/"
       ],
-      "semanticCommitType": "fix(deps)"
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Docker: keep Caddy within v2 (no automatic jump to v3)",
@@ -1166,7 +1182,9 @@
       "matchPackageNames": [
         "caddy"
       ],
-      "allowedVersions": "<3.0.0"
+      "allowedVersions": "<3.0.0",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Go: keep Caddy within v2 (no automatic jump to v3) - ARG tracking via custom manager",
@@ -1189,7 +1207,9 @@
       "labels": [
         "security",
         "dependencies"
-      ]
+      ],
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "security"
     },
     {
       "description": "Go: block the grpc-go 1.84.x line — 1.84.0 shipped with an unfixed HIGH DoS advisory (malformed RPC requests) and no 1.84.x patch release exists upstream as of 2026-09-18. Re-evaluate once grpc-go cuts a fixed 1.84.x or stable 1.85.x release.",
@@ -1253,7 +1273,8 @@
       "labels": [
         "manual-review"
       ],
-      "semanticCommitType": "fix(deps)"
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Fix Renovate lookup for geoip2-golang v2 module path",
@@ -2332,7 +2353,7 @@
         "sigstore/cosign"
       ],
       "groupName": "cosign",
-       "semanticCommitType": "fix",
+      "semanticCommitType": "fix",
       "semanticCommitScope": "deps"
     },
     {
