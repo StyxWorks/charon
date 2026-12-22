@@ -326,8 +326,10 @@ func renderApprisePreview(p models.NotificationProvider, data map[string]any) (r
 	return string(body), payload, nil
 }
 
-// applyAppriseDefaults adds the configured type, format and tag when the payload does not set them, as Hermes does.
-// Configured type and format values are lower-cased first, and an unsupported value is an error.
+// applyAppriseDefaults mirrors the defaults Hermes applies at dispatch. A non-empty, trimmed provider tag always
+// overwrites the payload's tag, even when the template set one. The configured type and format apply only when the
+// template left them unset. Configured type and format values are lower-cased first, and an unsupported value is an
+// error.
 func applyAppriseDefaults(payload map[string]any, settings *models.AppriseSettings) error {
 	if settings == nil {
 		return nil
@@ -348,7 +350,7 @@ func applyAppriseDefaults(payload map[string]any, settings *models.AppriseSettin
 	if _, set := payload["format"]; !set && format != "" {
 		payload["format"] = format
 	}
-	if _, set := payload["tag"]; !set && tag != "" {
+	if tag != "" {
 		payload["tag"] = tag
 	}
 	return nil
