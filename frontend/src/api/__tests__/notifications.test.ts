@@ -125,3 +125,35 @@ describe('notification network settings api', () => {
     await expect(updateNotificationNetworkSettings({ allow_private_destinations: true })).rejects.toThrow('forbidden')
   })
 })
+
+describe('provider write sanitizer for apprise', () => {
+  const apprise = { base_url: 'https://apprise.example.com', config_key: 'team', tag: '', notify_type: '' as const, format: '' as const }
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it('keeps the apprise settings and token, and drops the url, for apprise', async () => {
+    vi.mocked(client.post).mockResolvedValue({ data: {} })
+    await createProvider({ name: 'n', type: 'apprise', url: 'https://apprise.example.com', token: 'user:pass', apprise })
+    expect(client.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'apprise', token: 'user:pass', apprise })
+  })
+
+  it('drops the apprise settings for every other type', async () => {
+    vi.mocked(client.post).mockResolvedValue({ data: {} })
+    await createProvider({ name: 'n', type: 'discord', url: 'https://discord.com/api/webhooks/x', apprise })
+    expect(client.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'discord', url: 'https://discord.com/api/webhooks/x' })
+  })
+
+  it('sends the apprise settings without a token when none is entered', async () => {
+    vi.mocked(client.put).mockResolvedValue({ data: {} })
+    await updateProvider('p1', { name: 'n', type: 'apprise', token: '', apprise })
+    expect(client.put).toHaveBeenCalledWith('/notifications/providers/p1', { name: 'n', type: 'apprise', apprise })
+  })
+
+  it('removes the apprise url and token from a test request', async () => {
+    vi.mocked(client.post).mockResolvedValue({ data: {} })
+    await testProvider({ id: 'p1', name: 'n', type: 'apprise', url: 'https://apprise.example.com', apprise })
+    expect(client.post).toHaveBeenCalledWith('/notifications/providers/test', { id: 'p1', name: 'n', type: 'apprise', apprise })
+  })
+})

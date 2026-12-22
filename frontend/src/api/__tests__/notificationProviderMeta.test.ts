@@ -29,7 +29,7 @@ const mockedClient = vi.mocked(client)
 
 const translate = ((key: string) => `translated:${key}`) as unknown as TFunction
 
-const SUPPORTED_TYPES = ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'webpush']
+const SUPPORTED_TYPES = ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'apprise', 'webpush']
 
 describe('provider type metadata', () => {
   beforeEach(() => {
@@ -50,7 +50,7 @@ describe('provider type metadata', () => {
     expect(isSupportedNotificationProviderType('toString')).toBe(false)
   })
 
-  it.each(['gotify', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet'])('%s lets the user enter a token', (type) => {
+  it.each(['gotify', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'apprise'])('%s lets the user enter a token', (type) => {
     expect(providerUserEntersToken(type)).toBe(true)
   })
 
@@ -68,10 +68,12 @@ describe('provider type metadata', () => {
     expect(providerUserEntersToken('Discord')).toBe(false)
   })
 
-  it('marks only pinglet as rendering its own dedicated fields', () => {
+  it('marks pinglet and apprise as rendering their own dedicated fields', () => {
     expect(providerHasDedicatedFields('pinglet')).toBe(true)
     expect(providerHasDedicatedFields('PINGLET')).toBe(true)
-    for (const type of SUPPORTED_TYPES.filter((t) => t !== 'pinglet')) {
+    expect(providerHasDedicatedFields('apprise')).toBe(true)
+    expect(providerHasDedicatedFields('APPRISE')).toBe(true)
+    for (const type of SUPPORTED_TYPES.filter((t) => t !== 'pinglet' && t !== 'apprise')) {
       expect(providerHasDedicatedFields(type)).toBe(false)
     }
   })
@@ -129,6 +131,17 @@ describe('provider type metadata', () => {
     expect(providerUrlPlaceholder(translate, 'slack')).toBe('#general')
     expect(providerUrlPlaceholder(translate, 'ntfy')).toBe('https://ntfy.sh/my-topic')
     expect(providerUrlPlaceholder(translate, 'pushover')).toBe('translated:notificationProviders.pushoverUserKeyPlaceholder')
+  })
+
+  it('uses no generic URL placeholder for apprise, which has its own server URL field', () => {
+    expect(providerUrlPlaceholder(translate, 'apprise')).toBe('')
+  })
+
+  it('gives apprise no token label or placeholder keys, because its Basic Auth fields have their own i18n keys', () => {
+    expect(PROVIDER_TYPE_META.apprise).not.toHaveProperty('tokenLabelKey')
+    expect(PROVIDER_TYPE_META.apprise).not.toHaveProperty('tokenPlaceholderKey')
+    expect(PROVIDER_TYPE_META.apprise.dedicatedFields).toBe(true)
+    expect(PROVIDER_TYPE_META.apprise.jsonTemplates).toBe(true)
   })
 
   it('falls back to the webhook URL placeholder for webhook, webpush, unknown and missing types', () => {

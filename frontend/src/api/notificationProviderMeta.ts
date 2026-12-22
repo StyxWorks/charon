@@ -88,6 +88,13 @@ export const PROVIDER_TYPE_META = {
     urlPlaceholder: { literal: '' },
     dedicatedFields: true,
   },
+  apprise: {
+    userEntersToken: true,
+    jsonTemplates: true,
+    // Basic Auth is entered as username and password in AppriseProviderFields and packed into the token.
+    urlPlaceholder: { literal: '' },
+    dedicatedFields: true,
+  },
   webpush: {
     userEntersToken: false,
     jsonTemplates: true,
