@@ -762,7 +762,10 @@ func (s *NotificationService) ListProviders() ([]models.NotificationProvider, er
 	return providers, result.Error
 }
 
-func (s *NotificationService) CreateProvider(provider *models.NotificationProvider) error {
+// CreateProvider validates and stores a new provider. sentColumns are the defaulted columns the client sent (see
+// SentDefaultColumns), so an event box sent as false is stored as false instead of its column default (see
+// CreateKeepingSent). Callers that send no columns get the plain create.
+func (s *NotificationService) CreateProvider(provider *models.NotificationProvider, sentColumns ...string) error {
 	provider.Type = strings.ToLower(strings.TrimSpace(provider.Type))
 	if !isSupportedNotificationProviderType(provider.Type) {
 		return fmt.Errorf("unsupported provider type")
@@ -819,7 +822,9 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 	if err := s.sealProviderToken(provider); err != nil {
 		return err
 	}
-	return s.DB.Create(provider).Error
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		return CreateKeepingSent(tx, provider, sentColumns)
+	})
 }
 
 func (s *NotificationService) UpdateProvider(provider *models.NotificationProvider) error {

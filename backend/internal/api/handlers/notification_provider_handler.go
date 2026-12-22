@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -264,14 +265,38 @@ func (h *NotificationProviderHandler) List(c *gin.Context) {
 	jsonListForRole(c, http.StatusOK, providers, notificationProviderRedactedFields, notificationProviderFlags)
 }
 
+// bindProviderUpsertWithKeys decodes the request body into req and returns the top-level keys the client sent. The keys
+// tell an event box sent as false apart from one left out, which a Go bool cannot (see services.CreateKeepingSent).
+// On failure it answers 400 (or 413 over the body limit) and returns false.
+func bindProviderUpsertWithKeys(c *gin.Context, req *notificationProviderUpsertRequest) ([]string, bool) {
+	raw, err := c.GetRawData()
+	if err != nil {
+		if respondIfBodyTooLarge(c, err) {
+			return nil, false
+		}
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+		return nil, false
+	}
+	if err := json.Unmarshal(raw, req); err != nil {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+		return nil, false
+	}
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+		return nil, false
+	}
+	return requestKeys(sent), true
+}
+
 func (h *NotificationProviderHandler) Create(c *gin.Context) {
 	if !requireAdmin(c) {
 		return
 	}
 
 	var req notificationProviderUpsertRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+	sentKeys, ok := bindProviderUpsertWithKeys(c, &req)
+	if !ok {
 		return
 	}
 
@@ -291,7 +316,12 @@ func (h *NotificationProviderHandler) Create(c *gin.Context) {
 	provider.LastMigratedAt = nil
 	provider.LegacyURL = ""
 
-	if err := h.service.CreateProvider(&provider); err != nil {
+	sentColumns, err := services.SentDefaultColumns(h.service.DB, &models.NotificationProvider{}, sentKeys, reflect.Bool)
+	if err != nil {
+		respondSanitizedProviderError(c, http.StatusInternalServerError, "PROVIDER_CREATE_FAILED", "internal", "Failed to create provider")
+		return
+	}
+	if err := h.service.CreateProvider(&provider, sentColumns...); err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondProviderValidationError(c, validationErr)

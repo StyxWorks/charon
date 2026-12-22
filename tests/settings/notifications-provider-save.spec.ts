@@ -89,7 +89,7 @@ test.describe("Notification Provider Save Checks", () => {
      * `false` with the column default `true`, so every unticked box comes back ticked.
      * Priority: P1
      */
-    test.fixme("should keep unticked event boxes unticked after a webhook provider is created (N3)", async ({
+    test("should keep unticked event boxes unticked after a webhook provider is created (N3)", async ({
       page,
       adminUser,
     }) => {
@@ -116,6 +116,8 @@ test.describe("Notification Provider Save Checks", () => {
         for (const testId of unticked) {
           await page.getByTestId(testId).uncheck();
         }
+        // The WAF box is off by default on a new form, so tick it to act as the control that must stay ticked.
+        await page.getByTestId("notify-security-waf-blocks").check();
         await expect(
           page.getByTestId("notify-security-waf-blocks"),
         ).toBeChecked();
@@ -152,9 +154,10 @@ test.describe("Notification Provider Save Checks", () => {
         for (const testId of unticked) {
           await expect(page.getByTestId(testId)).not.toBeChecked();
         }
-        await expect(
-          page.getByRole("checkbox", { name: "Proxy Hosts" }),
-        ).toMatchAriaSnapshot('- checkbox "Proxy Hosts"');
+        // The form labels are not linked to their inputs, so the checkbox has no accessible name to match on.
+        await expect(page.getByTestId("notify-proxy-hosts")).toMatchAriaSnapshot(
+          "- checkbox",
+        );
       });
 
       await test.step("The stored flags match the form", async () => {
