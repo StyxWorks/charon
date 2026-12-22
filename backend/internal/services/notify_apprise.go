@@ -25,10 +25,10 @@ const (
 	apprisePasswordMaxLength = 256
 )
 
-// appriseConfigKeyPattern mirrors configKeyPattern in Hermes providers/apprise v0.6.0 (and Apprise API's key rule).
+// appriseConfigKeyPattern mirrors configKeyPattern in Hermes providers/apprise v0.6.2 (and Apprise API's key rule).
 var appriseConfigKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// Mirrors validNotifyTypes and validFormats in Hermes providers/apprise v0.6.0.
+// Mirrors validNotifyTypes and validFormats in Hermes providers/apprise v0.6.2.
 var (
 	appriseNotifyTypes = map[string]bool{"info": true, "success": true, "warning": true, "failure": true}
 	appriseFormats     = map[string]bool{"text": true, "markdown": true, "html": true}
@@ -36,7 +36,8 @@ var (
 
 // appriseTemplateKeys are the only keys a rendered Apprise payload may contain. The check runs on save and
 // on every send. Keys such as urls and attach would let a template pick destinations or fetch arbitrary URLs.
-var appriseTemplateKeys = map[string]bool{"body": true, "title": true, "type": true, "format": true, "tag": true}
+// template is Apprise's own object of names and values for ${NAME} markers; its contents are not inspected.
+var appriseTemplateKeys = map[string]bool{"body": true, "title": true, "type": true, "format": true, "tag": true, "template": true}
 
 // validateAppriseBaseURLFunc is a test hook for the network part of base URL validation. Production uses
 // validateNotifyDestination, the same check the transport wrapper applies at dispatch. Unit tests replace it
@@ -199,7 +200,12 @@ func parseApprisePayload(rendered string) (map[string]any, error) {
 	}
 	for key := range payload {
 		if !appriseTemplateKeys[key] {
-			return nil, &ProviderValidationError{Field: "config", Message: "Custom template may only set body, title, type, format and tag"}
+			return nil, &ProviderValidationError{Field: "config", Message: "Custom template may only set body, title, type, format, tag and template"}
+		}
+	}
+	if raw, present := payload["template"]; present {
+		if _, isObject := raw.(map[string]any); !isObject {
+			return nil, &ProviderValidationError{Field: "config", Message: `Custom template field "template" must be an object of names and values`}
 		}
 	}
 	if !hasNonEmptyStringField(payload, "body") {
@@ -292,7 +298,7 @@ func prepareAppriseUpdate(provider *models.NotificationProvider, existing models
 	return clearCredential, nil
 }
 
-// apprisePreviewTemplate is a local copy of the built-in template of Hermes providers/apprise v0.6.0. Its minimal
+// apprisePreviewTemplate is a local copy of the built-in template of Hermes providers/apprise v0.6.2. Its minimal
 // and detailed templates are identical (Decision D4), so one constant serves both selectors. The drift test pins it
 // against the real sender.
 const apprisePreviewTemplate = `{"body": {{toJSON .Message}}{{if .Title}}, "title": {{toJSON .Title}}{{end}}}`
@@ -326,8 +332,10 @@ func renderApprisePreview(p models.NotificationProvider, data map[string]any) (r
 	return string(body), payload, nil
 }
 
-// applyAppriseDefaults adds the configured type, format and tag when the payload does not set them, as Hermes does.
-// Configured type and format values are lower-cased first, and an unsupported value is an error.
+// applyAppriseDefaults mirrors the defaults Hermes applies at dispatch. A non-empty, trimmed provider tag always
+// overwrites the payload's tag, even when the template set one. The configured type and format apply only when the
+// template left them unset. Configured type and format values are lower-cased first, and an unsupported value is an
+// error.
 func applyAppriseDefaults(payload map[string]any, settings *models.AppriseSettings) error {
 	if settings == nil {
 		return nil
@@ -348,7 +356,7 @@ func applyAppriseDefaults(payload map[string]any, settings *models.AppriseSettin
 	if _, set := payload["format"]; !set && format != "" {
 		payload["format"] = format
 	}
-	if _, set := payload["tag"]; !set && tag != "" {
+	if tag != "" {
 		payload["tag"] = tag
 	}
 	return nil

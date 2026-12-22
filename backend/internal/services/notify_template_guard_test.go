@@ -123,8 +123,77 @@ func TestTemplateGuard_ToJSONTemplateWithHostileTextIsSent(t *testing.T) {
 	assert.Equal(t, hostile, body["body"])
 	assert.Equal(t, "T", body["title"])
 	for key := range body {
-		assert.Contains(t, []string{"body", "title", "type", "format", "tag"}, key)
+		assert.Contains(t, []string{"body", "title", "type", "format", "tag", "template"}, key)
 	}
+}
+
+// Key drift: for every key Hermes or Charon might treat specially, Charon's validateApprisePayload and the unwrapped
+// Hermes sender must agree on accept or refuse. The unwrapped sender is built as in TestTemplateGuard_SelectorDriftAgreesWithHermes.
+func TestTemplateGuard_KeyDriftAgreesWithHermes(t *testing.T) {
+	values := map[string]string{
+		"body":       `"x"`,
+		"title":      `"t"`,
+		"type":       `"info"`,
+		"format":     `"text"`,
+		"tag":        `"ops"`,
+		"template":   `{}`,
+		"urls":       `["json://127.0.0.1:1/x"]`,
+		"attach":     `"http://127.0.0.1:1/x"`,
+		"attachment": `"http://127.0.0.1:1/x"`,
+		"tags":       `["ops"]`,
+	}
+	for key, value := range values {
+		rendered := `{"body":"x","` + key + `":` + value + `}`
+		provider := newGuardAppriseProvider(t, "custom", rendered)
+
+		w, _ := newCapturingWrapper()
+		tmpl, custom := resolveTemplateFields(provider)
+		configMap, err := providerConfigMap(provider, w, tmpl, custom)
+		require.NoError(t, err)
+		hermes, err := notify.New(appriseProviderType, configMap)
+		require.NoError(t, err)
+		hermesErr := hermes.Send(context.Background(), notify.Message{Body: "hi", EventType: "test"})
+
+		charonErr := validateApprisePayload(rendered)
+		assert.Equal(t, charonErr == nil, hermesErr == nil, "key %q: charon err %v, hermes err %v", key, charonErr, hermesErr)
+	}
+}
+
+// Accepted behaviour (R5, a risk accepted in the spec, not a bug): an unescaped "{{.Message}}" lets event text add
+// keys. The guard sends an injected template object, refuses injected urls or attach, and toJSON keeps the text
+// as plain body text. This documents the behaviour and must not be "fixed" here.
+func TestTemplateGuard_UnescapedTemplateAcceptedBehaviour(t *testing.T) {
+	const unescaped = `{"body": "{{.Message}}"}`
+
+	t.Run("injected template object is sent", func(t *testing.T) {
+		provider := newGuardAppriseProvider(t, "custom", unescaped)
+		msg := `x", "template": {"NAME": "value"}, "title": "z`
+		rt, err := sendGuardedApprise(t, provider, notify.Message{Body: msg, EventType: "security_waf"})
+		require.NoError(t, err)
+		body := lastAppriseBody(t, rt)
+		assert.Equal(t, map[string]any{"NAME": "value"}, body["template"])
+		assert.Equal(t, "x", body["body"])
+	})
+
+	t.Run("injected urls is refused", func(t *testing.T) {
+		provider := newGuardAppriseProvider(t, "custom", unescaped)
+		rt, err := sendGuardedApprise(t, provider, notify.Message{Body: `x", "urls": ["json://127.0.0.1:1/x"], "title": "z`, EventType: "security_waf"})
+		requireRefused(t, err, rt)
+	})
+
+	t.Run("injected attach is refused", func(t *testing.T) {
+		provider := newGuardAppriseProvider(t, "custom", unescaped)
+		rt, err := sendGuardedApprise(t, provider, notify.Message{Body: `x", "attach": "http://127.0.0.1:1/x", "title": "z`, EventType: "security_waf"})
+		requireRefused(t, err, rt)
+	})
+
+	t.Run("toJSON keeps the same text as plain body", func(t *testing.T) {
+		provider := newGuardAppriseProvider(t, "custom", `{"body": {{toJSON .Message}}}`)
+		msg := `x", "template": {"NAME": "value"}, "title": "z`
+		rt, err := sendGuardedApprise(t, provider, notify.Message{Body: msg, EventType: "security_waf"})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"body": msg}, lastAppriseBody(t, rt))
+	})
 }
 
 // (6) Built-in and blank custom selections are not wrapped and keep sending.

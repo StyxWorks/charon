@@ -215,6 +215,25 @@ func TestValidateApprisePayload_AcceptsBodyAndAllowedKeys(t *testing.T) {
 	require.NoError(t, validateApprisePayload(`{"body":"Preview","title":"T","type":"warning","format":"markdown","tag":"ops"}`))
 }
 
+func TestValidateApprisePayload_AcceptsTemplateObjects(t *testing.T) {
+	require.NoError(t, validateApprisePayload(`{"body":"Preview","template":{}}`))
+	require.NoError(t, validateApprisePayload(`{"body":"Preview","template":{"NAME":"value","OTHER":"x"}}`))
+}
+
+func TestValidateApprisePayload_RefusesTemplateThatIsNotAnObject(t *testing.T) {
+	for _, rendered := range []string{
+		`{"body":"x","template":null}`,
+		`{"body":"x","template":"NAME=value"}`,
+		`{"body":"x","template":["NAME"]}`,
+		`{"body":"x","template":3}`,
+		`{"body":"x","template":true}`,
+	} {
+		err := validateApprisePayload(rendered)
+		requireValidationField(t, err, "config")
+		assert.Equal(t, `Custom template field "template" must be an object of names and values`, appriseMessageFor(err), rendered)
+	}
+}
+
 func TestValidateApprisePayload_RejectsNonObjectsAndMissingBody(t *testing.T) {
 	for _, rendered := range []string{`not json`, `["body"]`, `null`, `{}`, `{"body":""}`, `{"body":3}`, `{"title":"x"}`} {
 		requireValidationField(t, validateApprisePayload(rendered), "config")
@@ -230,7 +249,7 @@ func TestValidateApprisePayload_RejectsDisallowedKeys(t *testing.T) {
 	} {
 		err := validateApprisePayload(rendered)
 		requireValidationField(t, err, "config")
-		assert.Equal(t, "Custom template may only set body, title, type, format and tag", appriseMessageFor(err), rendered)
+		assert.Equal(t, "Custom template may only set body, title, type, format, tag and template", appriseMessageFor(err), rendered)
 	}
 }
 

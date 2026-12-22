@@ -35,6 +35,18 @@ func TestClassifyProviderTestFailure_AppriseSettingsErrorsAreValidation(t *testi
 	}
 }
 
+// Hermes names the disallowed key and lists the allowed ones, including template. The settings message must
+// carry neither: the key can come from event text, so it is never echoed.
+func TestClassifyProviderTestFailure_AppriseDisallowedPayloadKeyIsNotEchoed(t *testing.T) {
+	message := `apprise payload key "attachment" is not allowed (allowed: body, title, type, format, tag, template)`
+	code, category, text := classifyProviderTestFailure("apprise", errors.New(message))
+	assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code)
+	assert.Equal(t, "validation", category)
+	assert.Contains(t, text, "Apprise settings are invalid")
+	assert.NotContains(t, text, "attachment", "the disallowed key is never echoed")
+	assert.NotContains(t, text, "allowed:", "Hermes's allowed-key list is never echoed")
+}
+
 // The stateless-mode guard has a colon after "apprise", so it must not match the settings prefix. Charon never
 // sets urls, so this text should not occur; if it did, it is an internal error and stays generic.
 func TestClassifyProviderTestFailure_AppriseStatelessGuardFallsBackToGeneric(t *testing.T) {
@@ -52,8 +64,7 @@ func TestClassifyProviderTestFailure_GuardRefusalGivesTheTemplateMessage(t *test
 		code, category, message := classifyProviderTestFailure(providerType, wrapped)
 		assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code, providerType)
 		assert.Equal(t, "validation", category, providerType)
-		assert.Contains(t, message, "The custom template produced a payload that is not allowed", providerType)
-		assert.Contains(t, message, "toJSON", providerType)
+		assert.Equal(t, "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template", message, providerType)
 		assert.NotContains(t, message, "Apprise settings are invalid", providerType)
 	}
 }

@@ -501,7 +501,9 @@ A **tag** is a label you attach to destinations on your Apprise server, such as 
 
 - **A comma means OR.** `dev, qa` notifies destinations tagged `dev` **or** `qa`.
 - **A space means AND.** `devops after-hours` notifies only destinations tagged **both** `devops` **and** `after-hours`. A `+` works the same way as a space.
-- **No tag means only untagged destinations.** If you leave the tag blank, only destinations that have no tag are notified.
+- **No tag means only untagged destinations.** If you leave the tag blank, only destinations that have no tag are notified. This holds unless a custom template sets a tag (see below).
+
+A tag you enter in Charon **replaces** any `tag` set in a custom template. Leave the tag blank if you want the template to choose.
 
 If no destination matches your tag, your Apprise server reports an error. See [Apprise troubleshooting](#apprise-troubleshooting).
 
@@ -525,7 +527,9 @@ Open the closed **Advanced** section on the form to change these. You can leave 
 
 Apprise has three template choices. **Minimal** and **Detailed** send the same thing: the message and the title. Apprise then shows it however each destination likes. Choose **Custom** to write your own.
 
-A custom template must include `"body"`, which is the text of the message. It may also include `"title"`, `"type"`, `"format"` and `"tag"`. Charon refuses any other field.
+A custom template must include `"body"`, which is the text of the message. It may also include `"title"`, `"type"`, `"format"`, `"tag"` and `"template"`. Charon refuses any other field.
+
+`"template"` fills in `${NAME}` markers in a configuration saved on the Apprise server. Most people do not need it.
 
 **Every value you insert must use `toJSON`.** This keeps the text safe inside the message, so a stray quote or brace cannot break the message or add extra fields.
 
@@ -561,7 +565,7 @@ Charon checks each custom message right before it is sent. If the template would
 
 **Solution:** An admin must turn on the **Private network servers** switch on the Notifications page. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
 
-**Message:** `The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format and tag`
+**Message:** `The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template`
 
 **Solution:** Edit your custom template. Make sure every inserted value uses `toJSON`, and that the template has only the allowed fields. Compare it with the right example above.
 
@@ -583,7 +587,7 @@ Charon has no on-screen switch to turn off Apprise sending for everyone. An admi
 
 Send this to `POST /api/v1/settings` while signed in as an administrator. Charon checks this setting before every real alert it sends, so no restart is needed. To turn Apprise sending back on, send the same request with `"value": "true"`. The **Send Test Notification** button does not check this setting, so a test will still reach your Apprise server while it is `false`.
 
-Charon waits up to 30 seconds for your Apprise server to answer, and it tries only once. This keeps a slow server from delivering the same alert again and again to every destination. If that one attempt fails, Charon does not retry it.
+Charon waits up to 30 seconds for your Apprise server to answer. It tries again, up to three times in total, only if it could not connect or the server said it was too busy. It does not repeat a send that timed out or failed on the server, because that could deliver the alert twice.
 
 ### Web Push
 
@@ -750,6 +754,26 @@ Before saving, always test your template:
 **Symptom:** The **Send Test** button shows this message and nothing is delivered.
 
 **Solution:** An admin must turn on the **Private network servers** switch on the Notifications page. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network). If the switch is already on, check that the address is on your own network and not `localhost`.
+
+### Server Answered With a Redirect
+
+**Message:** `The server answered with a redirect (HTTP 302), which Charon did not follow. Enter the address that answers directly, not a sign-in page, then test again`
+
+The number in brackets is the code the server sent, such as 301, 302, 307 or 308.
+
+**Symptom:** The **Send Test** button shows this message and nothing is delivered.
+
+**Why:** The address you entered points somewhere that forwards to another address. For example, `http://` may forward to `https://`, or an old name may forward to a new one. Charon does not follow forwarding, for safety. Earlier versions of Charon marked these alerts as sent even though they usually never arrived.
+
+**Fix, if the server moved:** Enter the address the server really uses, such as the `https://` form or the new name. Check the server's own settings or documentation for it.
+
+**Fix, if the server is behind a login page:** A single sign-on or login page in front of the server redirects Charon to sign in. **Do not enter the sign-in page's address.** Use the server's direct address on your own network instead, or tell your login tool to let the notification path through without a sign-in. The direct address may need the **Private network servers** switch. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
+**Do not paste a webhook address into a browser to test it.** Many webhook addresses contain a secret, which would stay in the browser's history.
+
+**Apprise and Pinglet:** Changing the server address, even from `http://` to `https://`, counts as a new address. The saved credential must be entered again when the form asks for it: the Basic Auth username and password for Apprise, or the API key for Pinglet.
+
+**Exception:** A few custom webhook services accept the alert and then redirect. If alerts arrive but Charon reports a failure, use an address that answers directly.
 
 ## Best Practices
 

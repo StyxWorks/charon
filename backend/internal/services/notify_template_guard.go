@@ -17,7 +17,7 @@ var ErrCustomTemplatePayloadRefused = errors.New("custom template rendered a pay
 
 // sendTimeTemplateValidators lists the provider types whose custom templates are re-validated on every send, with
 // the payload check to run. Keyed by normalized type; looked up with normalizeProviderType(provider.Type).
-// Apprise only in this PR (F9 covers Pinglet separately).
+// Apprise only; Pinglet is not covered here.
 var sendTimeTemplateValidators = map[string]func(rendered string) error{
 	appriseProviderType: validateApprisePayload,
 }

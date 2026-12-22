@@ -127,7 +127,7 @@ func TestCreateProvider_AppriseRejectsAPayloadOutsideTheAllowlist(t *testing.T) 
 	provider.Config = `{"urls": ["json://evil"], "body": "x"}`
 	err := svc.CreateProvider(&provider)
 	requireValidationField(t, err, "config")
-	assert.Equal(t, "Custom template may only set body, title, type, format and tag", appriseMessageFor(err))
+	assert.Equal(t, "Custom template may only set body, title, type, format, tag and template", appriseMessageFor(err))
 }
 
 func TestCreateProvider_AppriseUnknownSelectorIsRejected(t *testing.T) {

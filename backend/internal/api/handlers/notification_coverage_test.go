@@ -1031,3 +1031,72 @@ func TestNotificationProviderHandler_Test_ReadDBError(t *testing.T) {
 	assert.Equal(t, 500, w.Code)
 	assert.Contains(t, w.Body.String(), "PROVIDER_READ_FAILED")
 }
+
+// TestClassifyProviderTestFailure_Redirects pins E2 and §3.7: 301, 302, 303, 307 and 308 are reported as a redirect,
+// with or without Hermes's hint, for every provider type that can be tested. The error texts are the ones Hermes
+// returns: "failed to send <type> notification: provider returned status <code>[: <hint>]", where the hint is one of
+// the two texts Hermes adds for a refused redirect, or none at all when the limit is 0.
+func TestClassifyProviderTestFailure_Redirects(t *testing.T) {
+	prefixes := map[string]string{
+		"webhook": "failed to send webhook: ",
+		"pinglet": "failed to send pinglet notification: ",
+		"apprise": "failed to send apprise notification: ",
+	}
+	hints := []string{
+		"",
+		": redirect would change the request method and was not followed",
+		": redirect to another host was not followed",
+	}
+	redirectStatuses := []string{"301", "302", "303", "307", "308"}
+
+	for providerType, prefix := range prefixes {
+		for _, status := range redirectStatuses {
+			for _, hint := range hints {
+				raw := prefix + "provider returned status " + status + hint
+				code, category, message := classifyProviderTestFailure(providerType, errors.New(raw))
+
+				assert.Equal(t, "PROVIDER_TEST_REDIRECTED", code, raw)
+				assert.Equal(t, "dispatch", category, raw)
+				assert.Equal(t, "The server answered with a redirect (HTTP "+status+"), which Charon did not follow. Enter the address that answers directly, not a sign-in page, then test again", message, raw)
+				assert.NotContains(t, message, "redirect would change", raw)
+				assert.NotContains(t, message, "another host", raw)
+			}
+		}
+	}
+}
+
+// TestClassifyProviderTestFailure_OtherRedirectsAreRemoteRejected pins §3.7: 300, 304 and 400 do not point to a new
+// address, so they keep the generic remote-rejected answer with the status.
+func TestClassifyProviderTestFailure_OtherRedirectsAreRemoteRejected(t *testing.T) {
+	for providerType, prefix := range map[string]string{
+		"webhook": "failed to send webhook: ",
+		"pinglet": "failed to send pinglet notification: ",
+		"apprise": "failed to send apprise notification: ",
+	} {
+		for _, status := range []string{"300", "304", "400"} {
+			raw := prefix + "provider returned status " + status
+			code, category, message := classifyProviderTestFailure(providerType, errors.New(raw))
+
+			assert.Equal(t, "PROVIDER_TEST_REMOTE_REJECTED", code, raw)
+			assert.Equal(t, "dispatch", category, raw)
+			assert.Contains(t, message, "HTTP "+status, raw)
+			assert.NotContains(t, message, "redirect", raw)
+		}
+	}
+}
+
+// TestClassifyProviderTestFailure_NoStatusStaysUnreachable pins the E2 exception: an error that reports no status,
+// such as a connection failure, keeps PROVIDER_TEST_UNREACHABLE and never gets the redirect answer.
+func TestClassifyProviderTestFailure_NoStatusStaysUnreachable(t *testing.T) {
+	for providerType, prefix := range map[string]string{
+		"webhook": "failed to send webhook: ",
+		"pinglet": "failed to send pinglet notification: ",
+		"apprise": "failed to send apprise notification: ",
+	} {
+		raw := prefix + "outbound request failed: connection failed"
+		code, category, _ := classifyProviderTestFailure(providerType, errors.New(raw))
+
+		assert.Equal(t, "PROVIDER_TEST_UNREACHABLE", code, raw)
+		assert.Equal(t, "dispatch", category, raw)
+	}
+}
