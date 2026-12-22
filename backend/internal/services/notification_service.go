@@ -767,6 +767,20 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 		}
 	}
 
+	if provider.Type == appriseProviderType {
+		// ClearBasicAuth has no meaning on create: there are no stored credentials to remove.
+		cfg, err := normalizeAppriseSettings(provider.Apprise, s.addressPolicyFor(appriseProviderType))
+		if err != nil {
+			return err
+		}
+		if _, _, err := parseAppriseBasicAuth(provider.Token); err != nil {
+			return err
+		}
+		if err := storeAppriseSettings(provider, cfg); err != nil {
+			return err
+		}
+	}
+
 	if err := validateCustomProviderTemplate(provider); err != nil {
 		return err
 	}
@@ -827,12 +841,24 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		}
 	}
 
+	clearCredential := false
+	if provider.Type == appriseProviderType {
+		var err error
+		clearCredential, err = prepareAppriseUpdate(provider, existing, replaceCredential, credential, s.addressPolicyFor(appriseProviderType))
+		if err != nil {
+			return err
+		}
+	}
+
 	if err := validateCustomProviderTemplate(provider); err != nil {
 		return err
 	}
 
 	// The answer reflects the stored credential, whether or not this request replaced it.
 	provider.TokenEnc, provider.TokenKeyVersion, provider.LegacyToken = existing.TokenEnc, existing.TokenKeyVersion, existing.LegacyToken
+	if clearCredential {
+		provider.TokenEnc, provider.TokenKeyVersion, provider.LegacyToken = "", 0, ""
+	}
 	updates := map[string]any{
 		"name":                               provider.Name,
 		"type":                               provider.Type,
@@ -863,6 +889,11 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		updates["token_enc"] = provider.TokenEnc
 		updates["token_key_version"] = provider.TokenKeyVersion
 	}
+	if clearCredential {
+		updates["token"] = ""
+		updates["token_enc"] = ""
+		updates["token_key_version"] = 0
+	}
 
 	return s.DB.Model(&models.NotificationProvider{}).
 		Where("id = ?", provider.ID).
@@ -873,6 +904,10 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 // same TemplateData shape dispatch uses, so a broken template is rejected on save. A Pinglet template
 // must also render a payload Pinglet accepts, and must not be empty.
 func validateCustomProviderTemplate(provider *models.NotificationProvider) error {
+	// Apprise canonicalises the selector first, so its check must run before the exact "custom" gate below.
+	if normalizeProviderType(provider.Type) == appriseProviderType {
+		return validateAppriseTemplate(provider)
+	}
 	if strings.ToLower(strings.TrimSpace(provider.Template)) != "custom" {
 		return nil
 	}

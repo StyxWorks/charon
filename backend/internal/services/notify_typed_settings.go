@@ -168,3 +168,13 @@ func parseTypedServiceConfig[T any](raw, providerType string) (T, error) {
 	}
 	return cfg, nil
 }
+
+// hermesUsesCustomTemplate reports whether Hermes's render.SelectTemplate would use the custom template for
+// selector/customTemplate: true for any selector other than exactly "minimal" or "detailed" (trimmed,
+// case-insensitive) when customTemplate is non-empty. The emptiness test is exact and untrimmed, as in Hermes
+// (`if custom == ""`), so a whitespace-only template counts as present; it then fails payload validation.
+// Every caller shares this check, so save and send agree on which rows carry a custom payload.
+func hermesUsesCustomTemplate(selector, customTemplate string) bool {
+	s := strings.ToLower(strings.TrimSpace(selector))
+	return s != "minimal" && s != "detailed" && customTemplate != ""
+}

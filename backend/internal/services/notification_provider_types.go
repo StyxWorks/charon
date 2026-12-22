@@ -33,6 +33,7 @@ var notificationProviderTypes = map[string]providerTypeSpec{
 	"ntfy":     {JSONTemplates: true, HasToken: true, FlagKey: FlagNtfyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"webpush":  {JSONTemplates: true, HasToken: true, FlagKey: FlagWebPushServiceEnabled, FlagDefault: true},
 	"pinglet":  {JSONTemplates: true, HasToken: true, FlagKey: FlagPingletServiceEnabled, FlagDefault: true, SelfHostedServer: true, TypedSettings: true, NativeDetailedTemplate: true},
+	"apprise":  {JSONTemplates: true, HasToken: true, FlagKey: FlagAppriseServiceEnabled, FlagDefault: true, SelfHostedServer: true, TypedSettings: true, NativeDetailedTemplate: true},
 }
 
 // providerUsesSelfHostedServer reports whether the private-network setting applies to providerType.

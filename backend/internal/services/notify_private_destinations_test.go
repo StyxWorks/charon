@@ -56,7 +56,7 @@ func TestAddressPolicyFor_SettingCountsOnlyForSelfHostedTypes(t *testing.T) {
 	s := NewNotificationService(db, nil)
 	storePrivateDestinationsSetting(t, s, "true")
 
-	for _, providerType := range []string{"gotify", "ntfy", "webhook", "pinglet"} {
+	for _, providerType := range []string{"gotify", "ntfy", "webhook", "pinglet", "apprise"} {
 		assert.True(t, s.addressPolicyFor(providerType).privateNetworks, "%s follows the setting", providerType)
 	}
 	for _, providerType := range []string{"discord", "slack", "telegram", "pushover", "webpush", "email", "generic", "unknown"} {

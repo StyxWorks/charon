@@ -138,7 +138,7 @@ func TestWrapperForBuildsPerDispatchWhenNoOverride(t *testing.T) {
 }
 
 func TestProviderTypeSelfHostedServerFlag(t *testing.T) {
-	for _, providerType := range []string{"gotify", "ntfy", "webhook", "pinglet"} {
+	for _, providerType := range []string{"gotify", "ntfy", "webhook", "pinglet", "apprise"} {
 		assert.True(t, providerUsesSelfHostedServer(providerType), providerType)
 	}
 	for _, providerType := range []string{"discord", "slack", "telegram", "pushover", "webpush", "email", "generic", "unknown", ""} {

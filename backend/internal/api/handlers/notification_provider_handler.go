@@ -30,6 +30,7 @@ type notificationProviderUpsertRequest struct {
 	Template                        string                  `json:"template"`
 	Token                           string                  `json:"token,omitempty"`
 	Pinglet                         *models.PingletSettings `json:"pinglet,omitempty"`
+	Apprise                         *models.AppriseSettings `json:"apprise,omitempty"`
 	Enabled                         bool                    `json:"enabled"`
 	NotifyProxyHosts                bool                    `json:"notify_proxy_hosts"`
 	NotifyRemoteServers             bool                    `json:"notify_remote_servers"`
@@ -71,10 +72,13 @@ func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider
 		NotifySecurityRateLimitHits:     r.NotifySecurityRateLimitHits,
 		NotifySecurityCrowdSecDecisions: r.NotifySecurityCrowdSecDecisions,
 	}
-	// Only a Pinglet provider reads the settings object; every other type ignores it.
+	// Each typed provider reads only its own settings object; every other type ignores both.
 	providerType := strings.ToLower(strings.TrimSpace(r.Type))
-	if providerType == "pinglet" {
+	switch providerType {
+	case "pinglet":
 		provider.Pinglet = r.Pinglet
+	case "apprise":
+		provider.Apprise = r.Apprise
 	}
 	return provider
 }
@@ -120,8 +124,11 @@ func respondProviderValidationError(c *gin.Context, validationErr *services.Prov
 func presentProvider(p *models.NotificationProvider) {
 	p.HasToken = p.HasStoredToken()
 	p.Token = ""
-	if p.Type == "pinglet" {
+	switch p.Type {
+	case "pinglet":
 		p.Pinglet = services.PingletSettingsView(p.ServiceConfig)
+	case "apprise":
+		p.Apprise = services.AppriseSettingsView(p.ServiceConfig)
 	}
 }
 
@@ -481,7 +488,7 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 
 // notificationProviderRedactedFields are the provider fields that can carry a
 // webhook secret or a destination. Only administrators receive them.
-var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet"}
+var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet", "apprise"}
 
 // notificationProviderFlags tells non-admin callers whether a URL is set without revealing it.
 func notificationProviderFlags(p models.NotificationProvider) map[string]any {

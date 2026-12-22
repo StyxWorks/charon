@@ -189,3 +189,33 @@ func TestParseTypedServiceConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, typedTestConfig{Namespace: "acme", Topic: "alerts"}, cfg)
 }
+
+func TestHermesUsesCustomTemplate(t *testing.T) {
+	cases := []struct {
+		name           string
+		selector       string
+		customTemplate string
+		want           bool
+	}{
+		{"minimal ignores a custom template", "minimal", `{"body":"x"}`, false},
+		{"minimal with surrounding space and case", " Minimal ", `{"body":"x"}`, false},
+		{"detailed ignores a custom template", "detailed", `{"body":"x"}`, false},
+		{"upper-case detailed ignores a custom template", "DETAILED", `{"body":"x"}`, false},
+		{"custom with surrounding space and case", " Custom ", `{}`, true},
+		{"custom with a template", "custom", `{"body":"x"}`, true},
+		{"blank selector with a template", "", `{"body":"x"}`, true},
+		{"unrecognised selector with a template", "bogus", `{"body":"x"}`, true},
+		{"minimal with no template", "minimal", "", false},
+		{"custom with no template", "custom", "", false},
+		{"blank selector with no template", "", "", false},
+		{"unrecognised selector with no template", "bogus", "", false},
+		{"whitespace-only template with a blank selector", "", "   ", true},
+		{"whitespace-only template with a custom selector", "custom", " \t ", true},
+		{"whitespace-only template with an unrecognised selector", "bogus", "   ", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, hermesUsesCustomTemplate(tc.selector, tc.customTemplate))
+		})
+	}
+}
