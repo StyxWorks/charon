@@ -6,12 +6,10 @@
  * operations, Basic Auth handling, credential security, private-network
  * opt-in behavior, custom-template guidance, and validation.
  *
- * STATUS: Commit 1 of the Apprise provider PR. Every case is `test.fixme`
- * because the backend (Commits 2-5) and frontend (Commit 6) do not exist yet.
- * Commit 7 removes the `fixme` markers and aligns selectors with the shipped UI.
- *
- * Selectors follow the `data-testid` names pinned for AppriseProviderFields.tsx.
+ * Selectors follow the `data-testid` names in AppriseProviderFields.tsx.
  * Server responses in mocks mirror notification_provider_handler.go.
+ * Mocked tests intercept the providers API. Tests that save through the real API
+ * (the create-and-read security checks) use hostnames that resolve in the E2E container.
  *
  * Follows the structure of pinglet-notification-provider.spec.ts.
  */
@@ -24,6 +22,13 @@ import { waitForLoadingComplete } from '../utils/wait-helpers';
 const PROVIDERS_ENDPOINT = '/api/v1/notifications/providers';
 const NETWORK_SETTINGS_ENDPOINT = '/api/v1/notifications/settings/network';
 const APPRISE_SERVER_URL = 'https://apprise.example.com';
+/**
+ * Server URL for providers created through the real API. The backend resolves the host at save time,
+ * and apprise.example.com does not resolve in the E2E container, so this one must be a real public name.
+ */
+const API_CREATED_SERVER_URL = 'https://example.com';
+/** Origin of the stored provider in the edit fixtures. It must differ from APPRISE_SERVER_URL for the origin-change case. */
+const STORED_SERVER_URL = 'https://notify.example.net';
 const LAN_SERVER_URL = 'http://192.168.1.20:8000';
 const CONFIG_KEY = 'charon';
 const BASIC_AUTH_USERNAME = 'charon';
@@ -48,10 +53,10 @@ function appriseProvider(id: string, name: string, overrides: ProviderRecord = {
     id,
     name,
     type: 'apprise',
-    url: `http://apprise:8000/notify/${CONFIG_KEY}`,
+    url: `${STORED_SERVER_URL}/notify/${CONFIG_KEY}`,
     has_token: true,
     apprise: {
-      base_url: 'http://apprise:8000',
+      base_url: STORED_SERVER_URL,
       config_key: CONFIG_KEY,
       tag: 'ops',
       notify_type: 'warning',
@@ -80,7 +85,7 @@ async function createAppriseProviderViaApi(page: Page, token: string, name: stri
       type: 'apprise',
       token: `${BASIC_AUTH_USERNAME}:${password}`,
       apprise: {
-        base_url: APPRISE_SERVER_URL,
+        base_url: API_CREATED_SERVER_URL,
         config_key: CONFIG_KEY,
         tag: '',
         notify_type: '',
@@ -105,8 +110,9 @@ async function createAppriseProviderViaApi(page: Page, token: string, name: stri
 
 /**
  * Mocks the providers collection and item endpoints and records every write.
- * GET returns `providers`. POST mirrors Create (201, key never returned, has_token reports it).
- * PUT and DELETE are recorded and answered with success.
+ * GET returns the current `providers` list. The list is kept in step with the writes, as the real
+ * API does: POST appends (201, key never returned, has_token reports it), PUT replaces the item and
+ * DELETE removes it, so a saved provider appears in the list the page reloads.
  */
 async function mockProviderApi(page: Page, providers: ProviderRecord[]): Promise<WriteCapture> {
   const capture: WriteCapture = { created: [], updated: [], deleted: [] };
@@ -123,9 +129,10 @@ async function mockProviderApi(page: Page, providers: ProviderRecord[]): Promise
       const created: ProviderRecord = {
         id: 'apprise-provider-new',
         ...rest,
-        url: `http://apprise:8000/notify/${CONFIG_KEY}`,
+        url: `${APPRISE_SERVER_URL}/notify/${CONFIG_KEY}`,
         has_token: token !== undefined,
       };
+      providers.push(created);
       await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(created) });
       return;
     }
@@ -136,11 +143,22 @@ async function mockProviderApi(page: Page, providers: ProviderRecord[]): Promise
     if (request.method() === 'PUT') {
       const payload = (await request.postDataJSON()) as ProviderRecord;
       capture.updated.push(payload);
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...payload, has_token: payload.token !== undefined }) });
+      const id = request.url().split('/').pop() ?? '';
+      const updated: ProviderRecord = { id, ...payload, has_token: payload.token !== undefined };
+      const index = providers.findIndex((provider) => String(provider.id) === id);
+      if (index !== -1) {
+        providers[index] = { ...providers[index], ...updated };
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(updated) });
       return;
     }
     if (request.method() === 'DELETE') {
-      capture.deleted.push(request.url().split('/').pop() ?? '');
+      const id = request.url().split('/').pop() ?? '';
+      capture.deleted.push(id);
+      const index = providers.findIndex((provider) => String(provider.id) === id);
+      if (index !== -1) {
+        providers.splice(index, 1);
+      }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Provider deleted' }) });
       return;
     }
@@ -186,6 +204,21 @@ async function ensureAdvancedOpen(page: Page): Promise<void> {
   await expect(advanced).toHaveJSProperty('open', true);
 }
 
+/**
+ * Clicks "Send test" on a provider row and returns the native dialog it opens. The row action reports
+ * both success and failure with `alert()`, not a toast. The listener is registered before the click.
+ */
+async function sendTestFromRow(page: Page, providerId: string): Promise<{ type: string; message: string }> {
+  const dialogShown = new Promise<{ type: string; message: string }>((resolve) => {
+    page.once('dialog', async (dialog) => {
+      resolve({ type: dialog.type(), message: dialog.message() });
+      await dialog.accept();
+    });
+  });
+  await page.getByTestId(`provider-row-${providerId}`).getByRole('button', { name: /send test/i }).click();
+  return dialogShown;
+}
+
 test.describe('Apprise Notification Provider', () => {
   test.describe.configure({ mode: 'serial' });
 
@@ -197,7 +230,7 @@ test.describe('Apprise Notification Provider', () => {
   });
 
   test.describe('Form Rendering', () => {
-    test.fixme('should list Apprise as a provider type', async ({ page }) => {
+    test('should list Apprise as a provider type', async ({ page }) => {
       await test.step('Open Add Provider form', async () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await expect(page.getByTestId('provider-name')).toBeVisible({ timeout: 5000 });
@@ -209,7 +242,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should show the intro, base URL and config key fields and hide the generic URL and token blocks', async ({ page }) => {
+    test('should show the intro, base URL and config key fields and hide the generic URL and token blocks', async ({ page }) => {
       await test.step('Open Add Provider form and select Apprise', async () => {
         await openAddProviderFormWithApprise(page);
       });
@@ -229,7 +262,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should keep Advanced closed and reveal tag, type, format and Basic Auth fields when opened', async ({ page }) => {
+    test('should keep Advanced closed and reveal tag, type, format and Basic Auth fields when opened', async ({ page }) => {
       const advanced = page.getByTestId('provider-apprise-advanced');
 
       await test.step('Open Add Provider form and select Apprise', async () => {
@@ -257,7 +290,7 @@ test.describe('Apprise Notification Provider', () => {
   });
 
   test.describe('CRUD Operations', () => {
-    test.fixme('should create an Apprise provider with typed settings and Basic Auth packed into token', async ({ page }) => {
+    test('should create an Apprise provider with typed settings and Basic Auth packed into token', async ({ page }) => {
       const providerName = generateProviderName('apprise-create');
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
@@ -313,7 +346,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should create an Apprise provider without Basic Auth and send no token', async ({ page }) => {
+    test('should create an Apprise provider without Basic Auth and send no token', async ({ page }) => {
       const providerName = generateProviderName('apprise-noauth');
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
@@ -343,7 +376,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should edit an Apprise provider and send no token when the stored credentials are kept', async ({ page }) => {
+    test('should edit an Apprise provider and send no token when the stored credentials are kept', async ({ page }) => {
       const providerName = 'Apprise Keep Creds';
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
@@ -375,7 +408,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should require the Basic Auth credentials again when the server URL origin changes', async ({ page }) => {
+    test('should require the Basic Auth credentials again when the server URL origin changes', async ({ page }) => {
       const providerName = 'Apprise Origin Change';
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
@@ -394,8 +427,9 @@ test.describe('Apprise Notification Provider', () => {
         await expect(page.getByTestId('provider-apprise-auth-username')).toBeVisible();
       });
 
-      await test.step('Save without credentials and verify no update is sent', async () => {
+      await test.step('Save without credentials and verify the form asks for them and sends no update', async () => {
         await page.getByTestId('provider-save-btn').click();
+        await expect(page.getByTestId('provider-apprise-auth-error')).toContainText('Enter the Basic Auth username and password again');
         expect(capture.updated).toHaveLength(0);
       });
 
@@ -414,7 +448,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should remove stored credentials with clear_basic_auth and send no token', async ({ page }) => {
+    test('should remove stored credentials with clear_basic_auth and send no token', async ({ page }) => {
       const providerName = 'Apprise Clear Creds';
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
@@ -444,7 +478,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should send a test notification for an Apprise provider', async ({ page }) => {
+    test('should send a test notification for an Apprise provider', async ({ page }) => {
       const testBodies: ProviderRecord[] = [];
 
       await test.step('Mock existing Apprise provider and test endpoint', async () => {
@@ -469,24 +503,15 @@ test.describe('Apprise Notification Provider', () => {
       });
 
       await test.step('Click send test on the Apprise provider row', async () => {
-        const providerRow = page.getByTestId('provider-row-apprise-test-id');
-        const sendTestButton = providerRow.getByRole('button', { name: /send test/i });
+        const sendTestButton = page.getByTestId('provider-row-apprise-test-id').getByRole('button', { name: /send test/i });
         await expect(sendTestButton).toBeVisible({ timeout: 5000 });
 
         const testResponse = page.waitForResponse(
           (resp) => resp.url().includes(`${PROVIDERS_ENDPOINT}/test`) && resp.request().method() === 'POST' && resp.status() === 200
         );
-        // The row action reports the outcome with a native alert. The listener is registered before the click.
-        const alertShown = new Promise<{ type: string; message: string }>((resolve) => {
-          page.once('dialog', async (dialog) => {
-            resolve({ type: dialog.type(), message: dialog.message() });
-            await dialog.accept();
-          });
-        });
-        await sendTestButton.click();
+        const dialog = await sendTestFromRow(page, 'apprise-test-id');
         await testResponse;
 
-        const dialog = await alertShown;
         expect(dialog.type).toBe('alert');
         expect(dialog.message).toBe('Test notification sent!');
       });
@@ -498,7 +523,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should delete an Apprise provider', async ({ page }) => {
+    test('should delete an Apprise provider', async ({ page }) => {
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
       await test.step('Mock providers list and delete endpoint', async () => {
@@ -533,7 +558,7 @@ test.describe('Apprise Notification Provider', () => {
   });
 
   test.describe('Private Network', () => {
-    test.fixme('should refuse a plain http LAN base URL with the private-network message when the setting is off', async ({ page }) => {
+    test('should refuse a plain http LAN base URL with the private-network message when the setting is off', async ({ page }) => {
       let createCalled = false;
 
       await test.step('Mock the private-network setting as off and track create requests', async () => {
@@ -561,7 +586,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should accept the same plain http LAN base URL when the private-network setting is on', async ({ page }) => {
+    test('should accept the same plain http LAN base URL when the private-network setting is on', async ({ page }) => {
       const providerName = generateProviderName('apprise-lan-on');
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
@@ -583,14 +608,14 @@ test.describe('Apprise Notification Provider', () => {
         ]);
       });
 
-      await test.step('Verify no inline error and the base URL was sent', async () => {
-        await expect(page.getByTestId('provider-apprise-base-url')).not.toHaveAttribute('aria-invalid', 'true');
+      await test.step('Verify the save went through (the form closes and the provider is listed) and the base URL was sent', async () => {
+        await expect(page.getByRole('heading', { name: providerName, exact: true })).toBeVisible({ timeout: 10000 });
         expect(capture.created).toHaveLength(1);
         expect(capture.created[0]).toMatchObject({ apprise: { base_url: LAN_SERVER_URL } });
       });
     });
 
-    test.fixme('should show the private-destination message when a test send is refused by the server', async ({ page }) => {
+    test('should show the private-destination message when a test send is refused by the server', async ({ page }) => {
       const refusalMessage = 'This server is on a private network. Turn on "Allow notification servers on my private network" on the Notifications page to use it.';
 
       await test.step('Mock an existing Apprise provider and a refused test send', async () => {
@@ -616,29 +641,27 @@ test.describe('Apprise Notification Provider', () => {
         await waitForLoadingComplete(page);
       });
 
-      await test.step('Send a test notification from the row', async () => {
-        await page.getByTestId('provider-row-apprise-private-test-id').getByRole('button', { name: /send test/i }).click();
-      });
-
-      await test.step('Verify the refusal message is shown and nothing is sent', async () => {
-        await expect(page.getByTestId('toast-error').filter({ hasText: refusalMessage })).toBeVisible({ timeout: 5000 });
+      await test.step('Send a test notification from the row and read the refusal', async () => {
+        const dialog = await sendTestFromRow(page, 'apprise-private-test-id');
+        expect(dialog.type).toBe('alert');
+        expect(dialog.message).toBe(`Failed to send test: ${refusalMessage}`);
       });
     });
   });
 
   test.describe('Custom Templates', () => {
-    test.fixme('should show toJSON guidance when a custom template is selected', async ({ page }) => {
+    test('should show toJSON guidance when a custom template is selected', async ({ page }) => {
       await test.step('Open Add Provider form and select Apprise', async () => {
         await openAddProviderFormWithApprise(page);
       });
 
       await test.step('Select the custom template and verify the toJSON rule is shown', async () => {
         await page.getByRole('button', { name: 'Custom', exact: true }).click();
-        await expect(page.getByText(/toJSON/)).toBeVisible();
+        await expect(page.getByTestId('provider-apprise-template-help')).toContainText('toJSON');
       });
     });
 
-    test.fixme('should not block saving a custom template that lacks toJSON', async ({ page }) => {
+    test('should not block saving a custom template that lacks toJSON', async ({ page }) => {
       const providerName = generateProviderName('apprise-custom-raw');
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
@@ -654,8 +677,8 @@ test.describe('Apprise Notification Provider', () => {
       await test.step('Select the custom template and type a body without toJSON', async () => {
         await page.getByRole('button', { name: 'Custom', exact: true }).click();
         await page.getByTestId('provider-config').fill('{"body": "{{.Message}}"}');
-        // The required-fields rule is static help text, not a client-side block.
-        await expect(page.getByText(/toJSON/)).toBeVisible();
+        // The toJSON rule is static help text, not a client-side block.
+        await expect(page.getByTestId('provider-apprise-template-help')).toContainText('toJSON');
       });
 
       await test.step('Save and verify the save is not blocked client-side', async () => {
@@ -670,7 +693,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should show the template validation message when a test send is refused for the custom template', async ({ page }) => {
+    test('should show the template validation message when a test send is refused for the custom template', async ({ page }) => {
       const refusalMessage = 'Custom template produced a payload key that is not allowed. Use only body, title, type, format and tag.';
 
       await test.step('Mock an existing Apprise provider and a refused test send', async () => {
@@ -696,18 +719,16 @@ test.describe('Apprise Notification Provider', () => {
         await waitForLoadingComplete(page);
       });
 
-      await test.step('Send a test notification from the row', async () => {
-        await page.getByTestId('provider-row-apprise-template-id').getByRole('button', { name: /send test/i }).click();
-      });
-
-      await test.step('Verify the template message is shown', async () => {
-        await expect(page.getByTestId('toast-error').filter({ hasText: refusalMessage })).toBeVisible({ timeout: 5000 });
+      await test.step('Send a test notification from the row and read the template refusal', async () => {
+        const dialog = await sendTestFromRow(page, 'apprise-template-id');
+        expect(dialog.type).toBe('alert');
+        expect(dialog.message).toBe(`Failed to send test: ${refusalMessage}`);
       });
     });
   });
 
   test.describe('Security', () => {
-    test.fixme('GET response should NOT expose the Basic Auth password', async ({ page, adminUser }) => {
+    test('GET response should NOT expose the Basic Auth password', async ({ page, adminUser }) => {
       const name = generateProviderName('apprise-sec');
       const providerId = await createAppriseProviderViaApi(page, adminUser.token, name, STORED_PASSWORD);
 
@@ -737,7 +758,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('Basic Auth password should not appear anywhere in the DOM', async ({ page, adminUser }) => {
+    test('Basic Auth password should not appear anywhere in the DOM', async ({ page, adminUser }) => {
       const name = generateProviderName('apprise-dom');
       const providerId = await createAppriseProviderViaApi(page, adminUser.token, name, STORED_PASSWORD);
 
@@ -763,7 +784,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('Basic Auth password input should be a password field', async ({ page }) => {
+    test('Basic Auth password input should be a password field', async ({ page }) => {
       await test.step('Open Add Provider form, select Apprise and open Advanced', async () => {
         await openAddProviderFormWithApprise(page);
         await ensureAdvancedOpen(page);
@@ -776,7 +797,7 @@ test.describe('Apprise Notification Provider', () => {
   });
 
   test.describe('Validation', () => {
-    test.fixme('should block submit with an inline error for an invalid config key', async ({ page }) => {
+    test('should block submit with an inline error for an invalid config key', async ({ page }) => {
       let createCalled = false;
 
       await test.step('Track create requests', async () => {
@@ -803,7 +824,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should block submit with an inline error when the base URL is missing', async ({ page }) => {
+    test('should block submit with an inline error when the base URL is missing', async ({ page }) => {
       let createCalled = false;
 
       await test.step('Track create requests', async () => {
@@ -829,7 +850,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test.fixme('should block submit with an inline error when only one Basic Auth field is filled', async ({ page }) => {
+    test('should block submit with an inline error when only one Basic Auth field is filled', async ({ page }) => {
       let createCalled = false;
 
       await test.step('Track create requests', async () => {
@@ -850,12 +871,12 @@ test.describe('Apprise Notification Provider', () => {
 
       await test.step('Submit and verify the pair error with no outbound create', async () => {
         await page.getByTestId('provider-save-btn').click();
-        await expect(page.getByText('Enter both username and password')).toBeVisible();
+        await expect(page.getByTestId('provider-apprise-auth-error')).toContainText('Enter both username and password');
         expect(createCalled).toBeFalsy();
       });
     });
 
-    test.fixme('should show a toast when the server rejects apprise.base_url with 400', async ({ page }) => {
+    test('should show a toast when the server rejects apprise.base_url with 400', async ({ page }) => {
       const serverMessage = 'Enter an HTTPS address, such as https://apprise.example.com.';
 
       await test.step('Mock create endpoint to return a field-level 400', async () => {

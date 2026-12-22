@@ -764,8 +764,9 @@ test.describe('Notifications Payload Matrix', () => {
     });
   });
 
-  // Fixme until the Apprise backend (Commits 2-5) and this scenario's enablement (Commit 7) land.
-  test.fixme('apprise payload flows keep typed settings, pack basic auth into token, and never expose the password', async ({ page, adminUser }) => {
+  // The backend resolves an Apprise base URL's host at save time, so the host must be a real public name
+  // (apprise.example.com does not resolve in the E2E container; example.com does).
+  test('apprise payload flows keep typed settings, pack basic auth into token, and never expose the password', async ({ page, adminUser }) => {
     const name = `apprise-matrix-${Date.now()}`;
     const password = 'apprise-matrixsecret';
     let providerID = '';
@@ -778,7 +779,7 @@ test.describe('Notifications Payload Matrix', () => {
           type: 'apprise',
           token: `charon:${password}`,
           apprise: {
-            base_url: 'https://apprise.example.com',
+            base_url: 'https://example.com',
             config_key: 'charon',
             tag: 'ops',
             notify_type: 'warning',
@@ -792,7 +793,7 @@ test.describe('Notifications Payload Matrix', () => {
       const created = (await createResponse.json()) as Record<string, unknown>;
       providerID = String(created.id ?? '');
       expect(providerID.length).toBeGreaterThan(0);
-      expect(created.url).toBe('https://apprise.example.com/notify/charon');
+      expect(created.url).toBe('https://example.com/notify/charon');
       expect(created.has_token).toBe(true);
       expect(JSON.stringify(created)).not.toContain(password);
     });
@@ -807,7 +808,7 @@ test.describe('Notifications Payload Matrix', () => {
       const apprise = providers.find((provider) => provider.id === providerID);
       expect(apprise).toBeTruthy();
       expect(apprise?.token).toBeUndefined();
-      expect(apprise?.apprise).toMatchObject({ base_url: 'https://apprise.example.com', config_key: 'charon', tag: 'ops' });
+      expect(apprise?.apprise).toMatchObject({ base_url: 'https://example.com', config_key: 'charon', tag: 'ops' });
       expect(JSON.stringify(apprise)).not.toContain(password);
     });
 
