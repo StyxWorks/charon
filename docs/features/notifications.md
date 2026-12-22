@@ -581,7 +581,7 @@ Charon has no on-screen switch to turn off Apprise sending for everyone. An admi
 {"key": "feature.notifications.service.apprise.enabled", "value": "false"}
 ```
 
-Send this to `POST /api/v1/settings` while signed in as an administrator. Charon checks this setting before every send, so no restart is needed. To turn Apprise sending back on, send the same request with `"value": "true"`.
+Send this to `POST /api/v1/settings` while signed in as an administrator. Charon checks this setting before every real alert it sends, so no restart is needed. To turn Apprise sending back on, send the same request with `"value": "true"`. The **Send Test Notification** button does not check this setting, so a test will still reach your Apprise server while it is `false`.
 
 Charon waits up to 30 seconds for your Apprise server to answer, and it tries only once. This keeps a slow server from delivering the same alert again and again to every destination. If that one attempt fails, Charon does not retry it.
 
