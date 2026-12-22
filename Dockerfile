@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-03e880273bfed805
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:72e64af674230bbd7cdb1d1067ccd83ed57157becb2b997113db2dd04950ce43
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-4add5ba4267f5959
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:f7f8c513f7bd4f3493796fed68f439dc1a44124583633a8662c5053e009de062
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -648,7 +648,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # Renovate tracks these via regex manager in renovate.json
         _retry go get github.com/expr-lang/expr@v${EXPR_LANG_VERSION}; \
         # renovate: datasource=go depName=github.com/hslatman/ipstore      
-        _retry go get github.com/hslatman/ipstore@v0.5.0; \
+        _retry go get github.com/hslatman/ipstore@v0.6.0; \
         # renovate: datasource=go depName=github.com/go-chi/chi/v5
         _retry go get github.com/go-chi/chi/v5@v5.5.0; \
         # GO-2026-6909: add crewjam/saml to build to path vul once one is available.
