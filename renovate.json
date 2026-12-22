@@ -9,7 +9,8 @@
   "baseBranchPatterns": [
     "development"
   ],
-  "semanticCommitType": "fix(deps)",
+  "semanticCommitType": "fix",
+  "semanticCommitScope": "deps",
   "postUpdateOptions": [
     "npmDedupe",
     "gomodTidy"
@@ -1067,7 +1068,8 @@
       "addLabels": [
         "toolchain"
       ],
-      "semanticCommitType": "fix(deps)",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps",
       "automerge": true,
       "dependencyDashboardApproval": false
     },
@@ -1091,7 +1093,8 @@
       "addLabels": [
         "toolchain"
       ],
-      "semanticCommitType": "fix(deps)",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps",
       "automerge": true,
       "dependencyDashboardApproval": false
     },
@@ -1118,7 +1121,8 @@
       "addLabels": [
         "toolchain"
       ],
-      "semanticCommitType": "fix(deps)",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps",
       "automerge": true,
       "dependencyDashboardApproval": false
     },
@@ -2328,8 +2332,8 @@
         "sigstore/cosign"
       ],
       "groupName": "cosign",
-      "semanticCommitType": "fix(deps)",
-      "semanticCommitScope": null
+       "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
     },
     {
       "description": "Disable @types/eslint-plugin-jsx-a11y updates — exact-pinned to 6.10.0 in package.json; 6.10.1+ regressed to a real eslint@^9 dependency, reintroducing GHSA-mh99-v99m-4gvg (brace-expansion DoS). Re-enable once upstream ships a fixed release.",
