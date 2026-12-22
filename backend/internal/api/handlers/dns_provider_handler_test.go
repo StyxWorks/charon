@@ -97,6 +97,8 @@ func (m *MockDNSProviderService) TestCredentials(ctx context.Context, req servic
 	return args.Get(0).(*services.TestResult), args.Error(1)
 }
 
+func (m *MockDNSProviderService) Close() {}
+
 func (m *MockDNSProviderService) GetSupportedProviderTypes() []string {
 	args := m.Called()
 	return args.Get(0).([]string)

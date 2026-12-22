@@ -58,6 +58,7 @@ func TestEncryptedWriters_UpdateLeavesRotatedCiphertextAlone(t *testing.T) {
 		row := models.DNSProvider{UUID: uuid.NewString(), Name: "before", ProviderType: "cloudflare"}
 		require.NoError(t, db.Create(&row).Error)
 		svc := NewDNSProviderService(db, cipher)
+		t.Cleanup(svc.Close) // runs before the DB and TempDir cleanups, so no audit write outlives them
 		rotateDuringUpdate(t, db, "dns_providers", row.ID)
 
 		newName := "after"
@@ -73,6 +74,7 @@ func TestEncryptedWriters_UpdateLeavesRotatedCiphertextAlone(t *testing.T) {
 		credential := models.DNSProviderCredential{UUID: uuid.NewString(), DNSProviderID: provider.ID, Label: "c"}
 		require.NoError(t, db.Create(&credential).Error)
 		svc := NewCredentialService(db, cipher)
+		t.Cleanup(svc.Close) // runs before the DB and TempDir cleanups, so no audit write outlives them
 		rotateDuringUpdate(t, db, "dns_provider_credentials", credential.ID)
 
 		zone := "example.com"
