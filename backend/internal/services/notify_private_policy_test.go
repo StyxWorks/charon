@@ -2,12 +2,21 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	notify "github.com/styxworks/hermes"
 
 	"github.com/styxworks/charon/backend/internal/network"
 )
@@ -183,4 +192,175 @@ func TestNotifyPolicy_GatewayNamesStayRefused(t *testing.T) {
 			t.Errorf("dial to %s under the private policy: error %v, want ErrBlockedAddress", raw, err)
 		}
 	}
+}
+
+// Same-origin redirect tests for the self-hosted Apprise client: notifyAddressPolicy{privateNetworks: true}, no
+// CHARON_ENV, redirect limit 2. The redirect is a 307 to another path on the same origin, so the origin rule
+// allows it, and the three tests differ only in which of Charon's checks runs on the hop.
+//
+// These tests swap process-wide seams (notifyTestExactAllow, notifyLookupHost), so none of them may run in parallel.
+
+const (
+	privateRedirectSendPath  = "/notify/charon"
+	privateRedirectRelayPath = "/notify/charon/relay"
+	privateRedirectPublicIP  = "93.184.216.34"
+)
+
+// privateHopRecorder records every request one server endpoint receives in a redirect test.
+type privateHopRecorder struct {
+	mu     sync.Mutex
+	hits   int
+	method string
+	auth   string
+	body   []byte
+}
+
+func (r *privateHopRecorder) record(req *http.Request) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hits++
+	r.method = req.Method
+	r.auth = req.Header.Get("Authorization")
+	r.body, _ = io.ReadAll(req.Body)
+}
+
+func (r *privateHopRecorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.hits
+}
+
+// privateRedirectRig is a server that answers the send path with a 307 to the relay path and the relay path with
+// 200. first records the send, target records the relay.
+type privateRedirectRig struct {
+	server *httptest.Server
+	first  *privateHopRecorder
+	target *privateHopRecorder
+}
+
+// newPrivateRedirectRig starts the rig on ln, or on a fresh 127.0.0.1 listener when ln is nil.
+func newPrivateRedirectRig(t *testing.T, ln net.Listener) *privateRedirectRig {
+	t.Helper()
+	rig := &privateRedirectRig{first: &privateHopRecorder{}, target: &privateHopRecorder{}}
+	rig.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == privateRedirectSendPath {
+			rig.first.record(r)
+			http.Redirect(w, r, privateRedirectRelayPath, http.StatusTemporaryRedirect)
+			return
+		}
+		rig.target.record(r)
+		w.WriteHeader(http.StatusOK)
+	}))
+	if ln != nil {
+		_ = rig.server.Listener.Close()
+		rig.server.Listener = ln
+	}
+	rig.server.Start()
+	t.Cleanup(rig.server.Close)
+	return rig
+}
+
+// listenOnLoopbackAlias listens on 127.0.0.2. Linux routes the whole 127/8 to loopback. Elsewhere the test is
+// skipped when the address is unavailable.
+func listenOnLoopbackAlias(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.2:0")
+	if err != nil {
+		if runtime.GOOS != "linux" {
+			t.Skipf("cannot listen on 127.0.0.2 on %s: %v", runtime.GOOS, err)
+		}
+		require.NoError(t, err, "127.0.0.2 must be loopback-routable on linux")
+	}
+	return ln
+}
+
+// useExactAllowList makes addrs exact allows for one test, the same seam the existing send tests use.
+func useExactAllowList(t *testing.T, addrs ...string) {
+	t.Helper()
+	parsed := make([]netip.Addr, 0, len(addrs))
+	for _, a := range addrs {
+		parsed = append(parsed, netip.MustParseAddr(a))
+	}
+	prev := notifyTestExactAllow
+	notifyTestExactAllow = func() []netip.Addr { return parsed }
+	t.Cleanup(func() { notifyTestExactAllow = prev })
+}
+
+// sendPrivateApprise sends one Apprise notification to baseURL through the self-hosted policy, with the production
+// transport and a redirect limit of 2.
+func sendPrivateApprise(t *testing.T, baseURL string) error {
+	t.Helper()
+	t.Setenv("CHARON_ENV", "")
+	t.Setenv("CHARON_NOTIFY_MAX_REDIRECTS", "2")
+
+	provider := appriseProviderInput()
+	provider.Token = testAppriseCredential
+	provider.Apprise.BaseURL = baseURL
+	raw, err := json.Marshal(appriseServiceConfig{BaseURL: baseURL, ConfigKey: "charon"})
+	require.NoError(t, err)
+	provider.ServiceConfig = string(raw)
+	provider.Template = "minimal"
+
+	sender, err := buildNotifySender(provider, newNotifyTransportWrapper(notifyAddressPolicy{privateNetworks: true}, nil, appriseTransportProfile))
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return sender.Send(ctx, notify.Message{Body: "hi", EventType: "test"})
+}
+
+// assertRedirectRefused checks the refused-hop outcome: the send fails, the server saw exactly one request in total,
+// and the redirect target saw none.
+func assertRedirectRefused(t *testing.T, rig *privateRedirectRig, sendErr error) {
+	t.Helper()
+	require.Error(t, sendErr)
+	assert.Equal(t, 1, rig.first.count()+rig.target.count(), "exactly one request across both paths")
+	assert.Equal(t, 0, rig.target.count(), "the redirect target must receive nothing")
+}
+
+// TestNotifyPrivatePolicy_SameOriginRedirectIsFollowed: an allowed private address is followed. The relay receives
+// the same POST, body and Authorization as the first hop.
+func TestNotifyPrivatePolicy_SameOriginRedirectIsFollowed(t *testing.T) {
+	ln := listenOnLoopbackAlias(t)
+	useExactAllowList(t, "127.0.0.2")
+	rig := newPrivateRedirectRig(t, ln)
+
+	require.NoError(t, sendPrivateApprise(t, rig.server.URL))
+
+	require.Equal(t, 1, rig.first.count(), "the send path receives one request")
+	require.Equal(t, 1, rig.target.count(), "the relay receives the redirected request once")
+	assert.Equal(t, http.MethodPost, rig.target.method, "a 307 keeps the POST method")
+	assert.NotEmpty(t, rig.first.auth, "the first hop carries Authorization")
+	assert.Equal(t, rig.first.auth, rig.target.auth, "Authorization is kept on the same origin")
+	assert.Equal(t, rig.first.body, rig.target.body, "the body is re-sent unchanged")
+	assert.NotEmpty(t, rig.target.body)
+}
+
+// TestNotifyPrivatePolicy_ValidatorRefusesRedirectHop: the first hop is allowed, but when the redirect is checked the
+// host resolves to a public address. Charon's URL validator refuses the hop.
+func TestNotifyPrivatePolicy_ValidatorRefusesRedirectHop(t *testing.T) {
+	ln := listenOnLoopbackAlias(t)
+	useExactAllowList(t, "127.0.0.2")
+
+	var rig *privateRedirectRig
+	prev := notifyLookupHost
+	notifyLookupHost = func(_ context.Context, _ string) ([]net.IPAddr, error) {
+		if rig == nil || rig.first.count() == 0 {
+			return []net.IPAddr{{IP: net.ParseIP("127.0.0.2")}}, nil
+		}
+		return []net.IPAddr{{IP: net.ParseIP(privateRedirectPublicIP)}}, nil
+	}
+	t.Cleanup(func() { notifyLookupHost = prev })
+
+	rig = newPrivateRedirectRig(t, ln)
+
+	assertRedirectRefused(t, rig, sendPrivateApprise(t, rig.server.URL))
+}
+
+// TestNotifyPrivatePolicy_ClientHookRefusesRedirectHop: the first hop is allowed, but Charon's CheckRedirect hook
+// (validateRedirectTarget) refuses a redirect to a loopback literal.
+func TestNotifyPrivatePolicy_ClientHookRefusesRedirectHop(t *testing.T) {
+	useExactAllowList(t, "127.0.0.1")
+	rig := newPrivateRedirectRig(t, nil)
+
+	assertRedirectRefused(t, rig, sendPrivateApprise(t, rig.server.URL))
 }

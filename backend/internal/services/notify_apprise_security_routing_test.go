@@ -141,19 +141,21 @@ func TestAppriseSecurityEvents_InjectionIsRefusedWhileTheFlagIsOn(t *testing.T) 
 	}
 }
 
-// Dispatch sends Basic Auth on the first hop of a redirect from 127.0.0.1 to localhost, and Go drops it because
-// the host changes. The redirect target never receives the credential.
-func TestAppriseRedirect_DoesNotForwardAuthorization(t *testing.T) {
+// TestAppriseRedirect_ToAnotherHostIsRefused sends Basic Auth to a 307 that points at a different hostname. The
+// limit is 2, so the origin rule refuses the hop. The first server sees the credential once; the target sees
+// nothing, and the error carries neither the credential nor the target.
+func TestAppriseRedirect_ToAnotherHostIsRefused(t *testing.T) {
 	t.Setenv("CHARON_ENV", "test")
 	t.Setenv("CHARON_NOTIFY_MAX_REDIRECTS", "2")
 
 	target, targetRec := newAppriseReceiver(t, http.StatusOK)
 	targetPort := strings.TrimPrefix(target.URL, "http://127.0.0.1:")
+	targetURL := "http://localhost:" + targetPort + "/notify/charon"
 
 	firstHop := &appriseReceiver{}
 	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		firstHop.record(r)
-		http.Redirect(w, r, "http://localhost:"+targetPort+"/notify/charon", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, targetURL, http.StatusTemporaryRedirect)
 	}))
 	t.Cleanup(redirector.Close)
 
@@ -167,10 +169,15 @@ func TestAppriseRedirect_DoesNotForwardAuthorization(t *testing.T) {
 
 	sender, err := buildNotifySender(provider, newNotifyTransportWrapper(resolveNotifyAddressPolicy(resolveNotifyAllowHTTP(), false, false), nil, appriseTransportProfile))
 	require.NoError(t, err)
-	require.NoError(t, sender.Send(context.Background(), notify.Message{Body: "hi", EventType: "test"}))
+	sendErr := sender.Send(context.Background(), notify.Message{Body: "hi", EventType: "test"})
 
-	assert.Equal(t, 1, targetRec.count(), "the redirect target must receive the request")
-	assert.Equal(t, "/notify/charon", targetRec.path)
+	require.Error(t, sendErr)
+	assert.Contains(t, sendErr.Error(), "provider returned status 307")
+	assert.Contains(t, sendErr.Error(), "redirect to another host")
+	assert.NotContains(t, sendErr.Error(), testAppriseCredential, "the error must not carry the credential")
+	assert.NotContains(t, sendErr.Error(), targetURL, "the error must not carry the redirect target")
+
+	assert.Equal(t, 1, firstHop.count(), "the first server receives exactly one request")
 	assert.NotEmpty(t, firstHop.auth, "the first hop carries the Basic Auth header")
-	assert.Empty(t, targetRec.auth, "Basic Auth must not be forwarded to a different hostname")
+	assert.Equal(t, 0, targetRec.count(), "the redirect target must receive nothing")
 }

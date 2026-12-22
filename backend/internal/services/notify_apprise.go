@@ -25,10 +25,10 @@ const (
 	apprisePasswordMaxLength = 256
 )
 
-// appriseConfigKeyPattern mirrors configKeyPattern in Hermes providers/apprise v0.6.0 (and Apprise API's key rule).
+// appriseConfigKeyPattern mirrors configKeyPattern in Hermes providers/apprise v0.6.2 (and Apprise API's key rule).
 var appriseConfigKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// Mirrors validNotifyTypes and validFormats in Hermes providers/apprise v0.6.0.
+// Mirrors validNotifyTypes and validFormats in Hermes providers/apprise v0.6.2.
 var (
 	appriseNotifyTypes = map[string]bool{"info": true, "success": true, "warning": true, "failure": true}
 	appriseFormats     = map[string]bool{"text": true, "markdown": true, "html": true}
@@ -292,7 +292,7 @@ func prepareAppriseUpdate(provider *models.NotificationProvider, existing models
 	return clearCredential, nil
 }
 
-// apprisePreviewTemplate is a local copy of the built-in template of Hermes providers/apprise v0.6.0. Its minimal
+// apprisePreviewTemplate is a local copy of the built-in template of Hermes providers/apprise v0.6.2. Its minimal
 // and detailed templates are identical (Decision D4), so one constant serves both selectors. The drift test pins it
 // against the real sender.
 const apprisePreviewTemplate = `{"body": {{toJSON .Message}}{{if .Title}}, "title": {{toJSON .Title}}{{end}}}`
