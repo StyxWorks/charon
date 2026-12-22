@@ -648,7 +648,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # Renovate tracks these via regex manager in renovate.json
         _retry go get github.com/expr-lang/expr@v${EXPR_LANG_VERSION}; \
         # renovate: datasource=go depName=github.com/hslatman/ipstore      
-        _retry go get github.com/hslatman/ipstore@v0.5.0; \
+        _retry go get github.com/hslatman/ipstore@v0.6.0; \
         # renovate: datasource=go depName=github.com/go-chi/chi/v5
         _retry go get github.com/go-chi/chi/v5@v5.5.0; \
         # GO-2026-6909: add crewjam/saml to build to path vul once one is available.
