@@ -138,13 +138,71 @@ func TestNotificationProviderHandler_UpdateLegacyValidationResponses(t *testing.
 	}
 }
 
-func TestNotificationProviderHandler_CreateSlackWithoutURLStaysServerError(t *testing.T) {
+// assertMissingTokenResponse checks the form-error answer for a create that lacks its required credential.
+func assertMissingTokenResponse(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "PROVIDER_VALIDATION_FAILED", body["code"])
+	assert.Equal(t, "token", body["field"])
+}
+
+func TestNotificationProviderHandler_CreateRequiredTokenMissingIsFormError(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload map[string]any
+	}{
+		{name: "slack without webhook URL", payload: map[string]any{"name": "no url", "type": "slack"}},
+		{name: "slack with blank webhook URL", payload: map[string]any{"name": "blank", "type": "slack", "token": "   "}},
+		{name: "telegram without bot token", payload: map[string]any{"name": "no token", "type": "telegram"}},
+		{name: "pushover without API token", payload: map[string]any{"name": "no token", "type": "pushover", "token": " "}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newProviderValidationRouter(t)
+			w := sendProviderJSON(t, r, http.MethodPost, "/api/v1/notifications/providers", tt.payload)
+			assertMissingTokenResponse(t, w)
+		})
+	}
+}
+
+func TestNotificationProviderHandler_CreateWithoutTokenStillSucceedsForOptionalTypes(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload map[string]any
+	}{
+		{name: "gotify", payload: map[string]any{"name": "g", "type": "gotify", "url": "https://gotify.lan"}},
+		{name: "ntfy", payload: map[string]any{"name": "n", "type": "ntfy", "url": "https://ntfy.lan"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newProviderValidationRouter(t)
+			w := sendProviderJSON(t, r, http.MethodPost, "/api/v1/notifications/providers", tt.payload)
+			assert.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		})
+	}
+}
+
+func TestNotificationProviderHandler_UpdateWithBlankTokenKeepsStoredSlackToken(t *testing.T) {
 	r := newProviderValidationRouter(t)
-	w := sendProviderJSON(t, r, http.MethodPost, "/api/v1/notifications/providers", map[string]any{
-		"name": "no url", "type": "slack",
+	created := sendProviderJSON(t, r, http.MethodPost, "/api/v1/notifications/providers", map[string]any{
+		"name": "ok", "type": "slack", "token": validSlackWebhook,
 	})
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-	assert.Contains(t, w.Body.String(), "PROVIDER_CREATE_FAILED")
+	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+	var provider models.NotificationProvider
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &provider))
+
+	w := sendProviderJSON(t, r, http.MethodPut, "/api/v1/notifications/providers/"+provider.ID, map[string]any{
+		"name": "renamed", "type": "slack", "token": "",
+	})
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var updated models.NotificationProvider
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &updated))
+	assert.Equal(t, "renamed", updated.Name)
+	assert.True(t, updated.HasToken, "a blank token on update must keep the stored credential")
 }
 
 func TestRespondProviderValidationError_FieldOnlyWhenSet(t *testing.T) {

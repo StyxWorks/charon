@@ -775,12 +775,14 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 		return legacyProviderValidationError(err)
 	}
 
+	// A required credential is checked before any type-specific validation, so a blank one is always a form
+	// error on the token field and never reaches code that assumes it is present.
+	if providerTokenRequired(provider.Type) && strings.TrimSpace(provider.Token) == "" {
+		return &ProviderValidationError{Field: "token", Message: missingTokenMessage(provider.Type)}
+	}
+
 	if provider.Type == "slack" {
-		token := strings.TrimSpace(provider.Token)
-		if token == "" {
-			return fmt.Errorf("slack webhook URL is required")
-		}
-		if err := s.validateSlackURL(token); err != nil {
+		if err := s.validateSlackURL(strings.TrimSpace(provider.Token)); err != nil {
 			return legacyProviderValidationError(err)
 		}
 	}

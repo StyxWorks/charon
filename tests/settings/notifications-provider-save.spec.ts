@@ -182,7 +182,7 @@ test.describe("Notification Provider Save Checks", () => {
      * be stored without their required token.
      * Priority: P1
      */
-    test.fixme("should refuse a Slack provider saved without its webhook URL and create nothing (#2334, N4)", async ({
+    test("should refuse a Slack provider saved without its webhook URL and create nothing (#2334, N4)", async ({
       page,
       adminUser,
     }) => {
@@ -198,13 +198,20 @@ test.describe("Notification Provider Save Checks", () => {
         await page.getByTestId("provider-url").fill("");
       });
 
-      await test.step("Save and see a validation error, with no success toast", async () => {
-        await page.getByTestId("provider-save-btn").click();
-        await expect(
-          page
-            .getByTestId("provider-url-error")
-            .or(page.getByTestId("toast-error")),
-        ).toBeVisible({ timeout: 5000 });
+      await test.step("Save is rejected with a 400 that names the token field, with no success toast", async () => {
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (resp) =>
+              new RegExp(`${PROVIDERS_ENDPOINT}$`).test(resp.url()) &&
+              resp.request().method() === "POST",
+          ),
+          page.getByTestId("provider-save-btn").click(),
+        ]);
+        expect(response.status()).toBe(400);
+        expect(await response.json()).toMatchObject({
+          code: "PROVIDER_VALIDATION_FAILED",
+          field: "token",
+        });
         await expect(page.getByTestId("toast-success")).toHaveCount(0);
       });
 

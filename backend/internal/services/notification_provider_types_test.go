@@ -143,3 +143,32 @@ func TestProviderTypeSettingsFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestProviderTokenRequired(t *testing.T) {
+	tests := []struct {
+		providerType string
+		want         bool
+	}{
+		{"slack", true},
+		{" Telegram ", true},
+		{"pushover", true},
+		{"gotify", false},
+		{"ntfy", false},
+		{"apprise", false},
+		{"webpush", false},
+		{"pinglet", false},
+		{"discord", false},
+		{"webhook", false},
+		{"unknown", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.providerType, func(t *testing.T) {
+			assert.Equal(t, tt.want, providerTokenRequired(tt.providerType))
+		})
+	}
+}
+
+func TestMissingTokenMessage(t *testing.T) {
+	assert.Equal(t, "Enter the Telegram bot token", missingTokenMessage("telegram"))
+	assert.Equal(t, "Enter the token for this provider", missingTokenMessage("gotify"))
+}

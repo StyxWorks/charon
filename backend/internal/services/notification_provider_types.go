@@ -10,6 +10,7 @@ import (
 type providerTypeSpec struct {
 	JSONTemplates    bool   // dispatched through the JSON-template notify path
 	HasToken         bool   // carries a sealed credential in token/token_enc (true for webpush: server-generated VAPID key)
+	TokenOptional    bool   // a provider may be created without its credential (gotify, ntfy, apprise)
 	FlagKey          string // feature flag gating dispatch; "" means always dispatchable (discord)
 	FlagDefault      bool   // value used when the flag has no stored setting
 	SelfHostedServer bool   // the admin types in this type's server address; the private-network setting applies to it
@@ -25,15 +26,43 @@ type providerTypeSpec struct {
 var notificationProviderTypes = map[string]providerTypeSpec{
 	"discord":  {JSONTemplates: true, FlagKey: "", FlagDefault: true},
 	"email":    {FlagKey: FlagEmailServiceEnabled, FlagDefault: true},
-	"gotify":   {JSONTemplates: true, HasToken: true, FlagKey: FlagGotifyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
+	"gotify":   {JSONTemplates: true, HasToken: true, TokenOptional: true, FlagKey: FlagGotifyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"webhook":  {JSONTemplates: true, FlagKey: FlagWebhookServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"telegram": {JSONTemplates: true, HasToken: true, FlagKey: FlagTelegramServiceEnabled, FlagDefault: true},
 	"slack":    {JSONTemplates: true, HasToken: true, FlagKey: FlagSlackServiceEnabled, FlagDefault: true},
 	"pushover": {JSONTemplates: true, HasToken: true, FlagKey: FlagPushoverServiceEnabled, FlagDefault: true},
-	"ntfy":     {JSONTemplates: true, HasToken: true, FlagKey: FlagNtfyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
+	"ntfy":     {JSONTemplates: true, HasToken: true, TokenOptional: true, FlagKey: FlagNtfyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"webpush":  {JSONTemplates: true, HasToken: true, FlagKey: FlagWebPushServiceEnabled, FlagDefault: true},
 	"pinglet":  {JSONTemplates: true, HasToken: true, FlagKey: FlagPingletServiceEnabled, FlagDefault: true, SelfHostedServer: true, TypedSettings: true, NativeDetailedTemplate: true},
-	"apprise":  {JSONTemplates: true, HasToken: true, FlagKey: FlagAppriseServiceEnabled, FlagDefault: true, SelfHostedServer: true, TypedSettings: true, NativeDetailedTemplate: true},
+	"apprise":  {JSONTemplates: true, HasToken: true, TokenOptional: true, FlagKey: FlagAppriseServiceEnabled, FlagDefault: true, SelfHostedServer: true, TypedSettings: true, NativeDetailedTemplate: true},
+}
+
+// requiredTokenMessages names the credential a create form needs, for the types whose save-time check
+// is the shared one in providerTokenRequired.
+var requiredTokenMessages = map[string]string{
+	"slack":    "Enter the Slack webhook URL",
+	"telegram": "Enter the Telegram bot token",
+	"pushover": "Enter the Pushover API token",
+}
+
+// providerTokenRequired reports whether a create must carry the admin's credential. Web Push is excluded
+// because the server generates its VAPID key. Pinglet is excluded because it keeps its own "API key is
+// required" check, so its response does not change.
+func providerTokenRequired(providerType string) bool {
+	normalized := normalizeProviderType(providerType)
+	if normalized == "webpush" || normalized == pingletProviderType {
+		return false
+	}
+	spec, ok := lookupProviderType(normalized)
+	return ok && spec.HasToken && !spec.TokenOptional
+}
+
+// missingTokenMessage is the fixed, value-free message for a create that lacks its required credential.
+func missingTokenMessage(providerType string) string {
+	if message, ok := requiredTokenMessages[normalizeProviderType(providerType)]; ok {
+		return message
+	}
+	return "Enter the token for this provider"
 }
 
 // providerUsesSelfHostedServer reports whether the private-network setting applies to providerType.
