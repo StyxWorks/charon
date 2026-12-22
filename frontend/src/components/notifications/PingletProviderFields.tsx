@@ -213,7 +213,7 @@ export const PingletProviderFields: FC<PingletProviderFieldsProps> = ({
                   if (isValidPingletBaseUrl(value, allowPrivateHttp)) return true;
                   // Plain http is refused only while the private-network setting is off, so point at that setting.
                   const messageKey = isPlainHttpPingletBaseUrl(value)
-                    ? 'notificationProviders.pingletBaseUrlPrivateNetworkOff'
+                    ? 'notificationProviders.providerBaseUrlPrivateNetworkOff'
                     : 'notificationProviders.pingletBaseUrlInvalid';
                   return t(messageKey) as string;
                 },

@@ -1,0 +1,53 @@
+import { describe, it, expect } from 'vitest'
+
+import { EXPECTED_LOCALE_COUNT, localeTrees, missingLocaleKeys } from './utils/localeKeys'
+
+const APPRISE_KEYS = [
+  'notificationProviders.apprise',
+  'notificationProviders.appriseIntro',
+  'notificationProviders.appriseDocsLink',
+  'notificationProviders.appriseBaseUrl',
+  'notificationProviders.appriseBaseUrlHelp',
+  'notificationProviders.appriseBaseUrlInvalid',
+  'notificationProviders.appriseConfigKey',
+  'notificationProviders.appriseConfigKeyHelp',
+  'notificationProviders.appriseConfigKeyInvalid',
+  'notificationProviders.appriseAdvanced',
+  'notificationProviders.appriseTag',
+  'notificationProviders.appriseTagHelp',
+  'notificationProviders.appriseTagInvalid',
+  'notificationProviders.appriseNotifyType',
+  'notificationProviders.appriseNotifyTypeInfo',
+  'notificationProviders.appriseNotifyTypeSuccess',
+  'notificationProviders.appriseNotifyTypeWarning',
+  'notificationProviders.appriseNotifyTypeFailure',
+  'notificationProviders.appriseFormat',
+  'notificationProviders.appriseFormatText',
+  'notificationProviders.appriseFormatMarkdown',
+  'notificationProviders.appriseFormatHtml',
+  'notificationProviders.appriseDefaultOption',
+  'notificationProviders.appriseBasicAuthUsername',
+  'notificationProviders.appriseBasicAuthPassword',
+  'notificationProviders.appriseBasicAuthPasswordPlaceholder',
+  'notificationProviders.appriseBasicAuthHelp',
+  'notificationProviders.appriseBasicAuthStored',
+  'notificationProviders.appriseBasicAuthClear',
+  'notificationProviders.appriseBasicAuthReenterHint',
+  'notificationProviders.appriseBasicAuthReenterError',
+  'notificationProviders.appriseBasicAuthPairError',
+  'notificationProviders.appriseBasicAuthInvalid',
+  'notificationProviders.appriseTemplateHelp',
+  'notificationProviders.appriseDetailedSameAsMinimal',
+  // Shared with every provider that takes a server URL; the Apprise server URL uses it too.
+  'notificationProviders.providerBaseUrlPrivateNetworkOff',
+] as const
+
+describe('Apprise provider strings in every locale', () => {
+  it(`bundles exactly ${EXPECTED_LOCALE_COUNT} locale files`, () => {
+    expect(Object.keys(localeTrees)).toHaveLength(EXPECTED_LOCALE_COUNT)
+  })
+
+  it('has a non-blank value for each Apprise key in every locale', () => {
+    expect(missingLocaleKeys(APPRISE_KEYS)).toEqual([])
+  })
+})

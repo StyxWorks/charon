@@ -122,7 +122,7 @@ func TestAddressPolicyForCarriesEnvPathForEveryType(t *testing.T) {
 }
 
 func TestWrapperForUsesOverrideWhenSet(t *testing.T) {
-	override := newNotifyTransportWrapper(notifyAddressPolicy{}, nil)
+	override := newNotifyTransportWrapper(notifyAddressPolicy{}, nil, defaultNotifyTransportProfile)
 	s := NewNotificationService(nil, nil, WithNotifyTransportWrapper(override))
 
 	assert.Same(t, override, s.wrapperFor("gotify"))
@@ -138,7 +138,7 @@ func TestWrapperForBuildsPerDispatchWhenNoOverride(t *testing.T) {
 }
 
 func TestProviderTypeSelfHostedServerFlag(t *testing.T) {
-	for _, providerType := range []string{"gotify", "ntfy", "webhook", "pinglet"} {
+	for _, providerType := range []string{"gotify", "ntfy", "webhook", "pinglet", "apprise"} {
 		assert.True(t, providerUsesSelfHostedServer(providerType), providerType)
 	}
 	for _, providerType := range []string{"discord", "slack", "telegram", "pushover", "webpush", "email", "generic", "unknown", ""} {

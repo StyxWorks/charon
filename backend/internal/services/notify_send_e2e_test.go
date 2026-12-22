@@ -42,7 +42,7 @@ func startCountingReceiver(t *testing.T) (*httptest.Server, *atomic.Int32) {
 // same sender the production dispatch uses.
 func sendWebhookThrough(t *testing.T, policy notifyAddressPolicy, guard network.DialGuard, url string) error {
 	t.Helper()
-	sender, err := buildNotifySender(models.NotificationProvider{Type: "webhook", URL: url}, newNotifyTransportWrapper(policy, guard))
+	sender, err := buildNotifySender(models.NotificationProvider{Type: "webhook", URL: url}, newNotifyTransportWrapper(policy, guard, defaultNotifyTransportProfile))
 	if err != nil {
 		t.Fatalf("build sender: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestNotifySend_ReservedPortRefusesEvenWhenPrivatePolicyAllows(t *testing.T)
 
 	// The wrapper reduces transport errors to a generic message, so this test uses the safe client directly
 	// to check the sentinel. The wrapper path is covered by the refusal test above.
-	client := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, guard)(false, 0)
+	client := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, guard, notifyClientTimeout)(false, 0)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, server.URL+"/hook", http.NoBody)
 	if err != nil {
 		t.Fatalf("build request: %v", err)

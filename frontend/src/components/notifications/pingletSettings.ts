@@ -1,3 +1,5 @@
+import { isHttpUrl, isPlainHttpUrl } from './providerUrl';
+
 import type { PingletSettings } from '../../api/notifications';
 
 /**
@@ -45,24 +47,11 @@ export const isValidPingletTopic = (value: string): boolean =>
  */
 export const isValidPingletBaseUrl = (value: string | undefined, allowPrivateHttp = false): boolean => {
   const trimmed = value?.trim() ?? '';
-  if (trimmed === '') return true;
-  try {
-    const parsed = new URL(trimmed);
-    const schemeAllowed = parsed.protocol === 'https:' || (allowPrivateHttp && parsed.protocol === 'http:');
-    return schemeAllowed && parsed.host !== '';
-  } catch {
-    return false;
-  }
+  return trimmed === '' || isHttpUrl(trimmed, { allowPrivateHttp });
 };
 
 /** True when a custom server URL parses and uses plain http://. */
-export const isPlainHttpPingletBaseUrl = (value: string | undefined): boolean => {
-  try {
-    return new URL((value ?? '').trim()).protocol === 'http:';
-  } catch {
-    return false;
-  }
-};
+export const isPlainHttpPingletBaseUrl = (value: string | undefined): boolean => isPlainHttpUrl(value ?? '');
 
 /** True when a trimmed API key is at most 256 characters and has no whitespace or control characters. */
 export const isValidPingletApiKey = (value: string): boolean =>

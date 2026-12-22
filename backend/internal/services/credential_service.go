@@ -62,6 +62,8 @@ type CredentialService interface {
 	Test(ctx context.Context, providerID, credentialID uint) (*TestResult, error)
 	GetCredentialForDomain(ctx context.Context, providerID uint, domain string) (*models.DNSProviderCredential, error)
 	EnableMultiCredentials(ctx context.Context, providerID uint) error
+	// Close stops the background audit worker this service owns. Call it once the service is no longer used.
+	Close()
 }
 
 // credentialService implements the CredentialService interface.
@@ -79,6 +81,11 @@ func NewCredentialService(db *gorm.DB, secrets crypto.VersionedCipher) Credentia
 		secrets:         secrets,
 		securityService: NewSecurityService(db),
 	}
+}
+
+// Close stops the audit worker owned by this service and waits for queued audits to persist.
+func (s *credentialService) Close() {
+	s.securityService.Close()
 }
 
 // List retrieves all credentials for a DNS provider.

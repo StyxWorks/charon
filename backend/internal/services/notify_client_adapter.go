@@ -23,6 +23,31 @@ import (
 // docs/plans/notifications_extraction_spec.md).
 const notifyClientTimeout = 10 * time.Second
 
+// appriseClientTimeout stays under the 60 s notificationSendTimeout. An Apprise server holds the request until
+// every destination of the fan-out has been tried, so the default 10 s would cut off a healthy slow delivery.
+const appriseClientTimeout = 30 * time.Second
+
+// notifyTransportProfile is the timeout and retry budget for one provider type's dispatch.
+type notifyTransportProfile struct {
+	timeout     time.Duration
+	maxAttempts int
+}
+
+// defaultNotifyTransportProfile is the budget every provider type had before per-type profiles: 10 s, 3 attempts.
+var defaultNotifyTransportProfile = notifyTransportProfile{timeout: notifyClientTimeout, maxAttempts: 3}
+
+// appriseTransportProfile is one attempt with no retries (D2). Apprise's /notify fans out to every destination
+// before it answers, so a retry re-runs the whole fan-out and can duplicate notifications.
+var appriseTransportProfile = notifyTransportProfile{timeout: appriseClientTimeout, maxAttempts: 1}
+
+// notifyTransportProfileFor returns the dispatch profile for providerType. Only Apprise differs from the default.
+func notifyTransportProfileFor(providerType string) notifyTransportProfile {
+	if normalizeProviderType(providerType) == appriseProviderType {
+		return appriseTransportProfile
+	}
+	return defaultNotifyTransportProfile
+}
+
 // resolveNotifyAllowHTTP determines whether outbound notification dispatch
 // via the extracted notify module may use plain HTTP (and connect to
 // localhost/private destinations) instead of requiring HTTPS.
@@ -89,19 +114,19 @@ func resolveNotifyMaxRedirects() int {
 // HTTP client (internal/network) — Seam 1 of the extraction spec (§3.2). Hermes passes its own allowHTTP
 // argument, which is ignored because the policy is fixed for the dispatch. guard, when non-nil, refuses
 // literal destinations on top of the policy (the reserved-port check on this machine).
-func notifyClientFactoryFor(policy notifyAddressPolicy, guard network.DialGuard) transport.ClientFactory {
+func notifyClientFactoryFor(policy notifyAddressPolicy, guard network.DialGuard, timeout time.Duration) transport.ClientFactory {
 	return func(_ bool, maxRedirects int) *http.Client {
-		base := network.NewSafeHTTPClient(notifyClientOptions(policy, guard, maxRedirects)...)
+		base := network.NewSafeHTTPClient(notifyClientOptions(policy, guard, maxRedirects, timeout)...)
 		if !policy.requiresPrivateForHTTP() {
 			return base
 		}
 		// Plain HTTP gets its own transport whose dial guard refuses any connected address that is not
 		// private. The pre-check alone could be defeated by DNS changing between check and connect.
-		httpOpts := append(notifyClientOptions(policy, guard, maxRedirects),
+		httpOpts := append(notifyClientOptions(policy, guard, maxRedirects, timeout),
 			network.WithDialGuard(network.RequirePrivateNetwork(notifyTestExactAllow)))
 		privateOnly := network.NewSafeHTTPClient(httpOpts...)
 		return &http.Client{
-			Timeout:       notifyClientTimeout,
+			Timeout:       timeout,
 			Transport:     notifySchemeRouter{https: base.Transport, http: privateOnly.Transport},
 			CheckRedirect: base.CheckRedirect,
 		}
@@ -109,9 +134,9 @@ func notifyClientFactoryFor(policy notifyAddressPolicy, guard network.DialGuard)
 }
 
 // notifyClientOptions is the option list for one safe client under policy, with the reserved-port guard.
-func notifyClientOptions(policy notifyAddressPolicy, guard network.DialGuard, maxRedirects int) []network.Option {
+func notifyClientOptions(policy notifyAddressPolicy, guard network.DialGuard, maxRedirects int, timeout time.Duration) []network.Option {
 	opts := []network.Option{
-		network.WithTimeout(notifyClientTimeout),
+		network.WithTimeout(timeout),
 		network.WithMaxRedirects(maxRedirects),
 	}
 	opts = append(opts, policy.clientOptions()...)
@@ -221,15 +246,15 @@ func validateNotifyDestination(rawURL string, policy notifyAddressPolicy) (strin
 }
 
 // newNotifyTransportWrapper builds the *transport.Wrapper that the extracted notify-module provider
-// packages are injected with (§3.6 step 3 of the extraction spec), for one policy. The retry policy,
-// timeout and redirect limit match the previous shared wrapper. CHARON_NOTIFY_MAX_REDIRECTS is read
+// packages are injected with (§3.6 step 3 of the extraction spec), for one policy and provider profile. The
+// profile sets the timeout and attempt budget; the redirect limit matches the previous shared wrapper. CHARON_NOTIFY_MAX_REDIRECTS is read
 // here, as it was when the wrapper was built.
-func newNotifyTransportWrapper(policy notifyAddressPolicy, guard network.DialGuard) *transport.Wrapper {
+func newNotifyTransportWrapper(policy notifyAddressPolicy, guard network.DialGuard, profile notifyTransportProfile) *transport.Wrapper {
 	return transport.NewWrapper(
-		transport.WithClientFactory(notifyClientFactoryFor(policy, guard)),
+		transport.WithClientFactory(notifyClientFactoryFor(policy, guard, profile.timeout)),
 		transport.WithURLValidator(notifyURLValidatorFor(policy)),
 		transport.WithRetryPolicy(transport.RetryPolicy{
-			MaxAttempts: 3,
+			MaxAttempts: profile.maxAttempts,
 			BaseDelay:   200 * time.Millisecond,
 			MaxDelay:    2 * time.Second,
 		}),

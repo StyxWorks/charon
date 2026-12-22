@@ -103,6 +103,15 @@ describe('Notifications page roles', () => {
       expect(within(row).queryByText(/acme/)).not.toBeInTheDocument()
     })
 
+    it('shows the hidden-for-role note on an Apprise row and no Apprise settings', async () => {
+      setupProviders([{ ...redactedProvider, id: 'provider-apprise', name: 'Apprise Alerts', type: 'apprise' }])
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId('provider-row-provider-apprise')
+      expect(within(row).getByText('Hidden for your role.')).toBeInTheDocument()
+      expect(within(row).queryByText(/apprise\.example/)).not.toBeInTheDocument()
+    })
+
     it('hides the send-test button on provider rows', async () => {
       setupProviders([redactedProvider])
       renderWithQueryClient(<Notifications />)

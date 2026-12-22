@@ -56,7 +56,7 @@ func TestAddressPolicyFor_SettingCountsOnlyForSelfHostedTypes(t *testing.T) {
 	s := NewNotificationService(db, nil)
 	storePrivateDestinationsSetting(t, s, "true")
 
-	for _, providerType := range []string{"gotify", "ntfy", "webhook", "pinglet"} {
+	for _, providerType := range []string{"gotify", "ntfy", "webhook", "pinglet", "apprise"} {
 		assert.True(t, s.addressPolicyFor(providerType).privateNetworks, "%s follows the setting", providerType)
 	}
 	for _, providerType := range []string{"discord", "slack", "telegram", "pushover", "webpush", "email", "generic", "unknown"} {
@@ -153,6 +153,28 @@ func TestTestProviderViaNotify_PrivateDestinationOffSendsNothing(t *testing.T) {
 	err := s.testProviderViaNotify(models.NotificationProvider{Type: "webhook", URL: "http://192.168.1.5:8080/hook"})
 	assert.True(t, errors.Is(err, ErrPrivateDestinationDisabled), "got %v", err)
 	assert.Zero(t, counter.requests, "a refused test send must not reach the transport")
+}
+
+// An Apprise row is self-hosted, so the opt-in gates its test send. The stored base URL is what is diagnosed.
+func TestTestProviderViaNotify_AppriseOffSendsNothing(t *testing.T) {
+	db := setupNotificationTestDB(t)
+	counter := &countingRoundTripper{}
+	wrapper := transport.NewWrapper(
+		transport.WithClientFactory(func(bool, int) *http.Client { return &http.Client{Transport: counter} }),
+		transport.WithURLValidator(notifyURLValidatorFor(notifyAddressPolicy{})),
+	)
+	s := NewNotificationService(db, nil, WithNotifyTransportWrapper(wrapper))
+
+	provider := models.NotificationProvider{
+		Name:          "Home Apprise",
+		Type:          "apprise",
+		Template:      "minimal",
+		Enabled:       true,
+		ServiceConfig: `{"base_url":"https://192.168.1.5","config_key":"charon"}`,
+	}
+	err := s.testProviderViaNotify(provider)
+	assert.True(t, errors.Is(err, ErrPrivateDestinationDisabled), "got %v", err)
+	assert.Zero(t, counter.requests, "a refused Apprise test send must not reach the transport")
 }
 
 func TestTestProviderViaNotify_OrdinaryRefusalKeepsItsOwnError(t *testing.T) {

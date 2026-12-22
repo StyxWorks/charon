@@ -24,7 +24,7 @@ func TestNormalizePingletSettings_PrivateServerWithSettingOffNamesTheSetting(t *
 	for _, baseURL := range []string{"https://192.168.1.5", "http://192.168.1.5:8080", "http://[fd00::1]:8080"} {
 		_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: baseURL}, notifyAddressPolicy{})
 		requireValidationField(t, err, "pinglet.base_url")
-		assert.Equal(t, pingletPrivateDisabledMessage, pingletMessageFor(err), "%s", baseURL)
+		assert.Equal(t, privateDestinationDisabledMessage, pingletMessageFor(err), "%s", baseURL)
 	}
 }
 
@@ -37,7 +37,7 @@ func TestNormalizePingletSettings_PrivateHTTPAcceptedWithSettingOn(t *testing.T)
 func TestNormalizePingletSettings_PublicHTTPRefusedWithSettingOn(t *testing.T) {
 	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "http://1.1.1.1"}, notifyAddressPolicy{privateNetworks: true})
 	requireValidationField(t, err, "pinglet.base_url")
-	assert.NotEqual(t, pingletPrivateDisabledMessage, pingletMessageFor(err), "a public address is not a private-network case")
+	assert.NotEqual(t, privateDestinationDisabledMessage, pingletMessageFor(err), "a public address is not a private-network case")
 }
 
 func TestNormalizePingletSettings_PublicHTTPWithSettingOffKeepsStructuralMessage(t *testing.T) {
@@ -49,5 +49,5 @@ func TestNormalizePingletSettings_PublicHTTPWithSettingOffKeepsStructuralMessage
 func TestNormalizePingletSettings_LinkLocalStaysRefusedWithSettingOn(t *testing.T) {
 	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://169.254.1.2"}, notifyAddressPolicy{privateNetworks: true})
 	requireValidationField(t, err, "pinglet.base_url")
-	assert.NotEqual(t, pingletPrivateDisabledMessage, pingletMessageFor(err))
+	assert.NotEqual(t, privateDestinationDisabledMessage, pingletMessageFor(err))
 }

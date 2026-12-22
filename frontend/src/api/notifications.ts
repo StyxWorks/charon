@@ -1,6 +1,7 @@
 import client from './client';
 import {
   isSupportedNotificationProviderType,
+  providerHasDedicatedFields,
   providerUserEntersToken,
   type SupportedNotificationProviderType,
 } from './notificationProviderMeta';
@@ -24,6 +25,20 @@ const resolveProviderTypeOrThrow = (type: string | undefined): SupportedNotifica
 
 export type PingletPriority = '' | 'silent' | 'normal' | 'urgent';
 export type PingletLevel = '' | 'info' | 'success' | 'warning' | 'error';
+
+export type AppriseNotifyType = '' | 'info' | 'success' | 'warning' | 'failure';
+export type AppriseFormat = '' | 'text' | 'markdown' | 'html';
+
+/** Typed Apprise settings. Basic Auth credentials are not part of this object; they travel in `token`. */
+export interface AppriseSettings {
+  base_url: string;
+  config_key: string;
+  tag: string;
+  notify_type: AppriseNotifyType;
+  format: AppriseFormat;
+  /** Request-only: true removes the stored Basic Auth credentials. */
+  clear_basic_auth?: boolean;
+}
 
 /** Typed Pinglet settings. The API key is not part of this object; it travels in `token`. */
 export interface PingletSettings {
@@ -52,6 +67,8 @@ export interface NotificationProvider {
   has_token?: boolean;
   /** Pinglet settings. Omitted for other types and for non-admin reads. */
   pinglet?: PingletSettings;
+  /** Apprise settings. Omitted for other types and for non-admin reads. */
+  apprise?: AppriseSettings;
   enabled: boolean;
   notify_proxy_hosts: boolean;
   notify_remote_servers: boolean;
@@ -81,11 +98,16 @@ const sanitizeProviderForWriteAction = (data: Partial<NotificationProvider>): Pa
 
   delete payload.gotify_token;
 
-  // The server takes Pinglet settings only from the typed object and derives the display URL itself.
-  if (type === 'pinglet') {
+  // Typed-settings providers take their settings only from the typed object, and the server derives
+  // their display URL. Each typed object is kept only for its own provider type.
+  if (providerHasDedicatedFields(type)) {
     delete payload.url;
-  } else {
+  }
+  if (type !== 'pinglet') {
     delete payload.pinglet;
+  }
+  if (type !== 'apprise') {
+    delete payload.apprise;
   }
 
   if (!providerUserEntersToken(type)) {

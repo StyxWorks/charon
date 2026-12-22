@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   isSupportedNotificationProviderType,
+  providerHasDedicatedFields,
   providerSupportsJSONTemplates,
   providerTokenLabelKey,
   providerTokenPlaceholderKey,
@@ -15,6 +16,8 @@ import {
   type SupportedNotificationProviderType,
 } from '../api/notificationProviderMeta';
 import { getProviders, createProvider, updateProvider, deleteProvider, testProvider, getTemplates, previewProvider, type NotificationProvider, getExternalTemplates, previewExternalTemplate, type ExternalTemplate, createExternalTemplate, updateExternalTemplate, deleteExternalTemplate, type NotificationTemplate, provisionWebPush, getWebPushVapidPublicKey, subscribeWebPush, listWebPushSubscriptions, unsubscribeWebPush, type WebPushSubscription } from '../api/notifications';
+import { AppriseProviderFields, type AppriseProviderFormValues } from '../components/notifications/AppriseProviderFields';
+import { APPRISE_TEMPLATE_PRESETS, BLANK_APPRISE_AUTH, EMPTY_APPRISE_SETTINGS, packAppriseBasicAuth } from '../components/notifications/appriseSettings';
 import { PingletProviderFields } from '../components/notifications/PingletProviderFields';
 import { EMPTY_PINGLET_SETTINGS, PINGLET_TEMPLATE_PRESETS } from '../components/notifications/pingletSettings';
 import { PrivateNetworkCard } from '../components/notifications/PrivateNetworkCard';
@@ -33,12 +36,24 @@ const normalizeProviderType = (providerType: string | undefined): SupportedNotif
   return isSupportedNotificationProviderType(normalized) ? normalized : DISCORD_PROVIDER_TYPE;
 };
 
-const normalizeProviderPayloadForSubmit = (data: Partial<NotificationProvider>): Partial<NotificationProvider> => {
+/**
+ * Builds the request body for save, test and preview from the form values. Apprise Basic Auth is
+ * form-only: it is packed into the token field here, and `apprise_auth` is never sent as its own key.
+ */
+const buildProviderRequest = (data: AppriseProviderFormValues): Partial<NotificationProvider> => {
   const type = normalizeProviderType(data.type);
+  const { apprise_auth: appriseAuth, ...formValues } = data;
   const payload: Partial<NotificationProvider> = {
-    ...data,
+    ...formValues,
     type,
   };
+
+  if (type === 'apprise') {
+    // Removing the stored credentials sends no token and sets clear_basic_auth. Otherwise an empty pair sends no token, which keeps the stored one.
+    payload.gotify_token = formValues.apprise?.clear_basic_auth
+      ? ''
+      : packAppriseBasicAuth(appriseAuth?.username ?? '', appriseAuth?.password ?? '');
+  }
 
   if (providerUserEntersToken(type)) {
     const normalizedToken = typeof payload.gotify_token === 'string' ? payload.gotify_token.trim() : '';
@@ -53,6 +68,10 @@ const normalizeProviderPayloadForSubmit = (data: Partial<NotificationProvider>):
   }
 
   delete payload.gotify_token;
+
+  // Each typed settings object is sent only with its own provider type.
+  if (type !== 'pinglet') delete payload.pinglet;
+  if (type !== 'apprise') delete payload.apprise;
   return payload;
 };
 
@@ -62,12 +81,14 @@ const GENERIC_TEMPLATE_PRESETS = {
   detailed: `{"title": "{{.Title}}", "message": "{{.Message}}", "time": "{{.Time}}", "event": "{{.EventType}}", "host": "{{.HostName}}", "host_ip": "{{.HostIP}}", "service_count": {{.ServiceCount}}, "services": {{.Services}}}`,
 } as const;
 
-const defaultProviderValues: Partial<NotificationProvider> = {
+const defaultProviderValues: AppriseProviderFormValues = {
   type: DISCORD_PROVIDER_TYPE,
   enabled: true,
   config: '',
   gotify_token: '',
   pinglet: EMPTY_PINGLET_SETTINGS,
+  apprise: EMPTY_APPRISE_SETTINGS,
+  apprise_auth: BLANK_APPRISE_AUTH,
   template: 'minimal',
   notify_proxy_hosts: true,
   notify_remote_servers: true,
@@ -87,7 +108,7 @@ const ProviderForm: FC<{
   onSubmit: (data: Partial<NotificationProvider>) => void;
 }> = ({ initialData, isAdmin, onClose, onSubmit }) => {
   const { t } = useTranslation();
-  const { register, handleSubmit, control, getValues, setValue, reset, formState: { errors } } = useForm({
+  const { register, handleSubmit, control, getValues, setValue, reset, formState: { errors } } = useForm<AppriseProviderFormValues>({
     defaultValues: defaultProviderValues,
   });
 
@@ -114,6 +135,8 @@ const ProviderForm: FC<{
         type: normalizeProviderType(initialData.type),
         gotify_token: '',
         pinglet: { ...EMPTY_PINGLET_SETTINGS, ...initialData.pinglet },
+        apprise: { ...EMPTY_APPRISE_SETTINGS, ...initialData.apprise },
+        apprise_auth: BLANK_APPRISE_AUTH,
       }
       : defaultProviderValues;
 
@@ -135,12 +158,11 @@ const ProviderForm: FC<{
 
   const handleTest = () => {
     const formData = getValues();
-    const currentType = normalizeProviderType(formData.type);
-    if (!formData.id && currentType !== 'email') {
+    if (!formData.id && normalizeProviderType(formData.type) !== 'email') {
       toast.error(t('notificationProviders.saveBeforeTesting'));
       return;
     }
-    testMutation.mutate({ ...formData, type: currentType } as Partial<NotificationProvider>);
+    testMutation.mutate(buildProviderRequest(formData));
   };
 
   const handlePreview = async () => {
@@ -153,7 +175,7 @@ const ProviderForm: FC<{
         const res = await previewExternalTemplate(formData.template);
         setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
       } else {
-        const res = await previewProvider({ ...formData, type: normalizeProviderType(formData.type) } as Partial<NotificationProvider>);
+        const res = await previewProvider(buildProviderRequest(formData));
         setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
       }
     } catch (err: unknown) {
@@ -173,7 +195,8 @@ const ProviderForm: FC<{
   const isNtfy = type === 'ntfy';
   const isWebPush = type === 'webpush';
   const isPinglet = type === 'pinglet';
-  const templatePresets = isPinglet ? PINGLET_TEMPLATE_PRESETS : GENERIC_TEMPLATE_PRESETS;
+  const isApprise = type === 'apprise';
+  const templatePresets = isApprise ? APPRISE_TEMPLATE_PRESETS : isPinglet ? PINGLET_TEMPLATE_PRESETS : GENERIC_TEMPLATE_PRESETS;
   const isNew = !watchedId;
   const showsTokenField = providerUserEntersToken(type);
   useEffect(() => {
@@ -184,6 +207,13 @@ const ProviderForm: FC<{
 
   const { data: builtins } = useQuery({ queryKey: ['notificationTemplates'], queryFn: getTemplates });
   const { data: externalTemplates } = useQuery({ queryKey: ['externalTemplates'], queryFn: getExternalTemplates });
+
+  // Switching the provider type resets the Apprise form state to the stored settings (or blank) and
+  // blanks the form-only Basic Auth fields, so nothing typed for one type reaches another.
+  const resetAppriseFormState = () => {
+    setValue('apprise', { ...EMPTY_APPRISE_SETTINGS, ...initialData?.apprise }, { shouldDirty: false, shouldTouch: false });
+    setValue('apprise_auth', BLANK_APPRISE_AUTH, { shouldDirty: false, shouldTouch: false });
+  };
 
   const setTemplate = (templateStr: string, templateName?: string) => {
     // If templateName is provided, set template selection as well
@@ -203,7 +233,7 @@ const ProviderForm: FC<{
   };
 
   return (
-    <form onSubmit={handleSubmit((data) => onSubmit(normalizeProviderPayloadForSubmit(data as Partial<NotificationProvider>)))} className="space-y-4" data-testid="provider-form">
+    <form onSubmit={handleSubmit((data) => onSubmit(buildProviderRequest(data)))} className="space-y-4" data-testid="provider-form">
       <div>
         <label htmlFor="provider-name" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.providerName')} <span aria-hidden="true">*</span></label>
         <input
@@ -220,7 +250,7 @@ const ProviderForm: FC<{
         <label htmlFor="provider-type" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('common.type')}</label>
         <select
           id="provider-type"
-          {...register('type')}
+          {...register('type', { onChange: resetAppriseFormState })}
           data-testid="provider-type"
           disabled={isWebPush}
           className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm"
@@ -234,6 +264,7 @@ const ProviderForm: FC<{
           <option value="pushover">Pushover</option>
           <option value="ntfy">{t('notificationProviders.ntfy')}</option>
           <option value="pinglet">{t('notificationProviders.pinglet')}</option>
+          <option value="apprise">{t('notificationProviders.apprise')}</option>
           {/* Web Push provisioning is a dedicated singleton flow (see the Web
               Push panel below); this option only ever appears when editing
               an already-provisioned row, never as a choice for a new one. */}
@@ -241,7 +272,7 @@ const ProviderForm: FC<{
         </select>
       </div>
 
-      {!isWebPush && !isPinglet && (
+      {!isWebPush && !providerHasDedicatedFields(type) && (
         <div>
           <label htmlFor="provider-url" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
             {isEmail
@@ -304,7 +335,16 @@ const ProviderForm: FC<{
         />
       )}
 
-      {showsTokenField && !isPinglet && (
+      {isApprise && (
+        <AppriseProviderFields
+          register={register}
+          control={control}
+          errors={errors}
+          initialData={initialData}
+        />
+      )}
+
+      {showsTokenField && !providerHasDedicatedFields(type) && (
         <div>
           <label htmlFor="provider-gotify-token" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
             {t(providerTokenLabelKey(type))}
@@ -368,6 +408,16 @@ const ProviderForm: FC<{
           {isPinglet && (
             <p className="text-xs text-gray-500 mt-1" data-testid="provider-pinglet-template-help">
               {t('notificationProviders.pingletTemplateHelp')}
+            </p>
+          )}
+          {isApprise && (
+            <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-template-help">
+              {t('notificationProviders.appriseTemplateHelp')}
+            </p>
+          )}
+          {isApprise && template === 'detailed' && (
+            <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-detailed-note">
+              {t('notificationProviders.appriseDetailedSameAsMinimal')}
             </p>
           )}
           {isPinglet && template === 'detailed' && (

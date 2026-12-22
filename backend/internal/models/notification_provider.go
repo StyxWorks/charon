@@ -31,6 +31,10 @@ type NotificationProvider struct {
 	// handler from the stored JSON and, on requests, carries the settings the client sent. Never stored.
 	Pinglet *PingletSettings `json:"pinglet,omitempty" gorm:"-"`
 
+	// Apprise is the typed view of ServiceConfig for an "apprise" provider. Like Pinglet, it is computed
+	// by the handler and never stored as a column.
+	Apprise *AppriseSettings `json:"apprise,omitempty" gorm:"-"`
+
 	// Notification Preferences
 	NotifyProxyHosts    bool `json:"notify_proxy_hosts" gorm:"default:true"`
 	NotifyRemoteServers bool `json:"notify_remote_servers" gorm:"default:true"`
@@ -65,6 +69,18 @@ type PingletSettings struct {
 	BaseURL   string `json:"base_url"`
 	Priority  string `json:"priority"`
 	Level     string `json:"level"`
+}
+
+// AppriseSettings is the client-facing shape of an Apprise provider's settings. It is stored as JSON in
+// ServiceConfig, never as columns. Basic Auth credentials are not part of it; they travel in Token.
+type AppriseSettings struct {
+	BaseURL    string `json:"base_url"`
+	ConfigKey  string `json:"config_key"`
+	Tag        string `json:"tag"`
+	NotifyType string `json:"notify_type"` // "", info, success, warning, failure
+	Format     string `json:"format"`      // "", text, markdown, html
+	// ClearBasicAuth is request-only: true removes the stored credentials on update. Responses never set it.
+	ClearBasicAuth bool `json:"clear_basic_auth,omitempty"`
 }
 
 func (n *NotificationProvider) BeforeCreate(tx *gorm.DB) (err error) {

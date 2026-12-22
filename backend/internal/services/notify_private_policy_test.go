@@ -166,7 +166,7 @@ func TestNotifyPolicy_GatewayNamesStayRefused(t *testing.T) {
 		}
 	}
 
-	client := notifyClientFactoryFor(policy, nil)(false, 0)
+	client := notifyClientFactoryFor(policy, nil, notifyClientTimeout)(false, 0)
 	for _, raw := range []string{"http://127.0.0.1:8080/", "http://169.254.1.2:8080/"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, raw, http.NoBody)

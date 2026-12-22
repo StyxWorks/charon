@@ -30,6 +30,7 @@ type notificationProviderUpsertRequest struct {
 	Template                        string                  `json:"template"`
 	Token                           string                  `json:"token,omitempty"`
 	Pinglet                         *models.PingletSettings `json:"pinglet,omitempty"`
+	Apprise                         *models.AppriseSettings `json:"apprise,omitempty"`
 	Enabled                         bool                    `json:"enabled"`
 	NotifyProxyHosts                bool                    `json:"notify_proxy_hosts"`
 	NotifyRemoteServers             bool                    `json:"notify_remote_servers"`
@@ -71,9 +72,13 @@ func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider
 		NotifySecurityRateLimitHits:     r.NotifySecurityRateLimitHits,
 		NotifySecurityCrowdSecDecisions: r.NotifySecurityCrowdSecDecisions,
 	}
-	// Only a Pinglet provider reads the settings object; every other type ignores it.
-	if strings.EqualFold(strings.TrimSpace(r.Type), "pinglet") {
+	// Each typed provider reads only its own settings object; every other type ignores both.
+	providerType := strings.ToLower(strings.TrimSpace(r.Type))
+	switch providerType {
+	case "pinglet":
 		provider.Pinglet = r.Pinglet
+	case "apprise":
+		provider.Apprise = r.Apprise
 	}
 	return provider
 }
@@ -119,20 +124,43 @@ func respondProviderValidationError(c *gin.Context, validationErr *services.Prov
 func presentProvider(p *models.NotificationProvider) {
 	p.HasToken = p.HasStoredToken()
 	p.Token = ""
-	if p.Type == "pinglet" {
+	switch p.Type {
+	case "pinglet":
 		p.Pinglet = services.PingletSettingsView(p.ServiceConfig)
+	case "apprise":
+		p.Apprise = services.AppriseSettingsView(p.ServiceConfig)
 	}
 }
 
 var providerStatusCodePattern = regexp.MustCompile(`provider returned status\s+(\d{3})(?::\s*(.+))?`)
 
-// isPingletSettingsError matches the Hermes Pinglet errors that describe saved settings or the template.
-// Transport errors arrive wrapped as "failed to send pinglet notification: ...", so the prefix keeps them out.
-func isPingletSettingsError(errText string) bool {
-	return strings.HasPrefix(errText, "pinglet ") || strings.HasPrefix(errText, "invalid json payload")
+// providerSettingsErrorRule maps a provider's own settings or template errors (raised by Hermes before any
+// request is sent) to a fixed, value-free message.
+type providerSettingsErrorRule struct{ prefix, message string }
+
+// providerSettingsErrorRules is keyed by provider type. Transport errors from a provider arrive wrapped as
+// "failed to send <type> notification: ...", so the prefix keeps them out of the settings branch.
+var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
+	"pinglet": {"pinglet ", "Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template"},
+	"apprise": {"apprise ", "Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template"},
 }
 
-func classifyProviderTestFailure(err error) (code, category, message string) {
+// providerStatusRule is the fixed answer for one HTTP status that a provider type's own server returns.
+type providerStatusRule struct{ code, message string }
+
+// providerStatusMessages gives per-type hints for statuses whose meaning depends on the type. Only Apprise has
+// entries: its 404 means no configuration is saved under the key, and its 424 means nothing was delivered or no
+// destination matched the tag. Its 401 and 403 keep the generic auth message.
+var providerStatusMessages = map[string]map[string]providerStatusRule{
+	"apprise": {
+		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "Your Apprise server has no configuration saved under this key. Check the config key"},
+		"424": {"PROVIDER_TEST_REMOTE_REJECTED", "Your Apprise server could not deliver to at least one destination, or no destination matched the tag. Check the Apprise server's logs and the tag"},
+	},
+}
+
+func classifyProviderTestFailure(providerType string, err error) (code, category, message string) {
+	providerType = strings.ToLower(strings.TrimSpace(providerType))
+
 	if err == nil {
 		return "PROVIDER_TEST_FAILED", "dispatch", "Provider test failed"
 	}
@@ -147,6 +175,12 @@ func classifyProviderTestFailure(err error) (code, category, message string) {
 		return "PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", "validation", `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
 	}
 
+	// A refused custom template is checked before the settings rules. The guard runs before Hermes, so its refusal
+	// never reaches the Hermes errors that the settings rules match.
+	if errors.Is(err, services.ErrCustomTemplatePayloadRefused) {
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format and tag"
+	}
+
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
 
 	if strings.Contains(errText, "destination url validation failed") ||
@@ -159,6 +193,9 @@ func classifyProviderTestFailure(err error) (code, category, message string) {
 		hint := ""
 		if len(statusMatch) >= 3 && strings.TrimSpace(statusMatch[2]) != "" {
 			hint = ": " + strings.TrimSpace(statusMatch[2])
+		}
+		if rule, ok := providerStatusMessages[providerType][statusMatch[1]]; ok {
+			return rule.code, "dispatch", rule.message
 		}
 		switch statusMatch[1] {
 		case "401", "403":
@@ -184,9 +221,11 @@ func classifyProviderTestFailure(err error) (code, category, message string) {
 		return "PROVIDER_TEST_UNREACHABLE", "dispatch", "Could not reach provider endpoint. Verify URL, DNS, and network connectivity"
 	}
 
-	if isPingletSettingsError(errText) {
-		return "PROVIDER_TEST_VALIDATION_FAILED", "validation",
-			"Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template"
+	// "invalid json payload" is Hermes' rendered-template error for any provider type, so it only counts as a
+	// settings error for a type that has a rule; every other type falls through to the generic failure.
+	if rule, ok := providerSettingsErrorRules[providerType]; ok &&
+		(strings.HasPrefix(errText, rule.prefix) || strings.HasPrefix(errText, "invalid json payload")) {
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", rule.message
 	}
 
 	if strings.Contains(errText, "invalid_payload") ||
@@ -376,7 +415,7 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 			URL:  req.URL,
 		}
 		if err := h.service.TestEmailProvider(provider); err != nil {
-			code, category, message := classifyProviderTestFailure(err)
+			code, category, message := classifyProviderTestFailure("email", err)
 			respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
 			return
 		}
@@ -408,7 +447,8 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	if err := h.service.TestProvider(provider); err != nil {
 		// Create internal notification for the failure
 		_, _ = h.service.Create(models.NotificationTypeError, "Test Failed", fmt.Sprintf("Provider %s test failed", provider.Name))
-		code, category, message := classifyProviderTestFailure(err)
+		// Classify on the stored row's type: req.Type is client-supplied and must not steer the message.
+		code, category, message := classifyProviderTestFailure(provider.Type, err)
 		respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
 		return
 	}
@@ -471,7 +511,7 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 
 // notificationProviderRedactedFields are the provider fields that can carry a
 // webhook secret or a destination. Only administrators receive them.
-var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet"}
+var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet", "apprise"}
 
 // notificationProviderFlags tells non-admin callers whether a URL is set without revealing it.
 func notificationProviderFlags(p models.NotificationProvider) map[string]any {

@@ -32,7 +32,7 @@ func TestOutboundPolicy_CloudAndLocalRefusedUnderEveryPolicy(t *testing.T) {
 		"[fd20:ce::254]:9",
 	}
 	for name, policy := range privateNotifyPolicies {
-		client := notifyClientFactoryFor(policy, nil)(false, 0)
+		client := notifyClientFactoryFor(policy, nil, notifyClientTimeout)(false, 0)
 		for _, scheme := range []string{"https", "http"} {
 			transport := notifyTransportFor(t, client, scheme)
 			for _, addr := range refused {
@@ -47,8 +47,8 @@ func TestOutboundPolicy_CloudAndLocalRefusedUnderEveryPolicy(t *testing.T) {
 // TestOutboundPolicy_PrivateRangesOpenOnlyUnderPrivatePolicy: RFC 1918 and ULA are refused by the strict
 // policy and reach the dialer under the private policy.
 func TestOutboundPolicy_PrivateRangesOpenOnlyUnderPrivatePolicy(t *testing.T) {
-	strict := notifyClientFactoryFor(notifyAddressPolicy{}, nil)(false, 0)
-	private := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, nil)(false, 0)
+	strict := notifyClientFactoryFor(notifyAddressPolicy{}, nil, notifyClientTimeout)(false, 0)
+	private := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, nil, notifyClientTimeout)(false, 0)
 
 	for _, addr := range []string{"192.168.1.5:9", "[fd00::1]:9"} {
 		if !dialPolicyProbe(t, notifyTransportFor(t, strict, "https"), addr) {
@@ -63,7 +63,7 @@ func TestOutboundPolicy_PrivateRangesOpenOnlyUnderPrivatePolicy(t *testing.T) {
 // TestOutboundPolicy_PrivateHTTPBranchRefusesPublicAtDial: even if the pre-check were skipped, the http
 // branch of the private policy refuses a public literal at connect time.
 func TestOutboundPolicy_PrivateHTTPBranchRefusesPublicAtDial(t *testing.T) {
-	client := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, nil)(false, 0)
+	client := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, nil, notifyClientTimeout)(false, 0)
 	httpTransport := notifyTransportFor(t, client, "http")
 	if !dialPolicyProbe(t, httpTransport, "1.1.1.1:9") {
 		t.Fatal("plain-HTTP branch dialed a public address")
@@ -77,7 +77,7 @@ func TestOutboundPolicy_PrivateHTTPBranchRefusesPublicAtDial(t *testing.T) {
 // refuses a public host at dial with ErrBlockedAddress. The HTTPS branch gets past the policy, so it fails
 // later for a different reason.
 func TestSchemeRouter_RoundTripPicksBranchByScheme(t *testing.T) {
-	client := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, nil)(false, 0)
+	client := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, nil, notifyClientTimeout)(false, 0)
 
 	httpReq := mustRequest(t, "http://1.1.1.1:9/")
 	err := roundTripError(client.Transport, httpReq)
@@ -107,12 +107,12 @@ func TestSchemeRouter_UnknownSchemeIsRefused(t *testing.T) {
 // router.
 func TestSchemeRouter_PrivatePolicyWithoutPrivateHTTPReturnsPlainClient(t *testing.T) {
 	for _, policy := range []notifyAddressPolicy{{}, {envAllowHTTP: true, privateNetworks: true}} {
-		client := notifyClientFactoryFor(policy, nil)(false, 0)
+		client := notifyClientFactoryFor(policy, nil, notifyClientTimeout)(false, 0)
 		if _, ok := client.Transport.(notifySchemeRouter); ok {
 			t.Errorf("policy %+v got a scheme router", policy)
 		}
 	}
-	client := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, nil)(false, 0)
+	client := notifyClientFactoryFor(notifyAddressPolicy{privateNetworks: true}, nil, notifyClientTimeout)(false, 0)
 	if _, ok := client.Transport.(notifySchemeRouter); !ok {
 		t.Error("private policy did not get the scheme router")
 	}
