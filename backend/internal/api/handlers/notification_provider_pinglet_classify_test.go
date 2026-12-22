@@ -25,7 +25,7 @@ func TestClassifyProviderTestFailure_PingletSettingsErrorsAreValidation(t *testi
 	}
 
 	for _, message := range messages {
-		code, category, text := classifyProviderTestFailure(errors.New(message))
+		code, category, text := classifyProviderTestFailure("pinglet", errors.New(message))
 		assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code, message)
 		assert.Equal(t, "validation", category, message)
 		assert.Contains(t, text, "Pinglet settings are invalid", message)
@@ -47,7 +47,7 @@ func TestClassifyProviderTestFailure_PingletTransportFailuresKeepTheirCodes(t *t
 	}
 
 	for _, tt := range tests {
-		code, _, _ := classifyProviderTestFailure(errors.New(tt.message))
+		code, _, _ := classifyProviderTestFailure("pinglet", errors.New(tt.message))
 		assert.Equal(t, tt.wantCode, code, tt.message)
 	}
 }
@@ -57,8 +57,28 @@ func TestClassifyProviderTestFailure_PingletUnknownErrorsFallBackToGenericFailur
 		"marshal pinglet payload: unsupported value",
 		"failed to send pinglet notification: pinglet namespace is invalid",
 	} {
-		code, category, _ := classifyProviderTestFailure(errors.New(message))
+		code, category, _ := classifyProviderTestFailure("pinglet", errors.New(message))
 		assert.Equal(t, "PROVIDER_TEST_FAILED", code, message)
 		assert.Equal(t, "dispatch", category, message)
 	}
+}
+
+// Hermes returns "invalid json payload" for any provider whose rendered template is not valid JSON. Only Pinglet
+// owns that message; other providers must not be told that Pinglet settings are wrong.
+func TestClassifyProviderTestFailure_InvalidJSONPayloadIsPingletOnly(t *testing.T) {
+	for _, providerType := range []string{"webhook", "gotify", "ntfy", "discord", "email"} {
+		code, category, message := classifyProviderTestFailure(providerType, errors.New("invalid JSON payload: unexpected end of JSON input"))
+		assert.Equal(t, "PROVIDER_TEST_FAILED", code, providerType)
+		assert.Equal(t, "dispatch", category, providerType)
+		assert.Equal(t, "Provider test failed", message, providerType)
+		assert.NotContains(t, message, "Pinglet", providerType)
+	}
+}
+
+// Stored types are not guaranteed lowercase, so the rule lookup normalizes the type before matching.
+func TestClassifyProviderTestFailure_PingletTypeLookupIsCaseInsensitive(t *testing.T) {
+	code, category, message := classifyProviderTestFailure("  Pinglet ", errors.New("invalid JSON payload: unexpected end of JSON input"))
+	assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code)
+	assert.Equal(t, "validation", category)
+	assert.Contains(t, message, "Pinglet settings are invalid")
 }

@@ -364,7 +364,7 @@ func TestNotificationProviderHandler_Test_RejectsGotifyTokenWithWhitespace(t *te
 }
 
 func TestClassifyProviderTestFailure_NilError(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(nil)
+	code, category, message := classifyProviderTestFailure("webhook", nil)
 
 	assert.Equal(t, "PROVIDER_TEST_FAILED", code)
 	assert.Equal(t, "dispatch", category)
@@ -372,7 +372,7 @@ func TestClassifyProviderTestFailure_NilError(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_DefaultStatusCode(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("provider returned status 500"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("provider returned status 500"))
 
 	assert.Equal(t, "PROVIDER_TEST_REMOTE_REJECTED", code)
 	assert.Equal(t, "dispatch", category)
@@ -380,7 +380,7 @@ func TestClassifyProviderTestFailure_DefaultStatusCode(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_GenericError(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("something completely unexpected"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("something completely unexpected"))
 
 	assert.Equal(t, "PROVIDER_TEST_FAILED", code)
 	assert.Equal(t, "dispatch", category)
@@ -388,7 +388,7 @@ func TestClassifyProviderTestFailure_GenericError(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_InvalidDiscordWebhookURL(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("invalid discord webhook url"))
+	code, category, message := classifyProviderTestFailure("discord", errors.New("invalid discord webhook url"))
 
 	assert.Equal(t, "PROVIDER_TEST_URL_INVALID", code)
 	assert.Equal(t, "validation", category)
@@ -396,7 +396,7 @@ func TestClassifyProviderTestFailure_InvalidDiscordWebhookURL(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_URLValidation(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("destination URL validation failed"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("destination URL validation failed"))
 
 	assert.Equal(t, "PROVIDER_TEST_URL_INVALID", code)
 	assert.Equal(t, "validation", category)
@@ -404,7 +404,7 @@ func TestClassifyProviderTestFailure_URLValidation(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_AuthRejected(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: provider returned status 401"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: provider returned status 401"))
 
 	assert.Equal(t, "PROVIDER_TEST_AUTH_REJECTED", code)
 	assert.Equal(t, "dispatch", category)
@@ -412,7 +412,7 @@ func TestClassifyProviderTestFailure_AuthRejected(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_EndpointNotFound(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: provider returned status 404"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: provider returned status 404"))
 
 	assert.Equal(t, "PROVIDER_TEST_ENDPOINT_NOT_FOUND", code)
 	assert.Equal(t, "dispatch", category)
@@ -420,7 +420,7 @@ func TestClassifyProviderTestFailure_EndpointNotFound(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_UnreachableEndpoint(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed"))
 
 	assert.Equal(t, "PROVIDER_TEST_UNREACHABLE", code)
 	assert.Equal(t, "dispatch", category)
@@ -428,7 +428,7 @@ func TestClassifyProviderTestFailure_UnreachableEndpoint(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_DNSLookupFailed(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed: dns lookup failed"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed: dns lookup failed"))
 
 	assert.Equal(t, "PROVIDER_TEST_DNS_FAILED", code)
 	assert.Equal(t, "dispatch", category)
@@ -436,7 +436,7 @@ func TestClassifyProviderTestFailure_DNSLookupFailed(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_ConnectionRefused(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed: connection refused"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed: connection refused"))
 
 	assert.Equal(t, "PROVIDER_TEST_CONNECTION_REFUSED", code)
 	assert.Equal(t, "dispatch", category)
@@ -444,7 +444,7 @@ func TestClassifyProviderTestFailure_ConnectionRefused(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_Timeout(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed: request timed out"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed: request timed out"))
 
 	assert.Equal(t, "PROVIDER_TEST_TIMEOUT", code)
 	assert.Equal(t, "dispatch", category)
@@ -452,7 +452,7 @@ func TestClassifyProviderTestFailure_Timeout(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_TLSHandshakeFailed(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed: tls handshake failed"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed: tls handshake failed"))
 
 	assert.Equal(t, "PROVIDER_TEST_TLS_FAILED", code)
 	assert.Equal(t, "dispatch", category)
@@ -460,7 +460,7 @@ func TestClassifyProviderTestFailure_TLSHandshakeFailed(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_SlackInvalidPayload(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("invalid_payload"))
+	code, category, message := classifyProviderTestFailure("slack", errors.New("invalid_payload"))
 
 	assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code)
 	assert.Equal(t, "validation", category)
@@ -468,7 +468,7 @@ func TestClassifyProviderTestFailure_SlackInvalidPayload(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_SlackMissingTextOrFallback(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("missing_text_or_fallback"))
+	code, category, message := classifyProviderTestFailure("slack", errors.New("missing_text_or_fallback"))
 
 	assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code)
 	assert.Equal(t, "validation", category)
@@ -476,7 +476,7 @@ func TestClassifyProviderTestFailure_SlackMissingTextOrFallback(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_SlackNoService(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("no_service"))
+	code, category, message := classifyProviderTestFailure("slack", errors.New("no_service"))
 
 	assert.Equal(t, "PROVIDER_TEST_AUTH_REJECTED", code)
 	assert.Equal(t, "dispatch", category)
