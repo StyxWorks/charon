@@ -447,7 +447,7 @@ func TestFeatureFlagsHandler_NewFeatureFlagsHandler(t *testing.T) {
 	assert.Equal(t, db, h.DB)
 }
 
-func TestFeatureFlagsHandler_GetFlags_EmailFlagDefaultFalse(t *testing.T) {
+func TestFeatureFlagsHandler_GetFlags_EmailFlagDefaultTrue(t *testing.T) {
 	db := setupFlagsDB(t)
 
 	h := NewFeatureFlagsHandler(db, nil, nil)
@@ -464,5 +464,5 @@ func TestFeatureFlagsHandler_GetFlags_EmailFlagDefaultFalse(t *testing.T) {
 	err := json.Unmarshal(w.Body.Bytes(), &flags)
 	require.NoError(t, err)
 
-	assert.False(t, flags["feature.notifications.service.email.enabled"])
+	assert.True(t, flags["feature.notifications.service.email.enabled"])
 }

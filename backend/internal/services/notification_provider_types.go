@@ -24,7 +24,7 @@ type providerTypeSpec struct {
 // notificationProviderTypes lists every provider type Charon accepts.
 var notificationProviderTypes = map[string]providerTypeSpec{
 	"discord":  {JSONTemplates: true, FlagKey: "", FlagDefault: true},
-	"email":    {FlagKey: FlagEmailServiceEnabled, FlagDefault: false},
+	"email":    {FlagKey: FlagEmailServiceEnabled, FlagDefault: true},
 	"gotify":   {JSONTemplates: true, HasToken: true, FlagKey: FlagGotifyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"webhook":  {JSONTemplates: true, FlagKey: FlagWebhookServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"telegram": {JSONTemplates: true, HasToken: true, FlagKey: FlagTelegramServiceEnabled, FlagDefault: true},

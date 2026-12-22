@@ -24,6 +24,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/logger"
 
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/ratelimit"
 	"github.com/styxworks/charon/backend/internal/util"
 	"gorm.io/gorm"
 )
@@ -73,6 +74,9 @@ type NotificationService struct {
 	// lifetime is the application context. When it ends, every send in flight stops. Nil means
 	// sends stop only at their own time limit.
 	lifetime context.Context
+	// dispatchSwitchWarnings holds one WarnBudget per provider type, keyed by normalized type. It rate-limits
+	// the warning logged when an enabled provider is skipped because its type's switch is off.
+	dispatchSwitchWarnings sync.Map
 }
 
 // NotificationServiceOption configures a NotificationService at construction time.
@@ -279,10 +283,35 @@ func providerBoxTicked(p models.NotificationProvider, eventType string) bool {
 // sending to that type is switched on, and its box for eventType is ticked. Callers select enabled providers.
 // SendExternal and SecurityEventSubscriptions both decide with this helper, so they cannot disagree.
 func (s *NotificationService) providerReceives(p models.NotificationProvider, eventType string) bool {
-	if !isSupportedNotificationProviderType(p.Type) || !providerBoxTicked(p, eventType) {
+	spec, ok := lookupProviderType(p.Type)
+	if !ok || !providerBoxTicked(p, eventType) {
 		return false
 	}
-	return s.isDispatchEnabled(p.Type)
+	if s.isDispatchEnabled(p.Type) {
+		return true
+	}
+	s.warnDispatchSwitchOff(p.Type, spec)
+	return false
+}
+
+// dispatchSwitchWarnInterval is how often a provider type's switch-off warning may be logged.
+const dispatchSwitchWarnInterval = time.Hour
+
+// warnDispatchSwitchOff logs that an enabled, subscribed provider was skipped because its type's switch is off.
+// The warning is budgeted to one per provider type per dispatchSwitchWarnInterval, so a burst of events
+// produces a single line and the suppressed count is carried by the next line that is allowed.
+func (s *NotificationService) warnDispatchSwitchOff(providerType string, spec providerTypeSpec) {
+	normalized := normalizeProviderType(providerType)
+	budget, _ := s.dispatchSwitchWarnings.LoadOrStore(normalized, ratelimit.NewWarnBudget(1, dispatchSwitchWarnInterval, nil))
+	allowed, suppressed := budget.(*ratelimit.WarnBudget).Take()
+	if !allowed {
+		return
+	}
+	logger.Log().
+		WithField("type", normalized).
+		WithField("switch", spec.FlagKey).
+		WithField("suppressed", suppressed).
+		Warn("Notification provider skipped: its provider type is switched off")
 }
 
 func (s *NotificationService) getFeatureFlagValue(key string, fallback bool) bool {

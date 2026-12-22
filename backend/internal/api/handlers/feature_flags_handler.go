@@ -51,7 +51,7 @@ var defaultFlagValues = map[string]bool{
 	"feature.crowdsec.console_enrollment":            false,
 	"feature.notifications.engine.notify_v1.enabled": false,
 	"feature.notifications.service.discord.enabled":  false,
-	"feature.notifications.service.email.enabled":    false,
+	"feature.notifications.service.email.enabled":    true,
 	"feature.notifications.service.gotify.enabled":   false,
 	"feature.notifications.service.webhook.enabled":  false,
 	"feature.notifications.service.telegram.enabled": false,

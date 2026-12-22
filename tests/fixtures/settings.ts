@@ -270,7 +270,7 @@ export interface FeatureFlags {
 export const defaultFeatureFlags: FeatureFlags = {
   cerberus_enabled: false,
   crowdsec_console_enrollment: false,
-  "feature.notifications.service.email.enabled": false,
+  "feature.notifications.service.email.enabled": true,
   uptime_monitoring: false,
 };
 

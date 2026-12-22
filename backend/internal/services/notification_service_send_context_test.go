@@ -194,7 +194,7 @@ func TestSendExternal_EmailSendFinishesAfterCallerContextEnds(t *testing.T) {
 		NotifyProxyHosts: true,
 	}
 	require.NoError(t, db.Create(&provider).Error)
-	// Email dispatch is behind a feature flag that defaults to off.
+	// Email dispatch is behind a feature flag that defaults to on.
 	require.NoError(t, db.AutoMigrate(&models.Setting{}))
 	require.NoError(t, db.Create(&models.Setting{Key: FlagEmailServiceEnabled, Value: "true"}).Error)
 
