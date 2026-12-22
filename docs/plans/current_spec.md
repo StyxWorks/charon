@@ -1,395 +1,439 @@
-# Hermes v0.6.2 Upgrade: Implementation Spec
+# Notifications Backlog: Implementation Spec
 
-Date: 2026-12-22. Status: **Rev 2, approved by Supervisor (targeted re-check, 4 optional nits applied) and by the user. Ready for implementation.**
-Tracks: `StyxWorks/charon#2372`.
-Branch: `fix/hermes-0.6.2`, cut from `development` **after PR #2374 (Apprise provider) has merged**, then one PR into `development`. Nothing on `feat/apprise-provider` changes.
-Upstream: `github.com/styxworks/hermes` `v0.6.0` to `v0.6.2` (Hermes PRs #136 and #146).
+Date: 2026-12-22. Status: **Rev 3. The user settled D1 to D6 on 2026-12-22 (§8.2). PR 3 revised after Supervisor review (B1, B2); ready for a targeted re-check. One question is open for the user (§8.3) and blocks nothing.** No code has been written.
+Base: `development` at `ebc2238f4` (Apprise provider #2374 and Hermes v0.6.2 #2384 merged).
+Scope: 18 GitHub issues plus 12 new notification findings and one private hardening item, in **7 PRs** into `development`. Two new findings are high: N1 ships first, N12 is in PR 3.
+Previous spec: archived at `docs/plans/archive/2026-12-22_hermes-v0.6.2_spec.md`.
 
-Code, tests and CI must not cite this file (`scripts/ci/check-no-current-spec-refs.sh`). Cite the PR number, or `GitHub #2372`.
+Code, tests and CI must not cite this file (`scripts/ci/check-no-current-spec-refs.sh`). Cite the GitHub issue or PR number.
 
-Labels: **S** = settled, **D** = decided by the user (§10), **F** = finding (§8), **R** = risk (§9).
-
----
-
-## 0. Change log: Rev 1 to Rev 2
-
-| Item | Change |
-| --- | --- |
-| B1 | The redirect message and docs no longer send users to a sign-in page. They cover login redirects, secrets in webhook addresses, and re-entering Basic Auth (§3.5, §5) |
-| B2 | Tests now pin each of Charon's own per-redirect checks, under the private-network client that self-hosted Apprise uses (§4.2). Each was shown to fail when its check is removed (§4.3) |
-| B3 | The per-type profile test now checks the timeout, the only value that still differs (§4.2) |
-| B4 | The exceptions to "3xx is never retried" and to the new error code are stated in E1, E2, §2.2, §3.7 and R2, and recorded as F6 |
-| N1 | Commit 5's subject now tells users that redirected notifications are reported as failed. Commit 1 keeps the dependency subject (§7) |
-| N2 | R5 lists its mitigations, and a test records the accepted behaviour |
-| N3 | The new message covers 301, 302, 303, 307 and 308 only |
-| N4 | "does not follow" is now "did not follow" |
-| N5 | Docs are cited by section heading, not line number |
-| N6 | Backoff and the next Hermes release are covered (§2.4, F7) |
-| N7 | `appriseTagHelp` is corrected in the same 28-locale pass (§3.6) |
-| N8 | The manual checklist's step 7 loses its old "D2" label (§5) |
-
-Post-Rev-2, Supervisor's targeted re-check added four optional nits, applied directly: the Apprise/Pinglet credential re-entry wording in §5, a blank line that split a markdown table (none remains), commit-placement clarity for the 503/attempt-count tests in §4.2 and §7, and R2's "covered in the docs" wording narrowed to the common case only.
+Labels: **N** = new finding (§2.3), **D** = decision settled by the user (§8.2), **R** = risk (§9).
 
 ---
 
-## 1. Introduction
+## 1. Summary
 
-### 1.1 Goal
+| PR | Theme | Closes | Highest severity | Commits |
+| --- | --- | --- | --- | --- |
+| 1 | Email event alerts are never sent | N1 | **High** | 1 |
+| 2 | Saving a provider: values, URL and credential checks | #2334, #2363, #2368, N3, N4, private advisory | Medium | 7 |
+| 3 | Templates: what you preview and save is what is sent | #2143, #2335, #2336, #2369, N2, N5, N12 | **High** (N12) | 11 |
+| 4 | Provider type switches and Send Test | #2133, #2137, #2333, #2373, N6 | Low to medium | 5 |
+| 5 | Outbound delivery | #2310, #2332 (duplicate), #2362, N7 | Low | 4 |
+| 6 | Notifications page polish | #2140, #2365, #2370, N8, N9 | Low | 5 |
+| 7 | E2E route-capture helper (tests only) | #2176 | Low | 3 |
 
-Move Charon to Hermes `v0.6.2` and bring Charon's own code, tests and docs in line with what changed upstream.
-
-### 1.2 What changes for users
-
-| Situation | Before | After |
-| --- | --- | --- |
-| A notification server answers with a redirect (any provider except email) | Charon counted it as delivered, although it does not follow redirects by default | The send fails, and **Send Test** says why and what to do |
-| An Apprise server refuses the connection, cannot be reached, or answers 429 | One attempt, then the alert is lost | Up to three attempts |
-| An Apprise server times out or answers 5xx | One attempt | Still one attempt, so no duplicate alerts |
-| An Apprise provider has a Tag and its custom template also sets `tag` | The template's tag won | The provider's Tag wins, and **Preview** shows that |
-| A custom Apprise template sets `template` (values for `${NAME}` markers saved on the Apprise server) | Refused | Allowed (D1) |
-
-### 1.3 Non-goals
-
-- Turning redirects on by default, or documenting `CHARON_NOTIFY_MAX_REDIRECTS` for users.
-- Fixing the redirect limit's off-by-one in `internal/network/safeclient.go` (F1, already filed).
-- Send-time template checks for Pinglet (`StyxWorks/charon#2369`).
-- No API route, database schema or migration changes.
+N10 and N11 are parts of PR 3 (§2.3). `notification_service.go` and `Notifications.tsx` are touched by several PRs, so they merge **in order, one at a time**. PR 5 is independent. Its only overlap is the test-failure classifier in `notification_provider_handler.go`, which PRs 3 and 4 also edit, so it may run beside another PR and rebase.
 
 ---
 
-## 2. Research Findings
+## 2. Research
 
 ### 2.1 How this was checked
 
-The full `v0.6.0..v0.6.2` diff was read. Non-test Go changes are limited to `providers/apprise/apprise.go`, `transport/retry.go` and `transport/wrapper.go`. No exported symbol was removed or changed signature. The only API addition is `transport.Request.RetryOnlyIfUnsent`.
+Every issue was read in full and checked against the code at `ebc2238f4`. Items marked *reproduced* were run with a throwaway Go test applied through `go test -overlay`, so nothing was added to the repo.
 
-Charon at `7f2245ba5` was then built and tested against `v0.6.2` using a temporary mod file outside the repo:
+### 2.2 The 18 issues
 
-- `go build` and `go vet` need no source changes in the two affected packages (`internal/services`, `internal/api/handlers`).
-- `go mod tidy` changes exactly one line in `go.mod` and the two Hermes lines in `go.sum`. No indirect dependency moves. `go.work.sum` has no Hermes entry.
-- The notification-related tests in both packages were run. **Three tests fail, not the two named in #2372:**
+None is fully fixed. **#2133 is mostly fixed**, and parts of others have moved. The `security` label on #2140, #2362, #2363, #2365 and #2370 does not match their content; no commit for them uses the `(security)` scope.
 
-| Test | File | Why it fails |
-| --- | --- | --- |
-| `TestPingletRedirect_DoesNotForwardAuthorization` | `notify_pinglet_dispatch_test.go:316` | Cross-host redirect is now refused |
-| `TestAppriseRedirect_DoesNotForwardAuthorization` | `notify_apprise_security_routing_test.go:146` | Same |
-| `TestNotifyTransportWrapper_AppriseDoesOneAttemptOnServerError` | `notify_transport_profile_test.go` | It expects an Apprise send under the *default* profile to try a 503 three times. Hermes now stops after one |
-
-The full backend suite was not run. QA does that (§6).
-
-### 2.2 Redirects, observed through Charon's production wrapper
-
-`CHARON_NOTIFY_MAX_REDIRECTS` defaults to `0`. At `0`, `NewSafeHTTPClient` returns `http.ErrUseLastResponse`, so the 3xx reaches Hermes as the final response. Hermes used to treat anything below 400 as success. **That makes the new failure the default behaviour for every user, not only for those who set the variable.**
-
-| Limit | Status | Target | Result with v0.6.2 | Requests at target |
-| --- | --- | --- | --- | --- |
-| unset (0) | any of 301, 302, 303, 307, 308 | any | `provider returned status 30x` | 0 |
-| 1 | any | any | `outbound request failed: connection failed` (F1) | 0 |
-| 2 | 301, 302, 303 | any | `provider returned status 30x: redirect would change the request method and was not followed` | 0 |
-| 2 | 307, 308 | same origin | Delivered as `POST`, with body and `Authorization` intact | 1 |
-| 2 | 307, 308 | other host or port | `provider returned status 30x: redirect to another host was not followed` | 0 |
-
-None of the rows above is retried.
-
-**Exception: a malformed `Location` header.** If a 301, 302, 303, 307 or 308 carries a `Location` that cannot be parsed, `net/http` returns an error before any redirect check runs, at every limit. Hermes's `INTEGRATION.md` documents this. Observed through Charon's wrapper with `Location: http://[bad`:
-
-| Provider | Requests sent | Error |
-| --- | --- | --- |
-| Webhook, Gotify (default retry rule) | 3 | `outbound request failed: connection failed` |
-| Apprise (`RetryOnlyIfUnsent`) | 1 | same |
-
-This is upstream behaviour. Charon cannot correct it, because the error text no longer mentions a redirect. It is recorded as F6 and not patched here.
-
-**A failed redirect does not always mean "not delivered".** Some webhook endpoints process the `POST` and then answer 302 or 303. Those were reported as delivered and are now reported as failed. The docs must say so (§5).
-
-### 2.3 Charon's address checks still run on every redirect
-
-This was checked and is **not a regression**. `applyRedirectGuard` runs in this order: the client's own `CheckRedirect` (Charon's limit and `validateRedirectTarget`), then `validateDestination` (Charon's `notifyURLValidatorFor`), then the redirect status, then the same-origin rule. Hermes adds a check on top of Charon's and removes none. Hermes now guards a copy of the client, which does not affect Charon because the factory builds a new client per send. The dial guard still applies to every connection. Two tests pin this, one for each of Charon's two checks (§4.2).
-
-### 2.4 Retries: the single-attempt workaround can go
-
-`retryAllowed` in Hermes `transport/retry.go`, with `RetryOnlyIfUnsent` set, permits a retry only when the send context is live, no redirect was attempted, and either the response was 429, or the error is a `*net.OpError` with `Op == "dial"` and no request headers were written.
-
-Hermes states two conditions for this to be safe. Charon meets both:
-
-| Hermes's condition | Charon |
-| --- | --- |
-| The transport does not retry or follow redirects itself | `NewSafeHTTPClient` sets `DisableKeepAlives: true`, so `net/http` never replays a request on a reused connection. `notifySchemeRouter` only forwards |
-| `Op: "dial"` is reported only before any byte is sent | `safeDialer` returns the `net.Dialer` error unchanged for connection failures |
-
-Observed with a 30 s, three-attempt profile: refused port, 3 dials; 429 twice then 200, 3 requests and success; 503, 1 request; client timeout, 1 request.
-
-**Precise limit of the improvement:** a DNS failure is still not retried. The URL check looks the host up before the first attempt, and `safeDialer`'s own lookup error is not a dial error. Docs must not promise a retry for it.
-
-**Time budget:** three failed dials take about 16 s (3 x 5 s plus backoff), which is inside the 60 s send limit and the browser's 30 s API timeout. Slow 429 answers could reach the 60 s limit. The send context then ends the send, and `retryAllowed` checks that context.
-
-**Backoff in v0.6.2** uses `time.Sleep`, so a cancelled send (for example at shutdown) is noticed only after the current wait. With Charon's settings (200 ms base, three attempts) there are at most two waits, of up to 300 ms and 600 ms. The 2 s `MaxDelay` cap is never reached. This is acceptable. The next Hermes release makes the wait cancellable and adds a new error text (F7).
-
-### 2.5 Tag precedence and a silent preview drift
-
-Hermes now overwrites a rendered `tag` whenever `Config.Tag` is non-empty. `providerConfigMap` already passes `Tag` through, so dispatch needs no change.
-
-**Preview does.** `applyAppriseDefaults` (`notify_apprise.go:331`) still sets the tag only when the template did not. Observed for a template `tag` of `fromtemplate` and a provider tag of `ops`: preview shows `fromtemplate`, the real send carries `ops`. The existing drift test (`TestRenderApprisePreview_MatchesTheRealSenderPayload`) has no case with both, so **it stays green while preview is wrong**. `type` and `format` are unchanged: a template value still wins.
-
-### 2.6 Allowed template keys
-
-| | Hermes v0.6.0 | Hermes v0.6.2 | Charon today |
+| Issue | What it is | State today | Severity |
 | --- | --- | --- | --- |
-| Allowed keys | anything | `body`, `title`, `type`, `format`, `tag`, `template` | `body`, `title`, `type`, `format`, `tag` |
+| #2133 | Provider type lists kept by hand in several places | **Mostly done.** The backend has one table (`services/notification_provider_types.go`) and so does the frontend (`api/notificationProviderMeta.ts`). The cited lines no longer exist. Missing: a test that keeps the two in step; each side only pins its own copy | Low |
+| #2137 | `/feature-flags` reports defaults that sending does not use, and lists two keys nothing reads | Open. `feature_flags_handler.go:36-58` is unchanged. Gotify, Webhook and Telegram are reported off but send. Also, the endpoint falls back to environment variables, which sending never reads, so an env value is reported but has no effect | Low |
+| #2333 | The same endpoint omits Slack, Pushover, Ntfy, Web Push, Pinglet and now **Apprise**, and `PUT` silently ignores them | Open. Same root cause and fix as #2137 | Low |
+| #2140 | Event checkboxes have labels that are not linked to them | Open. All eight checkboxes except CrowdSec, plus the **Enabled** checkbox, the template selector and the template editor (`Notifications.tsx`) | Low |
+| #2143 | Preview and the starter text use different variables from sending | Open, *reproduced*. `{{index .Data "HostName"}}`, which the docs recommend, fails in Preview with "index of untyped nil". The Detailed starter text cannot be saved as custom | Medium |
+| #2335 | Generic starter texts do not escape values | Open, *reproduced*. With `template: custom`, a message containing a quote is **not sent** ("invalid JSON payload"). Saving gives no warning, because the check renders a fixed quote-free message. The built-in Minimal and Detailed choices are not affected; they ignore the editor text | Low to medium |
+| #2336 | Preview shows one generic shape for every provider | Open for eight types. Pinglet and Apprise have their own previews with drift tests. Hermes adds `content` for Discord and `text` for Slack and Telegram, which Preview does not show | Low |
+| #2176 | About 100 copies of the E2E route-capture setup | Open. `page.route` appears 120 times across ten specs | Low |
+| #2310, #2332 | The safe client follows one redirect fewer than its limit | Open. `network/safeclient.go:754` still uses `len(via) >= cfg.MaxRedirects`. **Duplicates.** `update_service.go` works around it with `+1` | Low |
+| #2334 | Creating a Slack provider without a webhook URL returns 500 | Open. `CreateProvider` still returns a plain error. See also N4 | Low |
+| #2362 | Notifications refuse `198.18.0.0/15`, used by fake-IP DNS tools | Open. #2374 and #2384 did not touch it. `notifyAddressPolicy` sets no benchmarking option, and tests in three files pin the refusal | Low |
+| #2363 | Gotify, ntfy and webhook URLs are checked only at send | Open. Pinglet and Apprise already check on save | Low |
+| #2365 | `common.saved` is missing | Open. Missing in all 28 locales; the raw key shows after every provider update | Low |
+| #2368 | A saved Gotify or ntfy token can never be removed | Open. Apprise shipped a scoped `apprise.clear_basic_auth` | Low |
+| #2369 | Pinglet templates are checked only on save | Open. `sendTimeTemplateValidators` holds Apprise only. A blank or unknown selector still skips the save check for every type except Apprise | Low |
+| #2370 | Row "Send test" uses `alert()` | Open (`Notifications.tsx:879-883`) | Low |
+| #2373 | Send Test ignores the per-type kill switch | Open. Neither `TestProvider` nor `TestEmailProvider` checks it. See the interaction with N1 | Low |
 
-Charon's list is a subset of Hermes's, so **no saved template that works today starts to fail**.
+### 2.3 New findings, folded in at the user's request
 
-`template` is an Apprise API field: a JSON object of values for `${NAME}` markers in a saved configuration. The Apprise API rejects any other JSON shape with a 400.
+| ID | Finding | Evidence | Severity | PR |
+| --- | --- | --- | --- | --- |
+| **N1** | **Email providers never receive event alerts unless an administrator sets a hidden API setting.** The type's flag defaults to off (`notification_provider_types.go`, `FlagDefault: false`), nothing in the UI or docs mentions it, nothing is logged, and **Send Test succeeds**, so email looks healthy. The default dates from a commit that added the flag before any email sending existed | `isDispatchEnabled`, `TestEmailProvider`; commit `5a58404e1` | **High**: a documented channel silently drops every alert, including security and uptime | 1 |
+| N2 | **Saved ("external") templates are never used when sending.** Picking one stores its ID in `template`. Sending does not look it up and uses the built-in Minimal, or whatever text is in the editor. Preview does show the saved template. For Apprise the save fails with "Template must be minimal, detailed or custom" | *Reproduced*. `GetTemplate` has one caller, the preview handler | Medium | 3 |
+| N3 | **Unticked event boxes come back ticked when a provider is created.** GORM replaces `false` with the column default `true` for proxy hosts, sources, domains, certificates and uptime. Editing afterwards works. This is the notification part of #1963, which stays open for its other models | *Reproduced*: sent four `false`, stored four `true` | Medium | 2 |
+| N4 | Telegram and Pushover can be created without their required token, and then every send fails | `CreateProvider`; Hermes `pushover.go` | Low | 2 |
+| N5 | **Editing one saved template and then clicking Edit on another keeps the first one's text**, so Save overwrites the second template. The form has no `key` and reads its defaults once | `TemplateForm` use in `Notifications.tsx` | Medium: overwrites user data | 3 |
+| N6 | **Send Test always fails for Web Push.** The handler refuses it because the row has no URL, and the test path has no Web Push support behind that | *Reproduced* at the service: "VAPID public key is not configured" | Low to medium | 4 |
+| N7 | **Hermes v0.6.3 is out** (Renovate PR #2387). It adds two error texts that Charon would show as generic failures: `outbound request cancelled: ...` and `redirect was not followed`. The notification tests pass unchanged against v0.6.3 | Ran the notification tests in `services` and `handlers` with a temporary modfile | Low | 5 |
+| N8 | Deleting a provider, and creating, updating or deleting a saved template, show nothing when they fail. A template form also stays open after a successful save | Mutations without `onError` | Low | 3 (templates), 6 (provider delete) |
+| N9 | The Web Push card's text is hard-coded English | `WebPushCard` | Low | 6 |
+| N10 | The help line lists variables that do not exist (`.Status`, `.Name`, `.Latency`) and mentions a retired "Discord payload only" rollout. The Pinglet Detailed starter text always sends an empty host | All 28 locales; *reproduced* for Pinglet | Low | 3, with #2143 |
+| N11 | Saved templates are stored without any check, and updating an unknown ID creates a new row | `UpdateTemplate` uses `DB.Save` | Low | 3, with N2 |
+| N12 | A custom template that inserts a value without `toJSON` passes the save check and Send Test, then fails on real alerts with quotes or line breaks. Every uptime "down" alert has line breaks, so it is lost | Both checks render one clean line ("Preview", "This is a test notification from Charon"). The log says only "invalid JSON payload". *Reproduced* by Supervisor | **High** | 3 |
 
-**Charon's guard stays.** Hermes's new check does not replace it:
+One further hardening item is **not described here**, because repo rules keep security-sensitive detail out of public files. The user approved it for PR 2 (**D5**). Its detail lives in the private advisory.
 
-- It also checks the body, `type` and `format` before Hermes runs, and gives save-time and preview feedback.
-- It returns a fixed message. Hermes's error quotes the offending key, which can come from event text and would then be logged.
-
-### 2.7 Test-failure message
-
-`classifyProviderTestFailure` (`notification_provider_handler.go:161`) turns a 3xx into `Provider rejected the test request (HTTP 301)`. That does not tell the user what to do. The UI shows the server's message as is, so a clear message needs a backend change only and no translation keys.
-
-### 2.8 Version strings
-
-| Where | Action |
-| --- | --- |
-| `backend/go.mod`, `backend/go.sum` | Bump |
-| `ARCHITECTURE.md:134` and `:388` | Update version |
-| `backend/internal/services/notify_apprise.go:28,31,295` (comments naming v0.6.0) | Update version. The mirrored pattern, enums and built-in template are unchanged upstream |
-| Pinglet comments naming v0.5.0 | Leave. They record where the values came from, and Hermes's Pinglet code has not changed |
-
----
-
-## 3. Technical Specifications
-
-### 3.1 Requirements (EARS)
-
-- **E1** WHEN a notification server's final answer is a 3xx, Charon SHALL treat the send as failed and SHALL NOT retry it. *Exception (F6):* a redirect with an unparseable `Location` SHALL still fail, but providers other than Apprise may retry it up to the attempt limit.
-- **E2** WHEN a test send fails with an error that reports status 301, 302, 303, 307 or 308, the API SHALL answer `PROVIDER_TEST_REDIRECTED` with a message telling the user to enter an address that answers directly. *Exceptions:* the error reports no status, so the answer stays `PROVIDER_TEST_UNREACHABLE`, when the `Location` is unparseable (F6), or when Charon's own check refuses the redirect (over a non-zero limit, or a blocked target). The last two need `CHARON_NOTIFY_MAX_REDIRECTS` to be set, so they never occur by default.
-- **E3** WHEN a redirect leaves the origin of the request, no request and no credential SHALL reach the redirect target.
-- **E4** WHEN an Apprise connection cannot be dialled or the server answers 429, Charon SHALL make up to three attempts within the send time limit.
-- **E5** WHEN an Apprise request may have been delivered (timeout, 5xx), Charon SHALL NOT repeat it.
-- **E6** WHEN an Apprise provider has a Tag, preview and send SHALL both use it in place of a template `tag`. WHEN the Tag is blank, both SHALL keep the template's `tag`.
-- **E7** WHERE a custom Apprise template renders `template` as a JSON object, Charon SHALL accept it on save, preview and send. Any other shape SHALL be refused.
-- **E8** Any key outside the six allowed SHALL still be refused before a request is made.
-
-### 3.2 Retry profile: `notify_client_adapter.go`
-
-- Add `const notifyMaxAttempts = 3`, used by both profiles.
-- `appriseTransportProfile` becomes `{timeout: appriseClientTimeout, maxAttempts: notifyMaxAttempts}`.
-- Rewrite its comment: the longer timeout is needed because the server answers only after its whole fan-out, and Hermes limits Apprise retries to failed dials and 429.
-- Keep the `notifyTransportProfile` type. The timeout still differs per provider, and removing one field would touch many call sites for no gain here.
-
-### 3.3 Preview: `applyAppriseDefaults` in `notify_apprise.go`
-
-A non-empty trimmed `settings.Tag` is always written to `payload["tag"]`. `type` and `format` keep their "only if unset" rule. Update the function comment to state both rules.
-
-### 3.4 Template keys: `notify_apprise.go`
-
-- Add `"template": true` to `appriseTemplateKeys`.
-- In `parseApprisePayload`, when `template` is present it must decode to a JSON object (`map[string]any`). `null`, strings, arrays and numbers are refused with field `config`. Values are not inspected.
-- Messages:
-
-| Case | Message |
-| --- | --- |
-| Key not allowed | `Custom template may only set body, title, type, format, tag and template` |
-| `template` is not an object | `Custom template field "template" must be an object of names and values` |
-
-`notify_template_guard.go` needs no logic change, because it calls `validateApprisePayload`. Only correct its map comment if it still refers to an earlier PR or spec label.
-
-### 3.5 Test-failure classification: `notification_provider_handler.go`
-
-- After the per-type `providerStatusMessages` lookup, status 301, 302, 303, 307 or 308 returns:
-
-| Field | Value |
-| --- | --- |
-| code | `PROVIDER_TEST_REDIRECTED` |
-| category | `dispatch` |
-| message | `The server answered with a redirect (HTTP 301), which Charon did not follow. Enter the address that answers directly, not a sign-in page, then test again` (with the real status) |
-
-- Never append Hermes's hint to this message. It adds nothing useful for the user.
-- Other 3xx statuses, such as 300 and 304, keep the generic `PROVIDER_TEST_REMOTE_REJECTED` message. They do not point to a new address, so the advice would be wrong.
-- `ErrCustomTemplatePayloadRefused` message becomes: `The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template`.
-
-HTTP status and response shape of the test endpoint do not change.
-
-### 3.6 Frontend
-
-`notificationProviders.appriseTemplateHelp` in **all 28** `frontend/src/locales/*/translation.json` files. All 28 currently hold the same English text, so they all get the same new text:
-
-> Custom templates must include "body" and may set only "title", "type", "format", "tag" and "template". If you fill in the Tag field under Advanced, it replaces a "tag" set here. Insert every value with toJSON, for example "body": {{toJSON .Message}}, never "{{.Message}}" in quotes. A send whose template produces anything else is refused.
-
-`notificationProviders.appriseTagHelp` is updated in the same pass. Today's text says a blank tag notifies untagged destinations, which is not true when a custom template sets a tag. All 28 files hold the same English text and get:
-
-> Only notify destinations with this tag. Use a comma for OR and a space for AND. Leave blank to notify destinations that have no tag, unless your custom template sets a tag.
-
-The Tag field sits in the collapsed Advanced section (`AppriseProviderFields.tsx`), so the text says where to find it. No component changes.
-
-### 3.7 Error handling and edge cases
-
-| Case | Outcome |
-| --- | --- |
-| 301, 302, 303, 307, 308 | Failure, `PROVIDER_TEST_REDIRECTED` |
-| 300, 304 or any other 3xx | Failure, `PROVIDER_TEST_REMOTE_REJECTED` with the status |
-| Redirect with an unparseable `Location` | Failure, `PROVIDER_TEST_UNREACHABLE`. Up to 3 requests, or 1 for Apprise (F6) |
-| Redirect refused by Charon's own check, with a non-zero limit | Failure, `PROVIDER_TEST_UNREACHABLE`. Not retried |
-| Web Push endpoint answers 3xx | Counts as a failed send. It is not treated as "subscription gone", which matches only 404 and 410 |
-| Event send meets a 3xx | One error log line with provider name and status. No `Location` value is logged |
-| Provider Tag is only spaces | Treated as blank, so the template's tag is kept |
-| Template renders `"template": {}` | Accepted |
-| Template renders `urls`, `attach` or an escaped form of them | Refused, nothing sent |
+Considered and left out: an overall time limit for test sends (each attempt already has its own limit).
 
 ---
 
-## 4. Test Plan
+## 3. Specification by PR
 
-### 4.1 The two redirect tests: rewrite as refusals
+Conventions: validation errors are `*ProviderValidationError` with a fixed, value-free message. New UI text is added to all 28 locales and checked with `missingLocaleKeys`.
 
-**Decision: option (a) for both tests, plus one shared test for the redirects Hermes still follows.** The old tests relied on Go dropping `Authorization` across hosts. That can no longer be reached. The refusal is the stronger guarantee, because the target now receives nothing at all.
+### PR 1: Email event alerts (N1, D1)
 
-Rename to `TestPingletRedirect_ToAnotherHostIsRefused` and `TestAppriseRedirect_ToAnotherHostIsRefused`. Keep the setup, including the limit of `2`: it proves that the origin rule refuses the redirect and not the default limit of `0`. Each asserts:
+- **E1.1** WHEN an event fires AND an enabled email provider has that event ticked, Charon SHALL send the email, unless an administrator stored `feature.notifications.service.email.enabled` as off.
+- **E1.2** A stored value, on or off, SHALL keep its effect.
+- **E1.3** WHEN an enabled provider with the event ticked is skipped because its type is switched off, Charon SHALL log a warning with the provider type and the switch's name, at most once per type per hour.
 
-- `Send` returns an error containing `provider returned status 307` and `redirect to another host`.
-- The first server received exactly one request, with `Authorization` present. The Pinglet test must record the first hop, which it does not do today.
-- The target received **0** requests.
-- The error text contains neither the credential nor the target URL.
+Change: `email` gets `FlagDefault: true` in `notificationProviderTypes`, and the endpoint's default for the same key changes to match. No migration: the default applies only when no row exists. `defaultFeatureFlags` in `tests/fixtures/settings.ts` changes to `true` for this key. No UI writes this key (System Settings sends one key at a time, from its own list).
 
-### 4.2 New and changed tests
+For E1.3, `providerReceives` logs when `isDispatchEnabled` is false, using one `ratelimit.WarnBudget` per type. Logging there also covers security events, which are dropped before `SendExternal` when no provider receives them.
 
-| File (under `backend/internal/`) | Test |
-| --- | --- |
-| `services/notify_client_adapter_test.go` | New `TestNotifyTransportWrapper_RedirectPolicy`, a table over the wrapper built by `newNotifyTransportWrapper` with `CHARON_ENV=test`: limit unset with 301, 302, 307 fails; limit 2 with 307 and 308 to another path on the same server is delivered as `POST` with the same body and `Authorization`; limit 2 with 302 fails; limit 2 with 307 to another port fails. Every failing row asserts 0 requests at the target |
-| `services/notify_private_policy_test.go` | New, all under `notifyAddressPolicy{privateNetworks: true}` (no `CHARON_ENV`), limit 2, same-origin 307, Apprise sender. This is the `notifySchemeRouter` client that self-hosted Apprise uses in production. |
-| same: followed | Server listens on `127.0.0.2`, and `notifyTestExactAllow` allows that address. The redirect is delivered once as `POST` with body and `Authorization` |
-| same: **Charon's URL validator refuses the hop** | Same server. `notifyLookupHost` is stubbed to answer `127.0.0.2` until the first request arrives, then a public address. Expect an error, exactly 1 request in total, and 0 at the redirect's path |
-| same: **Charon's client hook refuses the hop** | Server listens on `127.0.0.1`, with that exact address allowed. The first request passes, but `validateRedirectTarget` refuses a redirect to a loopback literal. Same expectations |
-| `services/notify_transport_profile_test.go` | Rewrite the 503 test **in Commit 1 only**: Apprise makes 1 attempt under both profiles, and Gotify makes 3 — true already at the bump alone, since `RetryOnlyIfUnsent` blocks a 503 retry regardless of `maxAttempts`. Leave this assertion at 1 attempt through Commit 1. **Only in Commit 2**, once `appriseTransportProfile.maxAttempts` actually changes from 1 to 3, rename the test and change its expectation to 3 attempts and 30 s. The comments in both commits must say Hermes is the reason, and Commit 2's commit message must note that this is where the attempt count changes, not Commit 1 |
-| same | **Replace** `TestNotificationService_WrapperForAppliesTheTypeProfile`. Counting attempts on a 503 no longer tells the profiles apart. The new test shortens `appriseTransportProfile.timeout` to 100 ms (restored in cleanup) and uses a server that answers after 400 ms. Through one service's `wrapperFor`, the Apprise send must fail with `request timed out` and the Gotify send must succeed. Must not run in parallel |
-| same | New: Apprise with 429, 429, 200 succeeds after 3 requests |
-| same | New: Apprise to a closed local port dials 3 times. Count calls to a `network.DialGuard`, and compare with a one-attempt profile rather than a fixed number, because the guard can run more than once per dial |
-| same | New: Apprise with a server slower than a short test timeout receives exactly 1 request |
-| `services/notification_service_template_test.go` | Add drift cases: provider tag plus template tag; blank provider tag plus template tag; template with a `template` object. The first must fail before §3.3 is applied |
-| `services/notify_apprise_test.go` | Accept `template` objects, including `{}`. Refuse `null`, string, array and number. Update the expected message |
-| `services/notify_template_guard_test.go` | Allow `template` in case 5. New key-drift test: for each of the six keys, and for `urls`, `attach`, `attachment` and `tags`, Charon's `validateApprisePayload` and the unwrapped Hermes sender agree on accept or refuse. New accepted-behaviour test (R5): a template written as `"{{.Message}}"`, with event text that injects a `template` object, is sent with that object; the same template with text that injects `urls` or `attach` is refused; and with `toJSON` the first text arrives as plain body text |
-| `services/notification_apprise_provider_test.go` | Update the expected message (`:130`) |
-| `api/handlers/notification_provider_apprise_classify_test.go` | Refusal text names `template`. `apprise payload key "x" is not allowed (allowed: ...)` gives the settings message and does not echo the key |
-| `api/handlers/` (existing general classifier test file) | New table: 301, 302, 303, 307, 308 for `webhook`, `pinglet` and `apprise`, with and without a Hermes hint, all give `PROVIDER_TEST_REDIRECTED`. 300, 304 and 400 give `PROVIDER_TEST_REMOTE_REJECTED`. `outbound request failed: connection failed` stays `PROVIDER_TEST_UNREACHABLE`, which records the E2 exceptions |
-| `frontend/src/__tests__/appriseLocales.test.ts` | Every locale's `appriseTemplateHelp` contains `"template"` and `toJSON`, and every `appriseTagHelp` mentions the custom template |
+User-visible effect: installs with an enabled email provider start sending the emails they were set up to send. The release note must say so and how to turn it off.
 
-The malformed-`Location` retry (F6) gets no test. It is upstream behaviour we want changed, and a test would lock it in.
+Tests: a default install sends an `uptime` and a `security_waf` email; a stored `false` sends none and logs one warning for repeated events; an unticked box logs nothing; update the two tests that pin the old default (`notification_provider_types_test.go`, `feature_flags_handler_coverage_test.go`).
 
-### 4.3 Proof that the new safety tests can fail
+### PR 2: Saving a provider
 
-Drafts of these tests were run against `v0.6.2` outside the repo, first unmodified (all pass), then with one check removed at a time:
+**Event boxes (N3)**
 
-| Check removed | Test that failed |
-| --- | --- |
-| Hermes's call to Charon's URL validator on each redirect | Validator refuses the hop: the target received the request |
-| `CheckRedirect` copied onto the `notifySchemeRouter` client | Client hook refuses the hop: the target received the request |
-| Per-type profile in `wrapperFor` | Timeout test: the Apprise send succeeded |
+- **E2.1** WHEN a create request contains an event box value, Charon SHALL store and return that value. WHEN it omits one, the current default SHALL apply.
 
-In each run only that one test failed. `127.0.0.2` works on Linux, which CI uses. On macOS that address needs an alias, so the two tests using it must skip with a clear reason if they cannot listen there, but only when `runtime.GOOS` is not `linux`.
+`CreateProvider(provider *models.NotificationProvider, sentColumns ...string) error` replaces its final `DB.Create` with `CreateKeepingSent(tx, provider, sentColumns)` inside a transaction. The handler collects the keys the client sent and calls `SentDefaultColumns(tx, &models.NotificationProvider{}, keys, reflect.Bool)`, as proxy hosts do. The variadic argument leaves existing callers unchanged. Comment on #1963 that its notification part is done.
 
-### 4.4 Playwright
+**Required credentials (#2334, N4)**
 
-`tests/settings/apprise-notification-provider.spec.ts:697`: update the mocked refusal text. No new spec is planned: the UI shows whatever message the API returns, no component changes, and that path is already covered. Run:
+- **E2.2** WHEN a Slack, Telegram or Pushover provider is created without its credential, Charon SHALL answer 400 `PROVIDER_VALIDATION_FAILED` with field `token`.
 
-```bash
-npx playwright test tests/settings/apprise-notification-provider.spec.ts tests/settings/notifications-payload.spec.ts --project=firefox
-```
+`providerTypeSpec` gains `TokenOptional bool` (gotify, ntfy, apprise). Required means `HasToken && !TokenOptional`, except Web Push, whose key the server creates. Pinglet keeps its own message. Updates are unchanged: a blank token keeps the stored one.
+
+**Destination address (#2363, D3)**
+
+- **E2.3** WHEN a Gotify, ntfy or webhook provider is created, or updated with a **different** URL, Charon SHALL check the URL with the same policy as sending, and answer 400 with field `url` when it fails.
+- **E2.4** WHEN an update leaves the URL unchanged, Charon SHALL NOT check it, so a provider with a now-refused address can still be renamed or switched off.
+- **E2.5** WHEN the address is refused only because the private-network setting is off, the message SHALL name that setting.
+
+New `validateProviderDestination(raw string, policy notifyAddressPolicy) error` in `notify_typed_settings.go`, reached through a package-level test hook like `validatePingletBaseURLFunc`. It reuses `validateNotifyDestination` and `isPrivateDisabledDiagnosis`. It must **not** use `normalizeProviderBaseURL`, which refuses query strings that are legitimate here. It also refuses the query keys Hermes always refuses at send (`token`, `auth`, `apikey`, `api_key`) and URLs with a fragment, with a message that says why. Webhook, Gotify and ntfy require a non-blank URL.
+
+**Removing a stored token (#2368, D4)**
+
+- **E2.6** WHEN an update sends `clear_token: true` for Gotify, ntfy or Apprise, Charon SHALL remove the stored credential.
+- **E2.7** WHEN `clear_token` arrives with a non-blank `token`, or for a type whose credential is required, Charon SHALL answer 400 with field `token`. On create it is ignored.
+
+`clear_token` is a top-level request field and an unstored model field (`gorm:"-" json:"-"`). It **replaces** `apprise.clear_basic_auth`, which has not reached `main` or any release, so there is one mechanism. The form shows "Remove the saved token" for Gotify and ntfy when a token is stored; ticking it disables the token input. Apprise keeps its checkbox and wording. Pinglet has no such option today and gets none: its key is required, so E2.7 applies.
+
+**Private hardening item (D5)**
+
+The requirement, the affected paths and the tests are in the private advisory, and the implementer gets them from the main session, not from this file. Rules for this commit:
+
+- The advisory is already filed as a private draft and is not published.
+- The commit subject, PR text, test names, comments and docs stay general. No advisory detail is copied into them.
+- It is commit 6. Keep that order.
+- Publish the advisory only once the fix has reached `main` and a release.
+
+**E2E specs that must change with #2363**, because they save unreachable or refused addresses in the real backend:
+
+- `tests/settings/notifications.spec.ts` (`gotify.test.local`)
+- `tests/security-enforcement/authorization-rbac.spec.ts` (`hooks.example.test`)
+- `tests/settings/notifications-private-destinations.spec.ts`: create with the setting on, then turn it off before testing; the metadata-address case now asserts the refusal on save.
+
+### PR 3: Templates (D2: linked)
+
+**One preview for everything (#2143, #2336)**
+
+- **E3.1** WHEN a preview is requested, Charon SHALL show the JSON body that sending would post for that provider type, with sample host details, and SHALL make no network request.
+
+`RenderTemplate` stops using its own templates and flat data map. For every JSON type except Pinglet and Apprise it builds the real sender with `buildNotifySender` and a **capturing wrapper**: a `transport.Wrapper` whose client returns 200 and keeps the body, and whose URL check accepts the placeholder. The captured body is the preview, so it cannot drift from Hermes. This was tried for all seven HTTP types and works. Details:
+
+- Destinations and credentials are fixed placeholders. The preview never reads a stored credential, and Telegram's chat ID and Pushover's keys show readable placeholder text.
+- Web Push renders as `webhook`, because its real body is encrypted. A blank type (saved-template preview) also renders as `webhook`.
+- Email has no JSON body: the endpoint answers 400 and the form hides **Preview**.
+- Pinglet and Apprise keep their existing previews and drift tests, which give field-level errors on unfinished forms.
+- Both preview handlers share one helper for sample data (`Title`, `Message`, `HostName`, `HostIP`, `ServiceCount`, `Services`).
+
+**One realistic check for every custom template (N12)**
+
+- **E3.13** Every template check SHALL render the template with sample text that contains quotes, a backslash and line breaks, once with event data and once without, and SHALL refuse it if either result is not valid JSON or not a payload the provider type accepts.
+- **E3.14** Send Test and Preview SHALL run the same check first. WHEN it fails they SHALL answer 400 with field `config` (or `template` for a saved template), send nothing, and not fall back to another template.
+- **E3.15** WHEN a provider is updated without a change to its template selection or custom text, Charon SHALL skip the check, so a provider whose template is already broken can still be renamed or switched off.
+- **E3.16** WHEN Charon starts, it SHALL log one warning for each enabled provider whose custom or saved template fails the check or no longer exists. It SHALL NOT change the provider or delay start-up on failure.
+
+New `checkCustomTemplate(providerType, text string) error` is the only template check. It replaces the "Preview" message in `validateCustomProviderTemplate` and `validateAppriseTemplate`, and is used by provider save, saved-template save and edit, Send Test, Preview and the start-up check.
+
+- Sample title and message: `Line "one" C:\temp`, a line break, then `Line two`. Sample `HostName` and service names contain the same text: with a plain host name, an unescaped `{{index .Data "HostName"}}` would pass. Data goes through `notifyMessageDataFor`, as in a real send.
+- It repeats both renders for each real event type and for `test`, so a template that branches on `.EventType` is covered. All rendering is in memory.
+- The payload check is Apprise's or Pinglet's own validator, and the capturing sender for every other type. A saved template that no provider uses is checked for valid JSON only.
+- The message says to wrap inserted values in `toJSON` and remove the quotes around them. It never includes template text.
+- Preview still **shows** the readable sample. The check runs before it.
+- Web Push tests use it too, once PR 4 makes them work.
+- The start-up check runs after `EnsureNotifyOnlyProviderMigration` in `routes.go`, and logs the provider's name and the fixed reason only.
+
+This was tried with Hermes's own renderer: `"{{.Message}}"` and an unescaped host name are refused, and the `toJSON` forms and `legacyDetailedTemplate` pass. What Send Test then guarantees is that the template survives quotes, line breaks and missing event data. It cannot cover limits the receiving service applies, such as message length.
+
+A template that inserts a bare number, such as `{{index .Data "ServiceCount"}}`, is refused too, because events without that value would produce invalid JSON.
+
+Tests and E2E specs that save `"{{.Message}}"` without `toJSON` must change: `notifications.spec.ts`, `notifications-payload.spec.ts`, `apprise-notification-provider.spec.ts`, and the Go tests that save such a config. Tests that build a sender directly to pin send-time behaviour stay.
+
+**Starter texts (#2335, #2143, N10)**
+
+- **E3.2** Every starter text SHALL save as a custom template and SHALL produce valid JSON for a message containing quotes and line breaks.
+
+`GENERIC_TEMPLATE_PRESETS` use `toJSON`, and `{{toJSON (index .Data "HostName")}}` for host details, matching `legacyDetailedTemplate`. The Pinglet Detailed text gets the same correction. The editor placeholder and `availableVariables` text name only real variables. Move the presets to `components/notifications/genericTemplates.ts`.
+
+**Saved templates (N2, N11)**
+
+- **E3.3** WHEN a provider's `template` is the ID of a saved template, Charon SHALL use that template's current text for sending, testing, previewing and checks.
+- **E3.4** IF that template no longer exists at send time, **or reading it from the database fails**, Charon SHALL send the Minimal template and log a warning with the provider's name, so the alert still arrives. Send Test and Preview SHALL report the problem instead: 400 with field `template` when it is missing, 500 when the read fails.
+- **E3.5** WHEN a provider is created, or updated with a **different** template selection, and the ID is unknown, Charon SHALL answer 400 with field `template`.
+- **E3.6** WHEN a saved template is still used by a provider, deleting it SHALL answer 409 and name the providers.
+- **E3.7** WHEN a saved template is created, or its **text changes**, and it fails the E3.13 check, Charon SHALL answer 400. A rename or new description alone is not checked. Updating an unknown ID SHALL answer 404.
+- **E3.10** WHEN an edit changes a saved template's text so that it would render a payload that a linked provider's service does not accept, Charon SHALL refuse the edit with 400 and name those providers. Creating a provider, or changing its template selection, SHALL run the same check. E3.15 covers all other updates.
+- **E3.11** WHEN a linked template exists but still fails for a real message, Charon SHALL log the failure with the provider's name and SHALL NOT fall back to Minimal. This is the accepted risk R2.
+- **E3.12** The provider form SHALL preview a saved template as the selected provider type, not as a generic webhook.
+
+New `resolveSavedTemplate(p models.NotificationProvider) (models.NotificationProvider, error)` returns a copy with `Template: "custom"` and `Config` set to the saved text. It is called in `dispatchViaNotify`, the Web Push fan-out, `testProviderViaNotify`, `RenderTemplate` and the save check, always before `resolveTemplateFields`. The send-time guard then covers saved templates for Apprise and Pinglet without change. For E3.10, `checkCustomTemplate` runs once per type that uses the template. For E3.12 the form calls the provider preview with the template ID instead of `previewExternalTemplate`. The template manager keeps that endpoint. The form hides the editor while a saved template is selected and says where its text comes from.
+
+**Same check on save and send (#2369)**
+
+- **E3.8** WHEN a Pinglet custom template renders a payload Pinglet does not accept for the actual message, Charon SHALL NOT send it.
+- **E3.9** Save SHALL treat a blank selector as custom when there is template text and as minimal otherwise, for every type. It SHALL refuse an unknown selector on create, or when the selection changes, but not when the stored value is sent back unchanged. A selector that is not a built-in name is looked up as a saved template first, so E3.5 gives the answer.
+
+Move Apprise's selector handling out of `validateAppriseTemplate` into a shared `canonicalizeTemplateSelector`. Moving it changes nothing: other types keep accepting unknown selectors until saved-template IDs resolve (commit 8), or saving any provider with a saved template would fail in between. Apprise's existing refusal gets the same "only when changed" rule. Use `hermesUsesCustomTemplate` for all types. Add Pinglet to `sendTimeTemplateValidators`. Hermes already applies the same rules to Pinglet, so no send that works today stops. The test-failure message for `ErrCustomTemplatePayloadRefused` lists Apprise's fields, so it becomes per type.
+
+**Template form (N5, part of N8)**: give `TemplateForm` `key={editingTemplateId}`. Show an error toast when creating, updating or deleting a template fails, and close the form after a successful save. This belongs here, not in PR 6, because the new 400 and 409 answers would otherwise be invisible.
+
+### PR 4: Provider type switches and Send Test
+
+**One source for flags (#2137, #2333)**
+
+- **E4.1** `GET /feature-flags` SHALL list every provider type's switch with the value sending uses.
+- **E4.2** `PUT /feature-flags` SHALL store any listed provider type switch.
+
+`services.NotificationFeatureFlagDefaults() map[string]bool` is built from `notificationProviderTypes`. The handler merges it with its three other flags. Notification keys skip the environment fallback, because sending does not read it. Remove `feature.notifications.engine.notify_v1.enabled` and `...discord.enabled` from the endpoint, and delete their constants. Discord has no switch today, and this PR does not add one.
+
+**Lists in step (#2133)**: commit `backend/internal/services/testdata/notification_provider_types.json` (type, JSON templates, user enters token, dedicated fields, token optional). A Go test compares it with the table and a Vitest test compares it with `PROVIDER_TYPE_META`. A new type then fails both sides until both are updated.
+
+**Kill switch on tests (#2373)** — after PR 1
+
+- **E4.3** WHEN a type is switched off, Send Test SHALL answer 400 `PROVIDER_TYPE_DISABLED` and send nothing, for every type including email and Web Push.
+
+New `ErrProviderTypeDisabled`, checked first in all test paths. Without PR 1, this would make every email test fail on a default install.
+
+**Web Push test (N6)**
+
+- **E4.4** WHEN an administrator tests Web Push, Charon SHALL send only to that administrator's own subscribed devices.
+- **E4.5** WHEN they have none, Charon SHALL answer 400 `WEBPUSH_NO_DEVICE` and say how to subscribe one.
+
+Split the per-subscription loop out of `dispatchWebPushViaNotify` and reuse it from `TestWebPushProvider(ctx context.Context, provider models.NotificationProvider, userID string) error`. It succeeds when at least one device accepts, and failures go through `recordWebPushSendResult`. The handler's "URL missing" check uses the **stored** type and exempts Slack and Web Push.
+
+### PR 5: Outbound delivery
+
+**Hermes v0.6.3 (N7)**: bump `backend/go.mod`, superseding Renovate PR #2387. Update "v0.6.2" comments that describe current behaviour. In `classifyProviderTestFailure`: cancelled or timed-out sends map to `PROVIDER_TEST_TIMEOUT`, with a note that the message may still have arrived; `redirect was not followed` maps to `PROVIDER_TEST_REDIRECTED`. The existing redirect message formats an HTTP status, so this case needs text without one.
+
+**Redirect limit (#2310, #2332)**
+
+- **E5.1** A limit of N SHALL follow exactly N redirects. 0 SHALL follow none.
+
+Change `>=` to `>` in `NewSafeHTTPClient` and drop the `+1` in `newGitHubAPIClient`. The only other callers pass 0 or `CHARON_NOTIFY_MAX_REDIRECTS`. Anyone who set that variable gets one more redirect, which still passes every address check and Hermes's same-server rule. Add a test for limits 0 to 3 counting real hops; existing tests that use 2 for one redirect stay valid, and the notify table gains a limit-1 row.
+
+**Fake-IP range (#2362)**
+
+- **E5.2** Notifications SHALL allow HTTPS to `198.18.0.0/15` for every provider type. Plain HTTP to it SHALL stay refused, unless the test/development environment setting allows HTTP.
+
+Add the existing benchmarking options to **both** `validationOptions` and `clientOptions`; one alone leaves the send blocked. It applies to public services too, because a fake-IP resolver answers with this range for `discord.com` as well. Update the assertions in `notify_address_policy_test.go`, `outbound_policy_wiring_test.go` and `outbound_policy_refusals_test.go`. The last one checks both schemes at dial: with the private-network setting on, plain HTTP is still refused at dial; with it off, the URL check refuses plain HTTP before any dial, so assert it there. See R5.
+
+### PR 6: Notifications page polish
+
+- **Labels (#2140):** render the event checkboxes from one list through a small `EventCheckbox` component with `id` and `htmlFor`. Do the same for Enabled, the template selector and the editor. Keep every `data-testid`.
+- **Saved text (#2365):** add `common.saved` to all 28 locales. The current page test mocks `t`, so add a real-locale check.
+- **Test result (#2370):** both test buttons use the same toast pattern. Update every spec that waits for a `dialog` after a row test: apprise, pinglet, ntfy, slack, telegram, pushover, email, `notifications` and `notifications-private-destinations`.
+- **Silent failures (N8):** add an `onError` toast to provider delete. The template half ships in PR 3.
+- **Web Push text (N9):** move the card to `components/notifications/WebPushCard.tsx` and translate its strings.
+
+The three deletion `confirm()` calls stay; they are used across the app and are not part of #2370.
+
+### PR 7: Test suite (#2176)
+
+`tests/utils/notification-provider-mocks.ts` with one `mockNotificationProviders(page, { initial, onTest, onPreview })` that serves list, create, update, delete and test, and returns captured requests with `waitForRequest`-style helpers. This keeps the race fixed in #1790 and #1795 from returning. No assertion may be dropped: record the number of tests and `expect` calls per spec before and after. Sites that need unusual responses keep their own route. Last, so it does not conflict with PRs 2, 4 and 6.
 
 ---
 
-## 5. Documentation
+## 4. API changes
 
-| File | Change |
+| Endpoint | Change |
 | --- | --- |
-| `ARCHITECTURE.md`, technology table (Notifications row) and Service Layer (NotificationService) | Version `v0.6.2`. Add `template` to the guard's key list. Replace "30 s timeout, one attempt, no retries" with "30 s timeout; Hermes retries only failed connections and 429". Add one sentence: a 3xx is a failure, and redirects are off by default and never cross origins |
-| `docs/features/notifications.md`, "Tags for Apprise" | A tag entered in Charon replaces any `tag` in a custom template. Leave it blank to let the template choose. Qualify the "No tag means only untagged destinations" bullet: this holds unless a custom template sets a tag |
-| same, "Message templates for Apprise" | Add `"template"`, with one sentence: it fills in `${NAME}` markers in a configuration saved on the Apprise server, and most people do not need it |
-| same, "Apprise troubleshooting" | New refusal message text |
-| same, "Apprise notes for administrators" | Charon waits up to 30 seconds. It tries again, up to three times in total, only if it could not connect or the server said it was too busy. It does not repeat a send that timed out or failed on the server, because that could deliver the alert twice |
-| same, "Troubleshooting" | New "Server Answered With a Redirect" section, see below |
-| `docs/issues/apprise-notification-provider-manual-testing.md` | Step 3: provider Tag replaces a template tag. Step 7: rename the heading to "Slow fan-out timing (30 s timeout)", which removes the older Apprise spec's "D2" label; keep the exactly-once checks; add a stopped-server check that expects retries. Step 13: new message text |
+| `POST /notifications/providers` | Keeps sent event boxes. New 400s: missing required token, refused URL, unknown template, template that fails on quotes or line breaks |
+| `PUT /notifications/providers/:id` | New `clear_token`; `apprise.clear_basic_auth` removed. New 400s: changed URL refused; changed template unknown or failing the check |
+| `POST /notifications/providers/test` | New codes `PROVIDER_TYPE_DISABLED`, `WEBPUSH_NO_DEVICE`. 400 for a template that fails the check or is missing. Web Push works |
+| `POST /notifications/providers/preview`, `/external-templates/preview` | Body matches what is sent. Email answers 400. `{{.HostName}}` now shows `<no value>`, as sending always has |
+| `POST`, `PUT`, `DELETE /notifications/external-templates` | 400 for broken templates and for edits a linked provider cannot use, 404 for unknown ID, 409 when in use |
+| `GET`, `PUT /feature-flags` | All provider type switches; two dead keys removed |
 
-The troubleshooting section covers, in plain words:
-
-- **Message:** the exact text from §3.5.
-- **Why:** the address in the provider points somewhere that forwards to another address, for example `http://` to `https://`, or an old name to a new one. Earlier versions of Charon marked these alerts as sent even though they usually never arrived.
-- **Fix, if the server moved:** enter the address the server really uses, for example the `https://` form or the new name. Check the server's own settings or documentation for it.
-- **Fix, if the server is behind a login page:** a single sign-on or login page in front of the server redirects Charon to sign in. **Do not enter the sign-in page's address.** Use the server's direct address on your own network, or tell the login tool to let the notification path through without a sign-in. The direct address may need the switch in "Notification Servers on Your Own Network".
-- **Do not paste a webhook address into a browser to test it.** Many of them contain a secret, which would stay in the browser's history.
-- **Apprise and Pinglet:** changing the server address, even from `http://` to `https://`, counts as a new address, so the saved credential must be entered again (Basic Auth for Apprise, the API key for Pinglet — `notify_pinglet.go:351`) when the form asks for it.
-- **Exception:** a few custom webhook services accept the alert and then redirect. If alerts arrive but Charon reports a failure, use an address that answers directly.
-
-**Release notes.** The public changelog shows commit subjects word for word, so the subjects in §7 are written for users. Commit 5 carries the redirect change for users. The PR description must include the table in §1.2 and the redirect explanation, including the login-page case.
+**Database:** no schema change and no migration. All new model fields are unstored.
 
 ---
 
-## 6. Implementation Plan and Acceptance Criteria
+## 5. Test plan
 
-| Phase | Work | Size |
-| --- | --- | --- |
-| 1 Tests | Failing tests first within each commit | Small |
-| 2 Backend | Commits 1 to 5 | Small to medium |
-| 3 Frontend | Locale text, in Commit 4 | Small |
-| 4 QA | Definition of Done | Medium |
-| 5 Docs | Commit 6 | Small |
+Each fix starts with a test that fails on the current code. The *reproduced* cases in §2 give the inputs.
 
-Accepted when:
+| PR | Backend | Frontend | Playwright (firefox unless noted) |
+| --- | --- | --- | --- |
+| 1 | Default, stored on, stored off; the skip warning and its limit | None | None: sending email is not observable in the E2E stack |
+| 2 | Box matrix through the handler, sent and omitted; required tokens; URL table (private on and off, metadata, query token, fragment, unchanged bad URL); clear token; the advisory's cases | Clear checkbox and payload for Gotify, ntfy, Apprise | `notifications`, `ntfy`, `apprise`, `notifications-private-destinations`; `authorization-rbac` under `security-tests` |
+| 3 | **Preview equals the sent body for every type**, compared with a real send; quoted and multi-line messages; saved template used, missing, edited (the next send uses the new text), in use; an edit that breaks a linked provider refused; a provider with an older bad template can still be switched off; a linked template that fails at send is logged and not replaced (R2); selector table. **N12:** for every JSON type, an unescaped template is refused on save, and a stored one gets the same 400 from Send Test with no request made; an unescaped host name; a bare number; an event-type branch; a real multi-line uptime alert through an accepted template arrives. **Lock-out:** providers with a deleted template, an unknown selector, or a broken inline or saved template can each be renamed and switched off; renaming a broken saved template works, changing its text does not. Database read failure at send falls back to Minimal; start-up warnings | Starter texts; edit A then B; hidden editor; 400 and 409 toasts | `notifications`, `notifications-payload`, `pinglet`, `apprise`; new tests: pick a saved template, save, reopen; Send Test shows the refusal for an unescaped template |
+| 4 | Endpoint defaults equal `isDispatchEnabled` for every type; every type's test refused when off, with no request sent; Web Push own devices only | Shared list file | `notifications-webpush`, `notifications-payload` |
+| 5 | Hop table; fake-IP at validator and dialler, HTTP still refused; new error texts | None | None |
+| 6 | None | Accessible names for all boxes; locale checks; toasts; delete failure | All specs listed for #2370, plus `tests/a11y/notifications.a11y.spec.ts` |
+| 7 | None | None | Every converted spec, one file at a time |
 
-- [ ] `go.mod` pins `v0.6.2`, and `go mod tidy` leaves no further diff.
-- [ ] E1 to E8 are each covered by a passing test.
-- [ ] No cross-origin redirect target receives a request in any test.
-- [ ] Preview and send match for every drift case.
-- [ ] All 28 locales are updated.
-- [ ] No reference to Hermes `v0.6.0` remains outside `docs/plans/` and `docs/reports/`.
-- [ ] Definition of Done passes: targeted Playwright, patch report, backend and frontend coverage of at least 85%, `make lint-backend`, type-check, both builds. CodeQL and Trivy run in CI, because this is a `fix` with no new feature surface. No GORM scan is needed, because no model or query changes.
-- [ ] Manual checklist steps 3, 7 and 13 are re-run against a throwaway Apprise container.
+Playwright specs for changed behaviour are written first in each PR, as `test.fixme` until the behaviour exists.
+
+---
+
+## 6. Documentation
+
+| PR | Change |
+| --- | --- |
+| 1 | `docs/features/notifications.md`: email alerts send once a provider is enabled |
+| 2 | Address check on save; removing a saved token |
+| 3 | Remove the note that Preview cannot show host details; add a short "Saved templates" section saying that edits apply to every provider using the template at once, and that after this update providers switch from Minimal to their chosen template, so run Send Test once, which now also tries quotes and line breaks. Say plainly that **saved templates, like custom ones, must wrap every inserted value in `toJSON`**, with a right and a wrong example for all services, not only Apprise. List the start-up warning; the Pinglet send-time check |
+| 4 | Pinglet and Apprise admin notes: the switch now stops test sends too; one table of all switches; testing Web Push. Update the kill-switch steps in `docs/issues/*-manual-testing.md` |
+| 5 | Fake-IP DNS tools are supported over HTTPS |
+| 6, 7 | None |
+
+`docs/features.md` and `ARCHITECTURE.md` need no change. No new docs pages, so no `zensical.toml` nav change.
 
 ---
 
 ## 7. Commit Slicing Strategy
 
-**Decision: one branch, one PR, six ordered commits.** This is too broad for a direct commit to `development`: it changes behaviour, tests, UI text and docs. Every commit builds and passes its gate.
+### 7.1 Why seven PRs
 
-| # | Subject | Files | Depends on | Gate |
-| --- | --- | --- | --- | --- |
-| 1 | `fix(deps): update module github.com/styxworks/hermes to v0.6.2` | `backend/go.mod`, `backend/go.sum`, version strings (§2.8), the two redirect tests (§4.1), the 503 test (still 1 attempt — §4.2), the private-network redirect tests | PR #2374 merged | `go build ./...`; `go test ./internal/services/... ./internal/api/handlers/...` |
-| 2 | `fix(notifications): retry Apprise sends that could not reach the server` | `notify_client_adapter.go`, `notify_transport_profile_test.go` (attempt count changes to 3 here, per §4.2) | 1 | `go test ./internal/services/...` |
-| 3 | `fix(notifications): show the tag Apprise will really use in the preview` | `notify_apprise.go`, `notification_service_template_test.go` | 1 | same |
-| 4 | `fix(notifications): allow the template field in custom Apprise templates` | `notify_apprise.go`, `notify_template_guard.go` (comment only), guard text in `notification_provider_handler.go`, their tests, 28 locale files, `appriseLocales.test.ts`, the Playwright mock text | 1, D1 | Backend tests above; `npx vitest run src/__tests__/appriseLocales.test.ts src/pages/__tests__/Notifications.apprise.test.tsx`; type-check; targeted Playwright |
-| 5 | `fix(notifications): report redirected notifications as failed and explain why` | `notification_provider_handler.go`, classifier tests | 1, D2 | `go test ./internal/api/handlers/...` |
-| 6 | `docs: describe notification redirect failures and Apprise retries` | §5 files | 1 to 5 | `bash docs-site/scripts/sync-docs.sh && cd docs-site && zensical build --strict` |
+These are independent fixes, not one feature, so "One Feature = One PR" does not call for one PR. One PR for 31 items would be hard to review and would hold the high fix behind translations. One PR per issue would split changes that share a code path (#2137 with #2333, #2143 with #2336). Each PR below is complete by itself and can be reverted by itself.
 
-Notes:
+None goes directly to `development`: each changes behaviour users or API clients can see, except PR 7, which is too large for a direct commit. Every commit builds and passes its own tests. Merge PRs with a merge commit; each subject reaches the public changelog.
 
-- Commit 1 uses `fix(deps):` because that is what `renovate.json` and recent history use. It triggers a release, as `deps:` does. The visible effect of the bump, redirects now failing, is announced by Commit 5's subject instead, so the dependency entry stays easy to find.
-- The three broken tests are fixed **in** Commit 1, so no commit is red.
-- No commit uses the `(security)` scope.
+### 7.2 Commits
 
-**Rollback:** revert the whole PR. There is no migration. After a rollback, an Apprise template that uses `template` is refused at send time and must be edited. Commits 2 and 3 must never be kept without Commit 1: on `v0.6.0`, three attempts could deliver duplicate alerts, and the preview would show the wrong tag.
+**PR 1** `fix/email-event-alerts`
+
+1. `fix(notifications): send event alerts to email providers by default`
+
+**PR 2** `fix/notification-provider-save`
+
+1. `test(notifications): cover provider save checks` (fixme specs)
+2. `fix(notifications): keep unticked event boxes when adding a provider`
+3. `fix(notifications): report a missing provider token as a form error` (#2334, N4)
+4. `fix(notifications): check gotify, ntfy and webhook addresses on save` (#2363, with its E2E repairs)
+5. `fix(notifications): allow removing a saved gotify or ntfy token` (#2368, backend and frontend together, because the Apprise field is renamed)
+6. `fix(security): harden validation when saving notification providers` (D5)
+7. `docs: describe address checks and token removal`, with enabled specs
+
+**PR 3** `fix/notification-templates`
+
+1. `test(notifications): cover template preview and saved templates` (fixme specs)
+2. `refactor(notifications): share template selector handling across providers` (no behaviour change)
+3. `fix(notifications): check pinglet templates before every send` (#2369, E3.8)
+4. `fix(notifications): preview the message each provider really receives` (#2143, #2336)
+5. `fix(notifications): correct template starter text and variable help` (#2335, N10)
+6. `fix(notifications): test custom templates with quotes and line breaks` (N12, E3.13 to E3.15, on provider save, Send Test and Preview, with the test and spec repairs)
+7. `fix(notifications): check saved templates when they are stored` (E3.7, with the template error toasts)
+8. `fix(notifications): use the selected saved template when sending` (N2, E3.3 to E3.5, E3.9, E3.11, E3.12, and the provider half of E3.10; on send, test and preview)
+9. `fix(notifications): protect saved templates that providers use` (E3.6, the edit half of E3.10, and the form changes)
+10. `fix(notifications): warn at start-up about templates that cannot be sent` (E3.16)
+11. `fix(notifications): load the right text when editing a saved template` (N5), with docs and enabled specs
+
+Order matters: the starter texts (5) must be right before the stricter check (6) would refuse them, and unknown selectors are refused only once IDs resolve (8).
+
+**PR 4** `fix/notification-type-switches`
+
+1. `refactor(notifications): check provider type lists against one shared file` (#2133)
+2. `fix(notifications): report the provider switches that sending uses` (#2137, #2333)
+3. `fix(notifications): stop test sends for a switched-off provider type` (#2373)
+4. `fix(notifications): make Send Test work for web push` (N6)
+5. `docs: list the provider type switches`
+
+**PR 5** `fix/notification-delivery`
+
+1. `deps: update Hermes to v0.6.3` (then close #2387)
+2. `fix(notifications): explain cancelled sends and refused redirects` (N7)
+3. `fix: follow the configured number of redirects` (#2310, #2332)
+4. `fix(notifications): support fake-IP DNS resolvers` (#2362, with docs)
+
+**PR 6** `fix/notifications-page-polish`
+
+1. `fix(notifications): link form labels to their inputs` (#2140)
+2. `fix(notifications): translate the saved message` (#2365)
+3. `fix(notifications): show test results as toasts` (#2370, with spec updates)
+4. `fix(notifications): report a failed provider delete` (N8)
+5. `fix(notifications): translate the web push card` (N9)
+
+**PR 7** `test/notification-route-helper`
+
+1. `test: add a shared notification provider mock`
+2. `test: use the shared mock in the provider specs`
+3. `test: use the shared mock in the main notification specs`
+
+### 7.3 Gates
+
+| PR | On top of the standard Definition of Done |
+| --- | --- |
+| 2 | Private advisory filed (draft, unpublished); commit 6, its tests and the PR text checked for advisory detail |
+| 2, 3 | GORM scan (`./scripts/scan-gorm-security.sh --check`), because models or queries change |
+| 5 | `make lint-backend`, and the full `internal/network` and `internal/security` test packages |
+| 6 | Type check, frontend build |
+
+CodeQL and Trivy are left to CI: no PR adds a feature surface. PR 5 is worth a local CodeQL Go run because it changes the address policy.
+
+### 7.4 Rollback
+
+No PR changes the schema, so each can be reverted alone. PR 4 commit 3 depends on PR 1: if PR 1 is reverted, email tests are refused until the switch is set. After reverting PR 3, providers with a saved template go back to sending Minimal. Revert PR 2 as a whole, not single commits.
+
+### 7.5 Closing issues
+
+The default branch is `main`, so closing keywords in PRs into `development` do nothing until promotion. Close issues by hand on merge. Close **#2332 as a duplicate of #2310**, the older one, when PR 5 merges. N1 to N12 need no issues of their own unless a PR is dropped; then file them. The D5 item never gets a public issue.
+
+### 7.6 Complexity
+
+PR 1 S, PR 2 L, PR 3 XL, PR 4 M, PR 5 S to M, PR 6 M (translations), PR 7 M (mechanical).
 
 ---
 
 ## 8. Priorities & Ordering
 
-**Origin:** our own follow-up, not a user-submitted issue. No unrelated `feat` work competes with it. It starts as soon as PR #2374 merges, and should reach `main` together with the Apprise provider so that Apprise's first release already has these fixes.
+### 8.1 Order
 
-**Order inside the PR:** the bump and its test repairs come first because everything depends on them. Behaviour fixes follow, then docs.
+**Origin:** our own backlog, not user-submitted. No feature work is proposed, and these fixes come before any new one.
 
-| ID | Finding | Severity | Disposition |
-| --- | --- | --- | --- |
-| F1 | The safe client follows one redirect fewer than its limit, so `CHARON_NOTIFY_MAX_REDIRECTS=1` follows none and reports "connection failed" | Low | Already filed as `StyxWorks/charon#2310` and `#2332`, which are duplicates. Suggest closing one. After this PR. The tests here use a limit of 2 and stay valid once it is fixed |
-| F2 | Preview shows the wrong tag after the bump, and no existing test notices | Medium | In this PR, Commit 3 |
-| F3 | A third test breaks that #2372 does not list | Blocks CI | In this PR, Commit 1 |
-| F4 | A redirect test failure gives no useful advice | Low, but every affected user sees it | In this PR, Commit 5 |
-| F5 | Pinglet custom templates are not checked at send time | Low | Already filed as `StyxWorks/charon#2369`. After this PR |
-| F6 | Hermes retries a redirect whose `Location` cannot be parsed, for every provider except Apprise, and reports it as a connection failure. A server that accepted the alert first could receive it three times | Low: needs a broken server, and v0.6.0 has the same retry | Upstream: `StyxWorks/hermes#154`. Suggested fix: treat it as a final 3xx |
-| F7 | The next Hermes release returns `outbound request cancelled: ...` when a send runs out of time. `classifyProviderTestFailure` does not know that text and would show "Provider test failed" | Low, future only. `v0.6.2` never produces it | Not in this PR. Handle it in the bump that brings it in |
+1. **PR 1 first**, alone: N1 is high.
+2. **PR 2 and PR 3 next**: PR 3 holds the high N12, and PR 2 the medium items. PR 2 still leads because PR 3 builds on its save path, and because N3 affects every new provider. N12 stays in PR 3 because its check needs the capturing sender and corrected starter texts from the same PR. The user agreed to this placement (D6). The hardening item is low and stays inside PR 2.
+3. **PR 4**: needs PR 1 (email tests) and PR 2 (`TokenOptional` in the shared type list). It follows PR 3 because both change the test path, and Web Push tests must use linked templates.
+4. **PR 5**: independent, so it can move earlier if Renovate #2387 should not wait.
+5. **PR 6**: cosmetic, and settles the page after PRs 2 and 3.
+6. **PR 7** last.
 
-No critical or high finding was made. F6 is filed as `StyxWorks/hermes#154`.
+### 8.2 Decisions settled by the user (2026-12-22)
+
+| ID | Decision | Accepted cost |
+| --- | --- | --- |
+| **D1** | Email event alerts are **on by default** (PR 1) | Installs with an enabled email provider start receiving mail after the update |
+| **D2** | Saved templates are **linked**: providers always use the template's current text (PR 3) | Existing providers with a saved template switch from Minimal to it on update. A bad template can stop alerts that arrive today (R2) |
+| **D3** | Gotify, ntfy and webhook addresses are **checked on save**, including the host lookup, as for Pinglet and Apprise (PR 2) | A provider cannot be added while its host name does not resolve, for example a stopped container |
+| **D4** | `clear_token` **replaces** Apprise's `clear_basic_auth` now (PR 2) | None for releases. Nightly API clients must change |
+| **D5** | The private hardening item ships **in PR 2** as a generally worded `fix(security)` commit, with a private advisory | None |
+| **D6** | N12 **stays in PR 3**, an explicit exception to the `CLAUDE.md` rule that a high finding ships first as its own PR. It shares code and context with the other template fixes: the capturing sender, the starter texts and the save check | The N12 fix waits for PR 2 and the rest of PR 3 |
+
+Architect's choices, for Supervisor to check: Web Push tests reach only the tester's own devices; the fake-IP range is allowed for all types; the Web Push translations (N9) are included but are the first thing to drop if PR 6 grows.
+
+### 8.3 Open question for the user
+
+**Q1:** should a provider whose template fails the check also be marked in the UI, for example with a plain note on its row? PR 3 only logs it at start-up (E3.16) and shows it on Send Test. Nothing in the plan waits for the answer.
 
 ---
 
@@ -397,31 +441,29 @@ No critical or high finding was made. F6 is filed as `StyxWorks/hermes#154`.
 
 | ID | Risk | Mitigation |
 | --- | --- | --- |
-| R1 | Users with a redirecting address see new failures after upgrading | Intended: those alerts usually never arrived. Clear message (Commit 5), docs including the login-page case, and PR notes |
-| R2 | A webhook that accepts the alert and then redirects is reported as failed although it was delivered | Not retried when the `Location` is valid, so no duplicates. With an unparseable `Location`, providers other than Apprise may send up to three times (F6). The bump does not introduce this and it is upstream behaviour Charon cannot fix on its own (F6, `StyxWorks/hermes#154`). The docs (§5) cover only the common, valid-`Location` case; the rare up-to-three-sends case is not called out there, by design — it needs a broken server's malformed `Location` header to trigger |
-| R3 | A reviewer reads the redirect change as losing Charon's private-address checks | It does not. See §2.3 |
-| R4 | Restored retries deliver duplicate Apprise alerts | Only failed dials and 429 are retried. Tests pin one request for 503 and for a timeout. A proxy that answers 429 *after* forwarding the request could still cause a duplicate. This is accepted as very unlikely |
-| R5 | Allowing `template` gives unescaped event text a new field to set | Accepted with D1. Limits: the form and docs both require `toJSON`, which prevents it; `template` must be an object; `urls` and `attach` are still refused on every send; and it has an effect only if the saved Apprise configuration uses `${NAME}` markers. A test records the behaviour |
-| R6 | A saved Apprise provider with both a Tag and a template `tag` changes audience | Docs and help text. Exposure is small, because Apprise has not reached `main` yet |
-| R7 | Renovate opens its own `v0.6.2` PR | Its CI would fail on the three tests. Close it in favour of this PR |
-| R8 | A future Hermes release changes the allowed keys | The key-drift test fails on that bump |
+| R1 | PR 1 sends unexpected email | Only enabled providers with ticked events; release note; stored "off" is respected |
+| R2 | PR 3: a saved template that lacks a field the service needs stops alerts that arrive today as Minimal | **Accepted by the user (D2).** New edits and saves are checked against each linked provider with realistic text (E3.10, E3.13). Templates saved before the update are not blocked, but each failing one is logged at start-up (E3.16), and Send Test runs the same check (E3.14), so the docs and release note can ask users to run it once |
+| R3 | PR 2: automated clients that save unreachable addresses start getting 400 | Unchanged URLs are never re-checked; the message names the field |
+| R4 | PR 3: the capturing wrapper is unusual production code | It is small, has no network client behind it, and a test asserts that a preview makes no request and reads no credential |
+| R5 | PR 5: behind a fake-IP resolver, Charon sees only the fake address, so the resolver decides the real destination and Charon cannot apply its private-network rule to it | Only affects hosts that run such a resolver; HTTPS only; uptime checks already work this way |
+| R6 | Several PRs edit the same two files | Strict merge order; no parallel work on PRs 2, 3, 4 and 6 |
+| R7 | PR 7 weakens tests while moving them | Test and assertion counts before and after; last PR; no behaviour change alongside |
+| R8 | PR 3: API clients that save unescaped templates start getting 400 | Those templates lose real alerts today; the message says how to fix them; unchanged ones are not refused (E3.15) |
 
 ---
 
-## 10. Decisions
+## 10. Acceptance criteria
 
-### 10.1 Settled
-
-- **S1** One separate PR after #2374, which stays on `v0.6.0`.
-- **S2** Target `v0.6.2` directly, not `v0.6.1`.
-- **S3** Restore the default attempt count for Apprise and keep the 30 s timeout, as the Hermes notes suggest. Verified in §2.4.
-- **S4** Redirect tests assert refusal (§4.1), and separate tests pin Charon's own checks (§4.2).
-- **S5** Charon's send-time guard stays (§2.6).
-
-### 10.2 Approved by the user (2026-12-22)
-
-- **D1, allow Apprise's `template` field in custom templates. Approved: yes.**
-  It matches Hermes and makes a real Apprise feature usable. The cost: if an admin ignores the `toJSON` rule and writes `"{{.Message}}"`, crafted event text could add a `template` object, which Charon refuses today. That matters only if the Apprise server's saved configuration uses `${NAME}` markers, where such a value could change part of a destination address. The same mistake can already change `tag`, `type` and `title`. The docs and the form both warn against it.
-
-- **D2, a specific redirect message and the new code `PROVIDER_TEST_REDIRECTED`. Approved: yes.**
-  This goes slightly beyond #2372, which asks only for release notes. Without it, affected users see only "Provider rejected the test request (HTTP 301)". Commit 5 proceeds as specified.
+- [ ] Every E-requirement above has a test that failed before its fix.
+- [ ] A default install with an email provider sends an event email.
+- [ ] A provider created with every event box unticked is stored that way.
+- [ ] For every JSON provider type, Preview equals the body a real send posts.
+- [ ] A provider using a saved template sends its current text, and an edit that would break a linked provider is refused.
+- [ ] A template that passes the save check or Send Test also works for a real multi-line alert with quotes.
+- [ ] A provider with a deleted or broken template can still be renamed and switched off.
+- [ ] No public text repeats the private advisory's detail, and it stays unpublished until the fix is released.
+- [ ] `/feature-flags` and sending agree for every provider type, and a switched-off type sends neither events nor tests.
+- [ ] No raw translation key or `alert()` remains on the Notifications page.
+- [ ] A redirect limit of N follows N redirects, and all address-policy refusal tests still pass, apart from the intended fake-IP change.
+- [ ] All 18 issues are closed, with #2332 as a duplicate, and #1963 has a comment about its notification part.
+- [ ] Each PR passes the full Definition of Done in `CLAUDE.md`.
