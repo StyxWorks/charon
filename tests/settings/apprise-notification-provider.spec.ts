@@ -694,7 +694,7 @@ test.describe('Apprise Notification Provider', () => {
     });
 
     test('should show the template validation message when a test send is refused for the custom template', async ({ page }) => {
-      const refusalMessage = 'Custom template produced a payload key that is not allowed. Use only body, title, type, format and tag.';
+      const refusalMessage = 'The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template';
 
       await test.step('Mock an existing Apprise provider and a refused test send', async () => {
         await mockProviderApi(page, [appriseProvider('apprise-template-id', 'Apprise Template Provider')]);

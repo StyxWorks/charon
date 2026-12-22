@@ -178,7 +178,7 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	// A refused custom template is checked before the settings rules. The guard runs before Hermes, so its refusal
 	// never reaches the Hermes errors that the settings rules match.
 	if errors.Is(err, services.ErrCustomTemplatePayloadRefused) {
-		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format and tag"
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template"
 	}
 
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))

@@ -36,7 +36,8 @@ var (
 
 // appriseTemplateKeys are the only keys a rendered Apprise payload may contain. The check runs on save and
 // on every send. Keys such as urls and attach would let a template pick destinations or fetch arbitrary URLs.
-var appriseTemplateKeys = map[string]bool{"body": true, "title": true, "type": true, "format": true, "tag": true}
+// template is Apprise's own object of names and values for ${NAME} markers; its contents are not inspected.
+var appriseTemplateKeys = map[string]bool{"body": true, "title": true, "type": true, "format": true, "tag": true, "template": true}
 
 // validateAppriseBaseURLFunc is a test hook for the network part of base URL validation. Production uses
 // validateNotifyDestination, the same check the transport wrapper applies at dispatch. Unit tests replace it
@@ -199,7 +200,12 @@ func parseApprisePayload(rendered string) (map[string]any, error) {
 	}
 	for key := range payload {
 		if !appriseTemplateKeys[key] {
-			return nil, &ProviderValidationError{Field: "config", Message: "Custom template may only set body, title, type, format and tag"}
+			return nil, &ProviderValidationError{Field: "config", Message: "Custom template may only set body, title, type, format, tag and template"}
+		}
+	}
+	if raw, present := payload["template"]; present {
+		if _, isObject := raw.(map[string]any); !isObject {
+			return nil, &ProviderValidationError{Field: "config", Message: `Custom template field "template" must be an object of names and values`}
 		}
 	}
 	if !hasNonEmptyStringField(payload, "body") {

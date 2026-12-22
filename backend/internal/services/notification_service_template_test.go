@@ -91,6 +91,17 @@ func appriseDriftCases() []appriseDriftCase {
 			config: `{"body": {{toJSON .Message}}, "tag": "template-tag"}`,
 		},
 		{
+			// Apprise's own template field is an object of names and values. Preview and send must agree on it.
+			name:     "custom with a template object",
+			template: "custom", settings: settings, data: withTitle,
+			config: `{"body": {{toJSON .Message}}, "template": {"NAME": "value"}}`,
+		},
+		{
+			name:     "provider tag and a template object together",
+			template: "custom", settings: settings, data: withTitle,
+			config: `{"body": {{toJSON .Message}}, "tag": "template-tag", "template": {}}`,
+		},
+		{
 			name:     "blank selector with a custom template is custom",
 			template: "", settings: models.AppriseSettings{BaseURL: "http://apprise.test:8000", ConfigKey: "charon"}, data: withTitle,
 			config: `{"body": {{toJSON .Message}}, "tag": "override"}`,

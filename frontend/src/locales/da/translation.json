@@ -1182,7 +1182,7 @@
     "appriseConfigKeyInvalid": "Use 1 to 128 letters, numbers, - or _.",
     "appriseAdvanced": "Advanced",
     "appriseTag": "Tag",
-    "appriseTagHelp": "Only notify destinations with this tag. Use a comma for OR and a space for AND. Leave blank to notify destinations that have no tag.",
+    "appriseTagHelp": "Only notify destinations with this tag. Use a comma for OR and a space for AND. Leave blank to notify destinations that have no tag, unless your custom template sets a tag.",
     "appriseTagInvalid": "Use at most 256 characters, with no control characters.",
     "appriseNotifyType": "Message type",
     "appriseNotifyTypeInfo": "Info",
@@ -1204,7 +1204,7 @@
     "appriseBasicAuthReenterError": "Enter the Basic Auth username and password again when the server address changes.",
     "appriseBasicAuthPairError": "Enter both username and password",
     "appriseBasicAuthInvalid": "Username: 1 to 128 characters, no colons. Password: 1 to 256 characters. Neither may contain control characters or start or end with a space.",
-    "appriseTemplateHelp": "Custom templates must include \"body\" and may set only \"title\", \"type\", \"format\" and \"tag\". Insert every value with toJSON, for example \"body\": {{toJSON .Message}}, never \"{{.Message}}\" in quotes. A send whose template produces anything else is refused.",
+    "appriseTemplateHelp": "Custom templates must include \"body\" and may set only \"title\", \"type\", \"format\", \"tag\" and \"template\". If you fill in the Tag field under Advanced, it replaces a \"tag\" set here. Insert every value with toJSON, for example \"body\": {{toJSON .Message}}, never \"{{.Message}}\" in quotes. A send whose template produces anything else is refused.",
     "appriseDetailedSameAsMinimal": "For Apprise, Detailed looks the same as Minimal."
   },
   "users": {
