@@ -21,6 +21,7 @@ Notifications can be triggered by various events:
 | **Pushover** | ✅ Yes | ✅ HTTP API | ✅ Priority + Sound |
 | **Ntfy** | ✅ Yes | ✅ HTTP API | ✅ Priority + Tags |
 | **Pinglet** | ✅ Yes | ✅ HTTP API | ✅ Priority + Level |
+| **Apprise** | ✅ Yes | ✅ Your Apprise server | ✅ Type + Format + Tags |
 | **Telegram** | ✅ Yes | ✅ Bot API | ✅ Rich Text |
 | **Custom Webhook** | ✅ Yes | ✅ HTTP API | ✅ Template-Controlled |
 | **Web Push** | ✅ Yes | ✅ Browser Push | ✅ Native OS/Browser Notifications |
@@ -54,7 +55,7 @@ Only requests that Charon refuses count. If your own app answers with a `403` or
 3. Tick the security events that provider should receive: **Web application firewall**, **Access list**, **Rate limit** and/or **CrowdSec**
 4. Save
 
-Every provider type can receive security events, including Discord, Slack, Gotify, Pushover, Ntfy, Pinglet, Telegram, Custom Webhook, Web Push and Email. All four boxes start off. The boxes on each provider are the only control for security events.
+Every provider type can receive security events, including Discord, Slack, Gotify, Pushover, Ntfy, Pinglet, Apprise, Telegram, Custom Webhook, Web Push and Email. All four boxes start off. The boxes on each provider are the only control for security events.
 
 **How alerts are grouped:** one client can cause many refusals in a short time, so Charon groups them:
 
@@ -120,7 +121,7 @@ Every provider type is set up on this same page, including Gotify and its token.
 
 ### Notification Servers on Your Own Network
 
-By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, or a self-hosted Pinglet server, you can allow it.
+By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, a self-hosted Pinglet server, or a self-hosted Apprise server, you can allow it.
 
 **Turn it on (admins only)**
 
@@ -460,6 +461,130 @@ Charon has no on-screen switch to turn off Pinglet sending for everyone. An admi
 
 Send this to `POST /api/v1/settings` while signed in as an administrator. Charon checks this setting before every send, so no restart is needed. To turn Pinglet sending back on, send the same request with `"value": "true"`.
 
+### Apprise
+
+Apprise is not built into Charon. You need your own **Apprise API server**, a free program you run yourself that forwards messages to many services, such as Discord, email and Matrix. Think of it as a post office: Charon hands each alert to your Apprise server, and the server delivers it to the destinations you saved there. Find the program at [github.com/caronc/apprise-api](https://github.com/caronc/apprise-api).
+
+**Step 1: Set up your Apprise server**
+
+1. Run your Apprise API server. It listens on port `8000` by default.
+2. Open the server's page and save your destinations (for example, your Discord channel or your email address) under a **config key**. A config key is a short name for that saved set of destinations, such as `alerts`. Use only letters, numbers, `_` or `-`, up to 128 characters.
+3. Optional: turn on **Basic Auth** on the server, which asks for a username and password. See [Basic Auth](#basic-auth-for-apprise) below.
+4. Write down the server's address, such as `http://192.168.1.20:8000`, and your config key.
+
+| On your Apprise server | In Charon |
+| --- | --- |
+| The running server and its address | **Server URL** |
+| Your destinations, their logins and their tags, saved under one config key | **Config key** |
+| Which destinations carry which tag | Optional **Tag** filter |
+| Basic Auth username and password, if you turned it on | Optional **Basic Auth** username and password |
+| Nothing else | Message type, format and template, and which Charon events go to this provider |
+
+**Step 2: Connect Apprise in Charon**
+
+1. Go to **Settings** → **Notifications** and click **"Add Provider"**
+2. Under **Provider Type**, select **Apprise**
+3. Enter a **Name** (any label, such as "Home alerts")
+4. Enter your **Server URL** and **Config key**
+5. Optional: enter a **Tag** (see [Tags](#tags-for-apprise) below) and your Basic Auth username and password
+6. Tick the events you want sent to Apprise, then click **Save**
+
+**Step 3: Send a test**
+
+Click **Send Test Notification** on the Apprise row. If the test message reaches your destination, you're all set.
+
+> **Your server must be reachable from Charon.** If your Apprise server runs on your home network or in the same Docker setup as Charon, an admin must first turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network). Charon uses plain `http://` only for addresses on your own network. Anything on the internet needs `https://`.
+
+#### Tags for Apprise
+
+A **tag** is a label you attach to destinations on your Apprise server, such as `dev` or `after-hours`. The tag in Charon chooses which of those destinations receive the message.
+
+- **A comma means OR.** `dev, qa` notifies destinations tagged `dev` **or** `qa`.
+- **A space means AND.** `devops after-hours` notifies only destinations tagged **both** `devops` **and** `after-hours`. A `+` works the same way as a space.
+- **No tag means only untagged destinations.** If you leave the tag blank, only destinations that have no tag are notified.
+
+If no destination matches your tag, your Apprise server reports an error. See [Apprise troubleshooting](#apprise-troubleshooting).
+
+#### Basic Auth for Apprise
+
+Basic Auth is a username and password that your Apprise server checks before it accepts a message. Turn it on in your Apprise server's settings, then enter the same username and password in Charon.
+
+> **Important:** Charon sends Basic Auth details over plain `http://` **without encryption**. Anyone on the same network who can see the traffic could read them. Use Basic Auth over `http://` only on a network you trust. For a server on the internet, use an `https://` address.
+
+> **Treat the config key like a password.** When Basic Auth is turned off on your Apprise server, anyone who can reach that server and knows the config key can send messages through it. They can also read the destinations saved under that key, including their passwords. Don't share the config key, and turn on Basic Auth if other people can reach your server.
+
+#### Advanced options
+
+Open the closed **Advanced** section on the form to change these. You can leave them alone to start.
+
+- **Message type:** the kind of message. Choose **Info**, **Success**, **Warning** or **Failure**. Leave it blank to let your Apprise server decide.
+- **Format:** how the text is shown. Choose **Text**, **Markdown** or **HTML**. Leave it blank to let your Apprise server decide.
+- **Template:** how the message is built. See [Message templates](#message-templates-for-apprise) below.
+
+#### Message templates for Apprise
+
+Apprise has three template choices. **Minimal** and **Detailed** send the same thing: the message and the title. Apprise then shows it however each destination likes. Choose **Custom** to write your own.
+
+A custom template must include `"body"`, which is the text of the message. It may also include `"title"`, `"type"`, `"format"` and `"tag"`. Charon refuses any other field.
+
+**Every value you insert must use `toJSON`.** This keeps the text safe inside the message, so a stray quote or brace cannot break the message or add extra fields.
+
+Right:
+
+```json
+"body": {{toJSON .Message}}
+```
+
+Wrong:
+
+```json
+"body": "{{.Message}}"
+```
+
+Charon checks each custom message right before it is sent. If the template would produce anything other than the allowed fields, Charon refuses to send that message and logs only the provider's name.
+
+#### Apprise troubleshooting
+
+**Message:** `Provider rejected authentication. Verify your credentials`
+
+**Solution:** Your Basic Auth username or password is wrong, or Basic Auth is turned on and you left it blank in Charon. Check both on your Apprise server, then edit the provider in Charon and enter them again.
+
+**Message:** `Your Apprise server has no configuration saved under this key. Check the config key`
+
+**Solution:** Nothing is saved on your Apprise server under the config key you entered. Open your Apprise server, check the spelling and capitals of the key, then edit the provider in Charon.
+
+**Message:** `Your Apprise server could not deliver to at least one destination, or no destination matched the tag. Check the Apprise server's logs and the tag`
+
+**Solution:** Either one of your destinations failed (for example, a wrong password for Discord or email), or no destination has the tag you entered. Check the Apprise server's logs. Then check the tag against the tags on your destinations, or leave the tag blank to test with only untagged destinations.
+
+**Message:** `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+
+**Solution:** An admin must turn on the **Private network servers** switch on the Notifications page. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
+**Message:** `The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format and tag`
+
+**Solution:** Edit your custom template. Make sure every inserted value uses `toJSON`, and that the template has only the allowed fields. Compare it with the right example above.
+
+**Message:** `Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template`
+
+**Solution:** Check each field against Step 1. The config key may use only letters, numbers, `_` or `-`. Type and format must be one of the choices in the Advanced section, and the template must be Minimal, Detailed or Custom.
+
+#### Going back to an older version of Charon
+
+If you go back to a Charon version that doesn't know about Apprise, your Apprise providers stop sending and show as not supported. They are not deleted. Upgrading again usually restarts sending on its own. If a provider shows as disabled after you upgrade, turn it back on yourself.
+
+#### Apprise notes for administrators
+
+Charon has no on-screen switch to turn off Apprise sending for everyone. An administrator can turn it off with a settings request to the Charon API, using the setting `feature.notifications.service.apprise.enabled`:
+
+```json
+{"key": "feature.notifications.service.apprise.enabled", "value": "false"}
+```
+
+Send this to `POST /api/v1/settings` while signed in as an administrator. Charon checks this setting before every send, so no restart is needed. To turn Apprise sending back on, send the same request with `"value": "true"`.
+
+Charon waits up to 30 seconds for your Apprise server to answer, and it tries only once. This keeps a slow server from delivering the same alert again and again to every destination. If that one attempt fails, Charon does not retry it.
+
 ### Web Push
 
 Web Push sends alerts straight to your phone or computer as a native notification — the same kind of pop-up you get from any app — with nothing to install and no third-party account to sign up for. It works right in your browser.
@@ -499,6 +624,8 @@ If clicking **Enable push notifications on this device** doesn't show a permissi
 
 Additional providers are planned for later staged
 releases. This page will be expanded as each provider is validated and released.
+
+A service Charon does not support directly can usually still be reached through your own Apprise server, which already knows how to send to many popular services. See [Apprise](#apprise).
 
 ## Template Variables
 
