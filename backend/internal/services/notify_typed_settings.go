@@ -1,0 +1,170 @@
+package services
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"golang.org/x/net/idna"
+)
+
+// privateDestinationDisabledMessage is the base URL message when the server is private and the opt-in is off.
+const privateDestinationDisabledMessage = `This server is on a private network. Turn on "Allow notification servers on my private network" on the Notifications page to use it.`
+
+// normalizeProviderBaseURL validates a typed provider's server address. Structural checks run first and the
+// network check (validate) second. It returns the address without a trailing slash, or "" for a blank input.
+// Blank handling belongs to the caller: a provider may treat "" as "use the default server" or as a
+// required-field error. field names the setting in any ProviderValidationError.
+func normalizeProviderBaseURL(raw string, policy notifyAddressPolicy, field string, validate func(string, notifyAddressPolicy) error) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+
+	parsed, err := url.Parse(trimmed)
+	scheme := ""
+	if err == nil {
+		scheme = strings.ToLower(parsed.Scheme)
+	}
+	httpPossible := policy.envAllowHTTP || policy.privateNetworks
+	// shapeValid covers everything except the scheme, which decides whether plain HTTP is possible.
+	shapeValid := err == nil &&
+		parsed.Host != "" &&
+		parsed.User == nil &&
+		parsed.RawQuery == "" && !parsed.ForceQuery &&
+		parsed.Fragment == "" && !strings.Contains(trimmed, "#")
+	structurallyValid := shapeValid && (scheme == "https" || (scheme == "http" && httpPossible))
+	normalized := strings.TrimRight(trimmed, "/")
+	if !structurallyValid {
+		// A plain-HTTP address to a private host fails here only because the opt-in is off. Name the setting.
+		if shapeValid && scheme == "http" && !httpPossible && isPrivateDisabledDiagnosis(normalized, policy, validate) {
+			return "", &ProviderValidationError{Field: field, Message: privateDestinationDisabledMessage}
+		}
+		message := "Server URL must be an HTTPS address with a host and no username, query or fragment"
+		if httpPossible {
+			message = "Server URL must be an http or https address with a host and no username, query or fragment"
+		}
+		return "", &ProviderValidationError{Field: field, Message: message}
+	}
+
+	if err := validate(normalized, policy); err != nil {
+		if isPrivateDisabledDiagnosis(normalized, policy, validate) {
+			return "", &ProviderValidationError{Field: field, Message: privateDestinationDisabledMessage, Err: err}
+		}
+		return "", &ProviderValidationError{
+			Field:   field,
+			Message: "Server URL could not be resolved or is not allowed",
+			Err:     err,
+		}
+	}
+	return normalized, nil
+}
+
+// isPrivateDisabledDiagnosis reports whether rawURL is refused only because it is on a private network and the
+// opt-in is off. It runs the same validate hook as the network check.
+func isPrivateDisabledDiagnosis(rawURL string, policy notifyAddressPolicy, validate func(string, notifyAddressPolicy) error) bool {
+	return errors.Is(diagnosePrivateDestinationWith(rawURL, policy, validate), ErrPrivateDestinationDisabled)
+}
+
+// normalizeConfiguredEnum lower-cases and trims a configured value. An empty value means "not set" and is valid.
+func normalizeConfiguredEnum(value string, allowed map[string]bool) (string, bool) {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	if normalized == "" || allowed[normalized] {
+		return normalized, true
+	}
+	return "", false
+}
+
+// payloadEnumValid reports whether key is absent, or is a string exactly equal to an allowed value.
+func payloadEnumValid(payload map[string]any, key string, allowed map[string]bool) bool {
+	raw, present := payload[key]
+	if !present {
+		return true
+	}
+	s, isString := raw.(string)
+	return isString && allowed[s]
+}
+
+// hasNonEmptyStringField reports whether payload holds a non-empty string under key.
+func hasNonEmptyStringField(payload map[string]any, key string) bool {
+	s, ok := payload[key].(string)
+	return ok && s != ""
+}
+
+// previewStringField reads a string value from a preview payload, or "" when it is absent.
+func previewStringField(data map[string]any, key string) string {
+	s, _ := data[key].(string)
+	return s
+}
+
+// urlOrigin returns the canonical origin "scheme://host[:port]" of raw, the way a browser's URL.origin does.
+// The scheme and host are lower-cased, an IDN host is converted to its ASCII form, an IPv6 literal is
+// canonicalized, and the scheme's default port is dropped. Path, query and fragment are never included.
+// It returns "" when raw cannot be parsed or has no host.
+func urlOrigin(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	hostname := parsed.Hostname()
+	if hostname == "" {
+		return ""
+	}
+
+	var host string
+	if strings.Contains(hostname, ":") {
+		// A colon can only appear in an IPv6 literal, which is re-bracketed in canonical form.
+		addr, parseErr := netip.ParseAddr(hostname)
+		if parseErr != nil {
+			return ""
+		}
+		host = "[" + addr.String() + "]"
+	} else {
+		ascii, idnaErr := idna.Lookup.ToASCII(strings.ToLower(hostname))
+		if idnaErr != nil || ascii == "" {
+			return ""
+		}
+		host = ascii
+	}
+
+	origin := scheme + "://" + host
+	if port := parsed.Port(); port != "" && !isSchemeDefaultPort(scheme, port) {
+		origin += ":" + port
+	}
+	return origin
+}
+
+// isSchemeDefaultPort reports whether port is the default for scheme. Only http and https have defaults here.
+// The port is compared numerically, so "080" matches 80.
+func isSchemeDefaultPort(scheme, port string) bool {
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		return false
+	}
+	switch scheme {
+	case "http":
+		return number == 80
+	case "https":
+		return number == 443
+	}
+	return false
+}
+
+// parseTypedServiceConfig decodes a stored typed service config into T. It fails closed on empty or invalid JSON.
+// providerType names the provider in the error text.
+func parseTypedServiceConfig[T any](raw, providerType string) (T, error) {
+	var zero T
+	if strings.TrimSpace(raw) == "" {
+		return zero, fmt.Errorf("%s service config is empty", providerType)
+	}
+	var cfg T
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		return zero, fmt.Errorf("parse %s service config: %w", providerType, err)
+	}
+	return cfg, nil
+}

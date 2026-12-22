@@ -850,8 +850,8 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		"notify_security_rate_limit_hits":    provider.NotifySecurityRateLimitHits,
 		"notify_security_crowdsec_decisions": provider.NotifySecurityCrowdSecDecisions,
 	}
-	if provider.Type == pingletProviderType {
-		// Only Pinglet owns service_config; every other type's stored value is left as it is.
+	if providerHasTypedSettings(provider.Type) {
+		// A typed-settings type owns service_config; every other type's stored value is left as it is.
 		updates["service_config"] = provider.ServiceConfig
 	}
 	if replaceCredential {

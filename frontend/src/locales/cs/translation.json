@@ -1159,7 +1159,7 @@
     "pingletLevelError": "Error",
     "pingletBaseUrl": "Custom server URL",
     "pingletBaseUrlHelp": "Leave blank to use pinglet.dev.",
-    "pingletBaseUrlPrivateNetworkOff": "Plain http:// is only allowed for a server on your own network, and only after an admin turns on \"Allow notification servers on my private network\" on the Notifications page.",
+    "providerBaseUrlPrivateNetworkOff": "Plain http:// is only allowed for a server on your own network, and only after an admin turns on \"Allow notification servers on my private network\" on the Notifications page.",
     "privateNetwork": {
       "saved": "Private network setting saved.",
       "title": "Private network servers",

@@ -60,12 +60,14 @@ const legacyDetailedTemplate = `{"title": {{toJSON .Title}}, "message": {{toJSON
 // Template/Config columns into the (template, customTemplate) pair every
 // extracted provider package's Config expects, applying the
 // "detailed" -> flat-shape CustomTemplate backward-compat translation
-// documented on legacyDetailedTemplate above. Pinglet is new, so its
-// "detailed" selector goes to Hermes's own Pinglet template instead.
-// "minimal" and "custom" (and any other/empty selector, which the module's
-// own render.SelectTemplate treats as "custom") pass through unchanged.
+// documented on legacyDetailedTemplate above. A provider type whose table
+// entry sets NativeDetailedTemplate skips that translation: its "detailed"
+// selector passes straight through to that Hermes provider's own built-in
+// detailed template. "minimal" and "custom" (and any other/empty selector,
+// which the module's own render.SelectTemplate treats as "custom") pass
+// through unchanged.
 func resolveTemplateFields(provider models.NotificationProvider) (template, customTemplate string) {
-	if strings.EqualFold(strings.TrimSpace(provider.Template), "detailed") && normalizeProviderType(provider.Type) != pingletProviderType {
+	if strings.EqualFold(strings.TrimSpace(provider.Template), "detailed") && !providerUsesNativeDetailedTemplate(provider.Type) {
 		return "custom", legacyDetailedTemplate
 	}
 	return provider.Template, provider.Config

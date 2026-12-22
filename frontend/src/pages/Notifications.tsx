@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   isSupportedNotificationProviderType,
+  providerHasDedicatedFields,
   providerSupportsJSONTemplates,
   providerTokenLabelKey,
   providerTokenPlaceholderKey,
@@ -241,7 +242,7 @@ const ProviderForm: FC<{
         </select>
       </div>
 
-      {!isWebPush && !isPinglet && (
+      {!isWebPush && !providerHasDedicatedFields(type) && (
         <div>
           <label htmlFor="provider-url" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
             {isEmail
@@ -304,7 +305,7 @@ const ProviderForm: FC<{
         />
       )}
 
-      {showsTokenField && !isPinglet && (
+      {showsTokenField && !providerHasDedicatedFields(type) && (
         <div>
           <label htmlFor="provider-gotify-token" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
             {t(providerTokenLabelKey(type))}

@@ -5,6 +5,7 @@ import client from '../client'
 import {
   PROVIDER_TYPE_META,
   isSupportedNotificationProviderType,
+  providerHasDedicatedFields,
   providerSupportsJSONTemplates,
   providerTokenLabelKey,
   providerTokenPlaceholderKey,
@@ -65,6 +66,20 @@ describe('provider type metadata', () => {
   it('matches token visibility case-insensitively', () => {
     expect(providerUserEntersToken('GOTIFY')).toBe(true)
     expect(providerUserEntersToken('Discord')).toBe(false)
+  })
+
+  it('marks only pinglet as rendering its own dedicated fields', () => {
+    expect(providerHasDedicatedFields('pinglet')).toBe(true)
+    expect(providerHasDedicatedFields('PINGLET')).toBe(true)
+    for (const type of SUPPORTED_TYPES.filter((t) => t !== 'pinglet')) {
+      expect(providerHasDedicatedFields(type)).toBe(false)
+    }
+  })
+
+  it('treats unknown and missing types as having no dedicated fields', () => {
+    expect(providerHasDedicatedFields(undefined)).toBe(false)
+    expect(providerHasDedicatedFields('unknown')).toBe(false)
+    expect(providerHasDedicatedFields('toString')).toBe(false)
   })
 
   it('enables JSON templates for every type except email', () => {

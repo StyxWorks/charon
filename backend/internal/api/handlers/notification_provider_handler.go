@@ -72,7 +72,8 @@ func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider
 		NotifySecurityCrowdSecDecisions: r.NotifySecurityCrowdSecDecisions,
 	}
 	// Only a Pinglet provider reads the settings object; every other type ignores it.
-	if strings.EqualFold(strings.TrimSpace(r.Type), "pinglet") {
+	providerType := strings.ToLower(strings.TrimSpace(r.Type))
+	if providerType == "pinglet" {
 		provider.Pinglet = r.Pinglet
 	}
 	return provider

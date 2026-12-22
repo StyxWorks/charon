@@ -32,6 +32,8 @@ const PINGLET_KEYS = [
   'notificationProviders.pingletBaseUrlInvalid',
   'notificationProviders.pingletTemplateHelp',
   'notificationProviders.pingletDetailedProWarning',
+  // Shared with every provider that takes a server URL; Pinglet's private-network message uses it.
+  'notificationProviders.providerBaseUrlPrivateNetworkOff',
 ] as const
 
 describe('Pinglet provider strings in every locale', () => {

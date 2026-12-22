@@ -13,6 +13,12 @@ type providerTypeSpec struct {
 	FlagKey          string // feature flag gating dispatch; "" means always dispatchable (discord)
 	FlagDefault      bool   // value used when the flag has no stored setting
 	SelfHostedServer bool   // the admin types in this type's server address; the private-network setting applies to it
+	// TypedSettings: the server builds ServiceConfig from a typed request object and derives URL.
+	// Only these types may have service_config written by CreateProvider/UpdateProvider.
+	TypedSettings bool
+	// NativeDetailedTemplate: "detailed" goes to the Hermes provider's own template instead of the
+	// legacy flat-shape translation (types with no legacy consumers and their own payload schema).
+	NativeDetailedTemplate bool
 }
 
 // notificationProviderTypes lists every provider type Charon accepts.
@@ -26,7 +32,7 @@ var notificationProviderTypes = map[string]providerTypeSpec{
 	"pushover": {JSONTemplates: true, HasToken: true, FlagKey: FlagPushoverServiceEnabled, FlagDefault: true},
 	"ntfy":     {JSONTemplates: true, HasToken: true, FlagKey: FlagNtfyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"webpush":  {JSONTemplates: true, HasToken: true, FlagKey: FlagWebPushServiceEnabled, FlagDefault: true},
-	"pinglet":  {JSONTemplates: true, HasToken: true, FlagKey: FlagPingletServiceEnabled, FlagDefault: true, SelfHostedServer: true},
+	"pinglet":  {JSONTemplates: true, HasToken: true, FlagKey: FlagPingletServiceEnabled, FlagDefault: true, SelfHostedServer: true, TypedSettings: true, NativeDetailedTemplate: true},
 }
 
 // providerUsesSelfHostedServer reports whether the private-network setting applies to providerType.
@@ -35,6 +41,20 @@ var notificationProviderTypes = map[string]providerTypeSpec{
 func providerUsesSelfHostedServer(providerType string) bool {
 	spec, ok := lookupProviderType(providerType)
 	return ok && spec.SelfHostedServer
+}
+
+// providerHasTypedSettings reports whether providerType takes a typed settings object and stores a
+// server-built service config. Only these types may have service_config written on save.
+func providerHasTypedSettings(providerType string) bool {
+	spec, ok := lookupProviderType(providerType)
+	return ok && spec.TypedSettings
+}
+
+// providerUsesNativeDetailedTemplate reports whether a "detailed" selector goes to the provider's own
+// Hermes template rather than the legacy flat-shape translation.
+func providerUsesNativeDetailedTemplate(providerType string) bool {
+	spec, ok := lookupProviderType(providerType)
+	return ok && spec.NativeDetailedTemplate
 }
 
 // legacyJSONTemplateAliases are type names accepted by supportsJSONTemplates but not by the allowlist.

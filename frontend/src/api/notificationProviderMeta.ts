@@ -20,6 +20,8 @@ interface ProviderTypeMeta {
   /** i18n key for the credential placeholder. Used when `userEntersToken` is true. */
   tokenPlaceholderKey?: string;
   urlPlaceholder: UrlPlaceholder;
+  /** The type renders its own settings component; hide the generic URL and token blocks. */
+  dedicatedFields?: boolean;
 }
 
 const GOTIFY_TOKEN_LABEL_KEY = 'notificationProviders.gotifyToken';
@@ -84,6 +86,7 @@ export const PROVIDER_TYPE_META = {
     tokenPlaceholderKey: 'notificationProviders.pingletApiKeyPlaceholder',
     // The generic URL field is hidden for Pinglet: the server derives the display URL.
     urlPlaceholder: { literal: '' },
+    dedicatedFields: true,
   },
   webpush: {
     userEntersToken: false,
@@ -110,6 +113,10 @@ const metaFor = (type: string | undefined): ProviderTypeMeta | undefined => {
 /** True when the form shows a credential field for this type. */
 export const providerUserEntersToken = (type: string | undefined): boolean =>
   metaFor(type)?.userEntersToken ?? false;
+
+/** True when the type renders its own settings component, so the generic URL and token blocks are hidden. */
+export const providerHasDedicatedFields = (type: string | undefined): boolean =>
+  metaFor(type)?.dedicatedFields ?? false;
 
 /** True when the type can use a JSON payload template. */
 export const providerSupportsJSONTemplates = (type: string | undefined): boolean =>

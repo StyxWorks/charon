@@ -121,3 +121,23 @@ func TestSupportedNotificationProviderTypes_AreRegistered(t *testing.T) {
 		assert.True(t, ok, "provider type %q is in the metadata table but not registered in the notify registry", providerType)
 	}
 }
+
+// TestProviderTypeSettingsFlags pins the typed-settings and native-detailed-template flags. Only Pinglet
+// sets them in this commit; the other types must stay unset, and unknown types fail safe.
+func TestProviderTypeSettingsFlags(t *testing.T) {
+	tests := []struct {
+		providerType   string
+		typedSettings  bool
+		nativeDetailed bool
+	}{
+		{"pinglet", true, true},
+		{"webhook", false, false},
+		{"unknown-type", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.providerType, func(t *testing.T) {
+			assert.Equal(t, tt.typedSettings, providerHasTypedSettings(tt.providerType))
+			assert.Equal(t, tt.nativeDetailed, providerUsesNativeDetailedTemplate(tt.providerType))
+		})
+	}
+}

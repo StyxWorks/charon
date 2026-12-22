@@ -201,7 +201,7 @@ describe('PingletProviderFields', () => {
     await user.click(screen.getByRole('button', { name: 'submit' }))
 
     const input = screen.getByTestId('provider-pinglet-base-url')
-    await waitFor(() => expect(screen.getByTestId('provider-pinglet-base-url-error')).toHaveTextContent('notificationProviders.pingletBaseUrlPrivateNetworkOff'))
+    await waitFor(() => expect(screen.getByTestId('provider-pinglet-base-url-error')).toHaveTextContent('notificationProviders.providerBaseUrlPrivateNetworkOff'))
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(onSubmitSpy).not.toHaveBeenCalled()
   })

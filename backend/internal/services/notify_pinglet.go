@@ -2,7 +2,6 @@ package services
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -41,9 +40,6 @@ var (
 	pingletPriorities = map[string]bool{"silent": true, "normal": true, "urgent": true}
 	pingletLevels     = map[string]bool{"info": true, "success": true, "warning": true, "error": true}
 )
-
-// pingletPrivateDisabledMessage is the base URL message when the server is private and the opt-in is off.
-const pingletPrivateDisabledMessage = `This server is on a private network. Turn on "Allow notification servers on my private network" on the Notifications page to use it.`
 
 // validatePingletBaseURLFunc is a test hook for the network part of base URL validation (DNS resolution
 // and private or loopback blocking). Production uses validateNotifyDestination, the same check the
@@ -86,17 +82,18 @@ func normalizePingletSettings(settings *models.PingletSettings, policy notifyAdd
 		}
 	}
 
-	priority, ok := normalizePingletEnum(settings.Priority, pingletPriorities)
+	priority, ok := normalizeConfiguredEnum(settings.Priority, pingletPriorities)
 	if !ok {
 		return pingletServiceConfig{}, &ProviderValidationError{Field: "pinglet.priority", Message: "Priority must be silent, normal or urgent"}
 	}
 
-	level, ok := normalizePingletEnum(settings.Level, pingletLevels)
+	level, ok := normalizeConfiguredEnum(settings.Level, pingletLevels)
 	if !ok {
 		return pingletServiceConfig{}, &ProviderValidationError{Field: "pinglet.level", Message: "Level must be info, success, warning or error"}
 	}
 
-	baseURL, err := normalizePingletBaseURL(settings.BaseURL, policy)
+	// A blank base URL is valid: pingletBaseURL falls back to the default server.
+	baseURL, err := normalizeProviderBaseURL(settings.BaseURL, policy, "pinglet.base_url", validatePingletBaseURLFunc)
 	if err != nil {
 		return pingletServiceConfig{}, err
 	}
@@ -114,68 +111,6 @@ func validPingletNamespace(namespace string) bool {
 	return len(namespace) <= pingletNamespaceMaxLength &&
 		namespace != "." && namespace != ".." &&
 		pingletNamespacePattern.MatchString(namespace)
-}
-
-// normalizePingletEnum lower-cases and trims a configured value. An empty value means "not set" and is valid.
-func normalizePingletEnum(value string, allowed map[string]bool) (string, bool) {
-	normalized := strings.ToLower(strings.TrimSpace(value))
-	if normalized == "" || allowed[normalized] {
-		return normalized, true
-	}
-	return "", false
-}
-
-// normalizePingletBaseURL runs the structural checks first and the network check second. It returns
-// the base URL without a trailing slash, or "" when the default server applies.
-func normalizePingletBaseURL(raw string, policy notifyAddressPolicy) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-
-	parsed, err := url.Parse(trimmed)
-	scheme := ""
-	if err == nil {
-		scheme = strings.ToLower(parsed.Scheme)
-	}
-	httpPossible := policy.envAllowHTTP || policy.privateNetworks
-	// shapeValid covers everything except the scheme, which decides whether plain HTTP is possible.
-	shapeValid := err == nil &&
-		parsed.Host != "" &&
-		parsed.User == nil &&
-		parsed.RawQuery == "" && !parsed.ForceQuery &&
-		parsed.Fragment == "" && !strings.Contains(trimmed, "#")
-	structurallyValid := shapeValid && (scheme == "https" || (scheme == "http" && httpPossible))
-	normalized := strings.TrimRight(trimmed, "/")
-	if !structurallyValid {
-		// A plain-HTTP address to a private host fails here only because the opt-in is off. Name the setting.
-		if shapeValid && scheme == "http" && !httpPossible && isPrivateDisabledDiagnosis(normalized, policy) {
-			return "", &ProviderValidationError{Field: "pinglet.base_url", Message: pingletPrivateDisabledMessage}
-		}
-		message := "Server URL must be an HTTPS address with a host and no username, query or fragment"
-		if httpPossible {
-			message = "Server URL must be an http or https address with a host and no username, query or fragment"
-		}
-		return "", &ProviderValidationError{Field: "pinglet.base_url", Message: message}
-	}
-
-	if err := validatePingletBaseURLFunc(normalized, policy); err != nil {
-		if isPrivateDisabledDiagnosis(normalized, policy) {
-			return "", &ProviderValidationError{Field: "pinglet.base_url", Message: pingletPrivateDisabledMessage, Err: err}
-		}
-		return "", &ProviderValidationError{
-			Field:   "pinglet.base_url",
-			Message: "Server URL could not be resolved or is not allowed",
-			Err:     err,
-		}
-	}
-	return normalized, nil
-}
-
-// isPrivateDisabledDiagnosis reports whether rawURL is refused only because it is on a private network and the
-// opt-in is off. It validates through validatePingletBaseURLFunc, the same hook as the network check.
-func isPrivateDisabledDiagnosis(rawURL string, policy notifyAddressPolicy) bool {
-	return errors.Is(diagnosePrivateDestinationWith(rawURL, policy, validatePingletBaseURLFunc), ErrPrivateDestinationDisabled)
 }
 
 // pingletBaseURL returns the server a stored config sends to.
@@ -203,14 +138,7 @@ func pingletEffectiveHost(cfg pingletServiceConfig) string {
 
 // parsePingletServiceConfig decodes a stored config. It fails closed on empty or invalid JSON.
 func parsePingletServiceConfig(raw string) (pingletServiceConfig, error) {
-	if strings.TrimSpace(raw) == "" {
-		return pingletServiceConfig{}, fmt.Errorf("pinglet service config is empty")
-	}
-	var cfg pingletServiceConfig
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		return pingletServiceConfig{}, fmt.Errorf("parse pinglet service config: %w", err)
-	}
-	return cfg, nil
+	return parseTypedServiceConfig[pingletServiceConfig](raw, pingletProviderType)
 }
 
 // PingletSettingsView returns the client view of a stored Pinglet service config, or nil when it cannot be read.
@@ -262,10 +190,10 @@ func parsePingletPayload(rendered string) (map[string]any, error) {
 	if !hasNonEmptyStringField(payload, "message") && !hasNonEmptyStringField(payload, "body") {
 		return nil, &ProviderValidationError{Field: "config", Message: "Custom template must render a non-empty message field"}
 	}
-	if !pingletPayloadEnumValid(payload, "priority", pingletPriorities) {
+	if !payloadEnumValid(payload, "priority", pingletPriorities) {
 		return nil, &ProviderValidationError{Field: "config", Message: "Custom template priority must be silent, normal or urgent"}
 	}
-	if !pingletPayloadEnumValid(payload, "level", pingletLevels) {
+	if !payloadEnumValid(payload, "level", pingletLevels) {
 		return nil, &ProviderValidationError{Field: "config", Message: "Custom template level must be info, success, warning or error"}
 	}
 	return payload, nil
@@ -382,11 +310,11 @@ func applyPingletDefaults(payload map[string]any, settings *models.PingletSettin
 	if settings == nil {
 		return nil
 	}
-	priority, ok := normalizePingletEnum(settings.Priority, pingletPriorities)
+	priority, ok := normalizeConfiguredEnum(settings.Priority, pingletPriorities)
 	if !ok {
 		return &ProviderValidationError{Field: "pinglet.priority", Message: "Priority must be silent, normal or urgent"}
 	}
-	level, ok := normalizePingletEnum(settings.Level, pingletLevels)
+	level, ok := normalizeConfiguredEnum(settings.Level, pingletLevels)
 	if !ok {
 		return &ProviderValidationError{Field: "pinglet.level", Message: "Level must be info, success, warning or error"}
 	}
@@ -398,27 +326,6 @@ func applyPingletDefaults(payload map[string]any, settings *models.PingletSettin
 		payload["level"] = level
 	}
 	return nil
-}
-
-// previewStringField reads a string value from a preview payload, or "" when it is absent.
-func previewStringField(data map[string]any, key string) string {
-	s, _ := data[key].(string)
-	return s
-}
-
-func hasNonEmptyStringField(payload map[string]any, key string) bool {
-	s, ok := payload[key].(string)
-	return ok && s != ""
-}
-
-// pingletPayloadEnumValid reports whether key is absent, or is a string exactly equal to an allowed value.
-func pingletPayloadEnumValid(payload map[string]any, key string, allowed map[string]bool) bool {
-	raw, present := payload[key]
-	if !present {
-		return true
-	}
-	s, isString := raw.(string)
-	return isString && allowed[s]
 }
 
 // storePingletSettings writes the server-built config and the derived display URL onto provider.
