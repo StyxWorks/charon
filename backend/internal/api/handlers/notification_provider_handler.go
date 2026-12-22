@@ -202,6 +202,9 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 			return "PROVIDER_TEST_AUTH_REJECTED", "dispatch", "Provider rejected authentication. Verify your credentials"
 		case "404":
 			return "PROVIDER_TEST_ENDPOINT_NOT_FOUND", "dispatch", "Provider endpoint was not found. Verify the provider URL path"
+		case "301", "302", "303", "307", "308":
+			// Only these statuses point to another address. Hermes's hint is dropped: it adds nothing the user can act on.
+			return "PROVIDER_TEST_REDIRECTED", "dispatch", fmt.Sprintf("The server answered with a redirect (HTTP %s), which Charon did not follow. Enter the address that answers directly, not a sign-in page, then test again", statusMatch[1])
 		default:
 			return "PROVIDER_TEST_REMOTE_REJECTED", "dispatch", fmt.Sprintf("Provider rejected the test request (HTTP %s)%s", statusMatch[1], hint)
 		}
