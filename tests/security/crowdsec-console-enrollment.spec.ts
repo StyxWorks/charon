@@ -26,6 +26,7 @@ import {
   CROWDSEC_ROUTES,
   crowdsecFixtures,
   stubCrowdSecApi,
+  stubNoPresets,
   type ConsoleEnrollmentState,
   type CrowdSecStubOptions,
 } from '../utils/crowdsec-stubs';
@@ -65,6 +66,7 @@ async function openEnrollment(
     status: crowdsecFixtures.runningStatus(),
     ...options,
   });
+  await stubNoPresets(page);
   await beforeLoad?.();
   await page.goto('/security/crowdsec');
   await waitForLoadingComplete(page);
