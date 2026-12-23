@@ -75,7 +75,7 @@ func TestTemplateSelector_AppriseCurrentBehaviour(t *testing.T) {
 		{selectorTestCase{"custom without text", "custom", false}, "custom", "config"},
 		{selectorTestCase{"custom with text", "custom", true}, "custom", ""},
 		{selectorTestCase{"unknown without text", "bogus", false}, "", "template"},
-		{selectorTestCase{"unknown with text", "bogus", true}, "", "template"},
+		{selectorTestCase{"unknown with text", "bogus", true}, "bogus", ""}, // a legacy inline selector sends its text (E3.9, legacy rule)
 		{selectorTestCase{"saved template without text", selectorTestSavedTemplateID, false}, "", "template"},
 		{selectorTestCase{"saved template with text", selectorTestSavedTemplateID, true}, "", "template"},
 	}
@@ -108,7 +108,7 @@ func TestTemplateSelector_OtherTypesCanonicaliseAndRefuseUnknownOnCreate(t *test
 				switch {
 				case providerType == pingletProviderType && c.selector == "custom" && !c.hasText:
 					requireValidationField(t, err, "config")
-				case strings.HasPrefix(c.name, "unknown"), strings.HasPrefix(c.name, "saved template"):
+				case strings.HasPrefix(c.name, "unknown") && !c.hasText, strings.HasPrefix(c.name, "saved template"):
 					requireValidationField(t, err, "template")
 				default:
 					require.NoError(t, err)

@@ -9,6 +9,9 @@ import (
 	"github.com/styxworks/charon/backend/internal/services"
 )
 
+// templatePreviewFailedMessage answers a template that cannot be previewed. It never carries the parser or render error.
+const templatePreviewFailedMessage = "Template preview failed"
+
 type NotificationTemplateHandler struct {
 	service         *services.NotificationService
 	securityService *services.SecurityService
@@ -136,13 +139,24 @@ func (h *NotificationTemplateHandler) Preview(c *gin.Context) {
 	if d, ok := raw["data"].(map[string]any); ok {
 		data = d
 	}
-	data = previewSampleData(data)
+	data = services.PreviewSampleData(data)
 
 	// Build a fake provider to leverage existing RenderTemplate logic
 	provider := models.NotificationProvider{Template: "custom", Config: tmplStr}
+	// The same realistic check Save runs (E3.14), so a template that Save would refuse is not previewed. Only the fixed
+	// message of a refusal is returned: the underlying error can quote the template.
+	if err := h.service.CheckProviderTemplate(provider); err != nil {
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": validationErr.Message, "field": validationErr.Field})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": templatePreviewFailedMessage})
+		return
+	}
 	rendered, parsed, err := h.service.RenderTemplate(provider, data)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "rendered": rendered})
+		c.JSON(http.StatusBadRequest, gin.H{"error": templatePreviewFailedMessage})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"rendered": rendered, "parsed": parsed})

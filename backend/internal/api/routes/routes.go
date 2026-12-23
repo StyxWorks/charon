@@ -573,8 +573,9 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	if err := notificationService.EnsureNotifyOnlyProviderMigration(context.Background()); err != nil {
 		return Registered{UptimeShutdown: uptimeShutdown}, fmt.Errorf("notify-only provider migration: %w", err)
 	}
-	// Warn about enabled providers whose templates cannot be sent. Read-only and never fails start-up (E3.16).
-	notificationService.WarnUnsendableProviderTemplates()
+	// Warn about enabled providers whose templates cannot be sent. Read-only, never fails start-up, and runs in the
+	// background so a slow stored template cannot delay it (E3.16). WaitBackground waits for it.
+	goTracked(background, func() { notificationService.WarnUnsendableProviderTemplates(ctx) })
 
 	// Remote Server Service (needed for Docker handler)
 	remoteServerService := services.NewRemoteServerService(db)

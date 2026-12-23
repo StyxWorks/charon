@@ -13,20 +13,6 @@ import (
 	"github.com/styxworks/charon/backend/internal/services"
 )
 
-func TestPreviewSampleData_FillsDefaultsAndKeepsSuppliedValues(t *testing.T) {
-	got := previewSampleData(map[string]any{"Title": "Mine"})
-	assert.Equal(t, "Mine", got["Title"])
-	assert.Equal(t, "Preview Message", got["Message"])
-	assert.Equal(t, "preview-host", got["HostName"])
-	assert.Equal(t, "192.0.2.10", got["HostIP"])
-	assert.Equal(t, 1, got["ServiceCount"])
-	assert.Equal(t, "preview-service", got["Services"])
-	assert.Equal(t, "preview", got["EventType"])
-
-	empty := previewSampleData(nil)
-	assert.Equal(t, "Preview Title", empty["Title"])
-}
-
 func TestNotificationProviderHandler_Preview_EmailIsRefused(t *testing.T) {
 	db := setupNotificationCoverageDB(t)
 	h := NewNotificationProviderHandler(services.NewNotificationService(db, nil))

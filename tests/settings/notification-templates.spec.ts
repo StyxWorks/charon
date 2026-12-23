@@ -22,12 +22,10 @@ import { waitForLoadingComplete } from "../utils/wait-helpers";
 const PROVIDERS_ENDPOINT = "/api/v1/notifications/providers";
 const PREVIEW_ENDPOINT = "/api/v1/notifications/providers/preview";
 const EXTERNAL_TEMPLATES_ENDPOINT = "/api/v1/notifications/external-templates";
-/** Resolves in the E2E container, so an accepted save does not depend on DNS luck. */
-const RESOLVABLE_WEBHOOK_URL = "https://example.com/hooks/charon";
 const RESOLVABLE_GOTIFY_URL = "https://example.com/gotify";
 /** A literal public address, so the realistic check never depends on live DNS. */
 const LITERAL_PUBLIC_WEBHOOK_URL = "https://93.184.216.34/hooks/charon";
-/** An ntfy URL must end in its topic (Hermes v0.6.4). */
+/** An ntfy URL must end in its topic (Hermes v0.6.3). */
 const RESOLVABLE_NTFY_URL = "https://example.com/charon-alerts";
 
 /** A template that inserts the message without `toJSON`. It breaks on quotes and line breaks. */
@@ -146,7 +144,7 @@ test.describe("Notification Templates", () => {
       page,
     }) => {
       const providerTypes = [
-        { type: "webhook", url: RESOLVABLE_WEBHOOK_URL },
+        { type: "webhook", url: LITERAL_PUBLIC_WEBHOOK_URL },
         { type: "ntfy", url: RESOLVABLE_NTFY_URL },
         { type: "gotify", url: RESOLVABLE_GOTIFY_URL },
       ] as const;
@@ -353,7 +351,7 @@ test.describe("Notification Templates", () => {
         await openAddProvider(page);
         await page.getByTestId("provider-name").fill(providerName);
         await page.getByTestId("provider-type").selectOption("webhook");
-        await page.getByTestId("provider-url").fill(RESOLVABLE_WEBHOOK_URL);
+        await page.getByTestId("provider-url").fill(LITERAL_PUBLIC_WEBHOOK_URL);
         await page
           .getByRole("combobox", { name: "Template" })
           .selectOption(templateId);
@@ -411,7 +409,7 @@ test.describe("Notification Templates", () => {
           data: {
             name: providerName,
             type: "webhook",
-            url: RESOLVABLE_WEBHOOK_URL,
+            url: LITERAL_PUBLIC_WEBHOOK_URL,
             template: templateId,
             enabled: true,
           },

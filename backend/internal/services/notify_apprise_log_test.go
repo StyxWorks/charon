@@ -100,7 +100,7 @@ func TestAppriseDispatch_FailureLogsNeverContainSecrets(t *testing.T) {
 
 		output := logs.String()
 		assert.Contains(t, output, "Failed to send notification via notify module", "the refusal must be logged")
-		assert.Contains(t, output, ErrCustomTemplatePayloadRefused.Error())
+		assert.Contains(t, output, customTemplateSendFailedReason, "the refusal is logged with the fixed reason")
 		requireNoAppriseSecretIn(t, output, injected, "canary.example", `"attach"`, "{{")
 	})
 }

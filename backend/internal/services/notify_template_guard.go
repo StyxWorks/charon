@@ -7,7 +7,9 @@ import (
 	notify "github.com/styxworks/hermes"
 	"github.com/styxworks/hermes/providers/webhook"
 
+	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/util"
 )
 
 // ErrCustomTemplatePayloadRefused is returned, and nothing is sent, when a custom template renders a payload the
@@ -56,4 +58,31 @@ func wrapWithTemplateGuard(sender notify.Sender, provider models.NotificationPro
 		return sender
 	}
 	return guardedTemplateSender{inner: sender, template: customTemplate, validate: validate}
+}
+
+// customTemplateSendFailedReason is the fixed log reason for a send refused because its custom template did not give a
+// payload. It replaces the Hermes error, which can quote the template text.
+const customTemplateSendFailedReason = "custom template did not produce a payload that can be sent"
+
+// logNotifySendFailure logs a failed send with the sanitized provider name. A custom template that does not render, or
+// does not give valid JSON, or that the guard refuses, is logged with the fixed reason and no error text. Any other
+// failure is a delivery failure, and its error is logged as before.
+func logNotifySendFailure(p models.NotificationProvider, msg notify.Message, err error) {
+	entry := logger.Log().WithField("provider", util.SanitizeForLog(p.Name))
+	tmpl, customTemplate := resolveTemplateFields(p)
+	if errors.Is(err, ErrCustomTemplatePayloadRefused) || customTemplateBroken(tmpl, customTemplate, msg) {
+		entry.WithField("reason", customTemplateSendFailedReason).Error("Failed to send notification via notify module")
+		return
+	}
+	entry.WithError(err).Error("Failed to send notification via notify module")
+}
+
+// customTemplateBroken reports whether the custom text that Hermes would render for msg fails to render or is not
+// JSON. It runs only for a send whose payload comes from the custom text.
+func customTemplateBroken(template, customTemplate string, msg notify.Message) bool {
+	if !hermesUsesCustomTemplate(template, customTemplate) {
+		return false
+	}
+	_, _, err := webhook.RenderPreview(customTemplate, msg.Normalized())
+	return err != nil
 }

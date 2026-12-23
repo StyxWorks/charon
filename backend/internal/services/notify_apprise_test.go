@@ -283,10 +283,14 @@ func TestValidateAppriseTemplate_CanonicalizesTheSelector(t *testing.T) {
 }
 
 func TestValidateAppriseTemplate_RejectsUnknownSelector(t *testing.T) {
-	provider := models.NotificationProvider{Type: appriseProviderType, Template: "bogus", Config: `{"body":"x"}`}
+	provider := models.NotificationProvider{Type: appriseProviderType, Template: "bogus"}
 	err := validateProviderTemplateForTest(t, &provider)
 	requireValidationField(t, err, "template")
 	assert.Equal(t, unknownTemplateMessage, appriseMessageFor(err))
+
+	// A non-built-in selector with its own text is the legacy custom template, which Hermes still sends (E3.9).
+	legacy := models.NotificationProvider{Type: appriseProviderType, Template: "bogus", Config: `{"body": {{toJSON .Message}}}`}
+	require.NoError(t, validateProviderTemplateForTest(t, &legacy))
 }
 
 func TestValidateAppriseTemplate_CustomNeedsANonBlankConfig(t *testing.T) {

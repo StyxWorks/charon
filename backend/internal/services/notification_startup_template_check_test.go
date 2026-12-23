@@ -53,7 +53,7 @@ func TestWarnUnsendableProviderTemplates_WarnsOncePerFailingEnabledProvider(t *t
 		require.NoError(t, db.Create(&providers[i]).Error)
 	}
 
-	svc.WarnUnsendableProviderTemplates()
+	svc.WarnUnsendableProviderTemplates(context.Background())
 
 	warnings := startupTemplateWarnings(hook)
 	require.Len(t, warnings, 3, "one warning per enabled provider that fails, and none for the others")
@@ -78,7 +78,7 @@ func TestWarnUnsendableProviderTemplates_ChangesNothingStored(t *testing.T) {
 	require.NoError(t, db.Create(&provider).Error)
 	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "tpl-gone-later", Name: "Gone", Config: escapedWebhookTemplate}).Error)
 
-	svc.WarnUnsendableProviderTemplates()
+	svc.WarnUnsendableProviderTemplates(context.Background())
 
 	require.Len(t, startupTemplateWarnings(hook), 1)
 	var stored models.NotificationProvider
@@ -105,7 +105,7 @@ func TestWarnUnsendableProviderTemplates_LogsNameAndFixedReasonOnly(t *testing.T
 		Template: "custom", Config: `{"text": "` + secretMarker + `{{.Message}}"}`, Enabled: true,
 	}).Error)
 
-	svc.WarnUnsendableProviderTemplates()
+	svc.WarnUnsendableProviderTemplates(context.Background())
 
 	warnings := startupTemplateWarnings(hook)
 	require.Len(t, warnings, 1)
@@ -162,7 +162,7 @@ func TestWarnUnsendableProviderTemplates_NoNetworkOrDNS(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		svc.WarnUnsendableProviderTemplates()
+		svc.WarnUnsendableProviderTemplates(context.Background())
 		close(done)
 	}()
 	select {
@@ -187,7 +187,7 @@ func TestWarnUnsendableProviderTemplates_ReadErrorsAreLoggedAndIgnored(t *testin
 		}).Error)
 		require.NoError(t, db.Migrator().DropTable(&models.NotificationTemplate{}))
 
-		svc.WarnUnsendableProviderTemplates()
+		svc.WarnUnsendableProviderTemplates(context.Background())
 
 		assert.Empty(t, startupTemplateWarnings(hook), "an unreadable template is not a warning about the template")
 		var logged bool
@@ -207,7 +207,7 @@ func TestWarnUnsendableProviderTemplates_ReadErrorsAreLoggedAndIgnored(t *testin
 
 		require.NoError(t, db.Migrator().DropTable(&models.NotificationProvider{}))
 
-		svc.WarnUnsendableProviderTemplates()
+		svc.WarnUnsendableProviderTemplates(context.Background())
 
 		assert.Empty(t, startupTemplateWarnings(hook))
 		require.NotEmpty(t, hook.AllEntries())

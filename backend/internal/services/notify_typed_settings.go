@@ -262,8 +262,9 @@ func parseTypedServiceConfig[T any](raw, providerType string) (T, error) {
 
 // canonicalizeTemplateSelector returns the trimmed, lower-case selector. A blank selector becomes custom when
 // there is template text and minimal otherwise. known reports whether the result is a built-in name (minimal,
-// detailed or custom). A saved-template ID or any other word is not known, and each caller decides whether that
-// is refused. Only Apprise refuses it today.
+// detailed or custom). A saved-template ID or any other word is not known. Each caller decides whether that is
+// refused. Save refuses an unknown selector on create or when the selection changes (E3.9), unless it is a legacy
+// inline selector with text (isLegacyInlineSelector).
 func canonicalizeTemplateSelector(selector, customTemplate string) (canonical string, known bool) {
 	canonical = strings.ToLower(strings.TrimSpace(selector))
 	if canonical == "" {

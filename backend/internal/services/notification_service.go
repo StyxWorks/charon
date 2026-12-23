@@ -18,6 +18,8 @@ import (
 	"github.com/styxworks/hermes/providers/webhook"
 	"github.com/styxworks/hermes/transport"
 
+	"github.com/google/uuid"
+
 	"github.com/styxworks/charon/backend/internal/crypto"
 	"github.com/styxworks/charon/backend/internal/logger"
 
@@ -505,7 +507,7 @@ func (s *NotificationService) dispatchViaNotify(ctx context.Context, p models.No
 	sendCtx, cancel := sendContext(ctx)
 	defer cancel()
 	if err := sender.Send(sendCtx, msg); err != nil {
-		logger.Log().WithError(err).WithField("provider", util.SanitizeForLog(p.Name)).Error("Failed to send notification via notify module")
+		logNotifySendFailure(p, msg, err)
 	}
 }
 
@@ -619,12 +621,7 @@ func (s *NotificationService) testProviderViaNotify(provider models.Notification
 		return fmt.Errorf("build notify sender: %w", err)
 	}
 
-	msg := notify.Message{
-		Title:     "Test Notification",
-		Body:      "This is a test notification from Charon",
-		EventType: "test",
-	}
-	return sender.Send(context.Background(), msg)
+	return sender.Send(context.Background(), sendTestMessage(provider.Type))
 }
 
 // TestEmailProvider sends a test email to the recipients configured in
@@ -740,10 +737,12 @@ func (s *NotificationService) UpdateTemplate(t *models.NotificationTemplate) err
 func (s *NotificationService) checkSavedTemplateText(templateID, text string) error {
 	var linked []models.NotificationProvider
 	if templateID != "" {
-		var err error
-		if linked, err = linkedProviders(s.DB, templateID); err != nil {
+		all, err := linkedProviders(s.DB, templateID)
+		if err != nil {
 			return err
 		}
+		// A row of a type with no JSON body never sends the template, so it cannot block an edit.
+		linked, _ = splitJSONProviders(all)
 	}
 	if len(linked) == 0 {
 		return asSavedTemplateError(checkCustomTemplateText(models.NotificationProvider{}, text, validateTemplatePayloadJSON))
@@ -802,6 +801,25 @@ func linkedProviders(db *gorm.DB, templateID string) ([]models.NotificationProvi
 	return linked, nil
 }
 
+// hasNoJSONBody reports whether providerType is a known type whose sends carry no JSON body built from a template.
+func hasNoJSONBody(providerType string) bool {
+	_, known := lookupProviderType(providerType)
+	return known && !supportsJSONTemplates(providerType)
+}
+
+// splitJSONProviders splits linked providers into those whose type sends a JSON body built from the template, and
+// the rest. The rest never render the template, so they neither block an edit nor a delete.
+func splitJSONProviders(linked []models.NotificationProvider) (jsonProviders, others []models.NotificationProvider) {
+	for _, p := range linked {
+		if supportsJSONTemplates(p.Type) {
+			jsonProviders = append(jsonProviders, p)
+		} else {
+			others = append(others, p)
+		}
+	}
+	return jsonProviders, others
+}
+
 // validateTemplatePayloadJSON is the only payload rule for a saved template that no provider uses: the rendered
 // text must be valid JSON.
 func validateTemplatePayloadJSON(rendered string) error {
@@ -830,9 +848,13 @@ func (e *TemplateInUseError) Error() string {
 	return "notification template is used by providers: " + strings.Join(e.Providers, ", ")
 }
 
-// DeleteTemplate removes a saved template by its ID. The check for linked providers and the delete run in one
-// transaction, so a provider linked in the meantime cannot be left pointing at a deleted template. An unknown ID is
-// ErrTemplateNotFound.
+// DeleteTemplate removes a saved template by its ID. The check for linked providers, the reset of the rows that never
+// send it, and the delete run in one transaction. A provider that is saved after the delete may still name the removed
+// template: its sends then fall back to Minimal with a warning (E3.4), so the write does not re-check it. An unknown ID
+// is ErrTemplateNotFound.
+//
+// A linked provider whose type sends a JSON body blocks the delete (E3.6). A linked provider of another type (email)
+// is set back to Minimal, so the delete works for a template only such rows use.
 func (s *NotificationService) DeleteTemplate(id string) error {
 	return s.DB.Transaction(func(tx *gorm.DB) error {
 		var existing models.NotificationTemplate
@@ -847,12 +869,18 @@ func (s *NotificationService) DeleteTemplate(id string) error {
 		if err != nil {
 			return err
 		}
-		if len(linked) > 0 {
-			names := make([]string, 0, len(linked))
-			for _, p := range linked {
+		blocking, others := splitJSONProviders(linked)
+		if len(blocking) > 0 {
+			names := make([]string, 0, len(blocking))
+			for _, p := range blocking {
 				names = append(names, p.Name)
 			}
 			return &TemplateInUseError{Providers: names}
+		}
+		if len(others) > 0 {
+			if err := tx.Model(&models.NotificationProvider{}).Where("template = ?", id).Update("template", "minimal").Error; err != nil {
+				return fmt.Errorf("reset providers that do not send templates: %w", err)
+			}
 		}
 
 		if err := tx.Delete(&models.NotificationTemplate{}, "id = ?", id).Error; err != nil {
@@ -1121,49 +1149,66 @@ func tokenClearRequested(providerType string, clearToken, sentToken bool) (bool,
 	return true, nil
 }
 
-// customTemplateRefusalMessage answers a custom template that renders a payload which is not valid for every
+// CustomTemplateRefusalMessage answers a custom template that renders a payload which is not valid for every
 // message, or which the provider type does not accept. It names the fix. It never quotes the template, the probe
 // text or the rendered payload. The wording matches the send-time refusal in the handlers.
-const customTemplateRefusalMessage = "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value"
+const CustomTemplateRefusalMessage = "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value"
 
 // realisticProbeText holds an apostrophe, quotes, a backslash, a tab and line breaks: the characters that break a
 // template which inserts a value without toJSON (N12, E3.13).
 const realisticProbeText = "It's \"quoted\" with a \\ backslash,\na tab\there and a line break"
 
-// realisticProbeMessages are the messages every custom template is rendered with before it is accepted. Each real
-// event type (notificationEventTypes) and "test" is rendered once with event data shaped as dispatch builds it, and
-// once without. The host and service names carry the awkward text, so an unescaped name is refused too.
-func realisticProbeMessages() []notify.Message {
-	services := []monitorDownInfo{
+// realisticProbeServices are the service entries the probes carry. They are monitorDownInfo, the shape a real
+// service-down send passes, and their names and text carry the awkward characters.
+func realisticProbeServices() []monitorDownInfo {
+	return []monitorDownInfo{
 		{ID: "probe-1", Name: "It's \"svc\"", URL: "https://example.invalid/a\\b", Message: realisticProbeText, PreviousUptime: "99%"},
 		{ID: "probe-2", Name: "plain service", URL: "https://example.invalid/c", Message: "down", PreviousUptime: "100%"},
 	}
+}
+
+// realisticProbeMessages are the messages every custom template is rendered with before it is accepted, for one
+// provider type. Each real event type (notificationEventTypes, which includes "test") is rendered with three event
+// shapes: full host data (proxy host, uptime), a batched service-down alert with no host IP, and no event data. Each
+// shape is flat data built as a real send builds it, then passed through notifyMessageDataFor, so a probe never
+// carries a key a real send does not have.
+func realisticProbeMessages(providerType string) []notify.Message {
+	services := realisticProbeServices()
+	host := map[string]any{"HostName": "web's \"host\"\nline", "ServiceCount": len(services), "Services": services}
+	full := map[string]any{"HostIP": "192.0.2.10"}
+	for key, value := range host {
+		full[key] = value
+	}
+	shapes := []map[string]any{full, host, nil}
+
 	var probes []notify.Message
 	for _, eventType := range notificationEventTypes() {
-		withData := map[string]any{
-			"EventType":    eventType,
-			"HostName":     "web's \"host\"\nline",
-			"HostIP":       "192.0.2.10",
-			"Status":       "DOWN",
-			"ServiceCount": len(services),
-			"Services":     services,
-			"Time":         "Mon, 02 Jan 2006 15:04:05 MST",
-		}
-		for _, data := range []map[string]any{withData, nil} {
+		for _, flat := range shapes {
 			probes = append(probes, notify.Message{
 				Title:     "Charon's \"probe\"",
 				Body:      realisticProbeText,
 				EventType: eventType,
-				Data:      data,
+				Data:      notifyMessageDataFor(providerType, flat),
 			})
 		}
 	}
 	return probes
 }
 
+// sendTestMessage is the message Send Test sends. Its event data has the shape a real send has for the type, so a
+// template that reads event data behaves in the test as it does for a real event.
+func sendTestMessage(providerType string) notify.Message {
+	return notify.Message{
+		Title:     "Test Notification",
+		Body:      "This is a test notification from Charon",
+		EventType: "test",
+		Data:      notifyMessageDataFor(providerType, nil),
+	}
+}
+
 // checkCustomTemplateText refuses a custom template that does not produce a valid payload for every realistic
 // message. A template that does not render for a plain sentence is refused with the legacy message, as before.
-// Any other failure is refused with customTemplateRefusalMessage. For Pinglet and Apprise, validate checks each
+// Any other failure is refused with CustomTemplateRefusalMessage. For Pinglet and Apprise, validate checks each
 // rendered payload. For every other JSON type, the real sender of that type builds the body with a capturing
 // transport, so the provider's own payload rules (for example discord content or embeds) run on each probe. Nothing
 // here quotes the template, the probe text or the rendered payload.
@@ -1174,9 +1219,9 @@ func checkCustomTemplateText(p models.NotificationProvider, template string, val
 		if rendered == "" {
 			return templateSyntaxError(fmt.Errorf("invalid custom template: %w", err))
 		}
-		return templateRefusedError()
+		return templateInvalidJSONError()
 	}
-	for _, msg := range realisticProbeMessages() {
+	for _, msg := range realisticProbeMessages(p.Type) {
 		if err := checkCustomTemplateProbe(p, template, msg, validate); err != nil {
 			return err
 		}
@@ -1220,7 +1265,16 @@ func templateSyntaxError(err error) error {
 
 // templateRefusedError is the failure for a custom template that renders, but not with realistic text.
 func templateRefusedError() error {
-	return &ProviderValidationError{Field: "config", Message: customTemplateRefusalMessage}
+	return &ProviderValidationError{Field: "config", Message: CustomTemplateRefusalMessage}
+}
+
+// invalidTemplateJSONMessage answers a custom template whose plain text is not valid JSON, for example a trailing
+// comma or a missing brace. Quoting toJSON does not fix that, so it gets its own message.
+const invalidTemplateJSONMessage = "The template does not produce valid JSON. Check the commas, braces and quotes, and wrap each inserted value in toJSON"
+
+// templateInvalidJSONError is the failure for a custom template whose plain render is not JSON.
+func templateInvalidJSONError() error {
+	return &ProviderValidationError{Field: "config", Message: invalidTemplateJSONMessage}
 }
 
 // templateSelectionUnchanged reports whether an update keeps the template selection and the custom text of the
@@ -1240,6 +1294,15 @@ func templateSelectionUnchanged(provider, existing *models.NotificationProvider)
 // ID is refused only when the selection changed, and the realistic payload check runs only then too, so a stored value
 // sent back unchanged never locks a provider out (E3.9, E3.15).
 func (s *NotificationService) validateCustomProviderTemplate(provider, existing *models.NotificationProvider) error {
+	// A known type with no JSON body (email) has no payload to template, so it keeps no custom text: its selector is
+	// normalised to minimal and its config is cleared. Nothing is checked for it. A blank or unknown type is not one of
+	// them: the template manager previews a blank type as a webhook, and that check must still run.
+	if hasNoJSONBody(provider.Type) {
+		provider.Template = "minimal"
+		provider.Config = ""
+		return nil
+	}
+
 	// Checked before canonicalisation rewrites the selector in place.
 	probe := !templateSelectionUnchanged(provider, existing)
 	canonicalizeProviderTemplate(provider)
@@ -1317,6 +1380,10 @@ func (s *NotificationService) resolveSavedTemplate(p models.NotificationProvider
 	}
 	t, err := s.GetTemplate(strings.TrimSpace(p.Template))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if isLegacyInlineSelector(p) {
+			p.Template = "custom"
+			return p, nil
+		}
 		return p, &ProviderValidationError{Field: "template", Message: unknownTemplateMessage}
 	}
 	if err != nil {
@@ -1325,6 +1392,18 @@ func (s *NotificationService) resolveSavedTemplate(p models.NotificationProvider
 	p.Template = "custom"
 	p.Config = t.Config
 	return p, nil
+}
+
+// isLegacyInlineSelector reports whether an unknown, non-UUID selector with inline text is a legacy custom
+// template. Before saved templates, a selector that was not a built-in name sent its own config text, and Hermes still
+// does that. Saved template IDs are always UUIDs (NotificationTemplate.BeforeCreate), so only a non-UUID selector can
+// stand for that legacy value. A UUID whose template is gone is never treated as inline text.
+func isLegacyInlineSelector(p models.NotificationProvider) bool {
+	if strings.TrimSpace(p.Config) == "" {
+		return false
+	}
+	_, err := uuid.Parse(strings.TrimSpace(p.Template))
+	return err != nil
 }
 
 // providerForSend returns the provider a send uses. A saved template that cannot be used, because it is missing or

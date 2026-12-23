@@ -155,13 +155,10 @@ var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
 	"apprise": {"apprise ", "Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template"},
 }
 
-// templateRefusalGenericMessage answers a refused custom template for a type with no field list of its own.
-const templateRefusalGenericMessage = "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value"
-
 // templateRefusalMessages names the fields each type accepts, for the types the send-time guard covers.
 var templateRefusalMessages = map[string]string{
-	"apprise": templateRefusalGenericMessage + " and set only body, title, type, format, tag and template",
-	"pinglet": templateRefusalGenericMessage + ". Set a message, and a priority (silent, normal or urgent) and level (info, success, warning or error) only when you need them",
+	"apprise": services.CustomTemplateRefusalMessage + " and set only body, title, type, format, tag and template",
+	"pinglet": services.CustomTemplateRefusalMessage + ". Set a message, and a priority (silent, normal or urgent) and level (info, success, warning or error) only when you need them",
 }
 
 // providerStatusRule is the fixed answer for one HTTP status that a provider type's own server returns.
@@ -199,7 +196,7 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	if errors.Is(err, services.ErrCustomTemplatePayloadRefused) {
 		message, ok := templateRefusalMessages[providerType]
 		if !ok {
-			message = templateRefusalGenericMessage
+			message = services.CustomTemplateRefusalMessage
 		}
 		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", message
 	}
@@ -576,10 +573,10 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 			respondSanitizedProviderError(c, http.StatusInternalServerError, "TEMPLATE_READ_FAILED", "internal", "Failed to read the saved template")
 			return
 		}
-		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", "Template preview failed")
+		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", templatePreviewFailedMessage)
 		return
 	}
-	payload = previewSampleData(payload)
+	payload = services.PreviewSampleData(payload)
 
 	rendered, parsed, err := h.service.RenderTemplate(provider, payload)
 	if errors.Is(err, services.ErrPreviewUnavailable) {
@@ -588,7 +585,7 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 	}
 	if err != nil {
 		_ = rendered
-		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", "Template preview failed")
+		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", templatePreviewFailedMessage)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"rendered": rendered, "parsed": parsed})

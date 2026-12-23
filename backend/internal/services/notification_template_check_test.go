@@ -39,7 +39,7 @@ func requireTemplateRefusal(t *testing.T, err error) {
 	var validationErr *ProviderValidationError
 	require.True(t, errors.As(err, &validationErr), "error must be a ProviderValidationError: %v", err)
 	assert.Equal(t, "config", validationErr.Field)
-	assert.Equal(t, customTemplateRefusalMessage, validationErr.Message)
+	assert.Equal(t, CustomTemplateRefusalMessage, validationErr.Message)
 	assert.NotContains(t, validationErr.Error(), "{{", "a refusal never quotes the template")
 }
 
@@ -66,7 +66,7 @@ func TestCheckProviderTemplate_RefusesUnescapedInsertionOfEventData(t *testing.T
 	// A bare value from event data is valid only with the probe that carries it, so the no-data probe refuses it.
 	svc := NewNotificationService(setupNotificationTestDB(t), nil)
 	provider := *newCheckWebhook("bare", "custom", `{"count": {{index .Data "ServiceCount"}}}`)
-	requireTemplateRefusal(t, svc.CheckProviderTemplate(provider))
+	requireInvalidJSONRefusal(t, svc.CheckProviderTemplate(provider))
 }
 
 func TestCheckProviderTemplate_RefusesUnescapedHostNameInEventData(t *testing.T) {
@@ -209,16 +209,16 @@ func TestCheckProviderTemplate_AcceptsTemplateValidForEveryEventType(t *testing.
 }
 
 func TestRealisticProbeMessages_CoverEveryEventTypeWithAndWithoutData(t *testing.T) {
-	probes := realisticProbeMessages()
+	probes := realisticProbeMessages("webhook")
 	types := notificationEventTypes()
-	assert.Len(t, probes, 2*len(types), "each event type is rendered once with data and once without")
+	assert.Len(t, probes, 3*len(types), "each event type is rendered with full, partial and no event data")
 
 	seen := map[string]int{}
 	for _, probe := range probes {
 		seen[probe.EventType]++
 	}
 	for _, eventType := range types {
-		assert.Equal(t, 2, seen[eventType], "event %q must be probed with and without data", eventType)
+		assert.Equal(t, 3, seen[eventType], "event %q must be probed with full, partial and no data", eventType)
 	}
 	assert.Contains(t, types, "test", "the test send is probed too")
 	assert.Contains(t, types, "cert_expiry")
@@ -227,7 +227,7 @@ func TestRealisticProbeMessages_CoverEveryEventTypeWithAndWithoutData(t *testing
 
 func TestRealisticProbeMessages_CarryAwkwardHostAndServiceNames(t *testing.T) {
 	var withData map[string]any
-	for _, probe := range realisticProbeMessages() {
+	for _, probe := range realisticProbeMessages("webhook") {
 		if probe.Data != nil {
 			withData = probe.Data
 			break

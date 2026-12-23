@@ -78,9 +78,9 @@ func (c *previewCapture) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// renderPreviewBody sends msg through the real sender for p and returns the body that send posts. The transport is
-// the capturing one, so the body is exactly what a real send builds, and nothing leaves the process.
-func renderPreviewBody(p models.NotificationProvider, msg notify.Message) (string, error) {
+// newPreviewCaptureWrapper returns a transport whose requests are captured instead of sent, and the capture that holds
+// the body of the last request. Its URL check accepts any address, so a placeholder destination needs no lookup.
+func newPreviewCaptureWrapper() (*transport.Wrapper, *previewCapture) {
 	capture := &previewCapture{}
 	w := transport.NewWrapper(
 		transport.WithClientFactory(func(bool, int) *http.Client {
@@ -90,6 +90,13 @@ func renderPreviewBody(p models.NotificationProvider, msg notify.Message) (strin
 			return rawURL, nil
 		}),
 	)
+	return w, capture
+}
+
+// renderPreviewBody sends msg through the real sender for p and returns the body that send posts. The transport is
+// the capturing one, so the body is exactly what a real send builds, and nothing leaves the process.
+func renderPreviewBody(p models.NotificationProvider, msg notify.Message) (string, error) {
+	w, capture := newPreviewCaptureWrapper()
 	sender, err := buildNotifySender(p, w)
 	if err != nil {
 		return "", err
@@ -115,4 +122,31 @@ func renderJSONPreview(p models.NotificationProvider, data map[string]any) (resp
 		return resp, nil, fmt.Errorf("parse rendered preview: %w", err)
 	}
 	return resp, parsed, nil
+}
+
+// PreviewSampleData fills in the sample event that a notification preview renders, for both preview endpoints. Services
+// is a list of monitorDownInfo, the shape a real service-down send passes, so a template that ranges over the services
+// and reads their names renders in the preview as it does for a real event. Values already in data are kept.
+func PreviewSampleData(data map[string]any) map[string]any {
+	if data == nil {
+		data = map[string]any{}
+	}
+	services := []monitorDownInfo{
+		{ID: "preview-1", Name: "preview-service", URL: "https://example.invalid/preview", Message: "Preview Message", PreviousUptime: "99%"},
+	}
+	defaults := map[string]any{
+		"Title":        "Preview Title",
+		"Message":      "Preview Message",
+		"HostName":     "preview-host",
+		"HostIP":       "192.0.2.10",
+		"ServiceCount": len(services),
+		"Services":     services,
+	}
+	for key, value := range defaults {
+		if _, ok := data[key]; !ok {
+			data[key] = value
+		}
+	}
+	data["EventType"] = "preview"
+	return data
 }
