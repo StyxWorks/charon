@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Bell, BellRing, Plus, Trash2, Edit2, Send, Check, X, Loader2 } from 'lucide-react';
 import { useEffect, useState, type FC, type FormEvent } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -398,16 +398,31 @@ const ProviderForm: FC<{
           </div>
           <div className="mt-2">
             <label htmlFor="provider-template" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.template')}</label>
-            <select {...register('template')} id="provider-template" className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm">
-              {/* Built-in template options */}
-              {builtins?.map((t: NotificationTemplate) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-              {/* External saved templates (id values are UUIDs) */}
-              {externalTemplates?.map((t: ExternalTemplate) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
+            {/* Controlled so the selection stays on the saved value when the template options load after the form is filled. */}
+            <Controller
+              name="template"
+              control={control}
+              render={({ field }) => (
+                <select
+                  id="provider-template"
+                  name={field.name}
+                  ref={field.ref}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm"
+                >
+                  {/* Built-in template options */}
+                  {builtins?.map((t: NotificationTemplate) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                  {/* External saved templates (id values are UUIDs) */}
+                  {externalTemplates?.map((t: ExternalTemplate) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              )}
+            />
           </div>
           {selectedSavedTemplate ? (
             // A saved template's text is edited on its own, so the custom text box is not shown for it.

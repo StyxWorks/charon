@@ -8,7 +8,7 @@ import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import { toast } from '../../utils/toast'
 import Notifications from '../Notifications'
 
-import type { NotificationProvider } from '../../api/notifications'
+import type { ExternalTemplate, NotificationProvider } from '../../api/notifications'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -1047,5 +1047,80 @@ describe('Notifications', () => {
     const typeSelect = screen.getByTestId('provider-type') as HTMLSelectElement
     expect(typeSelect.value).toBe('webpush')
     expect(within(typeSelect).getByRole('option', { name: 'Web Push' })).toBeInTheDocument()
+  })
+
+  describe('provider template select with late-arriving options', () => {
+    const builtinTemplates = [
+      { id: 'minimal', name: 'Minimal' },
+      { id: 'detailed', name: 'Detailed' },
+    ]
+    const savedTemplateId = '6f1c2b7e-8d4a-4c1e-9a55-2d3b4e5f6a7b'
+
+    const deferred = <T,>() => {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((res) => { resolve = res })
+      return { promise, resolve }
+    }
+
+    it('keeps the saved built-in template selected when options load after the edit form is filled', async () => {
+      const builtins = deferred<typeof builtinTemplates>()
+      setupMocks([{ ...baseProvider, type: 'webhook', template: 'detailed' }])
+      vi.mocked(notificationsApi.getTemplates).mockReturnValue(builtins.promise)
+
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId(`provider-row-${baseProvider.id}`)
+      await user.click(within(row).getByRole('button', { name: /edit/i }))
+
+      // Options have not arrived yet, so the select has nothing to show.
+      const select = screen.getByLabelText('notificationProviders.template') as HTMLSelectElement
+      expect(select.options).toHaveLength(0)
+
+      await act(async () => { builtins.resolve(builtinTemplates) })
+
+      await waitFor(() => expect(select.options).toHaveLength(2))
+      expect(select.value).toBe('detailed')
+    })
+
+    it('keeps a saved external template selected when its option arrives after the edit form is filled', async () => {
+      const external = deferred<ExternalTemplate[]>()
+      setupMocks([{ ...baseProvider, type: 'webhook', template: savedTemplateId }])
+      vi.mocked(notificationsApi.getTemplates).mockResolvedValue(builtinTemplates)
+      vi.mocked(notificationsApi.getExternalTemplates).mockReturnValue(external.promise)
+
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId(`provider-row-${baseProvider.id}`)
+      await user.click(within(row).getByRole('button', { name: /edit/i }))
+
+      const select = screen.getByLabelText('notificationProviders.template') as HTMLSelectElement
+      await waitFor(() => expect(select.options).toHaveLength(2))
+
+      await act(async () => {
+        external.resolve([{ id: savedTemplateId, name: 'Saved Payload', config: '{"text":"saved"}', template: 'custom', created_at: '2024-01-01T00:00:00Z' }])
+      })
+
+      await waitFor(() => expect(select.options).toHaveLength(3))
+      expect(select.value).toBe(savedTemplateId)
+      expect(await screen.findByTestId('provider-saved-template-source')).toBeInTheDocument()
+    })
+
+    it('keeps the user-chosen template when the built-in options load later', async () => {
+      const builtins = deferred<typeof builtinTemplates>()
+      setupMocks([{ ...baseProvider, type: 'webhook', template: 'detailed' }])
+      vi.mocked(notificationsApi.getTemplates).mockReturnValue(builtins.promise)
+
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId(`provider-row-${baseProvider.id}`)
+      await user.click(within(row).getByRole('button', { name: /edit/i }))
+
+      await act(async () => { builtins.resolve(builtinTemplates) })
+      const select = screen.getByLabelText('notificationProviders.template') as HTMLSelectElement
+      await waitFor(() => expect(select.options).toHaveLength(2))
+
+      await user.selectOptions(select, 'minimal')
+      expect(select.value).toBe('minimal')
+    })
   })
 })
