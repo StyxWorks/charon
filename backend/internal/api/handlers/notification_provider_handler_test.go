@@ -20,10 +20,17 @@ import (
 
 func setupNotificationProviderTest(t *testing.T) (*gin.Engine, *gorm.DB) {
 	t.Helper()
+	return setupNotificationProviderTestWith(t)
+}
+
+// setupNotificationProviderTestWith is setupNotificationProviderTest with extra service options, such as a fake
+// transport, so a test can send without reaching a real destination.
+func setupNotificationProviderTestWith(t *testing.T, opts ...services.NotificationServiceOption) (*gin.Engine, *gorm.DB) {
+	t.Helper()
 	db := handlers.OpenTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Notification{}, &models.NotificationTemplate{}))
 
-	service := services.NewNotificationService(db, nil)
+	service := services.NewNotificationService(db, nil, opts...)
 	handler := handlers.NewNotificationProviderHandler(service)
 
 	r := gin.Default()

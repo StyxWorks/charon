@@ -468,6 +468,9 @@ func (h *NotificationProviderHandler) Delete(c *gin.Context) {
 // providerWriteOnlyFieldMessage is the generic TOKEN_WRITE_ONLY text, the same for every provider type.
 const providerWriteOnlyFieldMessage = "Provider credentials are accepted only on provider create/update"
 
+// webPushNoDeviceMessage tells the administrator how to make a device available for the Web Push test.
+const webPushNoDeviceMessage = "No Web Push device is subscribed for your account. Open Charon in the browser you want to test, and use Enable push notifications on this device in the Web Push section, then test again"
+
 // rejectCredentialInBody answers 400 TOKEN_WRITE_ONLY and reports true when the body carries a
 // non-blank token. Credentials are accepted only on create/update, whatever type the body claims.
 func rejectCredentialInBody(c *gin.Context, token string) bool {
@@ -532,18 +535,35 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 		return
 	}
 
-	if providerType != "slack" && strings.TrimSpace(provider.URL) == "" {
+	// The URL check uses the stored type: Slack and Web Push keep their destination elsewhere.
+	storedType := strings.ToLower(strings.TrimSpace(provider.Type))
+	if storedType != "slack" && storedType != "webpush" && strings.TrimSpace(provider.URL) == "" {
 		respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_CONFIG_MISSING", "validation", "Trusted provider configuration is incomplete")
 		return
 	}
 
-	if err := h.service.TestProvider(provider); err != nil {
+	var err error
+	if storedType == "webpush" {
+		// Web Push reaches only the caller's own devices, so the test needs the caller's ID.
+		userID, ok := webPushUserID(c)
+		if !ok {
+			return
+		}
+		err = h.service.TestWebPushProvider(c.Request.Context(), provider, userID)
+	} else {
+		err = h.service.TestProvider(provider)
+	}
+	if err != nil {
 		// Create internal notification for the failure
 		_, _ = h.service.Create(models.NotificationTypeError, "Test Failed", fmt.Sprintf("Provider %s test failed", provider.Name))
 		// A custom template refused before any send answers with the config field, as a save does.
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondTemplateCheckFailure(c, "PROVIDER_TEST_VALIDATION_FAILED", validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrWebPushNoDevice) {
+			respondSanitizedProviderError(c, http.StatusBadRequest, "WEBPUSH_NO_DEVICE", "validation", webPushNoDeviceMessage)
 			return
 		}
 		if errors.Is(err, services.ErrSavedTemplateUnreadable) {

@@ -450,6 +450,109 @@ test.describe('Web Push Notification Provider', () => {
     );
   });
 
+  test.describe('Send Test for a saved Web Push provider (N6, E4.4, E4.5)', () => {
+    test(
+      'admin Send Test on a saved Web Push provider shows the no-device message when this account has no device',
+      async ({ page, adminUser }) => {
+        await loginUser(page, adminUser);
+
+        let capturedTestPayload: Record<string, unknown> | null = null;
+
+        await test.step('Mock the saved provider and a test answer that has no device for this account', async () => {
+          await mockProvidersList(page, () => [buildWebPushProviderFixture()]);
+
+          await page.route(`**${PROVIDERS_ENDPOINT}/test`, async (route) => {
+            if (route.request().method() === 'POST') {
+              capturedTestPayload = route.request().postDataJSON();
+              await route.fulfill({
+                status: 400,
+                json: {
+                  error: 'No Web Push device is subscribed for your account. Open Charon in the browser you want to test, and use Enable push notifications on this device',
+                  code: 'WEBPUSH_NO_DEVICE',
+                  category: 'validation',
+                },
+              });
+            } else {
+              await route.continue();
+            }
+          });
+        });
+
+        await page.goto('/settings/notifications');
+        await waitForLoadingComplete(page);
+
+        await test.step('Press Send Test on the saved Web Push row and read the message', async () => {
+          const row = page.getByTestId('provider-row-webpush-provider-1');
+          await expect(row).toBeVisible({ timeout: 10000 });
+
+          const dialogMessage = new Promise<string>((resolve) => {
+            page.once('dialog', async (dialog) => {
+              resolve(dialog.message());
+              await dialog.accept();
+            });
+          });
+
+          await Promise.all([
+            page.waitForResponse(
+              (resp) => resp.url().includes(`${PROVIDERS_ENDPOINT}/test`) && resp.status() === 400
+            ),
+            row.getByRole('button', { name: /send test notification/i }).click(),
+          ]);
+
+          expect(await dialogMessage).toContain('subscribed');
+        });
+
+        await test.step('Verify the test was sent for the stored Web Push provider by its ID and type', async () => {
+          expect(capturedTestPayload?.id).toBe('webpush-provider-1');
+          expect(capturedTestPayload?.type).toBe('webpush');
+        });
+      }
+    );
+
+    test(
+      'admin Send Test on a saved Web Push provider reports success when a device of this account accepts it',
+      async ({ page, adminUser }) => {
+        await loginUser(page, adminUser);
+
+        await test.step('Mock the saved provider and a test answer that delivered to one device', async () => {
+          await mockProvidersList(page, () => [buildWebPushProviderFixture()]);
+
+          await page.route(`**${PROVIDERS_ENDPOINT}/test`, async (route) => {
+            if (route.request().method() === 'POST') {
+              await route.fulfill({ status: 200, json: { message: 'Test notification sent' } });
+            } else {
+              await route.continue();
+            }
+          });
+        });
+
+        await page.goto('/settings/notifications');
+        await waitForLoadingComplete(page);
+
+        await test.step('Press Send Test and read the success message', async () => {
+          const row = page.getByTestId('provider-row-webpush-provider-1');
+          await expect(row).toBeVisible({ timeout: 10000 });
+
+          const dialogMessage = new Promise<string>((resolve) => {
+            page.once('dialog', async (dialog) => {
+              resolve(dialog.message());
+              await dialog.accept();
+            });
+          });
+
+          await Promise.all([
+            page.waitForResponse(
+              (resp) => resp.url().includes(`${PROVIDERS_ENDPOINT}/test`) && resp.status() === 200
+            ),
+            row.getByRole('button', { name: /send test notification/i }).click(),
+          ]);
+
+          expect(await dialogMessage).toContain('Test notification sent');
+        });
+      }
+    );
+  });
+
   test.describe('Per-event-type toggle regression (§3.4.0 closing note, §3.6.3)', () => {
     test(
       'per-event-type notification toggles persist for a webpush provider row identically to other provider types',
