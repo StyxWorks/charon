@@ -54,6 +54,8 @@ func gotifyProvider(token string) models.NotificationProvider {
 }
 
 func TestCreateProvider_WithKeyStoresOnlyTheCiphertext(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	cipher := storedSecretCipher(t)
 	svc := NewNotificationService(db, nil, WithSecretCipher(cipher))
@@ -75,6 +77,8 @@ func TestCreateProvider_WithKeyStoresOnlyTheCiphertext(t *testing.T) {
 }
 
 func TestCreateProvider_WithoutKeyKeepsTokenAsEntered(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	svc := NewNotificationService(db, nil)
 
@@ -105,6 +109,8 @@ func TestCreateProvider_NonTokenTypeStoresNoCredential(t *testing.T) {
 }
 
 func TestUpdateProvider_WithoutTokenLeavesStoredCiphertextAlone(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	cipher := storedSecretCipher(t)
 	svc := NewNotificationService(db, nil, WithSecretCipher(cipher))
@@ -123,6 +129,8 @@ func TestUpdateProvider_WithoutTokenLeavesStoredCiphertextAlone(t *testing.T) {
 }
 
 func TestUpdateProvider_WithTokenReplacesTheCiphertext(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	cipher := storedSecretCipher(t)
 	svc := NewNotificationService(db, nil, WithSecretCipher(cipher))
@@ -147,6 +155,8 @@ func TestUpdateProvider_WithTokenReplacesTheCiphertext(t *testing.T) {
 }
 
 func TestUpdateProvider_NonTokenTypeClearsStoredCredential(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	svc := NewNotificationService(db, nil)
 	provider := gotifyProvider("legacy-token")
@@ -163,6 +173,8 @@ func TestUpdateProvider_NonTokenTypeClearsStoredCredential(t *testing.T) {
 }
 
 func TestOpenProviderToken_UnreadableWithoutKeyIsNamed(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	sealing := NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t)))
 	provider := gotifyProvider("gotify-token")
@@ -180,6 +192,8 @@ func TestOpenProviderToken_UnreadableWithoutKeyIsNamed(t *testing.T) {
 }
 
 func TestTestProvider_UnreadableCredentialAnswersWithNamedError(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	sealing := NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t)))
 	provider := gotifyProvider("gotify-token")

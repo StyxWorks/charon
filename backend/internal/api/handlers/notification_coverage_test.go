@@ -845,7 +845,7 @@ func TestNotificationProviderHandler_Update_TypeChangeRejected(t *testing.T) {
 	payload := map[string]any{
 		"name": "Changed Type Provider",
 		"type": "gotify",
-		"url":  "https://gotify.example.com",
+		"url":  "https://203.0.113.10",
 	}
 	body, _ := json.Marshal(payload)
 
@@ -979,14 +979,14 @@ func TestNotificationProviderHandler_Update_GotifyKeepsExistingToken(t *testing.
 		ID:          "gotify-keep-token",
 		Name:        "Gotify Provider",
 		Type:        "gotify",
-		URL:         "https://gotify.example.com",
+		URL:         "https://203.0.113.10",
 		LegacyToken: "existing-secret-token",
 	}
 	require.NoError(t, db.Create(&existing).Error)
 
 	payload := map[string]any{
 		"name":     "Updated Gotify",
-		"url":      "https://gotify.example.com/new",
+		"url":      "https://203.0.113.10/new",
 		"template": "minimal",
 	}
 	body, _ := json.Marshal(payload)

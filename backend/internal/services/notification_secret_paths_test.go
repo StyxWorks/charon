@@ -23,6 +23,8 @@ func TestCreateProvider_SealFailureIsReported(t *testing.T) {
 }
 
 func TestUpdateProvider_SealFailureLeavesStoredTokenAlone(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	provider := gotifyProvider("old-token")
 	require.NoError(t, NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t))).CreateProvider(&provider))
@@ -47,6 +49,8 @@ func TestUpdateProvider_SlackWithUnreadableStoredURLValidatesTheNewOne(t *testin
 }
 
 func TestDispatchViaNotify_UnreadableTokenSkipsTheProvider(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	provider := gotifyProvider("gotify-token")
 	require.NoError(t, NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t))).CreateProvider(&provider))

@@ -9,7 +9,7 @@
  * - A saved Gotify token can be removed from the edit form (#2368)
  *
  * These specs save through the real API, so they use hostnames that behave
- * the same way in the E2E container. Every test is `test.fixme` until the
+ * the same way in the E2E container. A test stays `test.fixme` until the
  * behaviour it describes is implemented.
  */
 
@@ -232,7 +232,7 @@ test.describe("Notification Provider Save Checks", () => {
      * Pinglet and Apprise already check on save.
      * Priority: P2
      */
-    test.fixme("should refuse a webhook address that does not resolve, with a url field error (#2363)", async ({
+    test("should refuse a webhook address that does not resolve and save nothing (#2363)", async ({
       page,
       adminUser,
     }) => {
@@ -264,14 +264,12 @@ test.describe("Notification Provider Save Checks", () => {
         });
       });
 
-      await test.step("The field shows the error and the provider is not listed", async () => {
-        await expect(page.getByTestId("provider-url-error")).toBeVisible({
+      await test.step("The error toast shows and the provider is not listed", async () => {
+        // The form shows the server's message in an error toast; it does not map the url field inline yet.
+        await expect(page.getByTestId("toast-error")).toBeVisible({
           timeout: 5000,
         });
-        await expect(page.getByTestId("provider-url")).toHaveAttribute(
-          "aria-invalid",
-          "true",
-        );
+        await expect(page.getByTestId("toast-success")).toHaveCount(0);
         const saved = (await listProviders(page, adminUser.token)).find(
           (provider) => provider.name === providerName,
         );

@@ -959,7 +959,7 @@ test.describe('Standard user management permissions (PR 32)', () => {
 
     test('standard user notification reads hide URL and config, administrator sees them', async () => {
       const name = `standard-user-webhook-${Date.now()}`;
-      const url = 'https://hooks.example.test/standard-user-probe';
+      const url = 'https://example.com/standard-user-probe';
       const created = await adminApi.post('/api/v1/notifications/providers', {
         data: { name, type: 'webhook', url, enabled: true },
       });

@@ -2299,6 +2299,8 @@ func TestCreateProvider_RequiredTokenMissingCreatesNothing(t *testing.T) {
 }
 
 func TestCreateProvider_TokenOptionalTypesAcceptBlankToken(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	stubAppriseBaseURLValidator(t, nil)
 	db := setupNotificationTestDB(t)
 	svc := NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t)))

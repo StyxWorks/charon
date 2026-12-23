@@ -88,6 +88,8 @@ func TestReconcileNotificationProviderStates_UnsupportedTypeIsDisabled(t *testin
 }
 
 func TestReconcileNotificationProviderStates_ProvidersCreatedAtRuntimeStayEnabled(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	svc := NewNotificationService(db, nil)
 
@@ -108,6 +110,8 @@ func TestReconcileNotificationProviderStates_ProvidersCreatedAtRuntimeStayEnable
 }
 
 func TestReconcileNotificationProviderStates_RestartOnFileDatabase(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	dbPath := filepath.Join(t.TempDir(), "restart.db")
 
 	first := testutil.OpenFileDBAt(t, dbPath)
@@ -218,6 +222,8 @@ func TestReconcileNotificationProviderStates_UnsupportedDeprecatedRowsStayOff(t 
 // accepted trade-off of the repair: an administrator-disabled provider that the start-up disable then wrote is
 // indistinguishable from one it switched off by mistake, so the repair switches it on and logs a warning.
 func TestReconcileNotificationProviderStates_ProviderDisabledByAdminBeforeStartUpIsEnabledByRepair(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	svc := NewNotificationService(db, nil)
 	hook := logtest.NewLocal(logger.Log().Logger)

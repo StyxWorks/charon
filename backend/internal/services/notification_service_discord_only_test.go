@@ -76,6 +76,8 @@ func TestDiscordOnly_CreateProviderAcceptsWebhook(t *testing.T) {
 }
 
 func TestDiscordOnly_CreateProviderAcceptsGotifyWithOrWithoutToken(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := testutil.OpenMemoryDB(t)
 	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}))
 

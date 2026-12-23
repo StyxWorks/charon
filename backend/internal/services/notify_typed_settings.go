@@ -72,6 +72,70 @@ func isPrivateDisabledDiagnosis(rawURL string, policy notifyAddressPolicy, valid
 	return errors.Is(diagnosePrivateDestinationWith(rawURL, policy, validate), ErrPrivateDestinationDisabled)
 }
 
+// providerDestinationNetworkCheck is a test hook for the network part of the save-time address check (DNS
+// resolution and private-address blocking). Production uses validateNotifyDestination, the same check the sender
+// applies at dispatch. Unit tests replace it so that they never touch DNS.
+var providerDestinationNetworkCheck = func(rawURL string, policy notifyAddressPolicy) error {
+	_, err := validateNotifyDestination(rawURL, policy)
+	return err
+}
+
+// refusedDestinationQueryKeys are the query parameters the sender refuses at dispatch because they carry
+// credentials. Save refuses them too, so the form fails before a send would.
+var refusedDestinationQueryKeys = map[string]bool{"token": true, "auth": true, "apikey": true, "api_key": true}
+
+const (
+	providerURLField                          = "url"
+	providerDestinationBlankMessage           = "Enter the server URL"
+	providerDestinationShapeMessage           = "Server URL must be an address with a host and no username"
+	providerDestinationFragmentMessage        = "Server URL must not contain a fragment (the part after #). Remove it and try again."
+	providerDestinationCredentialQueryMessage = "Server URL must not carry a token, auth, apikey or api_key parameter in its query string. Remove that parameter and try again." //nolint:gosec // G101: false positive; this is a user-facing message describing refused query parameter names (token, auth, apikey, api_key), not a credential
+	providerDestinationSchemeMessage          = "Server URL must be an HTTPS address"
+	providerDestinationRefusedMessage         = "Server URL could not be resolved or is not allowed"
+)
+
+// validateProviderDestination checks the address of a webhook, Gotify or ntfy provider when it is saved, using the
+// policy the sender applies at dispatch. Structural checks run first and the network check second. It does not use
+// normalizeProviderBaseURL, because these addresses may legitimately carry a query string. Every error is a
+// *ProviderValidationError on the url field.
+func validateProviderDestination(raw string, policy notifyAddressPolicy) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationBlankMessage}
+	}
+
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" || parsed.User != nil {
+		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationShapeMessage}
+	}
+	if strings.Contains(trimmed, "#") {
+		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationFragmentMessage}
+	}
+	for key := range parsed.Query() {
+		if refusedDestinationQueryKeys[strings.ToLower(strings.TrimSpace(key))] {
+			return &ProviderValidationError{Field: providerURLField, Message: providerDestinationCredentialQueryMessage}
+		}
+	}
+
+	scheme := strings.ToLower(parsed.Scheme)
+	httpPossible := policy.envAllowHTTP || policy.privateNetworks
+	if scheme != "https" && (scheme != "http" || !httpPossible) {
+		// Plain HTTP to a private host fails here only because the opt-in is off. Name the setting.
+		if scheme == "http" && isPrivateDisabledDiagnosis(trimmed, policy, providerDestinationNetworkCheck) {
+			return &ProviderValidationError{Field: providerURLField, Message: privateDestinationDisabledMessage}
+		}
+		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationSchemeMessage}
+	}
+
+	if err := providerDestinationNetworkCheck(trimmed, policy); err != nil {
+		if isPrivateDisabledDiagnosis(trimmed, policy, providerDestinationNetworkCheck) {
+			return &ProviderValidationError{Field: providerURLField, Message: privateDestinationDisabledMessage, Err: err}
+		}
+		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationRefusedMessage, Err: err}
+	}
+	return nil
+}
+
 // normalizeConfiguredEnum lower-cases and trims a configured value. An empty value means "not set" and is valid.
 func normalizeConfiguredEnum(value string, allowed map[string]bool) (string, bool) {
 	normalized := strings.ToLower(strings.TrimSpace(value))

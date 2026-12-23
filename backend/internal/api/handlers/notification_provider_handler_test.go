@@ -421,7 +421,7 @@ func TestNotificationProviderHandler_List_ReturnsHasTokenTrue(t *testing.T) {
 		ID:          "tok-true",
 		Name:        "Gotify With Token",
 		Type:        "gotify",
-		URL:         "https://gotify.example.com",
+		URL:         "https://203.0.113.10",
 		LegacyToken: "secret-app-token",
 	}
 	require.NoError(t, db.Create(&p).Error)
@@ -468,7 +468,7 @@ func TestNotificationProviderHandler_List_NeverExposesRawToken(t *testing.T) {
 		ID:          "tok-hidden",
 		Name:        "Secret Gotify",
 		Type:        "gotify",
-		URL:         "https://gotify.example.com",
+		URL:         "https://203.0.113.10",
 		LegacyToken: "super-secret-value",
 	}
 	require.NoError(t, db.Create(&p).Error)
@@ -493,7 +493,7 @@ func TestNotificationProviderHandler_Create_ResponseHasHasToken(t *testing.T) {
 	payload := map[string]interface{}{
 		"name":     "New Gotify",
 		"type":     "gotify",
-		"url":      "https://gotify.example.com",
+		"url":      "https://203.0.113.10",
 		"token":    "app-token-123",
 		"template": "minimal",
 	}

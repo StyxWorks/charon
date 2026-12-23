@@ -143,6 +143,29 @@ func (s *NotificationService) privateDestinationsAllowed() bool {
 
 // addressPolicyFor resolves the outbound address policy for one provider type. The opt-in is read only for
 // self-hosted server types, so public-service dispatch makes no settings query.
+// providerChecksDestinationOnSave reports whether a provider type's address is checked when the provider is saved.
+// These are the address-based types that have no other save-time check.
+func providerChecksDestinationOnSave(providerType string) bool {
+	switch normalizeProviderType(providerType) {
+	case "webhook", "gotify", "ntfy":
+		return true
+	}
+	return false
+}
+
+// checkProviderDestination runs the save-time address check. previous is the stored provider on update and nil on
+// create. An update that leaves the address unchanged is not re-checked, so a provider whose address has since become
+// unreachable can still be renamed or switched off.
+func (s *NotificationService) checkProviderDestination(provider, previous *models.NotificationProvider) error {
+	if !providerChecksDestinationOnSave(provider.Type) {
+		return nil
+	}
+	if previous != nil && strings.TrimSpace(previous.URL) == strings.TrimSpace(provider.URL) {
+		return nil
+	}
+	return validateProviderDestination(provider.URL, s.addressPolicyFor(provider.Type))
+}
+
 func (s *NotificationService) addressPolicyFor(providerType string) notifyAddressPolicy {
 	selfHosted := providerUsesSelfHostedServer(providerType)
 	privateOptIn := selfHosted && s.privateDestinationsAllowed()
@@ -781,6 +804,10 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 		return &ProviderValidationError{Field: "token", Message: missingTokenMessage(provider.Type)}
 	}
 
+	if err := s.checkProviderDestination(provider, nil); err != nil {
+		return err
+	}
+
 	if provider.Type == "slack" {
 		if err := s.validateSlackURL(strings.TrimSpace(provider.Token)); err != nil {
 			return legacyProviderValidationError(err)
@@ -848,6 +875,10 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 
 	if err := validateDiscordProviderURLFunc(provider.Type, provider.URL); err != nil {
 		return legacyProviderValidationError(err)
+	}
+
+	if err := s.checkProviderDestination(provider, &existing); err != nil {
+		return err
 	}
 
 	// The stored credential is kept when the request sends none; a type without a credential

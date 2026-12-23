@@ -653,7 +653,7 @@ test.describe('Notifications Payload Matrix', () => {
         data: {
           ...buildDiscordProviderPayload(name),
           type: 'gotify',
-          url: 'https://gotify.example.com/message',
+          url: 'https://example.com/message',
           token: 'write-only-secret-token',
           config: '{"message":"{{.Message}}"}',
         },
