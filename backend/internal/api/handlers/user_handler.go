@@ -1190,13 +1190,21 @@ func (h *UserHandler) DeleteUser(c *gin.Context) {
 		return
 	}
 
-	// Clear associations first
-	if err := h.DB.Model(&user).Association("PermittedHosts").Clear(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to clear user associations"})
-		return
-	}
-
-	if err := h.DB.Delete(&user).Error; err != nil {
+	// The permitted-host links, the user's Web Push subscriptions and the user row are removed in one transaction, so
+	// a failure leaves the account and its devices exactly as they were.
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&user).Association("PermittedHosts").Clear(); err != nil {
+			return fmt.Errorf("clear user associations: %w", err)
+		}
+		if err := services.DeleteWebPushSubscriptionsForUser(tx, user.ID); err != nil {
+			return err
+		}
+		if err := tx.Delete(&user).Error; err != nil {
+			return fmt.Errorf("delete user: %w", err)
+		}
+		return nil
+	}); err != nil {
+		middleware.GetRequestLogger(c).WithError(err).WithField("user_id", user.ID).Error("Failed to delete user")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete user"})
 		return
 	}

@@ -111,7 +111,7 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 	}
 
 	var subscriptions []models.WebPushSubscription
-	if err := s.DB.Where("provider_id = ?", provider.ID).Find(&subscriptions).Error; err != nil {
+	if err := activeWebPushRecipients(s.DB, provider.ID).Find(&subscriptions).Error; err != nil {
 		logger.Log().WithError(err).WithField("provider", util.SanitizeForLog(provider.Name)).Error("Failed to load Web Push subscriptions")
 		return
 	}
@@ -138,6 +138,19 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 
 	// Fire-and-forget: the outcome of each device is logged and recorded by the helper.
 	s.sendWebPushToSubscriptions(ctx, provider, cfg, vapidPrivateKey, tmpl, customTemplate, msg, subscriptions, webPushDispatchLimits())
+}
+
+// activeWebPushRecipients scopes a query to the subscriptions of one provider whose owner currently exists, is enabled
+// and is not a passthrough account. This matches the management gate, which refuses only passthrough accounts. Recipients
+// follow account state: a disabled or passthrough account keeps its rows, so it can be restored, but nothing is sent to
+// it. A missing or empty role is still a recipient. Temporary login lockout is deliberately not checked here.
+//
+// subscriptions store the owner as the decimal string of the numeric user ID, so the owner set is compared as text.
+func activeWebPushRecipients(db *gorm.DB, providerID string) *gorm.DB {
+	activeOwners := db.Model(&models.User{}).
+		Select("CAST(id AS TEXT)").
+		Where("enabled = ? AND COALESCE(role, '') <> ?", true, string(models.RolePassthrough))
+	return db.Where("provider_id = ? AND user_id IN (?)", providerID, activeOwners)
 }
 
 // ErrWebPushNoDevice is returned when a Web Push test has no subscribed device of the tester's own to send to (E4.5).
@@ -200,7 +213,7 @@ func (s *NotificationService) TestWebPushProvider(ctx context.Context, provider 
 	}
 
 	var subscriptions []models.WebPushSubscription
-	if err := s.DB.Where("provider_id = ? AND user_id = ?", provider.ID, userID).Find(&subscriptions).Error; err != nil {
+	if err := activeWebPushRecipients(s.DB, provider.ID).Where("user_id = ?", userID).Find(&subscriptions).Error; err != nil {
 		return fmt.Errorf("load web push subscriptions: %w", err)
 	}
 	if len(subscriptions) == 0 {

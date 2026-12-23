@@ -66,7 +66,8 @@ func createWebPushDevices(t *testing.T, db *gorm.DB, providerID string, n int) [
 }
 
 func TestTestWebPushProvider_ManyDevicesAreEachSentOnceWithinTheParallelLimit(t *testing.T) {
-	db, _ := testutil.OpenFileDB(t, testutil.WithProductionPool(), testutil.WithModels(&models.NotificationProvider{}, &models.WebPushSubscription{}))
+	db, _ := testutil.OpenFileDB(t, testutil.WithProductionPool(), testutil.WithModels(&models.User{}, &models.NotificationProvider{}, &models.WebPushSubscription{}))
+	seedRecipientUser(t, db, 7, models.RoleUser, true)
 	provider := validWebPushProvider(t)
 	require.NoError(t, db.Create(&provider).Error)
 	subs := createWebPushDevices(t, db, provider.ID, 30)

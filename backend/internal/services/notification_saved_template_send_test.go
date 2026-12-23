@@ -26,7 +26,7 @@ func TestDispatchWebPushViaNotify_SavedTemplateSendsToEverySubscription(t *testi
 	require.NoError(t, db.Create(&provider).Error)
 
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/saved", P256dh: p256dh, LegacyAuth: auth}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/saved", P256dh: p256dh, LegacyAuth: auth}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -48,7 +48,7 @@ func TestDispatchWebPushViaNotify_SavedTemplateWithBadTextSendsNothing(t *testin
 	require.NoError(t, db.Create(&provider).Error)
 
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/bad", P256dh: p256dh, LegacyAuth: auth}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/bad", P256dh: p256dh, LegacyAuth: auth}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()

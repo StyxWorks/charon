@@ -87,10 +87,11 @@ func TestOpenSubscriptionAuth_UnreadableValueIsReported(t *testing.T) {
 
 func TestDispatchWebPush_UnreadableSubscriptionIsSkippedWithoutFailureCount(t *testing.T) {
 	db := setupNotificationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.WebPushSubscription{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.WebPushSubscription{}))
+	seedRecipientUser(t, db, 1, models.RoleUser, true)
 	provider := models.NotificationProvider{Name: "Push", Type: "webpush", LegacyToken: "vapid-private", ServiceConfig: `{"vapid_public_key":"pub","vapid_subject":"mailto:a@example.test"}`, Template: "minimal", Enabled: true}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.test/skip", P256dh: "p256dh-key", AuthEnc: "not-a-ciphertext", SubscriptionKeyVersion: 1}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.test/skip", P256dh: "p256dh-key", AuthEnc: "not-a-ciphertext", SubscriptionKeyVersion: 1}
 	require.NoError(t, db.Create(&sub).Error)
 
 	NewNotificationService(db, nil, WithSecretCipher(failingCipher{})).dispatchWebPushViaNotify(context.Background(), provider, "test", "Title", "Message", map[string]any{})

@@ -1082,6 +1082,12 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 			services.ReportPlexHeaderMigration(changed)
 		}
 
+		if removed, err := services.PruneOrphanedWebPushSubscriptions(db); err != nil {
+			logger.Log().WithError(err).Error("Failed to remove Web Push subscriptions of missing users; will retry next boot")
+		} else if removed > 0 {
+			logger.Log().WithField("count", removed).Info("Removed Web Push subscriptions whose user no longer exists")
+		}
+
 		if err := services.ExpireOwnerlessChallenges(db); err != nil {
 			logger.Log().WithError(err).Warn("Failed to close manual DNS challenges without an owner; will retry next boot")
 		}
