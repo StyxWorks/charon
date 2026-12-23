@@ -260,6 +260,26 @@ func parseTypedServiceConfig[T any](raw, providerType string) (T, error) {
 	return cfg, nil
 }
 
+// canonicalizeTemplateSelector returns the trimmed, lower-case selector. A blank selector becomes custom when
+// there is template text and minimal otherwise. known reports whether the result is a built-in name (minimal,
+// detailed or custom). A saved-template ID or any other word is not known. Each caller decides whether that is
+// refused. Save refuses an unknown selector on create or when the selection changes (E3.9), unless it is a legacy
+// inline selector with text (isLegacyInlineSelector).
+func canonicalizeTemplateSelector(selector, customTemplate string) (canonical string, known bool) {
+	canonical = strings.ToLower(strings.TrimSpace(selector))
+	if canonical == "" {
+		canonical = "minimal"
+		if strings.TrimSpace(customTemplate) != "" {
+			canonical = "custom"
+		}
+	}
+	switch canonical {
+	case "minimal", "detailed", "custom":
+		return canonical, true
+	}
+	return canonical, false
+}
+
 // hermesUsesCustomTemplate reports whether Hermes's render.SelectTemplate would use the custom template for
 // selector/customTemplate: true for any selector other than exactly "minimal" or "detailed" (trimmed,
 // case-insensitive) when customTemplate is non-empty. The emptiness test is exact and untrimmed, as in Hermes

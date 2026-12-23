@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Bell, BellRing, Plus, Trash2, Edit2, Send, Check, X, Loader2 } from 'lucide-react';
 import { useEffect, useState, type FC, type FormEvent } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -20,6 +20,7 @@ import { getProviders, createProvider, updateProvider, deleteProvider, testProvi
 import { AppriseProviderFields, type AppriseProviderFormValues } from '../components/notifications/AppriseProviderFields';
 import { APPRISE_TEMPLATE_PRESETS, BLANK_APPRISE_AUTH, EMPTY_APPRISE_SETTINGS, packAppriseBasicAuth } from '../components/notifications/appriseSettings';
 import { ClearSavedTokenCheckbox } from '../components/notifications/ClearSavedTokenCheckbox';
+import { GENERIC_TEMPLATE_PRESETS } from '../components/notifications/genericTemplates';
 import { PingletProviderFields } from '../components/notifications/PingletProviderFields';
 import { EMPTY_PINGLET_SETTINGS, PINGLET_TEMPLATE_PRESETS } from '../components/notifications/pingletSettings';
 import { PrivateNetworkCard } from '../components/notifications/PrivateNetworkCard';
@@ -80,12 +81,6 @@ const buildProviderRequest = (data: AppriseProviderFormValues): Partial<Notifica
   if (type !== 'apprise') delete payload.apprise;
   return payload;
 };
-
-/** Built-in JSON payload templates for the generic providers. Pinglet has its own presets. */
-const GENERIC_TEMPLATE_PRESETS = {
-  minimal: '{"message": "{{.Message}}", "title": "{{.Title}}", "time": "{{.Time}}", "event": "{{.EventType}}"}',
-  detailed: `{"title": "{{.Title}}", "message": "{{.Message}}", "time": "{{.Time}}", "event": "{{.EventType}}", "host": "{{.HostName}}", "host_ip": "{{.HostIP}}", "service_count": {{.ServiceCount}}, "services": {{.Services}}}`,
-} as const;
 
 const defaultProviderValues: AppriseProviderFormValues = {
   type: DISCORD_PROVIDER_TYPE,
@@ -178,14 +173,9 @@ const ProviderForm: FC<{
     setPreviewContent(null);
     setPreviewError(null);
     try {
-      // If using an external saved template (id), call previewExternalTemplate with template_id
-      if (formData.template && typeof formData.template === 'string' && formData.template.length === 36) {
-        const res = await previewExternalTemplate(formData.template);
-        setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
-      } else {
-        const res = await previewProvider(buildProviderRequest(formData));
-        setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
-      }
+      // The provider's own type renders the preview, with a saved template's text when one is selected.
+      const res = await previewProvider(buildProviderRequest(formData));
+      setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setPreviewError(msg || 'Failed to generate preview');
@@ -219,6 +209,7 @@ const ProviderForm: FC<{
 
   const { data: builtins } = useQuery({ queryKey: ['notificationTemplates'], queryFn: getTemplates });
   const { data: externalTemplates } = useQuery({ queryKey: ['externalTemplates'], queryFn: getExternalTemplates });
+  const selectedSavedTemplate = externalTemplates?.find((t: ExternalTemplate) => t.id === template);
 
   // Switching the provider type resets the Apprise form state to the stored settings (or blank) and
   // blanks the form-only Basic Auth fields, so nothing typed for one type reaches another.
@@ -406,37 +397,61 @@ const ProviderForm: FC<{
             </Button>
           </div>
           <div className="mt-2">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.template')}</label>
-            <select {...register('template')} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm">
-              {/* Built-in template options */}
-              {builtins?.map((t: NotificationTemplate) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-              {/* External saved templates (id values are UUIDs) */}
-              {externalTemplates?.map((t: ExternalTemplate) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
+            <label htmlFor="provider-template" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.template')}</label>
+            {/* Controlled so the selection stays on the saved value when the template options load after the form is filled. */}
+            <Controller
+              name="template"
+              control={control}
+              render={({ field }) => (
+                <select
+                  id="provider-template"
+                  name={field.name}
+                  ref={field.ref}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm"
+                >
+                  {/* Built-in template options */}
+                  {builtins?.map((t: NotificationTemplate) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                  {/* External saved templates (id values are UUIDs) */}
+                  {externalTemplates?.map((t: ExternalTemplate) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              )}
+            />
           </div>
-          <textarea
-            {...register('config')}
-            data-testid="provider-config"
-            rows={8}
-            className="mt-1 block w-full font-mono text-xs rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-            placeholder='{"text": "{{.Message}}"}'
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            {t('notificationProviders.availableVariables')}
-          </p>
-          {isPinglet && (
-            <p className="text-xs text-gray-500 mt-1" data-testid="provider-pinglet-template-help">
-              {t('notificationProviders.pingletTemplateHelp')}
+          {selectedSavedTemplate ? (
+            // A saved template's text is edited on its own, so the custom text box is not shown for it.
+            <p className="text-xs text-gray-500 mt-1" data-testid="provider-saved-template-source">
+              {t('notificationProviders.savedTemplateTextSource', { name: selectedSavedTemplate.name })}
             </p>
-          )}
-          {isApprise && (
-            <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-template-help">
-              {t('notificationProviders.appriseTemplateHelp')}
-            </p>
+          ) : (
+            <>
+              <textarea
+                {...register('config')}
+                data-testid="provider-config"
+                rows={8}
+                className="mt-1 block w-full font-mono text-xs rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                placeholder='{"text": {{toJSON .Message}}}'
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                {t('notificationProviders.availableVariables')}
+              </p>
+              {isPinglet && (
+                <p className="text-xs text-gray-500 mt-1" data-testid="provider-pinglet-template-help">
+                  {t('notificationProviders.pingletTemplateHelp')}
+                </p>
+              )}
+              {isApprise && (
+                <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-template-help">
+                  {t('notificationProviders.appriseTemplateHelp')}
+                </p>
+              )}
+            </>
           )}
           {isApprise && template === 'detailed' && (
             <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-detailed-note">
@@ -512,7 +527,7 @@ const ProviderForm: FC<{
 
       <div className="flex justify-end gap-2 pt-4">
         <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-        {isAdmin && (
+        {isAdmin && !isEmail && (
           <Button
             type="button"
             variant="secondary"
@@ -839,6 +854,8 @@ const Notifications: FC = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [managingTemplates, setManagingTemplates] = useState(false);
+  // The create form has its own flag, so saving a new template closes only the form and keeps the list in view.
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [updateIndicatorId, setUpdateIndicatorId] = useState<string | null>(null);
 
@@ -884,19 +901,29 @@ const Notifications: FC = () => {
     },
   });
 
+  // Template failures show the server's message (for example a refused template or an unknown ID) as a toast (N8).
   const createTemplateMutation = useMutation({
     mutationFn: (data: Partial<ExternalTemplate>) => createExternalTemplate(data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['externalTemplates'] });
+      setCreatingTemplate(false);
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const updateTemplateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<ExternalTemplate> }) => updateExternalTemplate(id, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['externalTemplates'] });
+      setEditingTemplateId(null);
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const deleteTemplateMutation = useMutation({
     mutationFn: (id: string) => deleteExternalTemplate(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const testMutation = useMutation({
@@ -929,12 +956,12 @@ const Notifications: FC = () => {
         <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{t('notificationProviders.externalTemplates')}</h2>
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <Button onClick={() => setManagingTemplates(!managingTemplates)} variant="secondary" size="sm">
+            <Button onClick={() => { setManagingTemplates(!managingTemplates); setCreatingTemplate(!managingTemplates); }} variant="secondary" size="sm">
               {managingTemplates ? t('notificationProviders.hideTemplates') : t('notificationProviders.manageTemplates')}
             </Button>
           )}
           {isAdmin && (
-            <Button onClick={() => { setEditingTemplateId(null); setManagingTemplates(true); }}>
+            <Button onClick={() => { setEditingTemplateId(null); setManagingTemplates(true); setCreatingTemplate(true); }}>
               <Plus className="w-4 h-4 mr-2" />{t('notificationProviders.newTemplate')}
             </Button>
           )}
@@ -947,7 +974,9 @@ const Notifications: FC = () => {
           {/* Template Form area */}
           {editingTemplateId !== null && (
             <Card className="p-4">
+              {/* Keyed by template ID so switching templates remounts the form and loads the new defaults. */}
               <TemplateForm
+                key={editingTemplateId}
                 initialData={externalTemplates?.find((t: ExternalTemplate) => t.id === editingTemplateId) as Partial<ExternalTemplate>}
                 onClose={() => setEditingTemplateId(null)}
                 onSubmit={(data) => {
@@ -959,10 +988,11 @@ const Notifications: FC = () => {
           )}
 
           {/* Create new when editingTemplateId is null and Manage Templates open -> show form */}
-          {isAdmin && editingTemplateId === null && (
+          {isAdmin && editingTemplateId === null && creatingTemplate && (
             <Card className="p-4">
               <h3 className="font-medium mb-2">{t('notificationProviders.createTemplate')}</h3>
               <TemplateForm
+                key="new-template"
                 onClose={() => setManagingTemplates(false)}
                 onSubmit={(data) => createTemplateMutation.mutate(data as Partial<ExternalTemplate>)}
               />
@@ -985,11 +1015,13 @@ const Notifications: FC = () => {
                 <div>
                   <h4 className="font-medium text-gray-900 dark:text-white">{t_template.name}</h4>
                   <p className="text-sm text-gray-500 mt-1">{t_template.description}</p>
-                  <pre className="mt-2 text-xs font-mono bg-gray-50 dark:bg-gray-800 p-2 rounded max-h-44 overflow-auto">{t_template.config}</pre>
+                  {t_template.config && (
+                    <pre className="mt-2 text-xs font-mono bg-gray-50 dark:bg-gray-800 p-2 rounded max-h-44 overflow-auto">{t_template.config}</pre>
+                  )}
                 </div>
                 {isAdmin && (
                   <div className="flex flex-col gap-2 ml-4">
-                    <Button size="sm" variant="secondary" onClick={() => setEditingTemplateId(t_template.id)} data-testid={`external-template-edit-${t_template.id}`}>
+                    <Button size="sm" variant="secondary" onClick={() => { setCreatingTemplate(false); setEditingTemplateId(t_template.id); }} data-testid={`external-template-edit-${t_template.id}`}>
                       <Edit2 className="w-4 h-4" />
                     </Button>
                     {/* Stable test hook for async template list rendering. */}

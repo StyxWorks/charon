@@ -762,7 +762,7 @@ func TestNotificationTemplateHandler_Preview_WithStoredTemplate(t *testing.T) {
 	// Create a template
 	tmpl := &models.NotificationTemplate{
 		Name:   "Test",
-		Config: `{"title": "{{.Title}}"}`,
+		Config: `{"title": {{toJSON .Title}}}`,
 	}
 	require.NoError(t, svc.CreateTemplate(tmpl))
 

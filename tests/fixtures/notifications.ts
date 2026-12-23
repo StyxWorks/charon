@@ -216,12 +216,9 @@ export const genericWebhookCustomConfig: NotificationProviderConfig = {
   name: generateProviderName('generic-custom'),
   type: 'generic',
   url: 'https://custom-webhook.test.local/api/notify',
-  config: JSON.stringify({
-    title: '{{.Title}}',
-    body: '{{.Message}}',
-    source: 'charon',
-    severity: '{{.Severity}}',
-  }),
+  // Each inserted value goes through toJSON, so quotes and line breaks in an alert stay valid JSON.
+  config:
+    '{"title": {{toJSON .Title}}, "body": {{toJSON .Message}}, "source": "charon", "severity": {{toJSON .Severity}}}',
   enabled: true,
   notify_proxy_hosts: true,
   notify_certs: false,
@@ -239,18 +236,9 @@ export const customWebhookProvider: NotificationProviderConfig = {
   name: generateProviderName('webhook'),
   type: 'webhook',
   url: 'https://my-custom-api.test.local/notifications',
-  config: JSON.stringify({
-    method: 'POST',
-    headers: {
-      'X-Custom-Header': 'value',
-      'Content-Type': 'application/json',
-    },
-    body: {
-      event: '{{.Event}}',
-      message: '{{.Message}}',
-      timestamp: '{{.Timestamp}}',
-    },
-  }),
+  // Each inserted value goes through toJSON, so quotes and line breaks in an alert stay valid JSON.
+  config:
+    '{"method": "POST", "headers": {"X-Custom-Header": "value", "Content-Type": "application/json"}, "body": {"event": {{toJSON .Event}}, "message": {{toJSON .Message}}, "timestamp": {{toJSON .Timestamp}}}}',
   enabled: true,
   notify_proxy_hosts: true,
   notify_certs: true,

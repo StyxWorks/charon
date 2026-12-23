@@ -198,13 +198,24 @@ func parsePingletPayload(rendered string) (map[string]any, error) {
 	return payload, nil
 }
 
+// pingletServiceNamesKey is the flat data key that carries the names of the services in a service-down alert.
+// Pinglet's data has no lists, so a template reads the names as one text value.
+const pingletServiceNamesKey = "ServiceNames"
+
 // pingletMessageData turns the legacy host extras into the flat data Pinglet's "data" accepts. Only
-// scalar values are kept, and Services is joined into one ", "-separated string. It returns nil when
-// nothing is left, so Hermes omits "data".
+// scalar values are kept. A service-down list ([]monitorDownInfo) is joined into ServiceNames and Services is
+// left out, so a template that ranges over Services renders nothing instead of failing. Other service lists are
+// joined into Services. It returns nil when nothing is left, so Hermes omits "data".
 func pingletMessageData(data map[string]any) map[string]any {
 	out := make(map[string]any)
 	for key, value := range data {
 		if key == "Services" {
+			if monitors, ok := value.([]monitorDownInfo); ok {
+				if joined := joinMonitorServiceNames(monitors); joined != "" {
+					out[pingletServiceNamesKey] = joined
+				}
+				continue
+			}
 			if joined := joinPingletServices(value); joined != "" {
 				out[key] = joined
 			}
@@ -220,27 +231,39 @@ func pingletMessageData(data map[string]any) map[string]any {
 	return out
 }
 
-// joinPingletServices joins the scalar entries of a service list. Any other value yields "".
+// joinPingletServices joins a list of service names ([]string or []any of scalars). Any other value yields "".
 func joinPingletServices(value any) string {
-	var entries []any
+	var names []string
 	switch list := value.(type) {
 	case []string:
 		for _, s := range list {
-			entries = append(entries, s)
+			names = appendPingletServiceName(names, s)
 		}
 	case []any:
-		entries = list
-	}
-
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if isPingletScalar(entry) {
-			if name := fmt.Sprint(entry); name != "" {
-				names = append(names, name)
+		for _, entry := range list {
+			if isPingletScalar(entry) {
+				names = appendPingletServiceName(names, fmt.Sprint(entry))
 			}
 		}
 	}
 	return strings.Join(names, ", ")
+}
+
+// joinMonitorServiceNames joins the Name of each service-down entry. Blank names are skipped.
+func joinMonitorServiceNames(monitors []monitorDownInfo) string {
+	var names []string
+	for _, monitor := range monitors {
+		names = appendPingletServiceName(names, monitor.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// appendPingletServiceName appends name when it is not blank after trimming whitespace.
+func appendPingletServiceName(names []string, name string) []string {
+	if trimmed := strings.TrimSpace(name); trimmed != "" {
+		return append(names, trimmed)
+	}
+	return names
 }
 
 // isPingletScalar reports whether a value is one of the JSON scalar kinds Pinglet's data accepts.

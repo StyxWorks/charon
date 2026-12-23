@@ -2,7 +2,7 @@
 
 Date: 2026-12-22, revised 2026-12-23. Status: **Rev 4.** Adds the gated ntfy slice (PR 8), #2390 and N13, and records progress. D1 to D6 are settled (§8.2). Three questions are open for the user (§8.3); only PR 8 waits for any of them.
 
-Progress: **PR 1 is merged** (#2391). **PR 2 is in review** from `fix/notification-provider-save`. PRs 3 to 7 have not started. PR 8 waits only for PR 3 (Hermes v0.6.4 is out).
+Progress: **PR 1 is merged** (#2391) and **PR 2 is merged** (#2392). **PR 3 is in review** from `fix/notification-templates`. PRs 4 to 7 have not started. PR 8 waits only for PR 3 (Hermes v0.6.4 is out).
 Base: researched at `ebc2238f4`. `development` has since gained Hermes v0.6.3 (#2387) and PR 1 (#2391).
 Scope: 19 GitHub issues (the original 18 and #2390), 13 new notification findings, one private hardening item and the Hermes ntfy change, in **8 PRs** into `development`. Two new findings are high: N1 shipped first, N12 is in PR 3.
 Previous spec: archived at `docs/plans/archive/2026-12-22_hermes-v0.6.2_spec.md`.
@@ -78,6 +78,8 @@ None of the original 18 was fixed at the start. **#2133 is mostly fixed**, and p
 | N11 | Saved templates are stored without any check, and updating an unknown ID creates a new row | `UpdateTemplate` uses `DB.Save` | Low | 3, with N2 |
 | N12 | A custom template that inserts a value without `toJSON` passes the save check and Send Test, then fails on real alerts with quotes or line breaks. Every uptime "down" alert has line breaks, so it is lost | Both checks render one clean line ("Preview", "This is a test notification from Charon"). The log says only "invalid JSON payload". *Reproduced* by Supervisor | **High** | 3 |
 | N13 | When saving fails, the server names the bad `field`, but the form shows only a toast and marks nothing. The value does reach the page, in `error.response.data.field`; the API client only copies the message, and the page never reads the field | `createMutation` and `updateMutation` in `Notifications.tsx` | Low | 6 |
+| N14 | Pinglet alerts for a service that is down never listed the service names: the list is passed as monitor records, which the Pinglet path did not read | `joinPingletServices` | Low | 3 |
+| N15 | A template that cannot be rendered counted as a failed delivery for every browser, so ten alerts removed the push subscriptions | Web Push fan-out | Medium | 3 |
 
 One further hardening item is **not described here**, because repo rules keep security-sensitive detail out of public files. The user approved it for PR 2 (**D5**). Its detail lives in the private advisory.
 
@@ -386,7 +388,7 @@ None goes directly to `development`: each changes behaviour users or API clients
 
 1. `fix(notifications): send event alerts to email providers by default`
 
-**PR 2** `fix/notification-provider-save` — in progress, commits 1 to 4 done
+**PR 2** `fix/notification-provider-save` — merged (#2392)
 
 1. `test(notifications): cover provider save checks` (fixme specs)
 2. `fix(notifications): keep unticked event boxes when adding a provider`

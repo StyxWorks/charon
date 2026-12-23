@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/styxworks/charon/backend/internal/models"
@@ -112,6 +111,14 @@ func respondSanitizedProviderError(c *gin.Context, status int, code, category, m
 	c.JSON(status, providerErrorBody(c, code, category, message))
 }
 
+// respondTemplateCheckFailure answers a custom template refused by the realistic check (E3.14). The code is the
+// endpoint's own, and the field names config, as a save does.
+func respondTemplateCheckFailure(c *gin.Context, code string, validationErr *services.ProviderValidationError) {
+	response := providerErrorBody(c, code, "validation", validationErr.Message)
+	response["field"] = validationErr.Field
+	c.JSON(http.StatusBadRequest, response)
+}
+
 // respondProviderValidationError answers a user-correctable configuration error. The field key is
 // present only when the error names one, so legacy errors keep their original response shape.
 func respondProviderValidationError(c *gin.Context, validationErr *services.ProviderValidationError) {
@@ -148,6 +155,12 @@ var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
 	"apprise": {"apprise ", "Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template"},
 }
 
+// templateRefusalMessages names the fields each type accepts, for the types the send-time guard covers.
+var templateRefusalMessages = map[string]string{
+	"apprise": services.CustomTemplateRefusalMessage + " and set only body, title, type, format, tag and template",
+	"pinglet": services.CustomTemplateRefusalMessage + ". Set a message, and a priority (silent, normal or urgent) and level (info, success, warning or error) only when you need them",
+}
+
 // providerStatusRule is the fixed answer for one HTTP status that a provider type's own server returns.
 type providerStatusRule struct{ code, message string }
 
@@ -181,7 +194,11 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	// A refused custom template is checked before the settings rules. The guard runs before Hermes, so its refusal
 	// never reaches the Hermes errors that the settings rules match.
 	if errors.Is(err, services.ErrCustomTemplatePayloadRefused) {
-		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template"
+		message, ok := templateRefusalMessages[providerType]
+		if !ok {
+			message = services.CustomTemplateRefusalMessage
+		}
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", message
 	}
 
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
@@ -498,6 +515,16 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	if err := h.service.TestProvider(provider); err != nil {
 		// Create internal notification for the failure
 		_, _ = h.service.Create(models.NotificationTypeError, "Test Failed", fmt.Sprintf("Provider %s test failed", provider.Name))
+		// A custom template refused before any send answers with the config field, as a save does.
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			respondTemplateCheckFailure(c, "PROVIDER_TEST_VALIDATION_FAILED", validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrSavedTemplateUnreadable) {
+			respondSanitizedProviderError(c, http.StatusInternalServerError, "TEMPLATE_READ_FAILED", "internal", "Failed to read the saved template")
+			return
+		}
 		// Classify on the stored row's type: req.Type is client-supplied and must not steer the message.
 		code, category, message := classifyProviderTestFailure(provider.Type, err)
 		respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
@@ -535,25 +562,30 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 	if d, ok := raw["data"].(map[string]any); ok {
 		payload = d
 	}
-
-	if payload == nil {
-		payload = map[string]any{}
+	// A custom template that is refused is not previewed, so the answer matches what a send would do.
+	if err := h.service.CheckProviderTemplate(provider); err != nil {
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			respondTemplateCheckFailure(c, "TEMPLATE_PREVIEW_FAILED", validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrSavedTemplateUnreadable) {
+			respondSanitizedProviderError(c, http.StatusInternalServerError, "TEMPLATE_READ_FAILED", "internal", "Failed to read the saved template")
+			return
+		}
+		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", templatePreviewFailedMessage)
+		return
 	}
-
-	// Add some defaults for preview
-	if _, ok := payload["Title"]; !ok {
-		payload["Title"] = "Preview Title"
-	}
-	if _, ok := payload["Message"]; !ok {
-		payload["Message"] = "Preview Message"
-	}
-	payload["Time"] = time.Now().Format(time.RFC3339)
-	payload["EventType"] = "preview"
+	payload = services.PreviewSampleData(payload)
 
 	rendered, parsed, err := h.service.RenderTemplate(provider, payload)
+	if errors.Is(err, services.ErrPreviewUnavailable) {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "PREVIEW_UNAVAILABLE", "validation", "This provider type sends no JSON body, so there is nothing to preview")
+		return
+	}
 	if err != nil {
 		_ = rendered
-		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", "Template preview failed")
+		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", templatePreviewFailedMessage)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"rendered": rendered, "parsed": parsed})

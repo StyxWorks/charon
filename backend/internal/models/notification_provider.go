@@ -22,7 +22,7 @@ type NotificationProvider struct {
 	Config         string     `json:"config"`                                    // JSON payload template for custom webhooks
 	ServiceConfig  string     `json:"service_config,omitempty" gorm:"type:text"` // JSON blob for typed service config
 	LegacyURL      string     `json:"legacy_url,omitempty"`                      // Audit field: preserved original URL during migration
-	Template       string     `json:"template" gorm:"default:minimal"`           // minimal|detailed|custom
+	Template       string     `json:"template" gorm:"default:minimal"`           // minimal, detailed, custom, or a saved template ID (a UUID); email rows are always minimal
 	MigrationState string     `json:"migration_state,omitempty" gorm:"index"`    // pending | migrated | deprecated
 	MigrationError string     `json:"migration_error,omitempty" gorm:"type:text"`
 	LastMigratedAt *time.Time `json:"last_migrated_at,omitempty"`

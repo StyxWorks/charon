@@ -145,6 +145,18 @@ describe('Notifications page roles', () => {
       expect(screen.queryByTestId('external-template-delete-tpl-1')).not.toBeInTheDocument()
       expect(screen.queryByText('notificationProviders.createTemplate')).not.toBeInTheDocument()
     })
+
+    it('omits the config block for a template that has no config text', async () => {
+      setupProviders([redactedProvider])
+      vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([
+        { id: 'tpl-2', name: 'Redacted Template', description: 'Config withheld' },
+      ])
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId('external-template-row-tpl-2')
+      expect(within(row).getByText('Redacted Template')).toBeInTheDocument()
+      expect(row).toHaveTextContent(/^Redacted TemplateConfig withheld$/)
+    })
   })
 
   describe('as an administrator', () => {

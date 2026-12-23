@@ -100,8 +100,8 @@ func TestAppriseSecurityEvents_WAFReachesAppriseAndTheFlagGatesIt(t *testing.T) 
 	require.Never(t, func() bool { return rec.count() > 1 }, 300*time.Millisecond, 20*time.Millisecond)
 }
 
-// The template injects a disallowed key only for real events. The save check passes (the preview event is
-// exempt), the flag is on, and the guard refuses the send, so the server receives nothing. A template that does
+// The template injects a disallowed key only for real events. The save check refuses it too, so the row is stored
+// past the check. The flag is on, and the guard refuses the send, so the server receives nothing. A template that does
 // not inject still reaches the server, which shows that the refusal comes from the guard.
 func TestAppriseSecurityEvents_InjectionIsRefusedWhileTheFlagIsOn(t *testing.T) {
 	stubAppriseBaseURLValidator(t, nil)
@@ -127,9 +127,12 @@ func TestAppriseSecurityEvents_InjectionIsRefusedWhileTheFlagIsOn(t *testing.T) 
 			provider := appriseProviderInput()
 			provider.Apprise.BaseURL = srv.URL
 			provider.Template = "custom"
-			provider.Config = tt.config
+			provider.Config = `{"body": {{toJSON .Message}}}`
 			provider.NotifySecurityWAFBlocks = true
 			require.NoError(t, svc.CreateProvider(&provider))
+			// The save check refuses a template that injects on real events, so the row is stored as it would be
+			// before the check existed.
+			storeConfigBypassingCheck(t, db, provider.ID, tt.config)
 
 			svc.SendExternal(context.Background(), NotificationEventSecurityWAF, "WAF", "blocked a request", nil)
 			if tt.wantCount == 0 {

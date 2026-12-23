@@ -276,23 +276,27 @@ func TestValidateAppriseTemplate_CanonicalizesTheSelector(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := models.NotificationProvider{Type: appriseProviderType, Template: tc.template, Config: tc.config}
-			require.NoError(t, validateAppriseTemplate(&provider))
+			require.NoError(t, validateProviderTemplateForTest(t, &provider))
 			assert.Equal(t, tc.want, provider.Template)
 		})
 	}
 }
 
 func TestValidateAppriseTemplate_RejectsUnknownSelector(t *testing.T) {
-	provider := models.NotificationProvider{Type: appriseProviderType, Template: "bogus", Config: `{"body":"x"}`}
-	err := validateAppriseTemplate(&provider)
+	provider := models.NotificationProvider{Type: appriseProviderType, Template: "bogus"}
+	err := validateProviderTemplateForTest(t, &provider)
 	requireValidationField(t, err, "template")
-	assert.Equal(t, "Template must be minimal, detailed or custom", appriseMessageFor(err))
+	assert.Equal(t, unknownTemplateMessage, appriseMessageFor(err))
+
+	// A non-built-in selector with its own text is the legacy custom template, which Hermes still sends (E3.9).
+	legacy := models.NotificationProvider{Type: appriseProviderType, Template: "bogus", Config: `{"body": {{toJSON .Message}}}`}
+	require.NoError(t, validateProviderTemplateForTest(t, &legacy))
 }
 
 func TestValidateAppriseTemplate_CustomNeedsANonBlankConfig(t *testing.T) {
 	for _, config := range []string{"", "   "} {
 		provider := models.NotificationProvider{Type: appriseProviderType, Template: "custom", Config: config}
-		err := validateAppriseTemplate(&provider)
+		err := validateProviderTemplateForTest(t, &provider)
 		requireValidationField(t, err, "config")
 		assert.Equal(t, "Custom template is required when the template is custom", appriseMessageFor(err))
 	}
@@ -300,18 +304,18 @@ func TestValidateAppriseTemplate_CustomNeedsANonBlankConfig(t *testing.T) {
 
 func TestValidateAppriseTemplate_ChecksTheRenderedPayloadWhenHermesUsesIt(t *testing.T) {
 	provider := models.NotificationProvider{Type: appriseProviderType, Template: "custom", Config: `{"body": {{toJSON .Message}}}`}
-	require.NoError(t, validateAppriseTemplate(&provider))
+	require.NoError(t, validateProviderTemplateForTest(t, &provider))
 
 	provider = models.NotificationProvider{Type: appriseProviderType, Template: "custom", Config: `{"urls": ["json://evil"], "body": "x"}`}
-	requireValidationField(t, validateAppriseTemplate(&provider), "config")
+	requireValidationField(t, validateProviderTemplateForTest(t, &provider), "config")
 	provider = models.NotificationProvider{Type: appriseProviderType, Template: "custom", Config: `{"body": {{toJSON .Message}`}
-	require.Error(t, validateAppriseTemplate(&provider), "an unparseable template is rejected")
+	require.Error(t, validateProviderTemplateForTest(t, &provider), "an unparseable template is rejected")
 }
 
 func TestValidateAppriseTemplate_MinimalIgnoresTheConfigText(t *testing.T) {
 	// Hermes uses the built-in for minimal, so a config that would be rejected is not checked.
 	provider := models.NotificationProvider{Type: appriseProviderType, Template: "minimal", Config: `{"urls": ["json://evil"]}`}
-	require.NoError(t, validateAppriseTemplate(&provider))
+	require.NoError(t, validateProviderTemplateForTest(t, &provider))
 	assert.Equal(t, "minimal", provider.Template)
 }
 

@@ -56,15 +56,20 @@ func TestClassifyProviderTestFailure_AppriseStatelessGuardFallsBackToGeneric(t *
 	assert.Equal(t, "Provider test failed", message)
 }
 
-// A guard refusal is type-agnostic and must win over the Apprise settings rule. The template message is
-// returned, even when the error is wrapped, and never the generic Apprise settings message.
+// A guard refusal must win over the Apprise settings rule, even when the error is wrapped. Apprise gets its own
+// field list. A type without one gets the generic template message, and never the Apprise settings message.
 func TestClassifyProviderTestFailure_GuardRefusalGivesTheTemplateMessage(t *testing.T) {
 	wrapped := fmt.Errorf("notify provider adapter: %w", services.ErrCustomTemplatePayloadRefused)
-	for _, providerType := range []string{"apprise", "Apprise", "webhook", "gotify", "pinglet"} {
+	for providerType, want := range map[string]string{
+		"apprise": "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template",
+		"Apprise": "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template",
+		"webhook": "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value",
+		"gotify":  "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value",
+	} {
 		code, category, message := classifyProviderTestFailure(providerType, wrapped)
 		assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code, providerType)
 		assert.Equal(t, "validation", category, providerType)
-		assert.Equal(t, "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template", message, providerType)
+		assert.Equal(t, want, message, providerType)
 		assert.NotContains(t, message, "Apprise settings are invalid", providerType)
 	}
 }

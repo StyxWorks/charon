@@ -32,14 +32,24 @@ func sendProviderJSON(t *testing.T, r http.Handler, method, path string, payload
 	return w
 }
 
-func assertLegacyValidationResponse(t *testing.T, w *httptest.ResponseRecorder) {
+// assertLegacyValidationResponse checks the legacy body. wantField is the field a template failure names (config); it
+// is empty for every other legacy failure, which must carry no field key.
+func assertLegacyValidationResponse(t *testing.T, w *httptest.ResponseRecorder, wantField string) {
 	t.Helper()
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.JSONEq(t, legacyValidationBody, w.Body.String())
 
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.NotContains(t, body, "field")
+	field, hasField := body["field"]
+	delete(body, "field")
+	var want map[string]any
+	require.NoError(t, json.Unmarshal([]byte(legacyValidationBody), &want))
+	assert.Equal(t, want, body, "the legacy text and code do not change")
+	if wantField == "" {
+		assert.False(t, hasField, "a legacy failure carries no field")
+		return
+	}
+	assert.Equal(t, wantField, field)
 }
 
 const brokenCustomTemplate = `{"broken": "{{.Title"}`
@@ -67,6 +77,7 @@ func TestNotificationProviderHandler_CreateLegacyValidationResponses(t *testing.
 	tests := []struct {
 		name    string
 		payload map[string]any
+		field   string
 	}{
 		{
 			name: "custom template",
@@ -74,6 +85,7 @@ func TestNotificationProviderHandler_CreateLegacyValidationResponses(t *testing.
 				"name": "bad", "type": "discord", "url": "https://discord.com/api/webhooks/1/a",
 				"template": "custom", "config": brokenCustomTemplate,
 			},
+			field: "config",
 		},
 		{
 			name: "discord url",
@@ -93,7 +105,7 @@ func TestNotificationProviderHandler_CreateLegacyValidationResponses(t *testing.
 		t.Run(tt.name, func(t *testing.T) {
 			r := newProviderValidationRouter(t)
 			w := sendProviderJSON(t, r, http.MethodPost, "/api/v1/notifications/providers", tt.payload)
-			assertLegacyValidationResponse(t, w)
+			assertLegacyValidationResponse(t, w, tt.field)
 		})
 	}
 }
@@ -103,6 +115,7 @@ func TestNotificationProviderHandler_UpdateLegacyValidationResponses(t *testing.
 		name    string
 		create  map[string]any
 		replace map[string]any
+		field   string
 	}{
 		{
 			name:   "custom template",
@@ -111,6 +124,7 @@ func TestNotificationProviderHandler_UpdateLegacyValidationResponses(t *testing.
 				"name": "ok", "type": "discord", "url": "https://discord.com/api/webhooks/1/a",
 				"template": "custom", "config": brokenCustomTemplate,
 			},
+			field: "config",
 		},
 		{
 			name:    "discord url",
@@ -133,7 +147,7 @@ func TestNotificationProviderHandler_UpdateLegacyValidationResponses(t *testing.
 			require.NoError(t, json.Unmarshal(created.Body.Bytes(), &provider))
 
 			w := sendProviderJSON(t, r, http.MethodPut, "/api/v1/notifications/providers/"+provider.ID, tt.replace)
-			assertLegacyValidationResponse(t, w)
+			assertLegacyValidationResponse(t, w, tt.field)
 		})
 	}
 }

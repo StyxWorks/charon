@@ -2,8 +2,12 @@ package services
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -117,12 +121,21 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 		return
 	}
 
+	provider = s.providerForSend(provider)
 	tmpl, customTemplate := resolveTemplateFields(provider)
 	msg := notify.Message{
 		Title:     title,
 		Body:      message,
 		EventType: eventType,
 		Data:      notifyMessageDataFromLegacyFlatMap(data),
+	}
+
+	// The payload and the VAPID settings are checked once, before any subscription is reached. A failure here is about
+	// the provider, not a device, so it returns without touching any subscription's failure count.
+	if err := checkWebPushPayload(cfg, vapidPrivateKey, tmpl, customTemplate, msg); err != nil {
+		logger.Log().WithField("provider", util.SanitizeForLog(provider.Name)).WithField("reason", webPushPayloadRefusedReason).
+			Error("Web Push notification was not sent")
+		return
 	}
 
 	// One total limit covers every subscription of this provider. Subscriptions not reached before it
@@ -159,7 +172,7 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 		sendCtx, cancelSend := sendContext(fanCtx)
 		sendErr := client.Send(sendCtx, msg)
 		cancelSend()
-		s.recordWebPushSendResult(sub, sendErr)
+		s.recordWebPushSendResult(provider.Name, sub, sendErr)
 	}
 }
 
@@ -174,7 +187,7 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 //
 // Every failure is logged via the existing logger.Log().WithError(...)
 // convention — never silent, matching dispatchViaNotify's existing style.
-func (s *NotificationService) recordWebPushSendResult(sub models.WebPushSubscription, sendErr error) {
+func (s *NotificationService) recordWebPushSendResult(providerName string, sub models.WebPushSubscription, sendErr error) {
 	now := time.Now()
 
 	if sendErr == nil {
@@ -203,7 +216,7 @@ func (s *NotificationService) recordWebPushSendResult(sub models.WebPushSubscrip
 		return
 	}
 
-	logger.Log().WithError(sendErr).WithField("subscription_id", sub.ID).Error("Failed to send Web Push notification")
+	logger.Log().WithError(sendErr).WithField("provider", util.SanitizeForLog(providerName)).WithField("subscription_id", sub.ID).Error("Failed to send Web Push notification")
 
 	newFailureCount := sub.FailureCount + 1
 	if newFailureCount >= webpushMaxConsecutiveFailures {
@@ -221,4 +234,47 @@ func (s *NotificationService) recordWebPushSendResult(sub models.WebPushSubscrip
 	}).Error; err != nil {
 		logger.Log().WithError(err).WithField("subscription_id", sub.ID).Error("Failed to update Web Push subscription failure count")
 	}
+}
+
+// webPushPayloadRefusedReason is the fixed log reason for a Web Push send refused before any subscription is reached.
+const webPushPayloadRefusedReason = "payload or VAPID settings are not valid"
+
+// webPushProbeEndpoint is the placeholder push endpoint of the pre-send check. Nothing is dialled: the capturing
+// transport answers it.
+const webPushProbeEndpoint = "https://push.example.invalid/probe"
+
+// checkWebPushPayload runs the real Web Push client once with a placeholder subscriber and a capturing transport. It
+// renders the template, checks the JSON, enforces the payload size limit and checks the VAPID pair, all in memory.
+// Only a request that reaches the transport can pass, so a payload refused here never reaches a device.
+func checkWebPushPayload(cfg webpushServiceConfig, vapidPrivateKey, template, customTemplate string, msg notify.Message) error {
+	p256dh, auth, err := placeholderWebPushSubscriber()
+	if err != nil {
+		return err
+	}
+	w, _ := newPreviewCaptureWrapper()
+	client := webpush.New(webpush.Config{
+		VAPIDPublicKey:  cfg.VAPIDPublicKey,
+		VAPIDPrivateKey: vapidPrivateKey,
+		VAPIDSubject:    cfg.VAPIDSubject,
+		Endpoint:        webPushProbeEndpoint,
+		P256dh:          p256dh,
+		Auth:            auth,
+		Template:        template,
+		CustomTemplate:  customTemplate,
+	}, w)
+	return client.Send(context.Background(), msg)
+}
+
+// placeholderWebPushSubscriber returns a fresh, valid subscriber key pair and auth secret, encoded as a browser gives
+// them, so the payload can be encrypted in the pre-send check.
+func placeholderWebPushSubscriber() (p256dh, auth string, err error) {
+	receiver, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", fmt.Errorf("generate placeholder web push key: %w", err)
+	}
+	authSecret := make([]byte, 16)
+	if _, err := rand.Read(authSecret); err != nil {
+		return "", "", fmt.Errorf("generate placeholder web push auth: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(receiver.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(authSecret), nil
 }

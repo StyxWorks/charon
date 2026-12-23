@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
@@ -235,7 +237,9 @@ func TestNotificationTemplateHandler_WriteOps_DBError(t *testing.T) {
 
 func TestNotificationTemplateHandler_WriteOps_PermissionErrorResponse(t *testing.T) {
 	db := testutil.OpenMemoryDB(t)
-	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}))
+	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}, &models.NotificationProvider{}))
+	// The update targets a stored template with the same text, so it reaches the save and fails there.
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "test-id", Name: "stored", Config: "{}"}).Error)
 
 	createHook := "test_notification_template_permission_create"
 	updateHook := "test_notification_template_permission_update"
@@ -288,4 +292,134 @@ func TestNotificationTemplateHandler_WriteOps_PermissionErrorResponse(t *testing
 	r.ServeHTTP(deleteW, deleteReq)
 	require.Equal(t, http.StatusInternalServerError, deleteW.Code)
 	require.Contains(t, deleteW.Body.String(), "permissions_write_denied")
+}
+
+func TestNotificationTemplateHandler_SaveRefusesBrokenText(t *testing.T) {
+	db := testutil.OpenMemoryDB(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}, &models.NotificationProvider{}))
+	h := NewNotificationTemplateHandler(services.NewNotificationService(db, nil))
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("role", "admin")
+		c.Set("userID", uint(1))
+		c.Next()
+	})
+	r.POST("/api/templates", h.Create)
+	r.PUT("/api/templates/:id", h.Update)
+
+	const broken = `{"message": {{.Message}}}`
+	createBody := `{"name":"bad","config":` + strconv.Quote(broken) + `}`
+	req := httptest.NewRequest(http.MethodPost, "/api/templates", strings.NewReader(createBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), `"field":"template"`)
+	assert.Contains(t, w.Body.String(), "toJSON")
+	assert.NotContains(t, w.Body.String(), broken)
+
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "good", Name: "good", Config: `{"a":1}`}).Error)
+	updateBody := `{"name":"good","config":` + strconv.Quote(broken) + `}`
+	req = httptest.NewRequest(http.MethodPut, "/api/templates/good", strings.NewReader(updateBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.NotContains(t, w.Body.String(), broken)
+}
+
+func TestNotificationTemplateHandler_UpdateUnknownIDIsNotFound(t *testing.T) {
+	db := testutil.OpenMemoryDB(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}, &models.NotificationProvider{}))
+	h := NewNotificationTemplateHandler(services.NewNotificationService(db, nil))
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("role", "admin")
+		c.Next()
+	})
+	r.PUT("/api/templates/:id", h.Update)
+
+	req := httptest.NewRequest(http.MethodPut, "/api/templates/missing", strings.NewReader(`{"name":"x","config":"{}"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code)
+
+	var count int64
+	require.NoError(t, db.Model(&models.NotificationTemplate{}).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestNotificationTemplateHandler_DeleteInUseIsConflictNamingProviders(t *testing.T) {
+	db := testutil.OpenMemoryDB(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}, &models.NotificationProvider{}))
+	h := NewNotificationTemplateHandler(services.NewNotificationService(db, nil))
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "in-use", Name: "In use", Config: `{"a": 1}`}).Error)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p1", Name: "Ops Chat", Type: "discord", Template: "in-use"}).Error)
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("role", "admin")
+		c.Next()
+	})
+	r.DELETE("/api/templates/:id", h.Delete)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/templates/in-use", http.NoBody)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "Ops Chat")
+	assert.Contains(t, w.Body.String(), `"code":"TEMPLATE_IN_USE"`)
+	assert.NotContains(t, w.Body.String(), `"a": 1`)
+
+	var count int64
+	require.NoError(t, db.Model(&models.NotificationTemplate{}).Where("id = ?", "in-use").Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+}
+
+func TestNotificationTemplateHandler_DeleteUnknownIsNotFound(t *testing.T) {
+	db := testutil.OpenMemoryDB(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}, &models.NotificationProvider{}))
+	h := NewNotificationTemplateHandler(services.NewNotificationService(db, nil))
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("role", "admin")
+		c.Next()
+	})
+	r.DELETE("/api/templates/:id", h.Delete)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/templates/missing", http.NoBody)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestNotificationTemplateHandler_UpdateLinkedRefusalNamesProvidersWithoutText(t *testing.T) {
+	db := testutil.OpenMemoryDB(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}, &models.NotificationProvider{}))
+	h := NewNotificationTemplateHandler(services.NewNotificationService(db, nil))
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "good", Name: "good", Config: `{"a":1}`}).Error)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p1", Name: "Ops Chat", Type: "discord", Template: "good"}).Error)
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("role", "admin")
+		c.Set("userID", uint(1))
+		c.Next()
+	})
+	r.PUT("/api/templates/:id", h.Update)
+
+	const broken = `{"content": {{.Message}}}`
+	body := `{"name":"good","config":` + strconv.Quote(broken) + `}`
+	req := httptest.NewRequest(http.MethodPut, "/api/templates/good", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "Ops Chat")
+	assert.Contains(t, w.Body.String(), "toJSON")
+	assert.NotContains(t, w.Body.String(), broken)
 }

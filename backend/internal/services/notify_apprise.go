@@ -9,7 +9,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	notify "github.com/styxworks/hermes"
 	"github.com/styxworks/hermes/providers/webhook"
 
 	"github.com/styxworks/charon/backend/internal/models"
@@ -218,41 +217,6 @@ func parseApprisePayload(rendered string) (map[string]any, error) {
 		return nil, &ProviderValidationError{Field: "config", Message: "Custom template format must be text, markdown or html"}
 	}
 	return payload, nil
-}
-
-// validateAppriseTemplate is the Apprise branch of validateCustomProviderTemplate. It runs on save only. It
-// canonicalises provider.Template in place (a blank selector becomes custom or minimal, and an unknown selector
-// is an error). Step (a) is defence in depth for API callers, because the send-time guard enforces the same
-// rules on every row. It then requires a non-blank config for custom. When Hermes would use the custom template
-// (hermesUsesCustomTemplate), it renders the config once with the fixed preview message and checks the payload.
-func validateAppriseTemplate(provider *models.NotificationProvider) error {
-	selector := strings.ToLower(strings.TrimSpace(provider.Template))
-	if selector == "" {
-		selector = "minimal"
-		if strings.TrimSpace(provider.Config) != "" {
-			selector = "custom"
-		}
-	}
-	switch selector {
-	case "minimal", "detailed", "custom":
-	default:
-		return &ProviderValidationError{Field: "template", Message: "Template must be minimal, detailed or custom"}
-	}
-	provider.Template = selector
-
-	if selector == "custom" && strings.TrimSpace(provider.Config) == "" {
-		return &ProviderValidationError{Field: "config", Message: "Custom template is required when the template is custom"}
-	}
-	if !hermesUsesCustomTemplate(provider.Template, provider.Config) {
-		return nil
-	}
-
-	previewMsg := notify.Message{Title: "Preview", Body: "Preview", EventType: "preview"}
-	rendered, _, err := webhook.RenderPreview(provider.Config, previewMsg)
-	if err != nil {
-		return legacyProviderValidationError(fmt.Errorf("invalid custom template: %w", err))
-	}
-	return validateApprisePayload(rendered)
 }
 
 // storeAppriseSettings writes the server-built config and the derived display URL onto provider.

@@ -3,11 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import * as notificationsApi from '../../api/notifications'
+import { GENERIC_TEMPLATE_PRESETS } from '../../components/notifications/genericTemplates'
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import { toast } from '../../utils/toast'
 import Notifications from '../Notifications'
 
-import type { NotificationProvider } from '../../api/notifications'
+import type { ExternalTemplate, NotificationProvider } from '../../api/notifications'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -331,6 +332,166 @@ describe('Notifications', () => {
     confirmSpy.mockRestore()
   })
 
+  it('loads template B text after editing template A (N5)', async () => {
+    const templateA = {
+      id: 'template-a',
+      name: 'Template A',
+      description: '',
+      template: 'custom' as const,
+      config: '{"text":"a"}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+    const templateB = { ...templateA, id: 'template-b', name: 'Template B', config: '{"text":"b"}' }
+
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([templateA, templateB])
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+
+    await user.click(await screen.findByTestId('external-template-edit-template-a'))
+    await waitFor(() => {
+      expect((screen.getByTestId('template-name') as HTMLInputElement).value).toBe('Template A')
+    })
+
+    await user.click(screen.getByTestId('external-template-edit-template-b'))
+    await waitFor(() => {
+      expect((screen.getByTestId('template-name') as HTMLInputElement).value).toBe('Template B')
+      expect((screen.getByTestId('template-config') as HTMLTextAreaElement).value).toBe('{"text":"b"}')
+    })
+  })
+
+  it('does not reopen the create form after saving an edited template (N5)', async () => {
+    const templateA = {
+      id: 'template-a',
+      name: 'Template A',
+      description: '',
+      template: 'custom' as const,
+      config: '{"text":"a"}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([templateA])
+    vi.mocked(notificationsApi.updateExternalTemplate).mockResolvedValue(templateA)
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+
+    await user.click(await screen.findByTestId('external-template-edit-template-a'))
+    await user.click(await screen.findByTestId('template-save-btn'))
+
+    await waitFor(() => {
+      expect(notificationsApi.updateExternalTemplate).toHaveBeenCalledWith('template-a', expect.any(Object))
+      expect(screen.queryByTestId('template-name')).not.toBeInTheDocument()
+    })
+    expect(screen.queryByText('notificationProviders.createTemplate')).not.toBeInTheDocument()
+  })
+
+  it('opens an empty create form after editing a saved template (N5)', async () => {
+    const templateA = {
+      id: 'template-a',
+      name: 'Template A',
+      description: '',
+      template: 'custom' as const,
+      config: '{"text":"a"}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([templateA])
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+
+    await user.click(await screen.findByTestId('external-template-edit-template-a'))
+    await waitFor(() => {
+      expect((screen.getByTestId('template-name') as HTMLInputElement).value).toBe('Template A')
+    })
+
+    await user.click(screen.getByRole('button', { name: 'notificationProviders.newTemplate' }))
+    await waitFor(() => {
+      expect((screen.getByTestId('template-name') as HTMLInputElement).value).toBe('')
+      expect((screen.getByTestId('template-config') as HTMLTextAreaElement).value).toBe('')
+    })
+  })
+
+  it('closes the new template form after a successful save', async () => {
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
+    vi.mocked(notificationsApi.createExternalTemplate).mockResolvedValue({ id: 'tpl-new' } as never)
+
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+    await user.type(screen.getByTestId('template-name'), 'Fresh Template')
+    await user.click(screen.getByTestId('template-save-btn'))
+
+    await waitFor(() => {
+      expect(notificationsApi.createExternalTemplate).toHaveBeenCalled()
+      expect(screen.queryByTestId('template-name')).not.toBeInTheDocument()
+    })
+    // Only the form closes: the template list stays on screen so the saved template can be seen.
+    expect(screen.getByTestId('external-templates-list')).toBeInTheDocument()
+  })
+
+  it('shows the server message as an error toast when creating a template fails and keeps the form open', async () => {
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
+    vi.mocked(notificationsApi.createExternalTemplate).mockRejectedValue(new Error('Use toJSON for every inserted value'))
+
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+    await user.type(screen.getByTestId('template-name'), 'Bad Template')
+    await user.click(screen.getByTestId('template-save-btn'))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Use toJSON for every inserted value')
+    })
+    expect(screen.getByTestId('template-name')).toBeInTheDocument()
+  })
+
+  it('shows an error toast when updating a template fails', async () => {
+    const template = {
+      id: 'template-upd',
+      name: 'Update Me',
+      description: '',
+      template: 'custom' as const,
+      config: '{"a":1}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([template])
+    vi.mocked(notificationsApi.updateExternalTemplate).mockRejectedValue(new Error('template not found'))
+
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+    await user.click(await screen.findByTestId('external-template-edit-template-upd'))
+    await user.click(await screen.findByTestId('template-save-btn'))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('template not found')
+    })
+  })
+
+  it('shows an error toast when deleting a template fails', async () => {
+    const template = {
+      id: 'template-del',
+      name: 'Delete Me',
+      description: '',
+      template: 'custom' as const,
+      config: '{"a":1}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([template])
+    vi.mocked(notificationsApi.deleteExternalTemplate).mockRejectedValue(new Error('template is in use'))
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+    await user.click(await screen.findByTestId('external-template-delete-template-del'))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('template is in use')
+    })
+    confirmSpy.mockRestore()
+  })
+
   it('does not render a standalone security notifications section', async () => {
     renderWithQueryClient(<Notifications />)
     await screen.findByTestId('add-provider-btn')
@@ -386,6 +547,18 @@ describe('Notifications', () => {
     expect(typeSelect.value).toBe('discord')
     expect(screen.getByTestId('provider-url')).toHaveAttribute('placeholder', 'https://discord.com/api/webhooks/...')
     expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('fills the generic starter texts with toJSON values and shows a placeholder that escapes them', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithQueryClient(<Notifications />)
+
+    await user.click(await screen.findByTestId('add-provider-btn'))
+    await user.selectOptions(screen.getByTestId('provider-type'), 'webhook')
+    expect(screen.getByTestId('provider-config')).toHaveAttribute('placeholder', '{"text": {{toJSON .Message}}}')
+
+    await user.click(screen.getByRole('button', { name: 'notificationProviders.detailedTemplate' }))
+    expect(screen.getByTestId('provider-config')).toHaveValue(GENERIC_TEMPLATE_PRESETS.detailed)
   })
 
   it('submits gotify token on create for gotify provider mode', async () => {
@@ -507,6 +680,16 @@ describe('Notifications', () => {
     expect(payload.type).toBe('discord')
   })
 
+  it('hides Preview for an email provider, which has no JSON body', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithQueryClient(<Notifications />)
+
+    await user.click(await screen.findByTestId('add-provider-btn'))
+    await user.selectOptions(screen.getByTestId('provider-type'), 'email')
+
+    expect(screen.queryByTestId('provider-preview-btn')).not.toBeInTheDocument()
+  })
+
   it('uses previewProvider for non-uuid template selections', async () => {
     vi.mocked(notificationsApi.previewProvider).mockResolvedValue({
       rendered: '{"message":"preview"}',
@@ -559,7 +742,7 @@ describe('Notifications', () => {
         created_at: '2024-01-01T00:00:00Z',
       },
     ])
-    vi.mocked(notificationsApi.previewExternalTemplate).mockResolvedValue(response)
+    vi.mocked(notificationsApi.previewProvider).mockResolvedValue(response)
 
     const user = userEvent.setup({ delay: null })
     renderWithQueryClient(<Notifications />)
@@ -574,11 +757,16 @@ describe('Notifications', () => {
       expect(templateSelect).toBeDefined()
     })
     await user.selectOptions(templateSelect!, savedTemplateId)
+    // The editor is replaced by the source note while a saved template is selected.
+    expect(screen.queryByTestId('provider-config')).not.toBeInTheDocument()
+    expect(screen.getByTestId('provider-saved-template-source')).toBeInTheDocument()
     await user.click(screen.getByTestId('provider-preview-btn'))
 
+    // The preview renders as the provider type, with the saved template selected.
     await waitFor(() => {
-      expect(notificationsApi.previewExternalTemplate).toHaveBeenCalledWith(savedTemplateId)
+      expect(notificationsApi.previewProvider).toHaveBeenCalledWith(expect.objectContaining({ template: savedTemplateId }))
     })
+    expect(notificationsApi.previewExternalTemplate).not.toHaveBeenCalled()
     expect(await screen.findByText(expectedText, { exact: false })).toBeInTheDocument()
   })
 
@@ -859,5 +1047,80 @@ describe('Notifications', () => {
     const typeSelect = screen.getByTestId('provider-type') as HTMLSelectElement
     expect(typeSelect.value).toBe('webpush')
     expect(within(typeSelect).getByRole('option', { name: 'Web Push' })).toBeInTheDocument()
+  })
+
+  describe('provider template select with late-arriving options', () => {
+    const builtinTemplates = [
+      { id: 'minimal', name: 'Minimal' },
+      { id: 'detailed', name: 'Detailed' },
+    ]
+    const savedTemplateId = '6f1c2b7e-8d4a-4c1e-9a55-2d3b4e5f6a7b'
+
+    const deferred = <T,>() => {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((res) => { resolve = res })
+      return { promise, resolve }
+    }
+
+    it('keeps the saved built-in template selected when options load after the edit form is filled', async () => {
+      const builtins = deferred<typeof builtinTemplates>()
+      setupMocks([{ ...baseProvider, type: 'webhook', template: 'detailed' }])
+      vi.mocked(notificationsApi.getTemplates).mockReturnValue(builtins.promise)
+
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId(`provider-row-${baseProvider.id}`)
+      await user.click(within(row).getByRole('button', { name: /edit/i }))
+
+      // Options have not arrived yet, so the select has nothing to show.
+      const select = screen.getByLabelText('notificationProviders.template') as HTMLSelectElement
+      expect(select.options).toHaveLength(0)
+
+      await act(async () => { builtins.resolve(builtinTemplates) })
+
+      await waitFor(() => expect(select.options).toHaveLength(2))
+      expect(select.value).toBe('detailed')
+    })
+
+    it('keeps a saved external template selected when its option arrives after the edit form is filled', async () => {
+      const external = deferred<ExternalTemplate[]>()
+      setupMocks([{ ...baseProvider, type: 'webhook', template: savedTemplateId }])
+      vi.mocked(notificationsApi.getTemplates).mockResolvedValue(builtinTemplates)
+      vi.mocked(notificationsApi.getExternalTemplates).mockReturnValue(external.promise)
+
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId(`provider-row-${baseProvider.id}`)
+      await user.click(within(row).getByRole('button', { name: /edit/i }))
+
+      const select = screen.getByLabelText('notificationProviders.template') as HTMLSelectElement
+      await waitFor(() => expect(select.options).toHaveLength(2))
+
+      await act(async () => {
+        external.resolve([{ id: savedTemplateId, name: 'Saved Payload', config: '{"text":"saved"}', template: 'custom', created_at: '2024-01-01T00:00:00Z' }])
+      })
+
+      await waitFor(() => expect(select.options).toHaveLength(3))
+      expect(select.value).toBe(savedTemplateId)
+      expect(await screen.findByTestId('provider-saved-template-source')).toBeInTheDocument()
+    })
+
+    it('keeps the user-chosen template when the built-in options load later', async () => {
+      const builtins = deferred<typeof builtinTemplates>()
+      setupMocks([{ ...baseProvider, type: 'webhook', template: 'detailed' }])
+      vi.mocked(notificationsApi.getTemplates).mockReturnValue(builtins.promise)
+
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId(`provider-row-${baseProvider.id}`)
+      await user.click(within(row).getByRole('button', { name: /edit/i }))
+
+      await act(async () => { builtins.resolve(builtinTemplates) })
+      const select = screen.getByLabelText('notificationProviders.template') as HTMLSelectElement
+      await waitFor(() => expect(select.options).toHaveLength(2))
+
+      await user.selectOptions(select, 'minimal')
+      expect(select.value).toBe('minimal')
+    })
   })
 })

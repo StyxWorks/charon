@@ -88,8 +88,10 @@ func TestAppriseDispatch_FailureLogsNeverContainSecrets(t *testing.T) {
 
 		provider := appriseLogProviderInput(srv.URL)
 		provider.Template = "custom"
-		provider.Config = template
+		provider.Config = `{"body": {{toJSON .Message}}}`
 		require.NoError(t, svc.CreateProvider(&provider))
+		// The save check refuses the injecting template, so the row is stored as it would be before the check existed.
+		storeConfigBypassingCheck(t, db, provider.ID, template)
 		var saved models.NotificationProvider
 		require.NoError(t, db.First(&saved, "id = ?", provider.ID).Error)
 
@@ -98,7 +100,7 @@ func TestAppriseDispatch_FailureLogsNeverContainSecrets(t *testing.T) {
 
 		output := logs.String()
 		assert.Contains(t, output, "Failed to send notification via notify module", "the refusal must be logged")
-		assert.Contains(t, output, ErrCustomTemplatePayloadRefused.Error())
+		assert.Contains(t, output, customTemplateSendFailedReason, "the refusal is logged with the fixed reason")
 		requireNoAppriseSecretIn(t, output, injected, "canary.example", `"attach"`, "{{")
 	})
 }

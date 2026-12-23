@@ -2,9 +2,12 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/styxworks/charon/backend/internal/services"
 )
 
 // Hermes v0.5.0 Pinglet errors that mean the saved settings or the template are wrong.
@@ -81,4 +84,14 @@ func TestClassifyProviderTestFailure_PingletTypeLookupIsCaseInsensitive(t *testi
 	assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code)
 	assert.Equal(t, "validation", category)
 	assert.Contains(t, message, "Pinglet settings are invalid")
+}
+
+// A refused Pinglet template names Pinglet's own fields, not Apprise's.
+func TestClassifyProviderTestFailure_PingletGuardRefusalNamesPingletFields(t *testing.T) {
+	wrapped := fmt.Errorf("notify provider adapter: %w", services.ErrCustomTemplatePayloadRefused)
+	code, category, text := classifyProviderTestFailure("pinglet", wrapped)
+	assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code)
+	assert.Equal(t, "validation", category)
+	assert.Equal(t, "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value. Set a message, and a priority (silent, normal or urgent) and level (info, success, warning or error) only when you need them", text)
+	assert.NotContains(t, text, "tag")
 }

@@ -321,7 +321,7 @@ func TestRecordWebPushSendResult_SuccessResetsFailureCount(t *testing.T) {
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, nil)
+	svc.recordWebPushSendResult("Web Push test", sub, nil)
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
@@ -367,17 +367,17 @@ func TestRecordWebPushSendResult_DBErrorsAreLoggedNotPanicked(t *testing.T) {
 
 	// Each branch's DB write now fails (connection closed) — all must be
 	// logged, never panicked.
-	assert.NotPanics(t, func() { svc.recordWebPushSendResult(sub, nil) })
+	assert.NotPanics(t, func() { svc.recordWebPushSendResult("Web Push test", sub, nil) })
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(sub, errors.New("provider returned status 410: gone"))
+		svc.recordWebPushSendResult("Web Push test", sub, errors.New("provider returned status 410: gone"))
 	})
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(sub, errors.New("provider returned status 500"))
+		svc.recordWebPushSendResult("Web Push test", sub, errors.New("provider returned status 500"))
 	})
 	lowFailureSub := sub
 	lowFailureSub.FailureCount = 0
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(lowFailureSub, errors.New("provider returned status 500"))
+		svc.recordWebPushSendResult("Web Push test", lowFailureSub, errors.New("provider returned status 500"))
 	})
 }
 
@@ -389,7 +389,7 @@ func TestRecordWebPushSendResult_AmbiguousFailureNoStatusStillCountsAsFailure(t 
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, errors.New("outbound request failed: connection refused"))
+	svc.recordWebPushSendResult("Web Push test", sub, errors.New("outbound request failed: connection refused"))
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
@@ -442,6 +442,63 @@ func webPushLogMentions(hook *logtest.Hook, substr string) bool {
 			if err, isErr := v.(error); isErr && strings.Contains(err.Error(), substr) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// --- render and validation failures are not device failures ---
+
+// setupTemplateFailingWebPush returns a provider with the given custom template and one subscription that already
+// has webpushMaxConsecutiveFailures-1 failures, so any counted failure would prune it.
+func setupTemplateFailingWebPush(t *testing.T, template string) (*gorm.DB, models.NotificationProvider, models.WebPushSubscription, *statusByEndpointRoundTripper) {
+	t.Helper()
+	db := setupWebPushAdapterTestDB(t)
+	provider := validWebPushProvider(t)
+	provider.Template = "custom"
+	provider.Config = template
+	require.NoError(t, db.Create(&provider).Error)
+
+	p256dh, auth := validSubscriberKeys(t)
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/device", P256dh: p256dh, LegacyAuth: auth, FailureCount: webpushMaxConsecutiveFailures - 1}
+	require.NoError(t, db.Create(&sub).Error)
+	return db, provider, sub, newStatusByEndpointRoundTripper()
+}
+
+func requireSubscriptionUntouched(t *testing.T, db *gorm.DB, sub models.WebPushSubscription, rt *statusByEndpointRoundTripper) {
+	t.Helper()
+	var stored models.WebPushSubscription
+	require.NoError(t, db.First(&stored, "id = ?", sub.ID).Error, "the subscription is not pruned")
+	assert.Equal(t, sub.FailureCount, stored.FailureCount, "no failure is counted for a render or validation error")
+	assert.Zero(t, rt.count(sub.Endpoint), "no request is made for a payload that does not render")
+}
+
+func TestDispatchWebPushViaNotify_RenderErrorDoesNotCountAsDeviceFailure(t *testing.T) {
+	db, provider, sub, rt := setupTemplateFailingWebPush(t, `{"text": {{.Message}}}`)
+	svc := NewNotificationService(db, nil, WithNotifyTransportWrapper(newWebPushTestWrapper(rt)))
+	hook := captureWebPushLogs(t)
+
+	svc.dispatchWebPushViaNotify(context.Background(), provider, "test", "Title", "Message", nil)
+
+	requireSubscriptionUntouched(t, db, sub, rt)
+	assert.True(t, webPushLogHasReason(hook, webPushPayloadRefusedReason), "the fixed reason is logged")
+}
+
+func TestDispatchWebPushViaNotify_OversizePayloadDoesNotCountAsDeviceFailure(t *testing.T) {
+	pad := strings.Repeat("x", webpush.MaxPlaintextSize)
+	db, provider, sub, rt := setupTemplateFailingWebPush(t, `{"message": {{toJSON .Message}}, "pad": "`+pad+`"}`)
+	svc := NewNotificationService(db, nil, WithNotifyTransportWrapper(newWebPushTestWrapper(rt)))
+
+	svc.dispatchWebPushViaNotify(context.Background(), provider, "test", "Title", "Message", nil)
+
+	requireSubscriptionUntouched(t, db, sub, rt)
+}
+
+// webPushLogHasReason reports whether an entry carries reason as its fixed reason field.
+func webPushLogHasReason(hook *logtest.Hook, reason string) bool {
+	for _, entry := range hook.AllEntries() {
+		if got, _ := entry.Data["reason"].(string); got == reason {
+			return true
 		}
 	}
 	return false

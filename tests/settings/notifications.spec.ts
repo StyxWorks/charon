@@ -804,7 +804,7 @@ test.describe('Notification Providers', () => {
         await page.getByTestId('template-name').fill(templateName);
         await page.getByTestId('template-description').fill('Test template');
         await page.getByTestId('template-type').selectOption('custom');
-        await page.getByTestId('template-config').fill('{"custom": "{{.Message}}", "source": "charon"}');
+        await page.getByTestId('template-config').fill('{"custom": {{toJSON .Message}}, "source": "charon"}');
       });
 
       await test.step('Save template by clicking Submit/Save button', async () => {
