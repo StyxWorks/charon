@@ -737,9 +737,16 @@ Each notification type has an on/off switch for the whole Charon instance. Every
 
 There is no button on the page for these switches. An administrator changes them by sending a request to Charon from a terminal (the black window where you type commands).
 
-> **New to the terminal?** On a Mac or Linux computer, open the Terminal app. On Windows, open PowerShell. Paste each command in turn and press Enter. Replace `localhost:8080` with the address you use to open Charon, and replace the email and password with your own administrator sign-in. On Windows, type `curl.exe` instead of `curl`.
+> **New to the terminal?** A terminal is the window where you type commands. On a Mac or Linux computer, open the **Terminal** app. On Windows, open **PowerShell** (click Start, type `PowerShell`, press Enter). Paste each command in turn and press Enter. Replace `localhost:8080` with the address you use to open Charon, and replace the email and password with your own administrator sign-in.
 
-**Step 1: Sign in and save your session.** This creates a file called `charon-cookies.txt` in the folder you are in.
+Pick the steps for your computer:
+
+- Mac or Linux: [Mac or Linux (Terminal)](#mac-or-linux-terminal) below.
+- Windows: [Windows (PowerShell)](#windows-powershell) below.
+
+### Mac or Linux (Terminal)
+
+**Step 1: Sign in and save your session.** This creates a file called `charon-cookies.txt` in the folder you are in. The file holds your signed-in session, so keep it private.
 
 ```bash
 curl -c charon-cookies.txt -X POST http://localhost:8080/api/v1/auth/login \
@@ -755,13 +762,55 @@ curl -b charon-cookies.txt -X PUT http://localhost:8080/api/v1/feature-flags \
   -d '{"feature.notifications.service.ntfy.enabled": false}'
 ```
 
-Charon answers `{"status":"ok"}` when the switch is saved. You can change several switches in one request by adding more lines inside the braces, separated by commas.
+Charon answers `{"status":"ok"}`. That only means the request arrived. You can change several switches in one request by adding more lines inside the braces, separated by commas.
 
-**To see every switch**, run this. The answer lists each switch as `true` (on) or `false` (off):
+**Step 3 (required): Check the switch changed.** Run this, then find your switch in the answer. It should now say `false`:
 
 ```bash
 curl -b charon-cookies.txt http://localhost:8080/api/v1/feature-flags
 ```
+
+If it still says `true`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still answers `ok`. Fix the spelling and run Step 2 again.
+
+**Step 4: Delete the cookie file.** Your session is in `charon-cookies.txt`, so delete it when you are done:
+
+```bash
+rm charon-cookies.txt
+```
+
+### Windows (PowerShell)
+
+The Mac and Linux commands above do not work in PowerShell. Use these steps instead. They work in Windows PowerShell 5.1 (the one built into Windows) and in PowerShell 7. Paste each block in turn. Your sign-in is kept in a variable called `$charon` while the window stays open, so no cookie file is created.
+
+**Step 1: Sign in.**
+
+```powershell
+$login = @{ email = "you@example.com"; password = "YOUR_PASSWORD" } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/login" -Method Post -ContentType "application/json" -Body $login -SessionVariable charon
+```
+
+**Step 2: Turn a type off or on.** Use `$false` to turn it off and `$true` to turn it on. This example turns off Ntfy:
+
+```powershell
+$switch = @{ "feature.notifications.service.ntfy.enabled" = $false } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -Method Put -ContentType "application/json" -Body $switch -WebSession $charon
+```
+
+Charon replies with `status` set to `ok`. That only means the request arrived.
+
+**Step 3 (required): Check the switch changed.** This prints `False` if the switch is now off:
+
+```powershell
+(Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -WebSession $charon).'feature.notifications.service.ntfy.enabled'
+```
+
+If it still prints `True`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still replies `ok`. Fix the spelling and run Step 2 again.
+
+**Step 4: Close the window.** Closing PowerShell ends your session. This method does not create `charon-cookies.txt`. If you ever ran the Mac or Linux steps on Windows and made that file, delete it with `Remove-Item charon-cookies.txt`.
+
+### Seeing every switch
+
+The Step 3 check lists every switch, not just one. Each shows `true` (on) or `false` (off). On Windows, run the Step 3 check without the name at the end, `Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -WebSession $charon`, to see the full list.
 
 Only an administrator can change a switch, and the change needs your password sign-in. An API key can read the switches but cannot change them.
 
