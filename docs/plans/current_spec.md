@@ -2,7 +2,7 @@
 
 Date: 2026-12-22, revised 2026-12-23. Status: **Rev 4.** Adds the gated ntfy slice (PR 8), #2390 and N13, and records progress. D1 to D6 are settled (§8.2). Three questions are open for the user (§8.3); only PR 8 waits for any of them.
 
-Progress: **PR 1 is merged** (#2391) and **PR 2 is merged** (#2392). **PR 3 is in review** from `fix/notification-templates`. PRs 4 to 7 have not started. PR 8 waits only for PR 3 (Hermes v0.6.4 is out).
+Progress: **PR 1** (#2391), **PR 2** (#2392) and **PR 3** (#2395) are **merged**. **PR 8 is in progress** on `fix/ntfy-publish`, using Hermes v0.6.4. PRs 4 to 7 have not started. PR 9 waits for a further Hermes patch release.
 Base: researched at `ebc2238f4`. `development` has since gained Hermes v0.6.3 (#2387) and PR 1 (#2391).
 Scope: 19 GitHub issues (the original 18 and #2390), 13 new notification findings, one private hardening item and the Hermes ntfy change, in **8 PRs** into `development`. Two new findings are high: N1 shipped first, N12 is in PR 3.
 Previous spec: archived at `docs/plans/archive/2026-12-22_hermes-v0.6.2_spec.md`.
@@ -25,6 +25,7 @@ Labels: **N** = new finding (§2.3), **D** = decision settled by the user (§8.2
 | 6 | Notifications page polish | #2140, #2365, #2370, N8, N9, N13 | Low | 6 |
 | 7 | E2E route-capture helper (tests only) | #2176 | Low | 3 |
 | **8 (gated)** | ntfy: publish the way ntfy expects | Hermes #165 / PR #167 | Medium | 3 |
+| **9 (gated)** | Hermes patch update with hardening (detail is private) | Private advisory | Low | To be decided |
 
 N10 and N11 are parts of PR 3 (§2.3). `notification_service.go` and `Notifications.tsx` are touched by several PRs, so they merge **in order, one at a time**. PR 5 is independent. Its only overlap is the test-failure classifier in `notification_provider_handler.go`, which PRs 3 and 4 also edit, so it may run beside another PR and rebase.
 
@@ -490,6 +491,7 @@ PR 1 S, PR 2 L, PR 3 XL, PR 4 M, PR 5 S to M, PR 6 M (translations), PR 7 M (mec
 5. **PR 6**: cosmetic, and settles the page after PRs 2 and 3. N13 needs their errors.
 6. **PR 7** last of the ungated PRs.
 7. **PR 8** has no fixed place. Once the Hermes release is out **and** PR 3 is merged, it takes the next free slot, ahead of PRs 4 to 7 that have not started, because it is medium (every ntfy alert is hard to read today) and they are mostly low. It never interrupts a PR in progress. It edits `notification_service.go`, so it does not run beside PR 4. If PR 7 has merged first, its new Playwright case uses the shared mock.
+8. **PR 9** waits for a further Hermes patch release, and the user says when it is out. PR 8 stays on v0.6.4 (user, 2026-12-23), and so does anything before PR 9. New provider types in later Hermes releases, such as Notifiarr, are not part of this plan: fixes come first.
 
 ### 8.2 Decisions settled by the user (2026-12-22)
 
@@ -508,9 +510,9 @@ Architect's choices, for Supervisor to check: Web Push tests reach only the test
 
 **Q1:** should a provider whose template fails the check also be marked in the UI, for example with a plain note on its row? PR 3 only logs it at start-up (E3.16) and shows it on Send Test. Nothing in the plan waits for the answer.
 
-**Q2 (before PR 8):** may "Detailed" send the same as "Minimal" for ntfy? **Recommended: yes.** For a whole-host outage the message already has the host name, address, count and service names, so only monitor IDs and URLs are lost. For a single service, the message has the service name and reason but **not** the host name, so that is lost too. Keeping the details means an ntfy-only template to maintain. A custom template can still add them.
+**Q2 (settled 2026-12-23: yes):** may "Detailed" send the same as "Minimal" for ntfy? **Recommended: yes.** For a whole-host outage the message already has the host name, address, count and service names, so only monitor IDs and URLs are lost. For a single service, the message has the service name and reason but **not** the host name, so that is lost too. Keeping the details means an ntfy-only template to maintain. A custom template can still add them.
 
-**Q3 (before PR 8):** should saving refuse an ntfy URL with no usable topic, unless the template sets one? **Recommended: yes.** Such a provider can never deliver, and otherwise only the log says so.
+**Q3 (settled 2026-12-23: yes):** should saving refuse an ntfy URL with no usable topic, unless the template sets one? **Recommended: yes.** Such a provider can never deliver, and otherwise only the log says so.
 
 ---
 
