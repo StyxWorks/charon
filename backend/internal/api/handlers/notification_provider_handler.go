@@ -111,6 +111,12 @@ func respondSanitizedProviderError(c *gin.Context, status int, code, category, m
 	c.JSON(status, providerErrorBody(c, code, category, message))
 }
 
+// respondProviderTypeDisabled answers a test refused because sending to the provider's type is switched off.
+// The message is the service's fixed text for that type, so the toast shows how to switch it on.
+func respondProviderTypeDisabled(c *gin.Context, err error) {
+	respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_TYPE_DISABLED", "validation", err.Error())
+}
+
 // respondTemplateCheckFailure answers a custom template refused by the realistic check (E3.14). The code is the
 // endpoint's own, and the field names config, as a save does.
 func respondTemplateCheckFailure(c *gin.Context, code string, validationErr *services.ProviderValidationError) {
@@ -485,6 +491,10 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	providerType := strings.ToLower(strings.TrimSpace(req.Type))
 	// Email providers use global SMTP + recipients from the URL field; they don't require a saved provider ID.
 	if providerType == "email" {
+		if err := h.service.CheckProviderTypeSwitch(providerType); err != nil {
+			respondProviderTypeDisabled(c, err)
+			return
+		}
 		provider := models.NotificationProvider{
 			ID:   strings.TrimSpace(req.ID),
 			Name: req.Name,
@@ -513,6 +523,12 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 			return
 		}
 		respondSanitizedProviderError(c, http.StatusInternalServerError, "PROVIDER_READ_FAILED", "internal", "Failed to read provider")
+		return
+	}
+
+	// Checked on the stored row's type, before the configuration check, so a switched-off type sends nothing.
+	if err := h.service.CheckProviderTypeSwitch(provider.Type); err != nil {
+		respondProviderTypeDisabled(c, err)
 		return
 	}
 
