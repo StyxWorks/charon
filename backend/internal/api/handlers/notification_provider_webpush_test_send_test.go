@@ -168,3 +168,16 @@ func TestNotificationProviderHandler_Test_WebPushRefusedTemplateAnswersConfigFie
 	assert.Equal(t, "config", resp["field"])
 	assert.Zero(t, rt.count(own), "a refused template sends nothing")
 }
+
+func TestNotificationProviderHandler_Test_WebPushNoDeviceCreatesNoFailureNotification(t *testing.T) {
+	r, db, _ := setupWebPushTestHandler(t)
+	provider := storeWebPushProvider(t, db)
+
+	w := postProviderTest(t, r, map[string]any{"id": provider.ID, "type": "webpush"})
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "WEBPUSH_NO_DEVICE")
+	var failures int64
+	require.NoError(t, db.Model(&models.Notification{}).Where("title = ?", "Test Failed").Count(&failures).Error)
+	assert.Zero(t, failures, "nothing was sent, so no Test Failed notification is created")
+}

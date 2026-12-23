@@ -174,10 +174,18 @@ type providerStatusRule struct{ code, message string }
 // server root or sub-path with the topic in the body, a rule that allows only the topic path rejects the request.
 const ntfyProxyHint = "If a proxy or firewall sits in front of ntfy, it must allow POSTs to the server root or sub-path, not only the topic path"
 
+// webPushTimeoutMessage answers a Web Push test in which no device answered within its limits.
+const webPushTimeoutMessage = "No subscribed device answered in time. Make sure the device is online, then test again"
+
+// webPushAuthRejectedMessage answers a 401 or 403 from a push service. The server makes the VAPID key, so the user has
+// no credential to check.
+const webPushAuthRejectedMessage = "The push service rejected the signed request. Charon creates this provider's signing key itself, so there is nothing for you to enter. Test again; if it keeps failing, create the Web Push provider again"
+
 // providerStatusMessages gives per-type hints for statuses whose meaning depends on the type. Apprise's 404 means no
 // configuration is saved under the key, and its 424 means nothing was delivered or no destination matched the tag.
-// ntfy's 403 and 404 name the proxy rule, because its requests go to the root, not the topic path. Other types keep
-// the generic auth and not-found messages.
+// ntfy's 403 and 404 name the proxy rule, because its requests go to the root, not the topic path. Web Push's 404 and
+// 410 mean the push service has dropped the device's subscription, which the test has already removed; its 401 and 403
+// never blame credentials, because the server makes the VAPID key. Other types keep the generic auth and not-found messages.
 var providerStatusMessages = map[string]map[string]providerStatusRule{
 	"apprise": {
 		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "Your Apprise server has no configuration saved under this key. Check the config key"},
@@ -186,6 +194,12 @@ var providerStatusMessages = map[string]map[string]providerStatusRule{
 	"ntfy": {
 		"403": {"PROVIDER_TEST_AUTH_REJECTED", "ntfy rejected the request. Verify your credentials. " + ntfyProxyHint},
 		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "ntfy answered that the address was not found. Verify the server URL. " + ntfyProxyHint},
+	},
+	"webpush": {
+		"401": {"PROVIDER_TEST_AUTH_REJECTED", webPushAuthRejectedMessage},
+		"403": {"PROVIDER_TEST_AUTH_REJECTED", webPushAuthRejectedMessage},
+		"404": {"PROVIDER_TEST_SUBSCRIPTION_GONE", "The push service no longer has this device's subscription, so Charon removed it. Enable push on this device again, then test again"},
+		"410": {"PROVIDER_TEST_SUBSCRIPTION_GONE", "The push service no longer has this device's subscription, so Charon removed it. Enable push on this device again, then test again"},
 	},
 }
 
@@ -204,6 +218,10 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	// validation failed", so the specific diagnosis must be matched on the sentinel.
 	if errors.Is(err, services.ErrPrivateDestinationDisabled) {
 		return "PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", "validation", `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+	}
+
+	if errors.Is(err, services.ErrWebPushTestTimedOut) {
+		return "PROVIDER_TEST_TIMEOUT", "dispatch", webPushTimeoutMessage
 	}
 
 	// A refused custom template is checked before the settings rules. The guard runs before Hermes, so its refusal
@@ -554,16 +572,17 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 		err = h.service.TestProvider(provider)
 	}
 	if err != nil {
+		// Nothing was sent when the caller has no device, so no failure is recorded for it.
+		if errors.Is(err, services.ErrWebPushNoDevice) {
+			respondSanitizedProviderError(c, http.StatusBadRequest, "WEBPUSH_NO_DEVICE", "validation", webPushNoDeviceMessage)
+			return
+		}
 		// Create internal notification for the failure
 		_, _ = h.service.Create(models.NotificationTypeError, "Test Failed", fmt.Sprintf("Provider %s test failed", provider.Name))
 		// A custom template refused before any send answers with the config field, as a save does.
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondTemplateCheckFailure(c, "PROVIDER_TEST_VALIDATION_FAILED", validationErr)
-			return
-		}
-		if errors.Is(err, services.ErrWebPushNoDevice) {
-			respondSanitizedProviderError(c, http.StatusBadRequest, "WEBPUSH_NO_DEVICE", "validation", webPushNoDeviceMessage)
 			return
 		}
 		if errors.Is(err, services.ErrSavedTemplateUnreadable) {

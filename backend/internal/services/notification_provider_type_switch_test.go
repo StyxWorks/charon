@@ -1,6 +1,9 @@
 package services
 
 import (
+	"context"
+	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,40 +42,52 @@ func TestCheckProviderTypeSwitch_OffRefusesWithFixedMessage(t *testing.T) {
 		err.Error())
 }
 
-func TestTestProvider_SwitchedOffTypeSendsNothing(t *testing.T) {
-	db := setupNotificationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Setting{}))
-	svc := NewNotificationService(db, nil)
-	switchOffProviderType(t, svc, FlagWebhookServiceEnabled)
+// switchOffCountingRoundTripper counts every request, so a switched-off type that reaches the transport is visible.
+type switchOffCountingRoundTripper struct {
+	requests atomic.Int64
+}
 
-	// The URL is a literal loopback address, so no DNS lookup can happen whichever way the test goes.
-	provider := models.NotificationProvider{
-		Name: "Off webhook",
-		Type: "webhook",
-		URL:  "http://127.0.0.1:9/hook",
+func (rt *switchOffCountingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	rt.requests.Add(1)
+	return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody, Header: make(http.Header)}, nil
+}
+
+// TestSwitchedOffProviderTypesSendNothing runs the Send Test entry point of every supported type with its switch off.
+// Each refusal must come before any check or request, so the counting transport must see nothing. Discord has no
+// switch, so for it the table asserts that the switch does not refuse it.
+func TestSwitchedOffProviderTypesSendNothing(t *testing.T) {
+	for _, providerType := range SupportedNotificationProviderTypes() {
+		t.Run(providerType, func(t *testing.T) {
+			spec, ok := lookupProviderType(providerType)
+			require.True(t, ok)
+
+			db := setupNotificationTestDB(t)
+			require.NoError(t, db.AutoMigrate(&models.Setting{}, &models.NotificationProvider{}, &models.WebPushSubscription{}))
+			rt := &switchOffCountingRoundTripper{}
+			svc := NewNotificationService(db, nil, WithNotifyTransportWrapper(newWebPushTestWrapper(rt)))
+			if spec.FlagKey == "" {
+				assert.NoError(t, svc.CheckProviderTypeSwitch(providerType))
+				return
+			}
+			switchOffProviderType(t, svc, spec.FlagKey)
+
+			var err error
+			switch providerType {
+			case "email":
+				err = svc.TestEmailProvider(models.NotificationProvider{Name: "Off email", Type: "email", URL: "user@example.com"})
+			case "webpush":
+				provider := validWebPushProvider(t)
+				require.NoError(t, db.Create(&provider).Error)
+				p256dh, auth := validSubscriberKeys(t)
+				require.NoError(t, db.Create(&models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/off", P256dh: p256dh, LegacyAuth: auth}).Error)
+				err = svc.TestWebPushProvider(context.Background(), provider, "u1")
+			default:
+				// The URL is a literal loopback address, so no DNS lookup can happen whichever way the test goes.
+				err = svc.TestProvider(models.NotificationProvider{Name: "Off " + providerType, Type: providerType, URL: "http://127.0.0.1:9/hook", Token: "token"})
+			}
+
+			assert.ErrorIs(t, err, ErrProviderTypeDisabled)
+			assert.Zero(t, rt.requests.Load(), "a switched-off type sends no request")
+		})
 	}
-	err := svc.TestProvider(provider)
-	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
-}
-
-func TestTestProvider_SwitchedOffWebPushRefusedBeforeChecks(t *testing.T) {
-	db := setupNotificationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Setting{}))
-	svc := NewNotificationService(db, nil)
-	switchOffProviderType(t, svc, FlagWebPushServiceEnabled)
-
-	// No URL and no token: the switch is checked before the destination and credential checks.
-	err := svc.TestProvider(models.NotificationProvider{Name: "Off push", Type: "webpush"})
-	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
-}
-
-func TestTestEmailProvider_SwitchedOffRefusedBeforeMailCheck(t *testing.T) {
-	db := setupNotificationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Setting{}))
-	svc := NewNotificationService(db, nil)
-	switchOffProviderType(t, svc, FlagEmailServiceEnabled)
-
-	// mailService is nil: without the switch check first, the call would fail as "not configured".
-	err := svc.TestEmailProvider(models.NotificationProvider{Name: "Off email", Type: "email", URL: "user@example.com"})
-	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
 }
