@@ -1187,12 +1187,12 @@ Charon supports rich notification formatting for multiple services using customi
    - **Minimal**: Simple text-based notifications
    - **Detailed**: Rich formatting with comprehensive event data
    - **Custom**: Define your own JSON structure
-5. Use template variables for dynamic content:
-   - `{{.Title}}` — Short event title
-   - `{{.Message}}` — Detailed event description
-   - `{{.EventType}}` — Kind of event (for example `security_waf`, `uptime`, `cert`)
-   - `{{.Time}}` — When the notification was sent (ISO 8601)
-6. Click **"Send Test Notification"** to preview output
+5. Use template variables for dynamic content. Wrap each one in `toJSON` with no quotes around it, for example `{{toJSON .Title}}`:
+   - `{{toJSON .Title}}` — Short event title
+   - `{{toJSON .Message}}` — Detailed event description
+   - `{{toJSON .EventType}}` — Kind of event (for example `security_waf`, `uptime`, `cert`)
+   - `{{toJSON .Time}}` — When the notification was sent (ISO 8601)
+6. Click **"Preview"** to see a sample, then **"Send Test Notification"** to check the real delivery
 7. Save the provider configuration
 
 **For complete examples with all variables and service-specific features, see [Notification Guide](features/notifications.md).**

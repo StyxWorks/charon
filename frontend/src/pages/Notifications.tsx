@@ -959,7 +959,9 @@ const Notifications: FC = () => {
           {/* Template Form area */}
           {editingTemplateId !== null && (
             <Card className="p-4">
+              {/* Keyed by template ID so switching templates remounts the form and loads the new defaults. */}
               <TemplateForm
+                key={editingTemplateId}
                 initialData={externalTemplates?.find((t: ExternalTemplate) => t.id === editingTemplateId) as Partial<ExternalTemplate>}
                 onClose={() => setEditingTemplateId(null)}
                 onSubmit={(data) => {
@@ -975,6 +977,7 @@ const Notifications: FC = () => {
             <Card className="p-4">
               <h3 className="font-medium mb-2">{t('notificationProviders.createTemplate')}</h3>
               <TemplateForm
+                key="new-template"
                 onClose={() => setManagingTemplates(false)}
                 onSubmit={(data) => createTemplateMutation.mutate(data as Partial<ExternalTemplate>)}
               />
@@ -1001,7 +1004,7 @@ const Notifications: FC = () => {
                 </div>
                 {isAdmin && (
                   <div className="flex flex-col gap-2 ml-4">
-                    <Button size="sm" variant="secondary" onClick={() => setEditingTemplateId(t_template.id)} data-testid={`external-template-edit-${t_template.id}`}>
+                    <Button size="sm" variant="secondary" onClick={() => { setCreatingTemplate(false); setEditingTemplateId(t_template.id); }} data-testid={`external-template-edit-${t_template.id}`}>
                       <Edit2 className="w-4 h-4" />
                     </Button>
                     {/* Stable test hook for async template list rendering. */}

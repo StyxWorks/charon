@@ -234,6 +234,42 @@ Create your own template with complete control over structure and formatting.
 - You have specific formatting requirements
 - Integrating with custom systems
 
+Write your template in the box, then click **Preview** to see a sample, and **Send Test Notification** to check it. Charon checks the template when you save it, so a template that would break is refused with a message that explains the fix.
+
+### Wrapping Values in toJSON
+
+This rule applies to **custom** and **saved** templates, for every service on this page, including Apprise and Pinglet.
+
+Every value you put into a template must be wrapped in `toJSON`, and you must leave out the quotes around it. `toJSON` adds the quotes for you and keeps the text safe when a message contains a quote, a backslash or a line break.
+
+Right: the value is wrapped in `toJSON`, with no quotes around it.
+
+```json
+{
+  "message": {{toJSON .Message}}
+}
+```
+
+Wrong: Charon refuses this template, because a message with a quote or a line break would break the alert.
+
+```json
+{
+  "message": "{{.Message}}"
+}
+```
+
+Numbers need `toJSON` too, for example `{{toJSON (index .Data "ServiceCount")}}`. Charon refuses a number without it, because some alerts do not have that number.
+
+### Saved Templates
+
+A saved template is a template you write once and reuse. An administrator creates it under **External Templates** on the Notifications page, then chooses it in the **Template** list of any provider.
+
+- **One edit changes every provider that uses it.** Each provider always sends the saved template's current text.
+- **A template in use cannot be deleted.** Charon lists the providers that use it. Change those providers to another template first, then delete it.
+- **An edit that would stop a provider from sending is refused.** If your new text would break a provider that uses the template, Charon refuses the save and names those providers. Nothing is changed.
+- **Every new template and every changed text is checked.** Charon refuses one that would not produce a valid alert, and it asks you to use `toJSON` as described above.
+- **Run Send Test once after this update.** Providers that already had a saved template selected used to send the Minimal layout. They now send your chosen template instead. Click **Send Test Notification** on each of those providers once, to check how the alert looks.
+
 ## Service-Specific Examples
 
 ### Discord Webhooks
@@ -458,6 +494,8 @@ For Pinglet, Charon offers two built-in templates, **Minimal** and **Detailed**.
 
 > **Note:** Detailed puts its extra details in a `data` field. That field may need a Pinglet Pro account. Free accounts may ignore it or reject the message. If you write your own **custom** template, it must include `"message"`. It may also set `"priority"` or `"level"`, using lower-case values such as `"urgent"` or `"warning"`.
 
+Charon checks a custom Pinglet template before every alert. If the message would not be one that Pinglet accepts, Charon does not send that alert, and it writes an error to the log with the provider's name. Use **Send Test Notification** after you change a custom template, so you know it works before a real alert needs it.
+
 #### Pinglet troubleshooting
 
 **Message:** `Provider rejected authentication. Verify your credentials`
@@ -552,7 +590,7 @@ A custom template must include `"body"`, which is the text of the message. It ma
 
 `"template"` fills in `${NAME}` markers in a configuration saved on the Apprise server. Most people do not need it.
 
-**Every value you insert must use `toJSON`.** This keeps the text safe inside the message, so a stray quote or brace cannot break the message or add extra fields.
+**Every value you insert must use `toJSON`.** This keeps the text safe inside the message, so a stray quote or brace cannot break the message or add extra fields. See [Wrapping Values in toJSON](#wrapping-values-in-tojson).
 
 Right:
 
@@ -560,7 +598,7 @@ Right:
 "body": {{toJSON .Message}}
 ```
 
-Wrong:
+Wrong (Charon refuses this, so do not copy it):
 
 ```json
 "body": "{{.Message}}"
@@ -658,14 +696,14 @@ JSON templates can use these variables:
 
 | Variable | Description | Example |
 | ---------- | ------------- | --------- |
-| `{{.Title}}` | Event title | "Proxy Host Created" |
-| `{{.Message}}` | Event message and details | "A new proxy host was successfully created." |
-| `{{.EventType}}` | Type of event | `proxy_host`, `remote_server`, `domain`, `cert`, `cert_expiry`, `uptime` |
-| `{{.Time}}` | When the notification was sent | "2025-12-24T10:30:00Z" |
+| `{{toJSON .Title}}` | Event title | "Proxy Host Created" |
+| `{{toJSON .Message}}` | Event message and details | "A new proxy host was successfully created." |
+| `{{toJSON .EventType}}` | Type of event | `proxy_host`, `remote_server`, `domain`, `cert`, `cert_expiry`, `uptime` |
+| `{{toJSON .Time}}` | When the notification was sent | "2025-12-24T10:30:00Z" |
 
 Wrap a value in `toJSON`, as in `{{toJSON .Message}}`, and leave out the surrounding quotes. `toJSON` adds them and keeps the result valid when a message contains quotes or several lines.
 
-A variable that is not listed here shows up as `<no value>`.
+Use only the names listed on this page. Charon checks a custom template against sample alerts when you save it or test it, so a template that would break is refused.
 
 ### Uptime "Down" Details
 
@@ -678,13 +716,13 @@ Uptime alerts about services going down also carry these details. Other events l
 | `{{toJSON (index .Data "ServiceCount")}}` | Number of services that are down |
 | `{{toJSON (index .Data "Services")}}` | List of the services that are down |
 
-> **Note:** The **Preview** button cannot yet show templates that use these details ([#2143](https://github.com/StyxWorks/charon/issues/2143)). Use **Send Test Notification** to check them.
+> **Note:** **Preview** fills these details with sample values, such as an example host name, so you can see how they will look before you save. **Send Test Notification** sends a real test message to your provider.
 
 ### Security Events
 
-- `{{.Title}}` and `{{.Message}}` - A short title, and a sentence naming the client address and the site it tried to reach
-- `{{.EventType}}` - `security_waf`, `security_acl`, `security_rate_limit` or `security_crowdsec`
-- `{{.Time}}` - When the notification was sent, for example `2025-12-24T10:30:00Z`
+- `{{toJSON .Title}}` and `{{toJSON .Message}}` - A short title, and a sentence naming the client address and the site it tried to reach
+- `{{toJSON .EventType}}` - `security_waf`, `security_acl`, `security_rate_limit` or `security_crowdsec`
+- `{{toJSON .Time}}` - When the notification was sent, for example `2025-12-24T10:30:00Z`
 
 ## Webhook and Service Providers
 
@@ -724,13 +762,19 @@ Before saving, always test your template:
 4. Adjust template if needed
 5. Test again until satisfied
 
+Send Test Notification also tries your template with tricky sample text, such as quotes, a backslash and line breaks, and with and without event details. If the template would break on a real alert, the test stops with a message and sends nothing.
+
 ## Troubleshooting
 
 ### Template Validation Errors
 
-**Error:** `Invalid JSON template`
+**Message:** `The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value`
 
-**Solution:** Validate your JSON using a tool like [jsonlint.com](https://jsonlint.com). Common issues:
+**Solution:** A value in your template is not wrapped in `toJSON`. Find each `{{.Something}}` or `"{{...}}"` in your template, change it to `{{toJSON .Something}}` with no quotes around it, then test again. See [Wrapping Values in toJSON](#wrapping-values-in-tojson).
+
+**Message:** `Notification provider validation failed`
+
+**Solution:** Your template could not be read at all. Validate your JSON using a tool like [jsonlint.com](https://jsonlint.com). Common issues:
 
 - Missing closing braces `}`
 - Trailing commas
@@ -739,6 +783,18 @@ Before saving, always test your template:
 **Symptom:** A message shows `<no value>`, or Charon reports invalid JSON
 
 **Solution:** Use only the [template variables](#template-variables) listed above.
+
+### Template Warnings at Start-Up
+
+When Charon starts, it checks the template of every provider that is turned on. If a provider's custom template would not be sent, or its saved template would not be sent or no longer exists, Charon writes a warning to its log. The warning names the provider and gives the reason in a few words:
+
+- `custom template cannot be sent`
+- `saved template cannot be sent`
+- `saved template no longer exists`
+
+Charon keeps starting and does not change the provider. To find the warnings, run `docker logs charon | grep -i template`.
+
+**Solution:** Open the provider in **Settings** → **Notifications**. For a custom template, fix it as described in [Template Validation Errors](#template-validation-errors). For a saved template that no longer exists, choose another template and save. Then click **Send Test Notification**.
 
 ### Notification Not Received
 

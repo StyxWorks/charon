@@ -332,6 +332,87 @@ describe('Notifications', () => {
     confirmSpy.mockRestore()
   })
 
+  it('loads template B text after editing template A (N5)', async () => {
+    const templateA = {
+      id: 'template-a',
+      name: 'Template A',
+      description: '',
+      template: 'custom' as const,
+      config: '{"text":"a"}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+    const templateB = { ...templateA, id: 'template-b', name: 'Template B', config: '{"text":"b"}' }
+
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([templateA, templateB])
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+
+    await user.click(await screen.findByTestId('external-template-edit-template-a'))
+    await waitFor(() => {
+      expect((screen.getByTestId('template-name') as HTMLInputElement).value).toBe('Template A')
+    })
+
+    await user.click(screen.getByTestId('external-template-edit-template-b'))
+    await waitFor(() => {
+      expect((screen.getByTestId('template-name') as HTMLInputElement).value).toBe('Template B')
+      expect((screen.getByTestId('template-config') as HTMLTextAreaElement).value).toBe('{"text":"b"}')
+    })
+  })
+
+  it('does not reopen the create form after saving an edited template (N5)', async () => {
+    const templateA = {
+      id: 'template-a',
+      name: 'Template A',
+      description: '',
+      template: 'custom' as const,
+      config: '{"text":"a"}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([templateA])
+    vi.mocked(notificationsApi.updateExternalTemplate).mockResolvedValue(templateA)
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+
+    await user.click(await screen.findByTestId('external-template-edit-template-a'))
+    await user.click(await screen.findByTestId('template-save-btn'))
+
+    await waitFor(() => {
+      expect(notificationsApi.updateExternalTemplate).toHaveBeenCalledWith('template-a', expect.any(Object))
+      expect(screen.queryByTestId('template-name')).not.toBeInTheDocument()
+    })
+    expect(screen.queryByText('notificationProviders.createTemplate')).not.toBeInTheDocument()
+  })
+
+  it('opens an empty create form after editing a saved template (N5)', async () => {
+    const templateA = {
+      id: 'template-a',
+      name: 'Template A',
+      description: '',
+      template: 'custom' as const,
+      config: '{"text":"a"}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([templateA])
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+
+    await user.click(await screen.findByTestId('external-template-edit-template-a'))
+    await waitFor(() => {
+      expect((screen.getByTestId('template-name') as HTMLInputElement).value).toBe('Template A')
+    })
+
+    await user.click(screen.getByRole('button', { name: 'notificationProviders.newTemplate' }))
+    await waitFor(() => {
+      expect((screen.getByTestId('template-name') as HTMLInputElement).value).toBe('')
+      expect((screen.getByTestId('template-config') as HTMLTextAreaElement).value).toBe('')
+    })
+  })
+
   it('closes the new template form after a successful save', async () => {
     vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
     vi.mocked(notificationsApi.createExternalTemplate).mockResolvedValue({ id: 'tpl-new' } as never)

@@ -450,7 +450,7 @@ test.describe("Notification Templates", () => {
      * second Edit keeps the first template's text and Save overwrites the second template.
      * Priority: P1
      */
-    test.fixme("should load template B's text after editing template A, and save B without changing A (N5)", async ({
+    test("should load template B's text after editing template A, and save B without changing A (N5)", async ({
       page,
       adminUser,
     }) => {
