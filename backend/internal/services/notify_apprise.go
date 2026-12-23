@@ -226,16 +226,8 @@ func parseApprisePayload(rendered string) (map[string]any, error) {
 // rules on every row. It then requires a non-blank config for custom. When Hermes would use the custom template
 // (hermesUsesCustomTemplate), it renders the config once with the fixed preview message and checks the payload.
 func validateAppriseTemplate(provider *models.NotificationProvider) error {
-	selector := strings.ToLower(strings.TrimSpace(provider.Template))
-	if selector == "" {
-		selector = "minimal"
-		if strings.TrimSpace(provider.Config) != "" {
-			selector = "custom"
-		}
-	}
-	switch selector {
-	case "minimal", "detailed", "custom":
-	default:
+	selector, known := canonicalizeTemplateSelector(provider.Template, provider.Config)
+	if !known {
 		return &ProviderValidationError{Field: "template", Message: "Template must be minimal, detailed or custom"}
 	}
 	provider.Template = selector
