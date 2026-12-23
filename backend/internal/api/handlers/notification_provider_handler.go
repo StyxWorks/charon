@@ -524,6 +524,10 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 			respondTemplateCheckFailure(c, "PROVIDER_TEST_VALIDATION_FAILED", validationErr)
 			return
 		}
+		if errors.Is(err, services.ErrSavedTemplateUnreadable) {
+			respondSanitizedProviderError(c, http.StatusInternalServerError, "TEMPLATE_READ_FAILED", "internal", "Failed to read the saved template")
+			return
+		}
 		// Classify on the stored row's type: req.Type is client-supplied and must not steer the message.
 		code, category, message := classifyProviderTestFailure(provider.Type, err)
 		respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
@@ -566,6 +570,10 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondTemplateCheckFailure(c, "TEMPLATE_PREVIEW_FAILED", validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrSavedTemplateUnreadable) {
+			respondSanitizedProviderError(c, http.StatusInternalServerError, "TEMPLATE_READ_FAILED", "internal", "Failed to read the saved template")
 			return
 		}
 		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", "Template preview failed")

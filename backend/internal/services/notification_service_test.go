@@ -27,7 +27,7 @@ import (
 
 func setupNotificationTestDB(t *testing.T) *gorm.DB {
 	db := testutil.OpenMemoryDB(t)
-	_ = db.AutoMigrate(&models.Notification{}, &models.NotificationProvider{})
+	_ = db.AutoMigrate(&models.Notification{}, &models.NotificationProvider{}, &models.NotificationTemplate{})
 	return db
 }
 

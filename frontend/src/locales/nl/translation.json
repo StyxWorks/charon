@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "De tekst komt van de opgeslagen sjabloon Â«{{name}}Â». Wijzig die onder External Templates om te veranderen wat wordt verzonden.",
     "availableVariables": "Beschikbare variabelen: .Title, .Message, .Time, .EventType en .Data voor hostgegevens (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Voeg elke waarde in met toJSON, bijvoorbeeld {{toJSON .Message}}, nooit \"{{.Message}}\" tussen aanhalingstekens.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

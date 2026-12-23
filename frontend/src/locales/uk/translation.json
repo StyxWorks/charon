@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "Ð¢ÐµÐºÑÑ Ð±ÐµÑÐµÑÑÑÑ ÑÐ· Ð·Ð±ÐµÑÐµÐ¶ÐµÐ½Ð¾Ð³Ð¾ ÑÐ°Ð±Ð»Ð¾Ð½Ñ Â«{{name}}Â». ÐÐ¼ÑÐ½ÑÑÑ Ð¹Ð¾Ð³Ð¾ Ð² ÑÐ¾Ð·Ð´ÑÐ»Ñ External Templates, ÑÐ¾Ð± Ð·Ð¼ÑÐ½Ð¸ÑÐ¸ Ð½Ð°Ð´ÑÐ¸Ð»Ð°Ð½Ðµ.",
     "availableVariables": "Доступні змінні: .Title, .Message, .Time, .EventType та .Data для відомостей про хост (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Вставляйте кожне значення через toJSON, наприклад {{toJSON .Message}}, але ніколи \"{{.Message}}\" у лапках.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

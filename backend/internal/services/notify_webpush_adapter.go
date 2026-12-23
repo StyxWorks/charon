@@ -117,6 +117,7 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 		return
 	}
 
+	provider = s.providerForSend(provider)
 	tmpl, customTemplate := resolveTemplateFields(provider)
 	msg := notify.Message{
 		Title:     title,
@@ -159,7 +160,7 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 		sendCtx, cancelSend := sendContext(fanCtx)
 		sendErr := client.Send(sendCtx, msg)
 		cancelSend()
-		s.recordWebPushSendResult(sub, sendErr)
+		s.recordWebPushSendResult(provider.Name, sub, sendErr)
 	}
 }
 
@@ -174,7 +175,7 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 //
 // Every failure is logged via the existing logger.Log().WithError(...)
 // convention — never silent, matching dispatchViaNotify's existing style.
-func (s *NotificationService) recordWebPushSendResult(sub models.WebPushSubscription, sendErr error) {
+func (s *NotificationService) recordWebPushSendResult(providerName string, sub models.WebPushSubscription, sendErr error) {
 	now := time.Now()
 
 	if sendErr == nil {
@@ -203,7 +204,7 @@ func (s *NotificationService) recordWebPushSendResult(sub models.WebPushSubscrip
 		return
 	}
 
-	logger.Log().WithError(sendErr).WithField("subscription_id", sub.ID).Error("Failed to send Web Push notification")
+	logger.Log().WithError(sendErr).WithField("provider", util.SanitizeForLog(providerName)).WithField("subscription_id", sub.ID).Error("Failed to send Web Push notification")
 
 	newFailureCount := sub.FailureCount + 1
 	if newFailureCount >= webpushMaxConsecutiveFailures {

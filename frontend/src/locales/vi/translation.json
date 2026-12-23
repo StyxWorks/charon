@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "Ná»i dung láº¥y tá»« máº«u ÄÃ£ lÆ°u Â«{{name}}Â». Sá»­a máº«u ÄÃ³ trong External Templates Äá» thay Äá»i ná»i dung ÄÆ°á»£c gá»­i.",
     "availableVariables": "Biến khả dụng: .Title, .Message, .Time, .EventType và .Data cho thông tin máy chủ (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Chèn mọi giá trị bằng toJSON, ví dụ {{toJSON .Message}}, không bao giờ \"{{.Message}}\" trong dấu ngoặc kép.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

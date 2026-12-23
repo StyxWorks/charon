@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "Tekst pochodzi z zapisanego szablonu Â«{{name}}Â». Aby zmieniÄ wysyÅanÄ treÅÄ, edytuj go w sekcji External Templates.",
     "availableVariables": "Dostępne zmienne: .Title, .Message, .Time, .EventType oraz .Data dla szczegółów hosta (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Każdą wartość wstawiaj przez toJSON, na przykład {{toJSON .Message}}, nigdy \"{{.Message}}\" w cudzysłowie.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "A szÃ¶veg a mentett sablonbÃ³l szÃ¡rmazik: Â«{{name}}Â». A kÃ¼ldÃ¶tt tartalom mÃ³dosÃ­tÃ¡sÃ¡hoz szerkessze az External Templates alatt.",
     "availableVariables": "Elérhető változók: .Title, .Message, .Time, .EventType, valamint a .Data a gazdagép adataihoz (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Minden értéket toJSON-nal illesszen be, például {{toJSON .Message}}, soha ne \"{{.Message}}\" idézőjelben.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

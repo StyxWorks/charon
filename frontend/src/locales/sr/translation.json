@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "Tekst dolazi iz saÄuvanog Å¡ablona Â«{{name}}Â». Izmenite ga u odeljku External Templates da biste promenili Å¡ta se Å¡alje.",
     "availableVariables": "Dostupne promenljive: .Title, .Message, .Time, .EventType i .Data za podatke o hostu (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Svaku vrednost ubacujte pomoću toJSON, na primer {{toJSON .Message}}, nikada \"{{.Message}}\" u navodnicima.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

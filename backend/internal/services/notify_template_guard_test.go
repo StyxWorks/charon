@@ -76,7 +76,7 @@ func TestTemplateGuard_ConditionalInjectionIsRefusedOnRealEvents(t *testing.T) {
 	provider := newGuardAppriseProvider(t, "custom", injectingTemplate)
 	// The validator names the disallowed key, so this message is its own, not the generic refusal.
 	var validationErr *ProviderValidationError
-	require.ErrorAs(t, validateCustomProviderTemplate(&provider, nil), &validationErr)
+	require.ErrorAs(t, validateProviderTemplateForTest(t, &provider), &validationErr)
 	assert.Equal(t, "config", validationErr.Field)
 
 	rt, err := sendGuardedApprise(t, provider, notify.Message{Body: "waf", EventType: "security_waf"})

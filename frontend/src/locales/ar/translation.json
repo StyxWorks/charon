@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "ÙØ£ØªÙ Ø§ÙÙØµ ÙÙ Ø§ÙÙØ§ÙØ¨ Ø§ÙÙØ­ÙÙØ¸ Â«{{name}}Â». Ø¹Ø¯ÙÙÙ Ø¶ÙÙ External Templates ÙØªØºÙÙØ± ÙØ§ ÙÙØ±Ø³Ù.",
     "availableVariables": "المتغيرات المتاحة: .Title و.Message و.Time و.EventType، و.Data لتفاصيل المضيف (index .Data \"HostName\"، \"HostIP\"، \"ServiceCount\"، \"Services\"). أدرج كل قيمة باستخدام toJSON، مثلاً {{toJSON .Message}}، ولا تستخدم \"{{.Message}}\" بين علامتي اقتباس.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

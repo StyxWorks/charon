@@ -384,7 +384,7 @@ func TestRecordWebPushSendResult_CancelledSendIsNotCountedAsFailure(t *testing.T
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, fmt.Errorf("failed to send web push: %w", context.Canceled))
+	svc.recordWebPushSendResult("Web Push test", sub, fmt.Errorf("failed to send web push: %w", context.Canceled))
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error, "subscription must not be pruned")
@@ -407,7 +407,7 @@ func TestRecordWebPushSendResult_DeadlineStillCountsAsFailure(t *testing.T) {
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, fmt.Errorf("failed to send web push: %w", context.DeadlineExceeded))
+	svc.recordWebPushSendResult("Web Push test", sub, fmt.Errorf("failed to send web push: %w", context.DeadlineExceeded))
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)

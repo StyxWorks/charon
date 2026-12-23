@@ -173,14 +173,9 @@ const ProviderForm: FC<{
     setPreviewContent(null);
     setPreviewError(null);
     try {
-      // If using an external saved template (id), call previewExternalTemplate with template_id
-      if (formData.template && typeof formData.template === 'string' && formData.template.length === 36) {
-        const res = await previewExternalTemplate(formData.template);
-        setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
-      } else {
-        const res = await previewProvider(buildProviderRequest(formData));
-        setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
-      }
+      // The provider's own type renders the preview, with a saved template's text when one is selected.
+      const res = await previewProvider(buildProviderRequest(formData));
+      setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setPreviewError(msg || 'Failed to generate preview');
@@ -214,6 +209,7 @@ const ProviderForm: FC<{
 
   const { data: builtins } = useQuery({ queryKey: ['notificationTemplates'], queryFn: getTemplates });
   const { data: externalTemplates } = useQuery({ queryKey: ['externalTemplates'], queryFn: getExternalTemplates });
+  const selectedSavedTemplate = externalTemplates?.find((t: ExternalTemplate) => t.id === template);
 
   // Switching the provider type resets the Apprise form state to the stored settings (or blank) and
   // blanks the form-only Basic Auth fields, so nothing typed for one type reaches another.
@@ -401,8 +397,8 @@ const ProviderForm: FC<{
             </Button>
           </div>
           <div className="mt-2">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.template')}</label>
-            <select {...register('template')} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm">
+            <label htmlFor="provider-template" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.template')}</label>
+            <select {...register('template')} id="provider-template" className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm">
               {/* Built-in template options */}
               {builtins?.map((t: NotificationTemplate) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
@@ -413,25 +409,34 @@ const ProviderForm: FC<{
               ))}
             </select>
           </div>
-          <textarea
-            {...register('config')}
-            data-testid="provider-config"
-            rows={8}
-            className="mt-1 block w-full font-mono text-xs rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-            placeholder='{"text": {{toJSON .Message}}}'
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            {t('notificationProviders.availableVariables')}
-          </p>
-          {isPinglet && (
-            <p className="text-xs text-gray-500 mt-1" data-testid="provider-pinglet-template-help">
-              {t('notificationProviders.pingletTemplateHelp')}
+          {selectedSavedTemplate ? (
+            // A saved template's text is edited on its own, so the custom text box is not shown for it.
+            <p className="text-xs text-gray-500 mt-1" data-testid="provider-saved-template-source">
+              {t('notificationProviders.savedTemplateTextSource', { name: selectedSavedTemplate.name })}
             </p>
-          )}
-          {isApprise && (
-            <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-template-help">
-              {t('notificationProviders.appriseTemplateHelp')}
-            </p>
+          ) : (
+            <>
+              <textarea
+                {...register('config')}
+                data-testid="provider-config"
+                rows={8}
+                className="mt-1 block w-full font-mono text-xs rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                placeholder='{"text": {{toJSON .Message}}}'
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                {t('notificationProviders.availableVariables')}
+              </p>
+              {isPinglet && (
+                <p className="text-xs text-gray-500 mt-1" data-testid="provider-pinglet-template-help">
+                  {t('notificationProviders.pingletTemplateHelp')}
+                </p>
+              )}
+              {isApprise && (
+                <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-template-help">
+                  {t('notificationProviders.appriseTemplateHelp')}
+                </p>
+              )}
+            </>
           )}
           {isApprise && template === 'detailed' && (
             <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-detailed-note">

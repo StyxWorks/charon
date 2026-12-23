@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "Text pochÃ¡zÃ­ z uloÅ¾enÃ© Å¡ablony Â«{{name}}Â». Chcete-li zmÄnit odesÃ­lanÃ½ text, upravte ji v sekci External Templates.",
     "availableVariables": "Dostupné proměnné: .Title, .Message, .Time, .EventType a .Data pro údaje o hostiteli (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Každou hodnotu vkládejte přes toJSON, například {{toJSON .Message}}, nikdy \"{{.Message}}\" v uvozovkách.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

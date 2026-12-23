@@ -21,7 +21,7 @@ import (
 func setupNotificationProviderTest(t *testing.T) (*gin.Engine, *gorm.DB) {
 	t.Helper()
 	db := handlers.OpenTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Notification{}))
+	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Notification{}, &models.NotificationTemplate{}))
 
 	service := services.NewNotificationService(db, nil)
 	handler := handlers.NewNotificationProviderHandler(service)

@@ -661,7 +661,7 @@ describe('Notifications', () => {
         created_at: '2024-01-01T00:00:00Z',
       },
     ])
-    vi.mocked(notificationsApi.previewExternalTemplate).mockResolvedValue(response)
+    vi.mocked(notificationsApi.previewProvider).mockResolvedValue(response)
 
     const user = userEvent.setup({ delay: null })
     renderWithQueryClient(<Notifications />)
@@ -676,11 +676,16 @@ describe('Notifications', () => {
       expect(templateSelect).toBeDefined()
     })
     await user.selectOptions(templateSelect!, savedTemplateId)
+    // The editor is replaced by the source note while a saved template is selected.
+    expect(screen.queryByTestId('provider-config')).not.toBeInTheDocument()
+    expect(screen.getByTestId('provider-saved-template-source')).toBeInTheDocument()
     await user.click(screen.getByTestId('provider-preview-btn'))
 
+    // The preview renders as the provider type, with the saved template selected.
     await waitFor(() => {
-      expect(notificationsApi.previewExternalTemplate).toHaveBeenCalledWith(savedTemplateId)
+      expect(notificationsApi.previewProvider).toHaveBeenCalledWith(expect.objectContaining({ template: savedTemplateId }))
     })
+    expect(notificationsApi.previewExternalTemplate).not.toHaveBeenCalled()
     expect(await screen.findByText(expectedText, { exact: false })).toBeInTheDocument()
   })
 

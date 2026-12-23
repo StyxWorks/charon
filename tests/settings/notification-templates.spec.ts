@@ -335,7 +335,7 @@ test.describe("Notification Templates", () => {
      * This spec checks the selection survives a save and a reopen.
      * Priority: P1
      */
-    test.fixme("should keep a picked saved template selected after save and reopen (N2)", async ({
+    test("should keep a picked saved template selected after save and reopen (N2)", async ({
       page,
       adminUser,
     }) => {

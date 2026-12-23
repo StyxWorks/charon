@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "Teksten kommer fra den gemte skabelon Â«{{name}}Â». Ret den under External Templates for at Ã¦ndre, hvad der sendes.",
     "availableVariables": "Tilgængelige variabler: .Title, .Message, .Time, .EventType og .Data til værtsoplysninger (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Indsæt hver værdi med toJSON, for eksempel {{toJSON .Message}}, aldrig \"{{.Message}}\" i anførselstegn.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

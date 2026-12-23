@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -81,7 +82,7 @@ func TestTemplateSelector_AppriseCurrentBehaviour(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := selectorTestProvider(appriseProviderType, tc.selectorTestCase)
-			err := validateCustomProviderTemplate(&provider, nil)
+			err := validateProviderTemplateForTest(t, &provider)
 			if tc.wantField == "" {
 				require.NoError(t, err)
 				assert.Equal(t, tc.wantTemplate, provider.Template)
@@ -92,31 +93,43 @@ func TestTemplateSelector_AppriseCurrentBehaviour(t *testing.T) {
 	}
 }
 
-// Other types never canonicalise the selector, so the stored value is what the caller sent. Only a pinglet
-// custom template without text is refused, because Pinglet needs a message.
-func TestTemplateSelector_OtherTypesKeepTheSelectorAsGiven(t *testing.T) {
+// Every type canonicalises the selector the same way. A pinglet custom template without text is refused, because
+// Pinglet needs a message. An unknown selector or a saved-template ID with no saved template behind it is refused
+// on create (E3.5); the same selectors are accepted when a stored value is sent back unchanged (E3.9).
+func TestTemplateSelector_OtherTypesCanonicaliseAndRefuseUnknownOnCreate(t *testing.T) {
 	for _, providerType := range []string{"webhook", "ntfy", "discord", pingletProviderType} {
 		for _, c := range selectorTestCases {
 			t.Run(providerType+" "+c.name, func(t *testing.T) {
 				provider := selectorTestProvider(providerType, c)
-				err := validateCustomProviderTemplate(&provider, nil)
+				err := validateProviderTemplateForTest(t, &provider)
 
-				assert.Equal(t, c.selector, provider.Template)
-				if providerType == pingletProviderType && c.selector == "custom" && !c.hasText {
+				want, _ := canonicalizeTemplateSelector(c.selector, provider.Config)
+				assert.Equal(t, want, provider.Template)
+				switch {
+				case providerType == pingletProviderType && c.selector == "custom" && !c.hasText:
 					requireValidationField(t, err, "config")
-					return
+				case strings.HasPrefix(c.name, "unknown"), strings.HasPrefix(c.name, "saved template"):
+					requireValidationField(t, err, "template")
+				default:
+					require.NoError(t, err)
 				}
-				require.NoError(t, err)
 			})
 		}
 	}
+}
+
+// validateProviderTemplateForTest runs the save check on a new provider. The service has a database so a saved-template
+// ID can be looked up.
+func validateProviderTemplateForTest(t *testing.T, provider *models.NotificationProvider) error {
+	t.Helper()
+	return NewNotificationService(setupNotificationTestDB(t), nil).validateCustomProviderTemplate(provider, nil)
 }
 
 func TestTemplateSelector_UnparseableCustomTextIsRefused(t *testing.T) {
 	for _, providerType := range []string{appriseProviderType, "webhook"} {
 		t.Run(providerType, func(t *testing.T) {
 			provider := models.NotificationProvider{Type: providerType, Template: "custom", Config: `{"body": {{toJSON .Message}`}
-			require.Error(t, validateCustomProviderTemplate(&provider, nil))
+			require.Error(t, validateProviderTemplateForTest(t, &provider))
 		})
 	}
 }

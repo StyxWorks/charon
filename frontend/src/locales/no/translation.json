@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "Teksten kommer fra den lagrede malen Â«{{name}}Â». Endre den under External Templates for Ã¥ endre hva som sendes.",
     "availableVariables": "Tilgjengelige variabler: .Title, .Message, .Time, .EventType og .Data for vertsdetaljer (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Sett inn hver verdi med toJSON, for eksempel {{toJSON .Message}}, aldri \"{{.Message}}\" i anførselstegn.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

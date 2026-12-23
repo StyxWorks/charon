@@ -321,7 +321,7 @@ func TestRecordWebPushSendResult_SuccessResetsFailureCount(t *testing.T) {
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, nil)
+	svc.recordWebPushSendResult("Web Push test", sub, nil)
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
@@ -367,17 +367,17 @@ func TestRecordWebPushSendResult_DBErrorsAreLoggedNotPanicked(t *testing.T) {
 
 	// Each branch's DB write now fails (connection closed) — all must be
 	// logged, never panicked.
-	assert.NotPanics(t, func() { svc.recordWebPushSendResult(sub, nil) })
+	assert.NotPanics(t, func() { svc.recordWebPushSendResult("Web Push test", sub, nil) })
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(sub, errors.New("provider returned status 410: gone"))
+		svc.recordWebPushSendResult("Web Push test", sub, errors.New("provider returned status 410: gone"))
 	})
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(sub, errors.New("provider returned status 500"))
+		svc.recordWebPushSendResult("Web Push test", sub, errors.New("provider returned status 500"))
 	})
 	lowFailureSub := sub
 	lowFailureSub.FailureCount = 0
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(lowFailureSub, errors.New("provider returned status 500"))
+		svc.recordWebPushSendResult("Web Push test", lowFailureSub, errors.New("provider returned status 500"))
 	})
 }
 
@@ -389,7 +389,7 @@ func TestRecordWebPushSendResult_AmbiguousFailureNoStatusStillCountsAsFailure(t 
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, errors.New("outbound request failed: connection refused"))
+	svc.recordWebPushSendResult("Web Push test", sub, errors.New("outbound request failed: connection refused"))
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)

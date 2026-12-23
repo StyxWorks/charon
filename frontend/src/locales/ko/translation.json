@@ -1070,6 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
+    "savedTemplateTextSource": "íì¤í¸ë ì ì¥ë ííë¦¿ Â«{{name}}Â»ìì ê°ì ¸ìµëë¤. ì ì¡ ë´ì©ì ë°ê¾¸ë ¤ë©´ External Templatesìì í¸ì§íì¸ì.",
     "availableVariables": "사용 가능한 변수: .Title, .Message, .Time, .EventType, 호스트 세부 정보용 .Data (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). 모든 값은 toJSON으로 넣으세요. 예: {{toJSON .Message}}. 따옴표로 감싼 \"{{.Message}}\"은 사용하지 마세요.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",
