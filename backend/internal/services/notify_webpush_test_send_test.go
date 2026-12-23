@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/models"
 )
@@ -155,4 +156,62 @@ func TestTestWebPushProvider_CancelledRequestSendsNothing(t *testing.T) {
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
 	assert.Zero(t, reloaded.FailureCount, "a request that ended is not a device failure")
+}
+
+// TestTestWebPushProvider_ProviderProblemSendsNothing covers the refusals that are about the provider or the database,
+// not a device. Each must stop before any request, and must not count against the tester's device.
+func TestTestWebPushProvider_ProviderProblemSendsNothing(t *testing.T) {
+	otherKeys := validWebPushProvider(t)
+	tests := []struct {
+		name    string
+		change  func(t *testing.T, db *gorm.DB, provider *models.NotificationProvider)
+		wantErr string
+		wantIs  error
+	}{
+		{
+			name: "stored key cannot be opened",
+			change: func(_ *testing.T, _ *gorm.DB, provider *models.NotificationProvider) {
+				provider.LegacyToken = ""
+				provider.TokenEnc = "not-a-ciphertext"
+			},
+			wantIs: ErrProviderCredentialUnreadable,
+		},
+		{
+			name: "signing keys do not match",
+			change: func(_ *testing.T, _ *gorm.DB, provider *models.NotificationProvider) {
+				provider.ServiceConfig = otherKeys.ServiceConfig
+			},
+			wantErr: "web push test payload refused",
+		},
+		{
+			name: "device list cannot be read",
+			change: func(t *testing.T, db *gorm.DB, _ *models.NotificationProvider) {
+				require.NoError(t, db.Migrator().RenameTable("web_push_subscriptions", "web_push_subscriptions_moved"))
+				t.Cleanup(func() { _ = db.Migrator().RenameTable("web_push_subscriptions_moved", "web_push_subscriptions") })
+			},
+			wantErr: "load web push subscriptions",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupWebPushAdapterTestDB(t)
+			provider := validWebPushProvider(t)
+			require.NoError(t, db.Create(&provider).Error)
+			sub := createWebPushDevices(t, db, provider.ID, 1)[0]
+			tt.change(t, db, &provider)
+
+			rt := newStatusByEndpointRoundTripper()
+			svc := NewNotificationService(db, nil, WithNotifyTransportWrapper(newWebPushTestWrapper(rt)))
+
+			err := svc.TestWebPushProvider(context.Background(), provider, "7")
+
+			require.Error(t, err)
+			if tt.wantIs != nil {
+				require.ErrorIs(t, err, tt.wantIs)
+			}
+			assert.ErrorContains(t, err, tt.wantErr)
+			assert.NotErrorIs(t, err, ErrWebPushNoDevice)
+			assert.Zero(t, rt.count(sub.Endpoint))
+		})
+	}
 }

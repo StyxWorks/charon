@@ -67,6 +67,11 @@ func putFlagsForTest(t *testing.T, r *gin.Engine, payload map[string]bool) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
+// sendingSwitchedOn reports whether the switch that sending reads lets providerType send.
+func sendingSwitchedOn(svc *services.NotificationService, providerType string) bool {
+	return svc.CheckProviderTypeSwitch(providerType) == nil
+}
+
 func TestFeatureFlags_ProviderSwitchesListedWithSendingDefaults(t *testing.T) {
 	db := setupFlagsDB(t)
 	flags := getFlagsForTest(t, newFlagsRouter(db))
@@ -92,7 +97,7 @@ func TestFeatureFlags_EndpointAgreesWithDispatchWhenEnvFalseAndNoRow(t *testing.
 
 	for _, providerType := range services.SupportedNotificationProviderTypes() {
 		key := providerSwitchKey(providerType)
-		dispatch := svc.DispatchEnabled(providerType)
+		dispatch := sendingSwitchedOn(svc, providerType)
 		if _, listed := flags[key]; !listed {
 			assert.True(t, dispatch, "%s has no switch, so sending is always on", providerType)
 			continue
@@ -109,7 +114,7 @@ func TestFeatureFlags_PutStoresListedProviderSwitch(t *testing.T) {
 	putFlagsForTest(t, r, map[string]bool{providerSwitchKey("slack"): false})
 
 	assert.False(t, getFlagsForTest(t, r)[providerSwitchKey("slack")])
-	assert.False(t, services.NewNotificationService(db, nil).DispatchEnabled("slack"))
+	assert.False(t, sendingSwitchedOn(services.NewNotificationService(db, nil), "slack"))
 }
 
 func TestFeatureFlags_RemovedSwitchesAreNotStoredOrListed(t *testing.T) {
@@ -127,5 +132,5 @@ func TestFeatureFlags_RemovedSwitchesAreNotStoredOrListed(t *testing.T) {
 	flags := getFlagsForTest(t, r)
 	assert.NotContains(t, flags, discordSwitchKey)
 	assert.NotContains(t, flags, notifyV1SwitchKey)
-	assert.True(t, services.NewNotificationService(db, nil).DispatchEnabled("discord"))
+	assert.True(t, sendingSwitchedOn(services.NewNotificationService(db, nil), "discord"))
 }

@@ -262,11 +262,6 @@ func IsSupportedNotificationProviderType(providerType string) bool {
 	return isSupportedNotificationProviderType(providerType)
 }
 
-// DispatchEnabled reports whether sending to providerType is switched on. GET /feature-flags reports the same value.
-func (s *NotificationService) DispatchEnabled(providerType string) bool {
-	return s.isDispatchEnabled(providerType)
-}
-
 func (s *NotificationService) isDispatchEnabled(providerType string) bool {
 	spec, ok := lookupProviderType(providerType)
 	if !ok {

@@ -11,12 +11,14 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/styxworks/hermes/providers/webpush"
 	"github.com/styxworks/hermes/transport"
 	"gorm.io/gorm"
 
+	"github.com/styxworks/charon/backend/internal/api/handlers"
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/services"
 )
@@ -180,4 +182,19 @@ func TestNotificationProviderHandler_Test_WebPushNoDeviceCreatesNoFailureNotific
 	var failures int64
 	require.NoError(t, db.Model(&models.Notification{}).Where("title = ?", "Test Failed").Count(&failures).Error)
 	assert.Zero(t, failures, "nothing was sent, so no Test Failed notification is created")
+}
+
+func TestNotificationProviderHandler_Test_WebPushWithoutCallerIDSendsNothing(t *testing.T) {
+	signedIn, db, rt := setupWebPushTestHandler(t)
+	provider := storeWebPushProvider(t, db)
+	const own = "https://push.example.net/own"
+	storeWebPushDevice(t, db, provider.ID, webPushTestCallerID, own)
+	require.Equal(t, http.StatusOK, postProviderTest(t, signedIn, map[string]any{"id": provider.ID, "type": "webpush"}).Code)
+
+	r := gin.New()
+	r.POST("/api/v1/notifications/providers/test", handlers.NewNotificationProviderHandler(services.NewNotificationService(db, nil)).Test)
+	w := postProviderTest(t, r, map[string]any{"id": provider.ID, "type": "webpush"})
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Equal(t, 1, rt.count(own), "only the signed-in request was sent")
 }
