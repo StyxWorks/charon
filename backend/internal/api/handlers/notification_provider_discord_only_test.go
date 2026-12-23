@@ -47,7 +47,7 @@ func TestDiscordOnly_CreateRejectsNonDiscord(t *testing.T) {
 			payload := map[string]interface{}{
 				"name":               "Test Provider",
 				"type":               tc.providerType,
-				"url":                "https://example.com/webhook",
+				"url":                "https://93.184.216.34/webhook",
 				"token":              tc.token,
 				"enabled":            true,
 				"notify_proxy_hosts": true,

@@ -68,7 +68,7 @@ func TestDiscordOnly_CreateProviderAcceptsWebhook(t *testing.T) {
 	provider := &models.NotificationProvider{
 		Name: "Test Webhook",
 		Type: "webhook",
-		URL:  "https://example.com/webhook",
+		URL:  "https://93.184.216.34/webhook",
 	}
 
 	err := service.CreateProvider(provider)
@@ -86,7 +86,7 @@ func TestDiscordOnly_CreateProviderAcceptsGotifyWithOrWithoutToken(t *testing.T)
 	provider := &models.NotificationProvider{
 		Name: "Test Gotify",
 		Type: "gotify",
-		URL:  "https://gotify.example.com/message",
+		URL:  "https://93.184.216.34/message",
 	}
 
 	err := service.CreateProvider(provider)

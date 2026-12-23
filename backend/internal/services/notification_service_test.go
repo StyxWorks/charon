@@ -2089,7 +2089,7 @@ func TestNotificationService_CreateProvider_Slack_ClearsTokenField(t *testing.T)
 	provider := &models.NotificationProvider{
 		Name:  "Webhook Test",
 		Type:  "webhook",
-		URL:   "https://example.com/hook",
+		URL:   "https://93.184.216.34/hook",
 		Token: "should-be-cleared",
 	}
 	err := svc.CreateProvider(provider)

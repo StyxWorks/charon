@@ -25,7 +25,7 @@ func TestRegister_ProvidersCreatedAtRuntimeStayEnabledAfterRestart(t *testing.T)
 	provider := &models.NotificationProvider{
 		Name:    "Runtime Gotify",
 		Type:    "gotify",
-		URL:     "https://gotify.example.com/message",
+		URL:     "https://93.184.216.34/message",
 		Enabled: true,
 	}
 	require.NoError(t, services.NewNotificationService(db, nil).CreateProvider(provider))
