@@ -2,7 +2,7 @@
 
 Date: 2026-12-22, revised 2026-12-23. Status: **Rev 4.** Adds the gated ntfy slice (PR 8), #2390 and N13, and records progress. D1 to D6 are settled (§8.2). One question is open for the user (§8.3), and nothing waits for it.
 
-Progress: **PR 1** (#2391), **PR 2** (#2392) and **PR 3** (#2395) are **merged**. **PR 8 is in review** from `fix/ntfy-publish`, using Hermes v0.6.4. PRs 4 to 7 have not started. PR 9 waits for a further Hermes patch release.
+Progress: **PR 1** (#2391), **PR 2** (#2392), **PR 3** (#2395) and **PR 8** (#2401) are **merged**. **PR 4 is in progress** on `fix/notification-type-switches`. PRs 5 to 7 have not started. PR 9 waits for Hermes v0.7.2.
 Base: researched at `ebc2238f4`. `development` has since gained Hermes v0.6.3 (#2387) and PR 1 (#2391).
 Scope: 19 GitHub issues (the original 18 and #2390), 13 new notification findings, one private hardening item and the Hermes ntfy change, in **8 PRs** into `development`. Two new findings are high: N1 shipped first, N12 is in PR 3.
 Previous spec: archived at `docs/plans/archive/2026-12-22_hermes-v0.6.2_spec.md`.
@@ -83,7 +83,7 @@ None of the original 18 was fixed at the start. **#2133 is mostly fixed**, and p
 | N15 | A template that cannot be rendered counted as a failed delivery for every browser, so ten alerts removed the push subscriptions | Web Push fan-out | Medium | 3 |
 | N16 | Send Test on an old ntfy address carrying a refused parameter such as `auth` says the server could not be reached, instead of naming the parameter. Same wrong branch as N7 | `classifyProviderTestFailure` | Low | 5, with N7 |
 | N17 | The template list describes Detailed as the full payload with all data, which is not true for ntfy and Apprise | template list endpoint | Low | 6 |
-| N18 | Hermes escapes an already-escaped path a second time, for webhook and ntfy addresses (Hermes #166, fixed in v0.6.5) | Hermes | Medium | 9, with its update |
+| N18 | Hermes escaped an already-escaped path a second time, for webhook and ntfy addresses (Hermes #166, fixed in v0.6.5) | Hermes | Medium | 9, with its update |
 | N19 | Since Hermes v0.6.4, `actions`, `attach`, `filename`, `delay`, `email` and `call` in an ntfy template are not sent. They did work for a root address with a template `topic`. Documented and in the release note; forwarding them needs a Hermes change and is not scheduled | Hermes | Low | Not scheduled |
 
 One further hardening item is **not described here**, because repo rules keep security-sensitive detail out of public files. The user approved it for PR 2 (**D5**). Its detail lives in the private advisory.
@@ -495,7 +495,7 @@ PR 1 S, PR 2 L, PR 3 XL, PR 4 M, PR 5 S to M, PR 6 M (translations), PR 7 M (mec
 5. **PR 6**: cosmetic, and settles the page after PRs 2 and 3. N13 needs their errors.
 6. **PR 7** last of the ungated PRs.
 7. **PR 8** has no fixed place. Once the Hermes release is out **and** PR 3 is merged, it takes the next free slot, ahead of PRs 4 to 7 that have not started, because it is medium (every ntfy alert is hard to read today) and they are mostly low. It never interrupts a PR in progress. It edits `notification_service.go`, so it does not run beside PR 4. If PR 7 has merged first, its new Playwright case uses the shared mock.
-8. **PR 9** waits for a further Hermes patch release, and the user says when it is out. PR 8 stays on v0.6.4 (user, 2026-12-23), and so does anything before PR 9. New provider types in later Hermes releases, such as Notifiarr, are not part of this plan: fixes come first.
+8. **PR 9** waits for Hermes **v0.7.2**, and the user says when it is out. v0.7.1 is a transport patch that needs no Charon change (checked 2026-12-23: the error texts Charon matches are unchanged), and it brings the path escaping fix (N18). v0.7.0 adds Notifiarr, which is skipped for now. PR 8 stays on v0.6.4 (user, 2026-12-23), and so does anything before PR 9. New provider types in later Hermes releases, such as Notifiarr, are not part of this plan: fixes come first.
 
 ### 8.2 Decisions settled by the user (2026-12-22)
 
