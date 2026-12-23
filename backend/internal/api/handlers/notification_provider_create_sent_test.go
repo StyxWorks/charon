@@ -55,7 +55,7 @@ func TestNotificationProviderCreate_ExplicitFalseEventBoxesAreStoredAsSent(t *te
 	body := map[string]any{
 		"name": "All Unticked",
 		"type": "webhook",
-		"url":  "https://example.com/hooks/charon",
+		"url":  "https://93.184.216.34/hooks/charon",
 	}
 	for _, key := range append(append([]string{}, defaultTrueEventKeys...), defaultFalseEventKeys...) {
 		body[key] = false
@@ -87,7 +87,7 @@ func TestNotificationProviderCreate_OmittedEventBoxesGetDefaults(t *testing.T) {
 	body := map[string]any{
 		"name":                       "Partly Unticked",
 		"type":                       "webhook",
-		"url":                        "https://example.com/hooks/charon",
+		"url":                        "https://93.184.216.34/hooks/charon",
 		"notify_proxy_hosts":         false,
 		"notify_security_waf_blocks": true,
 	}

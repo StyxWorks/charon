@@ -141,8 +141,6 @@ func (s *NotificationService) privateDestinationsAllowed() bool {
 	return s.getFeatureFlagValue(NotificationAllowPrivateDestinationsKey, false)
 }
 
-// addressPolicyFor resolves the outbound address policy for one provider type. The opt-in is read only for
-// self-hosted server types, so public-service dispatch makes no settings query.
 // providerChecksDestinationOnSave reports whether a provider type's address is checked when the provider is saved.
 // These are the address-based types that have no other save-time check.
 func providerChecksDestinationOnSave(providerType string) bool {
@@ -166,6 +164,8 @@ func (s *NotificationService) checkProviderDestination(provider, previous *model
 	return validateProviderDestination(provider.URL, s.addressPolicyFor(provider.Type))
 }
 
+// addressPolicyFor resolves the outbound address policy for one provider type. The opt-in is read only for
+// self-hosted server types, so public-service dispatch makes no settings query.
 func (s *NotificationService) addressPolicyFor(providerType string) notifyAddressPolicy {
 	selfHosted := providerUsesSelfHostedServer(providerType)
 	privateOptIn := selfHosted && s.privateDestinationsAllowed()
@@ -974,9 +974,31 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		updates["token_key_version"] = 0
 	}
 
-	return s.DB.Model(&models.NotificationProvider{}).
-		Where("id = ?", provider.ID).
-		Updates(updates).Error
+	return s.writeProviderUpdate(provider.ID, existing, updates)
+}
+
+// ErrProviderChanged is returned when a provider row changed between the read and the write of an update. The
+// handler answers it with a conflict so the admin reloads and submits again.
+var ErrProviderChanged = errors.New("notification provider changed while it was being saved")
+
+// writeProviderUpdate applies updates only while the columns that validation read are unchanged: the server
+// address, the stored credential columns and the typed service config. A row changed by another request
+// makes the write match nothing, which is reported as ErrProviderChanged.
+func (s *NotificationService) writeProviderUpdate(id string, existing models.NotificationProvider, updates map[string]any) error {
+	result := s.DB.Model(&models.NotificationProvider{}).
+		Where("id = ?", id).
+		Where("COALESCE(url, '') = ? AND COALESCE(token, '') = ? AND COALESCE(token_enc, '') = ?",
+			existing.URL, existing.LegacyToken, existing.TokenEnc).
+		Where("COALESCE(token_key_version, 0) = ? AND COALESCE(service_config, '') = ?",
+			existing.TokenKeyVersion, existing.ServiceConfig).
+		Updates(updates)
+	if result.Error != nil {
+		return fmt.Errorf("update notification provider: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return ErrProviderChanged
+	}
+	return nil
 }
 
 // tokenClearRequested validates a clear_token update and reports whether the stored credential is removed. A

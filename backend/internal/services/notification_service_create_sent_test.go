@@ -18,7 +18,7 @@ func TestCreateProvider_SentColumnsKeepFalseEventBoxes(t *testing.T) {
 	provider := models.NotificationProvider{
 		Name:                "Unticked",
 		Type:                "webhook",
-		URL:                 "https://example.com/hooks/charon",
+		URL:                 "https://93.184.216.34/hooks/charon",
 		Template:            "minimal",
 		Enabled:             true,
 		NotifyProxyHosts:    false,
@@ -42,7 +42,7 @@ func TestCreateProvider_WithoutSentColumnsKeepsPlainCreate(t *testing.T) {
 	provider := models.NotificationProvider{
 		Name:     "Default Boxes",
 		Type:     "webhook",
-		URL:      "https://example.com/hooks/charon",
+		URL:      "https://93.184.216.34/hooks/charon",
 		Template: "minimal",
 		Enabled:  true,
 	}

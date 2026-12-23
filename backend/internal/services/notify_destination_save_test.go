@@ -32,13 +32,13 @@ func TestValidateProviderDestination_StructuralRefusalsSkipTheNetworkCheck(t *te
 		{name: "blank", raw: "  ", want: providerDestinationBlankMessage},
 		{name: "no host", raw: "https:///hook", want: providerDestinationShapeMessage},
 		{name: "no scheme", raw: "hooks.example.com/x", want: providerDestinationShapeMessage},
-		{name: "userinfo", raw: "https://user:pw@example.com/hook", want: providerDestinationShapeMessage},
-		{name: "fragment", raw: "https://example.com/hook#frag", want: providerDestinationFragmentMessage},
-		{name: "token key", raw: "https://example.com/hook?token=x", want: providerDestinationCredentialQueryMessage},
-		{name: "auth key", raw: "https://example.com/hook?auth=x", want: providerDestinationCredentialQueryMessage},
-		{name: "apikey key", raw: "https://example.com/hook?apikey=x", want: providerDestinationCredentialQueryMessage},
-		{name: "api_key key", raw: "https://example.com/hook?api_key=x", want: providerDestinationCredentialQueryMessage},
-		{name: "credential key in other case", raw: "https://example.com/hook?API_KEY=x", want: providerDestinationCredentialQueryMessage},
+		{name: "userinfo", raw: "https://user:pw@example.com/hook", want: providerDestinationShapeMessage}, //nolint:gosec // G101: test fixture URL, not a credential
+		{name: "fragment", raw: "https://93.184.216.34/hook#frag", want: providerDestinationFragmentMessage},
+		{name: "token key", raw: "https://93.184.216.34/hook?token=x", want: providerDestinationCredentialQueryMessage},
+		{name: "auth key", raw: "https://93.184.216.34/hook?auth=x", want: providerDestinationCredentialQueryMessage},
+		{name: "apikey key", raw: "https://93.184.216.34/hook?apikey=x", want: providerDestinationCredentialQueryMessage},
+		{name: "api_key key", raw: "https://93.184.216.34/hook?api_key=x", want: providerDestinationCredentialQueryMessage},
+		{name: "credential key in other case", raw: "https://93.184.216.34/hook?API_KEY=x", want: providerDestinationCredentialQueryMessage},
 	}
 
 	for _, tt := range tests {
@@ -59,14 +59,14 @@ func TestValidateProviderDestination_StructuralRefusalsSkipTheNetworkCheck(t *te
 func TestValidateProviderDestination_AcceptsQueryStringsWithoutCredentialKeys(t *testing.T) {
 	checked := stubProviderDestinationCheck(t, nil)
 
-	require.NoError(t, validateProviderDestination(" https://example.com/hook?room=alerts&format=json ", notifyAddressPolicy{}))
-	assert.Equal(t, []string{"https://example.com/hook?room=alerts&format=json"}, *checked)
+	require.NoError(t, validateProviderDestination(" https://93.184.216.34/hook?room=alerts&format=json ", notifyAddressPolicy{}))
+	assert.Equal(t, []string{"https://93.184.216.34/hook?room=alerts&format=json"}, *checked)
 }
 
 func TestValidateProviderDestination_NetworkFailureIsAGenericUrlError(t *testing.T) {
 	stubProviderDestinationCheck(t, errors.New("lookup failed"))
 
-	err := validateProviderDestination("https://example.com/hook", notifyAddressPolicy{})
+	err := validateProviderDestination("https://93.184.216.34/hook", notifyAddressPolicy{})
 
 	requireValidationField(t, err, providerURLField)
 	var validationErr *ProviderValidationError
@@ -129,7 +129,7 @@ func newDestinationTestService(t *testing.T) (*NotificationService, *models.Noti
 	t.Helper()
 	svc := NewNotificationService(setupNotificationTestDB(t), nil)
 	provider := models.NotificationProvider{
-		Name: "hook", Type: "webhook", URL: "https://example.com/hook", Template: "minimal", Enabled: true,
+		Name: "hook", Type: "webhook", URL: "https://93.184.216.34/hook", Template: "minimal", Enabled: true,
 	}
 	require.NoError(t, svc.CreateProvider(&provider))
 	return svc, &provider
@@ -183,7 +183,7 @@ func TestUpdateProvider_ChangedAddressIsChecked(t *testing.T) {
 	assert.Contains(t, *checked, "https://charon-destination.invalid/hook")
 	var stored models.NotificationProvider
 	require.NoError(t, svc.DB.First(&stored, "id = ?", provider.ID).Error)
-	assert.Equal(t, "https://example.com/hook", stored.URL, "a refused address must not be stored")
+	assert.Equal(t, "https://93.184.216.34/hook", stored.URL, "a refused address must not be stored")
 }
 
 // Pinglet and Apprise keep their own save-time checks and never reach the address check added for webhook, Gotify

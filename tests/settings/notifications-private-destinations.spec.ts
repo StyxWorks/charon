@@ -436,17 +436,24 @@ test.describe('Notifications - Private Network Servers', () => {
       }
     });
 
-    test('link-local metadata address is refused on save with the setting off', async ({ page }) => {
+    test('link-local metadata address is refused on save whatever the private-network setting', async ({ page }) => {
       // Refused at save time, so no provider can be stored with this address and the send path is not reached.
       const url = 'http://169.254.169.254/latest/meta-data/';
-      const name = uniqueName('metadata');
+      const settingName = 'Allow notification servers on my private network';
 
-      const response = await page.request.post(PROVIDERS_ENDPOINT, {
-        headers: { Authorization: `Bearer ${adminToken}` },
-        data: { name, type: 'webhook', url, enabled: true },
-      });
-      expect(response.status()).toBe(400);
-      await expect(response.json()).resolves.toMatchObject({ code: 'PROVIDER_VALIDATION_FAILED', field: 'url' });
+      for (const allow of [true, false]) {
+        await test.step(`setting ${allow ? 'on' : 'off'}`, async () => {
+          await setPrivateDestinations(page.request, adminToken, allow);
+          const response = await page.request.post(PROVIDERS_ENDPOINT, {
+            headers: { Authorization: `Bearer ${adminToken}` },
+            data: { name: uniqueName(`metadata-${allow ? 'on' : 'off'}`), type: 'webhook', url, enabled: true },
+          });
+          expect(response.status()).toBe(400);
+          const body = await response.json();
+          expect(body).toMatchObject({ code: 'PROVIDER_VALIDATION_FAILED', field: 'url' });
+          expect(JSON.stringify(body)).not.toContain(settingName);
+        });
+      }
     });
   });
 });

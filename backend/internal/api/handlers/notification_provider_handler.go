@@ -390,6 +390,10 @@ func (h *NotificationProviderHandler) Update(c *gin.Context) {
 			respondProviderValidationError(c, validationErr)
 			return
 		}
+		if errors.Is(err, services.ErrProviderChanged) {
+			respondSanitizedProviderError(c, http.StatusConflict, "PROVIDER_CHANGED", "conflict", "The provider changed while you were saving. Reload it and try again")
+			return
+		}
 		if respondPermissionError(c, h.securityService, "notification_provider_save_failed", err, h.dataRoot) {
 			return
 		}

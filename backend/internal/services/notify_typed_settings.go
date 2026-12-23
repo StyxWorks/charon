@@ -131,6 +131,10 @@ func validateProviderDestination(raw string, policy notifyAddressPolicy) error {
 		if isPrivateDisabledDiagnosis(trimmed, policy, providerDestinationNetworkCheck) {
 			return &ProviderValidationError{Field: providerURLField, Message: privateDestinationDisabledMessage, Err: err}
 		}
+		if scheme == "http" && !policy.envAllowHTTP {
+			// A plain HTTP address that fails the network check is answered with the HTTPS requirement unless plain HTTP is enabled.
+			return &ProviderValidationError{Field: providerURLField, Message: providerDestinationSchemeMessage, Err: err}
+		}
 		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationRefusedMessage, Err: err}
 	}
 	return nil

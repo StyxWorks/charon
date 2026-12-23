@@ -16,7 +16,7 @@ func createdTokenProvider(t *testing.T, providerType string) (*NotificationServi
 	stubAppriseBaseURLValidator(t, nil)
 	svc := NewNotificationService(setupNotificationTestDB(t), nil, WithSecretCipher(storedSecretCipher(t)))
 
-	provider := models.NotificationProvider{Name: providerType, Type: providerType, URL: "https://" + providerType + ".lan", Token: "stored:credential"}
+	provider := models.NotificationProvider{Name: providerType, Type: providerType, URL: "https://" + providerType + ".lan", Token: "stored:credential"} //nolint:gosec // G101: test fixture value, not a credential
 	if providerType == "apprise" {
 		provider = appriseProviderInput()
 	}
@@ -50,7 +50,7 @@ func TestUpdateProvider_ClearTokenRemovesTheStoredCredential(t *testing.T) {
 func TestUpdateProvider_ClearTokenWithNewTokenIsRejectedAndKeepsTheStoredOne(t *testing.T) {
 	svc, created := createdTokenProvider(t, "gotify")
 
-	update := models.NotificationProvider{ID: created.ID, Name: "conflict", URL: created.URL, Enabled: true, Template: "minimal", Token: "new:credential", ClearToken: true}
+	update := models.NotificationProvider{ID: created.ID, Name: "conflict", URL: created.URL, Enabled: true, Template: "minimal", Token: "new:credential", ClearToken: true} //nolint:gosec // G101: test fixture value, not a credential
 	requireValidationField(t, svc.UpdateProvider(&update), "token")
 
 	stored := reloadProvider(t, svc, created.ID)
