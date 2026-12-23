@@ -26,6 +26,7 @@ Labels: **N** = new finding (§2.3), **D** = decision settled by the user (§8.2
 | 7 | E2E route-capture helper (tests only) | #2176 | Low | 3 |
 | **8 (gated)** | ntfy: publish the way ntfy expects | Hermes #165 / PR #167 | Medium | 3 |
 | **9 (gated)** | Hermes patch update with hardening (detail is private) | Private advisory | Low | To be decided |
+| **10 (to be scheduled)** | Hardening (detail is private) | Private advisory | Medium | To be decided |
 
 N10 and N11 are parts of PR 3 (§2.3). `notification_service.go` and `Notifications.tsx` are touched by several PRs, so they merge **in order, one at a time**. PR 5 is independent. Its only overlap is the test-failure classifier in `notification_provider_handler.go`, which PRs 3 and 4 also edit, so it may run beside another PR and rebase.
 
@@ -85,6 +86,8 @@ None of the original 18 was fixed at the start. **#2133 is mostly fixed**, and p
 | N17 | The template list describes Detailed as the full payload with all data, which is not true for ntfy and Apprise | template list endpoint | Low | 6 |
 | N18 | Hermes escaped an already-escaped path a second time, for webhook and ntfy addresses (Hermes #166, fixed in v0.6.5) | Hermes | Medium | 9, with its update |
 | N19 | Since Hermes v0.6.4, `actions`, `attach`, `filename`, `delay`, `email` and `call` in an ntfy template are not sent. They did work for a root address with a template `topic`. Documented and in the release note; forwarding them needs a Hermes change and is not scheduled | Hermes | Low | Not scheduled |
+| N20 | Two sends at the same time can remove a working browser subscription, because the failure count is written from a value read earlier | Web Push failure counting | Low | 4 |
+| N21 | Deleting a Web Push provider leaves its devices looking subscribed, and they may not be able to subscribe again | provider delete | Low | 6, with N8 |
 
 One further hardening item is **not described here**, because repo rules keep security-sensitive detail out of public files. The user approved it for PR 2 (**D5**). Its detail lives in the private advisory.
 
