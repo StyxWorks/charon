@@ -429,7 +429,7 @@ If your ntfy server runs on your own network, an admin must turn on the **Privat
 #### The Topic URL Rules
 
 - **Easiest:** put the topic name at the end of the Topic URL, and leave `topic` out of your template. The name in the address is the one Charon uses.
-- **Topic set in the template:** if your template has its own `topic` line, the Topic URL must be only the server address, such as `https://ntfy.example.com/`, or end in a `/`, such as `https://ntfy.example.com/alerts/`. Without the `/`, the last part of the address is read as the topic name.
+- **Topic set in the template:** if your template has its own `topic` line, the Topic URL must be only the server address, such as `https://ntfy.example.com/`, or end in a `/`, such as `https://ntfy.example.com/alerts/`. Without the `/`, the last part of the address is read as the topic name. For example, with the Topic URL `https://ntfy.example.com/alerts` and a template `topic` of `charon`, the alert goes to `alerts`, not `charon`. Charon accepts this save, so check the topic in Preview.
 - **Topic name rules:** letters, numbers, `-` and `_` only, up to 64 characters.
 - **Old `/publish` addresses no longer work.** If your address ends in `/publish`, such as `https://ntfy.example.com/charon-alerts/publish`, delete `/publish`.
 
@@ -470,6 +470,10 @@ Use with the Topic URL `https://ntfy.sh/charon-alerts`:
 
 Other fields, such as `time`, `event` and `data`, are not sent to ntfy. A field with the wrong kind of value, such as text where a number belongs, is left out.
 
+**No longer sent in a custom template:** action buttons (`actions`), attachments (`attach`, `filename`), delayed delivery (`delay`), `email` and `call`. Charon does not send these any more. They did work before this update for people whose Topic URL was the server root and whose template set `topic`. If you used them, they will stop working after the update.
+
+A `message` that is a number or an object is refused when you save. It must be plain text.
+
 #### Detailed Is the Same as Minimal for Ntfy
 
 For ntfy, **Detailed sends exactly the same alert as Minimal**. ntfy shows only the title and message, so the extra fields that Detailed adds are not sent. Most alerts already name the host and services in the message. Monitor IDs and links are not sent, and for a single service the host name is not sent either. To keep those details, write a custom template that adds them to `message`.
@@ -499,7 +503,9 @@ If a proxy or firewall sits in front of ntfy, it must allow POST requests to the
 
 #### After Updating Charon
 
-Click **Send Test Notification** on each ntfy provider. A provider whose address does not give a usable topic cannot send, and Send Test shows why. Charon also writes a warning at start-up, `ntfy server URL has no usable topic`, for each such provider. It does not turn the provider off, so fix the Topic URL and save.
+Click **Send Test Notification** on each ntfy provider. A provider whose address does not give a usable topic cannot send, and Send Test shows why. Charon also writes a warning at start-up, `ntfy server URL has no usable topic`, for each such provider that is switched on. It does not turn the provider off, so fix the Topic URL and save.
+
+If an alert is rejected with error 403 or 404 after the update, your proxy may allow only the topic address. Allow the server address too, as described in [Proxy or Firewall](#proxy-or-firewall).
 
 ### Pinglet
 

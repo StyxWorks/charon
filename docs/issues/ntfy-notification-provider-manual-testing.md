@@ -83,7 +83,7 @@ cannot fully cover.
 - [ ] Topic name of exactly 64 letters, digits, `-` or `_` in URL — accepted
 - [ ] Topic name of 65 characters in URL — save refused with "Server URL must end in the ntfy topic name"
 - [ ] URL ending in `/publish` (e.g., `https://ntfy.sh/charon-alerts/publish`) — Send Test fails with the server's error; removing `/publish` fixes it
-- [ ] Template sets `topic`, URL is `https://ntfy.example.com/alerts` (no trailing slash) — save refused with "Server URL must end in the ntfy topic name"; same URL with a trailing slash — accepted
+- [ ] Template sets `topic` to `charon`, URL is `https://ntfy.example.com/alerts` (no trailing slash) — save accepted; Preview shows topic `alerts` and the alert goes to `alerts`, not `charon`; same URL with a trailing slash (`https://ntfy.example.com/alerts/`) — accepted, Preview shows `charon` and the alert goes to `charon`
 - [ ] Template sets `topic`, URL is the server root (`https://ntfy.example.com/`) — accepted
 - [ ] Template with `message` set to a number — refused on save, with the message naming the field
 - [ ] Unicode characters in message template — dispatches correctly
