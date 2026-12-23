@@ -49,7 +49,7 @@ func TestCheckNtfyTopic_RefusesURLWithoutUsableTopic(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			provider := models.NotificationProvider{Type: "ntfy", URL: tt.url, Template: tt.tmpl, Config: tt.cfg}
-			requireNtfyTopicRefused(t, svc.checkNtfyTopic(provider))
+			requireNtfyTopicRefused(t, svc.checkNtfyTopic(provider, realisticProbeMessages(provider.Type)))
 		})
 	}
 }
@@ -75,7 +75,7 @@ func TestCheckNtfyTopic_AcceptsUsableTopics(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			provider := models.NotificationProvider{Type: "ntfy", URL: tt.url, Template: tt.tmpl, Config: tt.cfg}
-			assert.NoError(t, svc.checkNtfyTopic(provider))
+			assert.NoError(t, svc.checkNtfyTopic(provider, realisticProbeMessages(provider.Type)))
 		})
 	}
 }

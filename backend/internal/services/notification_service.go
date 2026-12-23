@@ -599,7 +599,8 @@ func (s *NotificationService) TestProvider(provider models.NotificationProvider)
 		return err
 	}
 	if normalizeProviderType(provider.Type) == "ntfy" {
-		if err := s.checkNtfyTopic(provider); err != nil {
+		// Send Test keeps the test event only (E8.4): the test is the send the user asked for.
+		if err := s.checkNtfyTopic(provider, []notify.Message{sendTestMessage(provider.Type)}); err != nil {
 			return err
 		}
 	}
@@ -791,15 +792,20 @@ func (s *NotificationService) checkSavedTemplateText(templateID, text string) er
 		}
 	}
 	// The topic comes from each ntfy provider's own URL, so it is checked per provider (E8.3). A type already refused
-	// above is not counted again.
+	// above is not counted again. A provider that already has no usable topic under its stored template was broken
+	// before this edit, so the edit did not cause it and it does not block the edit.
 	for _, p := range linked {
 		if normalizeProviderType(p.Type) != "ntfy" || refusedTypes["ntfy"] {
+			continue
+		}
+		messages := realisticProbeMessages(p.Type)
+		if errors.Is(s.checkNtfyTopic(p, messages), errNtfyTopicUnusable) {
 			continue
 		}
 		probe := p
 		probe.Template = "custom"
 		probe.Config = text
-		err := s.checkNtfyTopic(probe)
+		err := s.checkNtfyTopic(probe, messages)
 		if err == nil {
 			continue
 		}
@@ -1319,8 +1325,16 @@ func templateSelectionUnchanged(provider, existing *models.NotificationProvider)
 	if existing == nil {
 		return false
 	}
-	selector := func(p *models.NotificationProvider) string { return strings.ToLower(strings.TrimSpace(p.Template)) }
-	return selector(provider) == selector(existing) && provider.Config == existing.Config
+	// Built-in selectors compare canonically, so a blank selector equals the minimal or custom one it stands for. A saved
+	// template ID keeps its case, because the lookup is case-sensitive.
+	selection := func(p *models.NotificationProvider) string {
+		canonical, known := canonicalizeTemplateSelector(p.Template, p.Config)
+		if !known {
+			return strings.TrimSpace(p.Template)
+		}
+		return canonical
+	}
+	return selection(provider) == selection(existing) && provider.Config == existing.Config
 }
 
 // validateCustomProviderTemplate checks the template selection and custom text of a provider on save and returns the

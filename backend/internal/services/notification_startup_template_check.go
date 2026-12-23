@@ -83,7 +83,7 @@ func (s *NotificationService) startupTemplateFailure(p models.NotificationProvid
 	}
 	if checkErr == nil && normalizeProviderType(resolved.Type) == "ntfy" {
 		// The topic depends on the provider's own URL, so it is checked per provider, not per template text.
-		checkErr = s.checkNtfyTopic(resolved)
+		checkErr = s.checkNtfyTopic(resolved, realisticProbeMessages(resolved.Type))
 	}
 	return startupFailureReason(p, checkErr)
 }

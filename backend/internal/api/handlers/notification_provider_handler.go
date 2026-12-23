@@ -164,13 +164,22 @@ var templateRefusalMessages = map[string]string{
 // providerStatusRule is the fixed answer for one HTTP status that a provider type's own server returns.
 type providerStatusRule struct{ code, message string }
 
-// providerStatusMessages gives per-type hints for statuses whose meaning depends on the type. Only Apprise has
-// entries: its 404 means no configuration is saved under the key, and its 424 means nothing was delivered or no
-// destination matched the tag. Its 401 and 403 keep the generic auth message.
+// ntfyProxyHint tells the user what a reverse proxy or firewall in front of ntfy must allow. Since ntfy posts to the
+// server root or sub-path with the topic in the body, a rule that allows only the topic path rejects the request.
+const ntfyProxyHint = "If a proxy or firewall sits in front of ntfy, it must allow POSTs to the server root or sub-path, not only the topic path"
+
+// providerStatusMessages gives per-type hints for statuses whose meaning depends on the type. Apprise's 404 means no
+// configuration is saved under the key, and its 424 means nothing was delivered or no destination matched the tag.
+// ntfy's 403 and 404 name the proxy rule, because its requests go to the root, not the topic path. Other types keep
+// the generic auth and not-found messages.
 var providerStatusMessages = map[string]map[string]providerStatusRule{
 	"apprise": {
 		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "Your Apprise server has no configuration saved under this key. Check the config key"},
 		"424": {"PROVIDER_TEST_REMOTE_REJECTED", "Your Apprise server could not deliver to at least one destination, or no destination matched the tag. Check the Apprise server's logs and the tag"},
+	},
+	"ntfy": {
+		"403": {"PROVIDER_TEST_AUTH_REJECTED", "ntfy rejected the request. Verify your credentials. " + ntfyProxyHint},
+		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "ntfy answered that the address was not found. Verify the server URL. " + ntfyProxyHint},
 	},
 }
 
@@ -562,8 +571,12 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 	if d, ok := raw["data"].(map[string]any); ok {
 		payload = d
 	}
-	// A custom template that is refused is not previewed, so the answer matches what a send would do.
-	if err := h.service.CheckProviderTemplate(provider); err != nil {
+	// A custom template or an ntfy topic that is refused is not previewed, so the answer matches what a send would do.
+	err := h.service.CheckProviderTemplate(provider)
+	if err == nil {
+		err = h.service.CheckProviderTopic(provider)
+	}
+	if err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondTemplateCheckFailure(c, "TEMPLATE_PREVIEW_FAILED", validationErr)

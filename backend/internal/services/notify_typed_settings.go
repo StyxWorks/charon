@@ -297,7 +297,8 @@ func hermesUsesCustomTemplate(selector, customTemplate string) bool {
 const ntfyTopicMessage = "Server URL must end in the ntfy topic name (letters, digits, - and _, up to 64 characters). If the template sets the topic, the URL must be the server root or end in /"
 
 // ntfyTemplateTopicMessage answers a saved template edit that would leave a linked ntfy provider with no usable topic.
-const ntfyTemplateTopicMessage = "This template sets no ntfy topic, and a linked provider's server URL does not end in a topic"
+// It is also true when the template sets an invalid topic.
+const ntfyTemplateTopicMessage = "This template sets no usable ntfy topic, and the server URL of a linked provider gives none"
 
 // errNtfyTopicUnusable marks the topic refusal in an error chain, so a caller can tell it from a template refusal.
 var errNtfyTopicUnusable = errors.New("ntfy provider has no usable topic")
@@ -306,12 +307,15 @@ var errNtfyTopicUnusable = errors.New("ntfy provider has no usable topic")
 // "ntfy topic is invalid" and the rest. Only the prefix is matched; the rest of each message is never shown.
 const ntfyTopicRefusalPrefix = "ntfy topic"
 
-// checkNtfyTopic checks that an ntfy provider gives Hermes a usable topic, with the provider's own URL and resolved
-// template. It sends once through the capturing transport, so nothing leaves the process and no name is resolved.
-// Hermes decides what a usable topic is (E8.3): a topic error is answered with ntfyTopicMessage on the url field, and
-// any other failure is left to the template checks, which run first on every save and send. A saved template that
-// cannot be resolved returns that error unchanged, so it keeps its own field.
-func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvider) error {
+// checkNtfyTopic checks that an ntfy provider gives Hermes a usable topic for at least one of messages, with the
+// provider's own URL and resolved template. A template may set the topic only for some event types, so a caller
+// passes every real event type (E8.3), or only the test message for Send Test (E8.4). Each message is sent once
+// through the capturing transport, so nothing leaves the process and no name is resolved. Hermes decides what a usable
+// topic is: a message whose send fails with a topic error gives no topic, and any other outcome counts as usable,
+// because the template checks, which run first on every save and send, own those failures. When no message gets a
+// usable topic, the error is answered with ntfyTopicMessage on the url field. A saved template that cannot be
+// resolved returns that error unchanged, so it keeps its own field. messages must not be empty.
+func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvider, messages []notify.Message) error {
 	resolved, err := s.resolveSavedTemplate(provider)
 	if err != nil {
 		return err
@@ -321,10 +325,21 @@ func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvide
 	if err != nil {
 		return nil
 	}
-	if err := sender.Send(context.Background(), sendTestMessage(resolved.Type)); err != nil && isNtfyTopicFailure(err) {
-		return &ProviderValidationError{Field: providerURLField, Message: ntfyTopicMessage, Err: errNtfyTopicUnusable}
+	for _, msg := range messages {
+		if err := sender.Send(context.Background(), msg); err == nil || !isNtfyTopicFailure(err) {
+			return nil
+		}
 	}
-	return nil
+	return &ProviderValidationError{Field: providerURLField, Message: ntfyTopicMessage, Err: errNtfyTopicUnusable}
+}
+
+// CheckProviderTopic checks the topic of an ntfy form before Preview renders it, with every real event type (E8.2,
+// E8.3). A form of another type, or one with a blank URL, is not checked here.
+func (s *NotificationService) CheckProviderTopic(provider models.NotificationProvider) error {
+	if normalizeProviderType(provider.Type) != "ntfy" || strings.TrimSpace(provider.URL) == "" {
+		return nil
+	}
+	return s.checkNtfyTopic(provider, realisticProbeMessages(provider.Type))
 }
 
 // isNtfyTopicFailure reports whether a send error is one of Hermes's ntfy topic errors.
@@ -342,5 +357,5 @@ func (s *NotificationService) checkNtfyTopicOnSave(provider, previous *models.No
 	if previous != nil && strings.TrimSpace(previous.URL) == strings.TrimSpace(provider.URL) && templateSelectionUnchanged(provider, previous) {
 		return nil
 	}
-	return s.checkNtfyTopic(*provider)
+	return s.checkNtfyTopic(*provider, realisticProbeMessages(provider.Type))
 }

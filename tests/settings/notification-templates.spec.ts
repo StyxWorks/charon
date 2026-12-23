@@ -25,7 +25,7 @@ const EXTERNAL_TEMPLATES_ENDPOINT = "/api/v1/notifications/external-templates";
 const RESOLVABLE_GOTIFY_URL = "https://example.com/gotify";
 /** A literal public address, so the realistic check never depends on live DNS. */
 const LITERAL_PUBLIC_WEBHOOK_URL = "https://93.184.216.34/hooks/charon";
-/** An ntfy URL must end in its topic (Hermes v0.6.3). */
+/** An ntfy URL must end in its topic (Hermes v0.6.4). */
 const RESOLVABLE_NTFY_URL = "https://example.com/charon-alerts";
 
 /** A template that inserts the message without `toJSON`. It breaks on quotes and line breaks. */
