@@ -26,13 +26,17 @@ func NewNotificationTemplateHandlerWithDeps(s *services.NotificationService, sec
 	return &NotificationTemplateHandler{service: s, securityService: securityService, dataRoot: dataRoot}
 }
 
+// notificationTemplateHiddenFields are the saved template fields withheld from non-administrator callers. The template
+// list follows the same field visibility as the provider list.
+var notificationTemplateHiddenFields = []string{"config"}
+
 func (h *NotificationTemplateHandler) List(c *gin.Context) {
 	list, err := h.service.ListTemplates()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list templates"})
 		return
 	}
-	c.JSON(http.StatusOK, list)
+	jsonListForRole(c, http.StatusOK, list, notificationTemplateHiddenFields, nil)
 }
 
 func (h *NotificationTemplateHandler) Create(c *gin.Context) {
