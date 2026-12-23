@@ -1211,7 +1211,7 @@
     "detailedTemplate": "详细模板",
     "customTemplate": "自定义",
     "template": "模板",
-    "availableVariables": "可用变量：.Title, .Message, .Status, .Name, .Latency, .Time。本次发布仅支持 Discord 负载。",
+    "availableVariables": "可用变量：.Title、.Message、.Time、.EventType，以及用于主机详情的 .Data（index .Data \"HostName\"、\"HostIP\"、\"ServiceCount\"、\"Services\"）。每个值都请用 toJSON 插入，例如 {{toJSON .Message}}，不要把 \"{{.Message}}\" 放在引号中。",
     "notificationEvents": "通知事件",
     "proxyHosts": "代理主机",
     "remoteServers": "远程服务器",

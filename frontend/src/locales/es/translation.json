@@ -1211,7 +1211,7 @@
     "detailedTemplate": "Plantilla Detallada",
     "customTemplate": "Personalizada",
     "template": "Plantilla",
-    "availableVariables": "Variables disponibles: .Title, .Message, .Status, .Name, .Latency, .Time. Solo carga útil de Discord para este despliegue.",
+    "availableVariables": "Variables disponibles: .Title, .Message, .Time, .EventType y .Data para los detalles del host (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Inserta cada valor con toJSON, por ejemplo {{toJSON .Message}}, nunca \"{{.Message}}\" entre comillas.",
     "notificationEvents": "Eventos de Notificación",
     "proxyHosts": "Proxy Hosts",
     "remoteServers": "Servidores Remotos",

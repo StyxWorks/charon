@@ -189,7 +189,7 @@ test.describe("Notification Templates", () => {
      * the Detailed starter text cannot be saved as a custom template.
      * Priority: P1
      */
-    test.fixme("should save every starter text as a custom template that accepts quotes and line breaks (#2335, #2143)", async ({
+    test("should save every starter text as a custom template that accepts quotes and line breaks (#2335, #2143)", async ({
       page,
       adminUser,
     }) => {
@@ -197,7 +197,7 @@ test.describe("Notification Templates", () => {
         { key: "minimal", label: /minimal/i },
         { key: "detailed", label: /detailed/i },
       ] as const;
-      let starterText = "";
+      const starterTexts: string[] = [];
 
       for (const starter of starters) {
         await test.step(`Copy the ${starter.key} starter text from the provider form`, async () => {
@@ -208,7 +208,8 @@ test.describe("Notification Templates", () => {
             .first()
             .click();
           await expect(page.getByTestId("provider-config")).not.toHaveValue("");
-          starterText = await page.getByTestId("provider-config").inputValue();
+          const starterText = await page.getByTestId("provider-config").inputValue();
+          starterTexts.push(starterText);
           await page.getByRole("button", { name: /cancel/i }).click();
         });
 
@@ -218,7 +219,7 @@ test.describe("Notification Templates", () => {
             .getByTestId("template-name")
             .fill(generateName(starter.key));
           await page.getByTestId("template-type").selectOption("custom");
-          await page.getByTestId("template-config").fill(starterText);
+          await page.getByTestId("template-config").fill(starterTexts[starterTexts.length - 1]);
 
           const [response] = await Promise.all([
             page.waitForResponse(
@@ -229,6 +230,7 @@ test.describe("Notification Templates", () => {
             page.getByTestId("template-save-btn").click(),
           ]);
           expect(response.status()).toBe(201);
+          await page.getByTestId("template-cancel-btn").click();
         });
       }
 
@@ -239,6 +241,18 @@ test.describe("Notification Templates", () => {
         for (const template of templates) {
           expect(template).toMatchObject({ template: "custom" });
         }
+
+        await test.step("Each starter previews as valid JSON", async () => {
+          for (const starterText of starterTexts) {
+            const response = await page.request.post(PREVIEW_ENDPOINT, {
+              headers: { Authorization: `Bearer ${adminUser.token}` },
+              data: { type: "webhook", template: "custom", config: starterText },
+            });
+            expect(response.status()).toBe(200);
+            const body = (await response.json()) as { rendered: string };
+            expect(() => JSON.parse(body.rendered)).not.toThrow();
+          }
+        });
       });
     });
   });

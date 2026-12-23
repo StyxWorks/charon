@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "availableVariables": "Available variables: .Title, .Message, .Status, .Name, .Latency, .Time. Discord payload only for this rollout.",
+    "availableVariables": "Доступні змінні: .Title, .Message, .Time, .EventType та .Data для відомостей про хост (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Вставляйте кожне значення через toJSON, наприклад {{toJSON .Message}}, але ніколи \"{{.Message}}\" у лапках.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",
     "remoteServers": "Remote Servers",

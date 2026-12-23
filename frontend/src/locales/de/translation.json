@@ -1211,7 +1211,7 @@
     "detailedTemplate": "Detaillierte Vorlage",
     "customTemplate": "Benutzerdefiniert",
     "template": "Vorlage",
-    "availableVariables": "Verfügbare Variablen: .Title, .Message, .Status, .Name, .Latency, .Time. Nur Discord-Nutzlast für diesen Rollout.",
+    "availableVariables": "Verfügbare Variablen: .Title, .Message, .Time, .EventType und .Data für Host-Details (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Füge jeden Wert mit toJSON ein, zum Beispiel {{toJSON .Message}}, nie \"{{.Message}}\" in Anführungszeichen.",
     "notificationEvents": "Benachrichtigungsereignisse",
     "proxyHosts": "Proxy-Hosts",
     "remoteServers": "Remote-Server",

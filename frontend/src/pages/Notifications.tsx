@@ -20,6 +20,7 @@ import { getProviders, createProvider, updateProvider, deleteProvider, testProvi
 import { AppriseProviderFields, type AppriseProviderFormValues } from '../components/notifications/AppriseProviderFields';
 import { APPRISE_TEMPLATE_PRESETS, BLANK_APPRISE_AUTH, EMPTY_APPRISE_SETTINGS, packAppriseBasicAuth } from '../components/notifications/appriseSettings';
 import { ClearSavedTokenCheckbox } from '../components/notifications/ClearSavedTokenCheckbox';
+import { GENERIC_TEMPLATE_PRESETS } from '../components/notifications/genericTemplates';
 import { PingletProviderFields } from '../components/notifications/PingletProviderFields';
 import { EMPTY_PINGLET_SETTINGS, PINGLET_TEMPLATE_PRESETS } from '../components/notifications/pingletSettings';
 import { PrivateNetworkCard } from '../components/notifications/PrivateNetworkCard';
@@ -80,12 +81,6 @@ const buildProviderRequest = (data: AppriseProviderFormValues): Partial<Notifica
   if (type !== 'apprise') delete payload.apprise;
   return payload;
 };
-
-/** Built-in JSON payload templates for the generic providers. Pinglet has its own presets. */
-const GENERIC_TEMPLATE_PRESETS = {
-  minimal: '{"message": "{{.Message}}", "title": "{{.Title}}", "time": "{{.Time}}", "event": "{{.EventType}}"}',
-  detailed: `{"title": "{{.Title}}", "message": "{{.Message}}", "time": "{{.Time}}", "event": "{{.EventType}}", "host": "{{.HostName}}", "host_ip": "{{.HostIP}}", "service_count": {{.ServiceCount}}, "services": {{.Services}}}`,
-} as const;
 
 const defaultProviderValues: AppriseProviderFormValues = {
   type: DISCORD_PROVIDER_TYPE,
@@ -423,7 +418,7 @@ const ProviderForm: FC<{
             data-testid="provider-config"
             rows={8}
             className="mt-1 block w-full font-mono text-xs rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-            placeholder='{"text": "{{.Message}}"}'
+            placeholder='{"text": {{toJSON .Message}}}'
           />
           <p className="text-xs text-gray-500 mt-1">
             {t('notificationProviders.availableVariables')}

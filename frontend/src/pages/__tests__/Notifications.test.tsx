@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import * as notificationsApi from '../../api/notifications'
+import { GENERIC_TEMPLATE_PRESETS } from '../../components/notifications/genericTemplates'
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import { toast } from '../../utils/toast'
 import Notifications from '../Notifications'
@@ -386,6 +387,18 @@ describe('Notifications', () => {
     expect(typeSelect.value).toBe('discord')
     expect(screen.getByTestId('provider-url')).toHaveAttribute('placeholder', 'https://discord.com/api/webhooks/...')
     expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('fills the generic starter texts with toJSON values and shows a placeholder that escapes them', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithQueryClient(<Notifications />)
+
+    await user.click(await screen.findByTestId('add-provider-btn'))
+    await user.selectOptions(screen.getByTestId('provider-type'), 'webhook')
+    expect(screen.getByTestId('provider-config')).toHaveAttribute('placeholder', '{"text": {{toJSON .Message}}}')
+
+    await user.click(screen.getByRole('button', { name: 'notificationProviders.detailedTemplate' }))
+    expect(screen.getByTestId('provider-config')).toHaveValue(GENERIC_TEMPLATE_PRESETS.detailed)
   })
 
   it('submits gotify token on create for gotify provider mode', async () => {

@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "availableVariables": "Available variables: .Title, .Message, .Status, .Name, .Latency, .Time. Discord payload only for this rollout.",
+    "availableVariables": "Käytettävissä olevat muuttujat: .Title, .Message, .Time, .EventType ja .Data isäntätietoihin (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Lisää jokainen arvo toJSON-funktiolla, esimerkiksi {{toJSON .Message}}, älä koskaan \"{{.Message}}\" lainausmerkeissä.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",
     "remoteServers": "Remote Servers",

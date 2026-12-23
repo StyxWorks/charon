@@ -1211,7 +1211,7 @@
     "detailedTemplate": "Modèle Détaillé",
     "customTemplate": "Personnalisé",
     "template": "Modèle",
-    "availableVariables": "Variables disponibles : .Title, .Message, .Status, .Name, .Latency, .Time. Charge utile Discord uniquement pour ce déploiement.",
+    "availableVariables": "Variables disponibles : .Title, .Message, .Time, .EventType, et .Data pour les détails de l'hôte (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Insérez chaque valeur avec toJSON, par exemple {{toJSON .Message}}, jamais \"{{.Message}}\" entre guillemets.",
     "notificationEvents": "Événements de Notification",
     "proxyHosts": "Hôtes Proxy",
     "remoteServers": "Serveurs Distants",

@@ -78,5 +78,5 @@ export const pingletEffectiveHost = (baseUrl: string | undefined): string | null
 export const PINGLET_TEMPLATE_PRESETS = {
   minimal: '{"message": {{toJSON .Message}}, "title": {{toJSON .Title}}}',
   detailed:
-    '{"title": {{toJSON .Title}}, "message": {{toJSON .Message}}, "data": {"host": {{toJSON .HostName}}, "host_ip": {{toJSON .HostIP}}, "service_count": {{toJSON .ServiceCount}}}}',
+    '{"title": {{toJSON .Title}}, "message": {{toJSON .Message}}, "data": {"host": {{toJSON (index .Data "HostName")}}, "host_ip": {{toJSON (index .Data "HostIP")}}, "service_count": {{toJSON (index .Data "ServiceCount")}}}}',
 } as const;
