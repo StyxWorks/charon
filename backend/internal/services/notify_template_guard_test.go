@@ -213,7 +213,7 @@ func TestTemplateGuard_BuiltInAndBlankCustomSendUnguarded(t *testing.T) {
 // (7) Custom templates on other provider types are never wrapped; their behaviour is unchanged.
 func TestTemplateGuard_OtherProviderTypesAreNeverWrapped(t *testing.T) {
 	inner := &recordingSender{}
-	for _, providerType := range []string{"webhook", "generic", "gotify", "ntfy", "pinglet", "discord"} {
+	for _, providerType := range []string{"webhook", "generic", "gotify", "ntfy", "discord"} {
 		provider := models.NotificationProvider{Type: providerType}
 		got := wrapWithTemplateGuard(inner, provider, "custom", `{"body": "x", "attach": "y"}`)
 		assert.Same(t, notify.Sender(inner), got, providerType)

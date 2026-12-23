@@ -148,6 +148,15 @@ var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
 	"apprise": {"apprise ", "Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template"},
 }
 
+// templateRefusalGenericMessage answers a refused custom template for a type with no field list of its own.
+const templateRefusalGenericMessage = "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value"
+
+// templateRefusalMessages names the fields each type accepts, for the types the send-time guard covers.
+var templateRefusalMessages = map[string]string{
+	"apprise": templateRefusalGenericMessage + " and set only body, title, type, format, tag and template",
+	"pinglet": templateRefusalGenericMessage + ". Set a message, and a priority (silent, normal or urgent) and level (info, success, warning or error) only when you need them",
+}
+
 // providerStatusRule is the fixed answer for one HTTP status that a provider type's own server returns.
 type providerStatusRule struct{ code, message string }
 
@@ -181,7 +190,11 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	// A refused custom template is checked before the settings rules. The guard runs before Hermes, so its refusal
 	// never reaches the Hermes errors that the settings rules match.
 	if errors.Is(err, services.ErrCustomTemplatePayloadRefused) {
-		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template"
+		message, ok := templateRefusalMessages[providerType]
+		if !ok {
+			message = templateRefusalGenericMessage
+		}
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", message
 	}
 
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
