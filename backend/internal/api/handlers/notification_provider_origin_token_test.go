@@ -15,7 +15,7 @@ func TestNotificationProviderHandler_UpdateChangedServerOriginNeedsTokenAgain(t 
 			id := createClearTokenProvider(t, r, tokenOptionalBody(providerType))
 
 			moved := tokenOptionalBody(providerType)
-			moved["url"] = "https://93.184.216.35"
+			moved["url"] = movedTokenOptionalURL(providerType)
 			moved["token"] = ""
 			w := performProviderRequest(t, r, http.MethodPut, "/api/v1/notifications/providers/"+id, moved)
 			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())

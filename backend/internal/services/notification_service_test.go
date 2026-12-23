@@ -2307,7 +2307,7 @@ func TestCreateProvider_TokenOptionalTypesAcceptBlankToken(t *testing.T) {
 
 	tests := []models.NotificationProvider{
 		{Name: "gotify", Type: "gotify", URL: "https://gotify.lan"},
-		{Name: "ntfy", Type: "ntfy", URL: "https://ntfy.lan"},
+		{Name: "ntfy", Type: "ntfy", URL: "https://ntfy.lan/topic"},
 		appriseProviderInput(),
 	}
 	for _, provider := range tests {

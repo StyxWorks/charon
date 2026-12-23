@@ -598,6 +598,11 @@ func (s *NotificationService) TestProvider(provider models.NotificationProvider)
 	if err := s.CheckProviderTemplate(provider); err != nil {
 		return err
 	}
+	if normalizeProviderType(provider.Type) == "ntfy" {
+		if err := s.checkNtfyTopic(provider); err != nil {
+			return err
+		}
+	}
 
 	return s.testProviderViaNotify(provider)
 }
@@ -764,6 +769,7 @@ func (s *NotificationService) checkSavedTemplateText(templateID, text string) er
 
 	var refused []string
 	var first *ProviderValidationError
+	refusedTypes := make(map[string]bool)
 	for _, typ := range order {
 		probe := byType[typ][0]
 		probe.Template = "custom"
@@ -776,12 +782,34 @@ func (s *NotificationService) checkSavedTemplateText(templateID, text string) er
 		if !errors.As(err, &validationErr) {
 			return err
 		}
+		refusedTypes[typ] = true
 		if first == nil {
 			first = validationErr
 		}
 		for _, p := range byType[typ] {
 			refused = append(refused, p.Name)
 		}
+	}
+	// The topic comes from each ntfy provider's own URL, so it is checked per provider (E8.3). A type already refused
+	// above is not counted again.
+	for _, p := range linked {
+		if normalizeProviderType(p.Type) != "ntfy" || refusedTypes["ntfy"] {
+			continue
+		}
+		probe := p
+		probe.Template = "custom"
+		probe.Config = text
+		err := s.checkNtfyTopic(probe)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, errNtfyTopicUnusable) {
+			return err
+		}
+		if first == nil {
+			first = &ProviderValidationError{Field: "template", Message: ntfyTemplateTopicMessage, Err: errNtfyTopicUnusable}
+		}
+		refused = append(refused, p.Name)
 	}
 	if first == nil {
 		return nil
@@ -982,6 +1010,9 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 	if err := s.validateCustomProviderTemplate(provider, nil); err != nil {
 		return err
 	}
+	if err := s.checkNtfyTopicOnSave(provider, nil); err != nil {
+		return err
+	}
 	if err := s.sealProviderToken(provider); err != nil {
 		return err
 	}
@@ -1064,6 +1095,9 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 	}
 
 	if err := s.validateCustomProviderTemplate(provider, &existing); err != nil {
+		return err
+	}
+	if err := s.checkNtfyTopicOnSave(provider, &existing); err != nil {
 		return err
 	}
 

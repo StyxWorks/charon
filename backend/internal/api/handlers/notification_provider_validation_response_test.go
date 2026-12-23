@@ -188,7 +188,7 @@ func TestNotificationProviderHandler_CreateWithoutTokenStillSucceedsForOptionalT
 		payload map[string]any
 	}{
 		{name: "gotify", payload: map[string]any{"name": "g", "type": "gotify", "url": "https://203.0.113.10"}},
-		{name: "ntfy", payload: map[string]any{"name": "n", "type": "ntfy", "url": "https://203.0.113.11"}},
+		{name: "ntfy", payload: map[string]any{"name": "n", "type": "ntfy", "url": "https://203.0.113.11/topic"}},
 	}
 
 	for _, tt := range tests {

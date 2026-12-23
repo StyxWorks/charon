@@ -72,7 +72,7 @@ func TestUpdateProvider_ChangedServerOriginAcceptsNewToken(t *testing.T) {
 		t.Run(providerType, func(t *testing.T) {
 			svc, created := createdTokenProvider(t, providerType)
 
-			update := updateProviderURL(created, "https://"+providerType+"-other.lan/")
+			update := updateProviderURL(created, otherOriginURL(providerType))
 			update.Token = "new:credential"
 			require.NoError(t, svc.UpdateProvider(&update))
 
@@ -88,7 +88,7 @@ func TestUpdateProvider_ChangedServerOriginAcceptsClearToken(t *testing.T) {
 		t.Run(providerType, func(t *testing.T) {
 			svc, created := createdTokenProvider(t, providerType)
 
-			update := updateProviderURL(created, "https://"+providerType+"-other.lan/")
+			update := updateProviderURL(created, otherOriginURL(providerType))
 			update.ClearToken = true
 			require.NoError(t, svc.UpdateProvider(&update))
 
@@ -137,4 +137,12 @@ func TestUpdateProvider_UnchangedServerURLStillAllowsRenameAndDisable(t *testing
 			assert.Equal(t, "stored:credential", token)
 		})
 	}
+}
+
+// otherOriginURL is a server URL on another host for providerType. An ntfy URL ends in its topic (E8.3).
+func otherOriginURL(providerType string) string {
+	if providerType == "ntfy" {
+		return "https://ntfy-other.lan/topic"
+	}
+	return "https://" + providerType + "-other.lan/"
 }
