@@ -125,6 +125,7 @@ Charon checks the server address of Gotify, ntfy and custom webhook providers wh
 
 - The server name cannot be found, or the address is not allowed. A home network address is refused until an admin turns on the private-network switch below.
 - The address has a `#` sign in it, followed by more text.
+- For ntfy, the address does not end in a usable topic name. See [Ntfy](#ntfy) for the rules.
 - The address has a `token`, `auth`, `apikey` or `api_key` setting after the `?` sign, such as `?token=...`. Remove that setting from the address. For Gotify and ntfy, type the token in the **Token** box instead.
 
 Renaming a provider or turning it off does not check the address again, so you can still do those things on a provider that was saved earlier.
@@ -410,14 +411,14 @@ Pushover delivers push notifications directly to your iOS, Android, or desktop d
 
 ### Ntfy
 
-Ntfy delivers push notifications to your phone or desktop using a simple HTTP-based publish/subscribe model. Works with the free hosted service at [ntfy.sh](https://ntfy.sh) or your own self-hosted instance.
+Ntfy delivers push notifications to your phone or desktop, through the free ntfy app. Works with the free hosted service at [ntfy.sh](https://ntfy.sh) or your own self-hosted ntfy server.
 
 **Setup:**
 
-1. Pick a topic name (or use an existing one) on [ntfy.sh](https://ntfy.sh) or your self-hosted server
+1. Pick a topic name (or use an existing one) on [ntfy.sh](https://ntfy.sh) or your self-hosted server. A topic is a channel name, such as `charon-alerts`.
 2. In Charon, go to **Settings** → **Notifications** and click **"Add Provider"**
 3. Select **Ntfy** as the service type
-4. Enter your Topic URL (e.g., `https://ntfy.sh/charon-alerts` or `https://ntfy.example.com/charon-alerts`)
+4. Enter your **Topic URL**. It must end in your topic name, for example `https://ntfy.sh/charon-alerts` or `https://ntfy.example.com/charon-alerts`
 5. (Optional) Add an access token if your topic requires authentication
 6. Configure notification triggers and save
 
@@ -425,11 +426,21 @@ If your ntfy server runs on your own network, an admin must turn on the **Privat
 
 > **Security:** Your access token is stored securely and is never shown in API responses.
 
+#### The Topic URL Rules
+
+- **Easiest:** put the topic name at the end of the Topic URL, and leave `topic` out of your template. The name in the address is the one Charon uses.
+- **Topic set in the template:** if your template has its own `topic` line, the Topic URL must be only the server address, such as `https://ntfy.example.com/`, or end in a `/`, such as `https://ntfy.example.com/alerts/`. Without the `/`, the last part of the address is read as the topic name.
+- **Topic name rules:** letters, numbers, `-` and `_` only, up to 64 characters.
+- **Old `/publish` addresses no longer work.** If your address ends in `/publish`, such as `https://ntfy.example.com/charon-alerts/publish`, delete `/publish`.
+
+Charon checks the Topic URL when you save. It refuses a save, and Send Test, if the address does not give a usable topic. Preview uses the Topic URL you typed, so the topic it shows is the one that will be used.
+
 #### Basic Message
+
+Use with the Topic URL `https://ntfy.sh/charon-alerts`:
 
 ```json
 {
-  "topic": "charon-alerts",
   "title": {{toJSON .Title}},
   "message": {{toJSON .Message}}
 }
@@ -439,7 +450,6 @@ If your ntfy server runs on your own network, an admin must turn on the **Privat
 
 ```json
 {
-  "topic": "charon-alerts",
   "title": {{toJSON .Title}},
   "message": {{toJSON .Message}},
   "priority": 4,
@@ -447,13 +457,49 @@ If your ntfy server runs on your own network, an admin must turn on the **Privat
 }
 ```
 
-**Ntfy priority levels:**
+#### Fields Ntfy Accepts
 
-- `1` - Min
-- `2` - Low
-- `3` - Default
-- `4` - High
-- `5` - Max (urgent)
+- `message` (required): the alert text. It must be text, not a number.
+- `title`: the heading. Titles longer than 1024 bytes are cut short.
+- `priority`: how urgent the alert is. `1` is Min, `2` Low, `3` Default, `4` High and `5` Max (urgent). Any other number is left out.
+- `tags`: a list of short words, such as `["rotating_light"]`. Tags past about 512 bytes in total are left out.
+- `click`: a web address to open when the alert is tapped.
+- `icon`: a web address of a picture. It must start with `http://` or `https://`.
+- `markdown`: `true` to show the message as formatted text.
+- `topic`: used only when the Topic URL has no topic name.
+
+Other fields, such as `time`, `event` and `data`, are not sent to ntfy. A field with the wrong kind of value, such as text where a number belongs, is left out.
+
+#### Detailed Is the Same as Minimal for Ntfy
+
+For ntfy, **Detailed sends exactly the same alert as Minimal**. ntfy shows only the title and message, so the extra fields that Detailed adds are not sent. Most alerts already name the host and services in the message. Monitor IDs and links are not sent, and for a single service the host name is not sent either. To keep those details, write a custom template that adds them to `message`.
+
+#### Long Messages
+
+ntfy's default limit is 4,096 bytes, which is about 4,000 plain letters. Accented letters and emoji take more room. A longer alert is sent a different way, and only works if:
+
+- The ntfy server must have **attachments turned on**. Ask whoever runs the ntfy server.
+- The alert's title and tags then travel inside the web address. That address can appear in the access logs of your ntfy server or of a proxy in front of it.
+- To keep alerts short, use a custom template that sends only the title as the message:
+
+```json
+{
+  "title": {{toJSON .Title}},
+  "message": {{toJSON .Title}}
+}
+```
+
+#### Settings in the Address That Are Ignored
+
+Charon removes these settings if you add them after the `?` in the Topic URL: `message`, `m`, `x-message`, `template`, `tpl`, `x-template`, `filename`, `file`, `f` and `x-filename`. Put the message and template in your template instead. If the address turns on ntfy's templating, any setting in it that contains `{{` is ignored too.
+
+#### Proxy or Firewall
+
+If a proxy or firewall sits in front of ntfy, it must allow POST requests to the server address (for example `https://ntfy.example.com/`) as well as to the topic address (`https://ntfy.example.com/charon-alerts`). If your server sits under a sub-path, such as `https://example.com/ntfy/`, allow that sub-path too. A rule that allows only the topic address stops alerts from arriving.
+
+#### After Updating Charon
+
+Click **Send Test Notification** on each ntfy provider. A provider whose address does not give a usable topic cannot send, and Send Test shows why. Charon also writes a warning at start-up, `ntfy server URL has no usable topic`, for each such provider. It does not turn the provider off, so fix the Topic URL and save.
 
 ### Pinglet
 
@@ -806,6 +852,7 @@ Shortly after Charon starts, it checks the template of every provider that is tu
 - `custom template cannot be sent`
 - `saved template cannot be sent`
 - `saved template no longer exists`
+- `ntfy server URL has no usable topic`
 
 To find the warnings, run this command and look at the lines it prints:
 
@@ -813,7 +860,7 @@ To find the warnings, run this command and look at the lines it prints:
 docker logs charon 2>&1 | grep -i template
 ```
 
-**Solution:** Open the provider in **Settings** → **Notifications**. For a custom template, fix it as described in [Template Validation Errors](#template-validation-errors). For a saved template that no longer exists, choose another template. Save, then click **Send Test Notification**. Send Test does not work for Web Push yet, so for Web Push, restart Charon instead to check the log again, because the check only runs at start-up.
+**Solution:** Open the provider in **Settings** → **Notifications**. For a custom template, fix it as described in [Template Validation Errors](#template-validation-errors). For a saved template that no longer exists, choose another template. For `ntfy server URL has no usable topic`, edit the Topic URL so it ends in your topic name (see [Ntfy](#ntfy)). Save, then click **Send Test Notification**. Send Test does not work for Web Push yet, so for Web Push, restart Charon instead to check the log again, because the check only runs at start-up.
 
 ### Notification Not Received
 

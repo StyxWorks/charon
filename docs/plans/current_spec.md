@@ -1,8 +1,8 @@
 # Notifications Backlog: Implementation Spec
 
-Date: 2026-12-22, revised 2026-12-23. Status: **Rev 4.** Adds the gated ntfy slice (PR 8), #2390 and N13, and records progress. D1 to D6 are settled (§8.2). Three questions are open for the user (§8.3); only PR 8 waits for any of them.
+Date: 2026-12-22, revised 2026-12-23. Status: **Rev 4.** Adds the gated ntfy slice (PR 8), #2390 and N13, and records progress. D1 to D6 are settled (§8.2). One question is open for the user (§8.3), and nothing waits for it.
 
-Progress: **PR 1** (#2391), **PR 2** (#2392) and **PR 3** (#2395) are **merged**. **PR 8 is in progress** on `fix/ntfy-publish`, using Hermes v0.6.4. PRs 4 to 7 have not started. PR 9 waits for a further Hermes patch release.
+Progress: **PR 1** (#2391), **PR 2** (#2392) and **PR 3** (#2395) are **merged**. **PR 8 is in review** from `fix/ntfy-publish`, using Hermes v0.6.4. PRs 4 to 7 have not started. PR 9 waits for a further Hermes patch release.
 Base: researched at `ebc2238f4`. `development` has since gained Hermes v0.6.3 (#2387) and PR 1 (#2391).
 Scope: 19 GitHub issues (the original 18 and #2390), 13 new notification findings, one private hardening item and the Hermes ntfy change, in **8 PRs** into `development`. Two new findings are high: N1 shipped first, N12 is in PR 3.
 Previous spec: archived at `docs/plans/archive/2026-12-22_hermes-v0.6.2_spec.md`.
