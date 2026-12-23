@@ -54,13 +54,26 @@ func previewProviderFor(p models.NotificationProvider) models.NotificationProvid
 	return p
 }
 
-// previewCapture is the HTTP round tripper of a preview. It keeps the body the sender posts and answers 200 without
-// dialling anything, so a preview makes no network request.
+// previewProviderForForm is previewProviderFor for the preview endpoints. An ntfy preview keeps the URL typed in the
+// form when one is entered (E8.2), so its topic, and any problem with it, match a real send. The URL is never dialled:
+// the preview transport captures the request. Every other type, and a blank ntfy URL, keep the placeholder.
+func previewProviderForForm(p models.NotificationProvider) models.NotificationProvider {
+	preview := previewProviderFor(p)
+	if preview.Type == "ntfy" && strings.TrimSpace(p.URL) != "" {
+		preview.URL = strings.TrimSpace(p.URL)
+	}
+	return preview
+}
+
+// previewCapture is the HTTP round tripper of a preview. It keeps the body and content type the sender posts and
+// answers 200 without dialling anything, so a preview makes no network request.
 type previewCapture struct {
-	body []byte
+	body        []byte
+	contentType string
 }
 
 func (c *previewCapture) RoundTrip(req *http.Request) (*http.Response, error) {
+	c.contentType = req.Header.Get("Content-Type")
 	if req.Body != nil {
 		raw, err := io.ReadAll(req.Body)
 		_ = req.Body.Close()
@@ -96,27 +109,38 @@ func newPreviewCaptureWrapper() (*transport.Wrapper, *previewCapture) {
 // renderPreviewBody sends msg through the real sender for p and returns the body that send posts. The transport is
 // the capturing one, so the body is exactly what a real send builds, and nothing leaves the process.
 func renderPreviewBody(p models.NotificationProvider, msg notify.Message) (string, error) {
+	body, _, err := renderPreviewPost(p, msg)
+	return body, err
+}
+
+// renderPreviewPost is renderPreviewBody that also returns the content type of the post, which tells a JSON body from
+// a plain-text one.
+func renderPreviewPost(p models.NotificationProvider, msg notify.Message) (body, contentType string, err error) {
 	w, capture := newPreviewCaptureWrapper()
 	sender, err := buildNotifySender(p, w)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := sender.Send(context.Background(), msg); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if capture.body == nil {
-		return "", errors.New("preview send posted no body")
+		return "", "", errors.New("preview send posted no body")
 	}
-	return string(capture.body), nil
+	return string(capture.body), capture.contentType, nil
 }
 
 // renderJSONPreview is the RenderTemplate path for every JSON provider type except Pinglet and Apprise. The result is
-// the body a real send posts for p with the sample data in data.
+// the body a real send posts for p with the sample data in data. An ntfy message too long for its JSON endpoint is
+// posted as plain text, so it is returned as that text with no parsed value (E8.2).
 func renderJSONPreview(p models.NotificationProvider, data map[string]any) (resp string, parsed any, err error) {
-	preview := previewProviderFor(p)
-	resp, err = renderPreviewBody(preview, previewMessageFor(preview.Type, data))
+	preview := previewProviderForForm(p)
+	resp, contentType, err := renderPreviewPost(preview, previewMessageFor(preview.Type, data))
 	if err != nil {
 		return "", nil, fmt.Errorf("render %s preview: %w", preview.Type, err)
+	}
+	if strings.HasPrefix(contentType, "text/plain") {
+		return resp, nil, nil
 	}
 	if err = json.Unmarshal([]byte(resp), &parsed); err != nil {
 		return resp, nil, fmt.Errorf("parse rendered preview: %w", err)

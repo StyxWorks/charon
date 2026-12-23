@@ -500,6 +500,48 @@ test.describe('Ntfy Notification Provider', () => {
     });
   });
 
+  test.describe('Topic Validation', () => {
+    // The address is an IP literal, so the save-time address check needs no DNS. The server has no topic to use.
+    test('should refuse an ntfy URL without a topic and show the server message in a toast', async ({ page }) => {
+      const providerName = generateProviderName('ntfy-notopic');
+
+      await test.step('Open form and select ntfy type', async () => {
+        await page.getByRole('button', { name: /add.*provider/i }).click();
+        await expect(page.getByTestId('provider-name')).toBeVisible({ timeout: 5000 });
+        await page.getByTestId('provider-type').selectOption('ntfy');
+      });
+
+      await test.step('Fill a server address with no topic', async () => {
+        await page.getByTestId('provider-name').fill(providerName);
+        await page.getByTestId('provider-url').fill('https://203.0.113.10');
+      });
+
+      await test.step('Save is refused with a 400 on the url field', async () => {
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (resp) =>
+              /\/api\/v1\/notifications\/providers$/.test(new URL(resp.url()).pathname) &&
+              resp.request().method() === 'POST'
+          ),
+          page.getByTestId('provider-save-btn').click(),
+        ]);
+        expect(response.status()).toBe(400);
+        const body = (await response.json()) as Record<string, unknown>;
+        expect(body.field).toBe('url');
+        expect(String(body.error)).toContain('topic');
+        expect(JSON.stringify(body)).not.toContain('203.0.113.10');
+      });
+
+      await test.step('The server message reaches the error toast', async () => {
+        await expect(page.locator('[data-testid="toast-error"]').filter({ hasText: /topic/i }).first()).toBeVisible({ timeout: 5000 });
+      });
+
+      await test.step('The provider is not listed', async () => {
+        await expect(page.getByText(providerName)).toHaveCount(0);
+      });
+    });
+  });
+
   test.describe('Security', () => {
     test('GET response should NOT expose the access token value', async ({ page }) => {
       let apiResponseBody: Array<Record<string, unknown>> | null = null;

@@ -24,7 +24,7 @@ func createClearTokenProvider(t *testing.T, r *gin.Engine, body map[string]any) 
 
 func tokenOptionalBody(providerType string) map[string]any {
 	return map[string]any{
-		"name": providerType, "type": providerType, "url": "https://93.184.216.34",
+		"name": providerType, "type": providerType, "url": tokenOptionalURL(providerType),
 		"token": clearTokenTestCredential, "template": "minimal", "enabled": true,
 	}
 }
@@ -114,4 +114,20 @@ func TestNotificationProviderHandler_UpdateBlankTokenWithoutClearKeepsTheStoredT
 	w := performProviderRequest(t, r, http.MethodPut, "/api/v1/notifications/providers/"+id, keepBody)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, true, decodeBody(t, w)["has_token"])
+}
+
+// tokenOptionalURL is a server URL on a public address for providerType. An ntfy URL ends in its topic (E8.3).
+func tokenOptionalURL(providerType string) string {
+	if providerType == "ntfy" {
+		return "https://93.184.216.34/topic"
+	}
+	return "https://93.184.216.34"
+}
+
+// movedTokenOptionalURL is a server URL on a different public address for providerType. An ntfy URL ends in its topic.
+func movedTokenOptionalURL(providerType string) string {
+	if providerType == "ntfy" {
+		return "https://93.184.216.35/topic"
+	}
+	return "https://93.184.216.35"
 }

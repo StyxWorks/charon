@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"golang.org/x/net/idna"
 
 	notify "github.com/styxworks/hermes"
+
+	"github.com/styxworks/charon/backend/internal/models"
 )
 
 // privateDestinationDisabledMessage is the base URL message when the server is private and the opt-in is off.
@@ -288,4 +291,71 @@ func canonicalizeTemplateSelector(selector, customTemplate string) (canonical st
 func hermesUsesCustomTemplate(selector, customTemplate string) bool {
 	s := strings.ToLower(strings.TrimSpace(selector))
 	return s != "minimal" && s != "detailed" && customTemplate != ""
+}
+
+// ntfyTopicMessage answers an ntfy provider whose URL gives no usable topic. It never quotes the URL, token or template.
+const ntfyTopicMessage = "Server URL must end in the ntfy topic name (letters, digits, - and _, up to 64 characters). If the template sets the topic, the URL must be the server root or end in /"
+
+// ntfyTemplateTopicMessage answers a saved template edit that would leave a linked ntfy provider with no usable topic.
+// It is also true when the template sets an invalid topic.
+const ntfyTemplateTopicMessage = "This template sets no usable ntfy topic, and the server URL of a linked provider gives none"
+
+// errNtfyTopicUnusable marks the topic refusal in an error chain, so a caller can tell it from a template refusal.
+var errNtfyTopicUnusable = errors.New("ntfy provider has no usable topic")
+
+// ntfyTopicRefusalPrefix starts every topic error Hermes's ntfy sender returns: "ntfy topic URL has no topic",
+// "ntfy topic is invalid" and the rest. Only the prefix is matched; the rest of each message is never shown.
+const ntfyTopicRefusalPrefix = "ntfy topic"
+
+// checkNtfyTopic checks that an ntfy provider gives Hermes a usable topic for at least one of messages, with the
+// provider's own URL and resolved template. A template may set the topic only for some event types, so a caller
+// passes every real event type (E8.3), or only the test message for Send Test (E8.4). Each message is sent once
+// through the capturing transport, so nothing leaves the process and no name is resolved. Hermes decides what a usable
+// topic is: a message whose send fails with a topic error gives no topic, and any other outcome counts as usable,
+// because the template checks, which run first on every save and send, own those failures. When no message gets a
+// usable topic, the error is answered with ntfyTopicMessage on the url field. A saved template that cannot be
+// resolved returns that error unchanged, so it keeps its own field. messages must not be empty.
+func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvider, messages []notify.Message) error {
+	resolved, err := s.resolveSavedTemplate(provider)
+	if err != nil {
+		return err
+	}
+	w, _ := newPreviewCaptureWrapper()
+	sender, err := buildNotifySender(resolved, w)
+	if err != nil {
+		return nil
+	}
+	for _, msg := range messages {
+		if err := sender.Send(context.Background(), msg); err == nil || !isNtfyTopicFailure(err) {
+			return nil
+		}
+	}
+	return &ProviderValidationError{Field: providerURLField, Message: ntfyTopicMessage, Err: errNtfyTopicUnusable}
+}
+
+// CheckProviderTopic checks the topic of an ntfy form before Preview renders it, with every real event type (E8.2,
+// E8.3). A form of another type, or one with a blank URL, is not checked here.
+func (s *NotificationService) CheckProviderTopic(provider models.NotificationProvider) error {
+	if normalizeProviderType(provider.Type) != "ntfy" || strings.TrimSpace(provider.URL) == "" {
+		return nil
+	}
+	return s.checkNtfyTopic(provider, realisticProbeMessages(provider.Type))
+}
+
+// isNtfyTopicFailure reports whether a send error is one of Hermes's ntfy topic errors.
+func isNtfyTopicFailure(err error) bool {
+	return strings.HasPrefix(err.Error(), ntfyTopicRefusalPrefix)
+}
+
+// checkNtfyTopicOnSave runs the topic check when a save changes where or how an ntfy provider sends: on create, and
+// on update when the URL or the template selection or custom text changes. A rename or a switch-off keeps both, so
+// it is not checked, as for the address (E2.4, E8.3). Other types are never checked here.
+func (s *NotificationService) checkNtfyTopicOnSave(provider, previous *models.NotificationProvider) error {
+	if normalizeProviderType(provider.Type) != "ntfy" {
+		return nil
+	}
+	if previous != nil && strings.TrimSpace(previous.URL) == strings.TrimSpace(provider.URL) && templateSelectionUnchanged(provider, previous) {
+		return nil
+	}
+	return s.checkNtfyTopic(*provider, realisticProbeMessages(provider.Type))
 }

@@ -16,7 +16,12 @@ func createdTokenProvider(t *testing.T, providerType string) (*NotificationServi
 	stubAppriseBaseURLValidator(t, nil)
 	svc := NewNotificationService(setupNotificationTestDB(t), nil, WithSecretCipher(storedSecretCipher(t)))
 
-	provider := models.NotificationProvider{Name: providerType, Type: providerType, URL: "https://" + providerType + ".lan", Token: "stored:credential"} //nolint:gosec // G101: test fixture value, not a credential
+	// An ntfy URL must end in its topic, so the fixture gets one (E8.3).
+	url := "https://" + providerType + ".lan"
+	if providerType == "ntfy" {
+		url += "/topic"
+	}
+	provider := models.NotificationProvider{Name: providerType, Type: providerType, URL: url, Token: "stored:credential"} //nolint:gosec // G101: test fixture value, not a credential
 	if providerType == "apprise" {
 		provider = appriseProviderInput()
 	}
