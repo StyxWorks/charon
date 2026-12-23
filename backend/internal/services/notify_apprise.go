@@ -284,7 +284,7 @@ func prepareAppriseUpdate(provider *models.NotificationProvider, existing models
 		}
 	case existing.HasStoredToken():
 		storedCfg, parseErr := parseAppriseServiceConfig(existing.ServiceConfig)
-		if parseErr != nil || urlOrigin(storedCfg.BaseURL) != urlOrigin(cfg.BaseURL) {
+		if parseErr != nil || originChanged(storedCfg.BaseURL, cfg.BaseURL) {
 			return &ProviderValidationError{Field: "token", Message: "Enter the Basic Auth credentials again, or remove them, when changing the server URL"}
 		}
 	}

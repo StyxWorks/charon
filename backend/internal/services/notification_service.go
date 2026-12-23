@@ -897,6 +897,13 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		replaceCredential = false
 	}
 
+	// A stored credential follows the server URL only while the origin stays the same. Any other change needs
+	// a credential in this request, or clear_token to remove it.
+	if providerBindsTokenToOrigin(provider.Type) && existing.HasStoredToken() && !replaceCredential && !clearCredential &&
+		originChanged(existing.URL, provider.URL) {
+		return &ProviderValidationError{Field: "token", Message: "Enter the token again, or remove it, when changing the server URL"}
+	}
+
 	if provider.Type == "slack" && replaceCredential {
 		// An unreadable stored credential never equals the new one, so the new one is validated.
 		existingToken, openErr := s.openProviderToken(existing)

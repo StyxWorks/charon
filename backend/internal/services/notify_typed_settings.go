@@ -178,6 +178,16 @@ func previewStringField(data map[string]any, key string) string {
 	return s
 }
 
+// originChanged reports whether next has a different origin from stored. An identical URL never does; a URL with
+// no readable origin always does.
+func originChanged(stored, next string) bool {
+	if strings.TrimSpace(stored) == strings.TrimSpace(next) {
+		return false
+	}
+	storedOrigin := urlOrigin(stored)
+	return storedOrigin == "" || storedOrigin != urlOrigin(next)
+}
+
 // urlOrigin returns the canonical origin "scheme://host[:port]" of raw, the way a browser's URL.origin does.
 // The scheme and host are lower-cased, an IDN host is converted to its ASCII form, an IPv6 literal is
 // canonicalized, and the scheme's default port is dropped. Path, query and fragment are never included.

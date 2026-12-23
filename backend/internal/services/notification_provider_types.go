@@ -14,6 +14,9 @@ type providerTypeSpec struct {
 	FlagKey          string // feature flag gating dispatch; "" means always dispatchable (discord)
 	FlagDefault      bool   // value used when the flag has no stored setting
 	SelfHostedServer bool   // the admin types in this type's server address; the private-network setting applies to it
+	// OriginBoundToken: a server URL change to another origin needs the credential entered again or removed.
+	// Types with a typed server settings object apply their own rule instead.
+	OriginBoundToken bool
 	// TypedSettings: the server builds ServiceConfig from a typed request object and derives URL.
 	// Only these types may have service_config written by CreateProvider/UpdateProvider.
 	TypedSettings bool
@@ -26,12 +29,12 @@ type providerTypeSpec struct {
 var notificationProviderTypes = map[string]providerTypeSpec{
 	"discord":  {JSONTemplates: true, FlagKey: "", FlagDefault: true},
 	"email":    {FlagKey: FlagEmailServiceEnabled, FlagDefault: true},
-	"gotify":   {JSONTemplates: true, HasToken: true, TokenOptional: true, FlagKey: FlagGotifyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
+	"gotify":   {JSONTemplates: true, HasToken: true, TokenOptional: true, FlagKey: FlagGotifyServiceEnabled, FlagDefault: true, SelfHostedServer: true, OriginBoundToken: true},
 	"webhook":  {JSONTemplates: true, FlagKey: FlagWebhookServiceEnabled, FlagDefault: true, SelfHostedServer: true},
 	"telegram": {JSONTemplates: true, HasToken: true, FlagKey: FlagTelegramServiceEnabled, FlagDefault: true},
 	"slack":    {JSONTemplates: true, HasToken: true, FlagKey: FlagSlackServiceEnabled, FlagDefault: true},
 	"pushover": {JSONTemplates: true, HasToken: true, FlagKey: FlagPushoverServiceEnabled, FlagDefault: true},
-	"ntfy":     {JSONTemplates: true, HasToken: true, TokenOptional: true, FlagKey: FlagNtfyServiceEnabled, FlagDefault: true, SelfHostedServer: true},
+	"ntfy":     {JSONTemplates: true, HasToken: true, TokenOptional: true, FlagKey: FlagNtfyServiceEnabled, FlagDefault: true, SelfHostedServer: true, OriginBoundToken: true},
 	"webpush":  {JSONTemplates: true, HasToken: true, FlagKey: FlagWebPushServiceEnabled, FlagDefault: true},
 	"pinglet":  {JSONTemplates: true, HasToken: true, FlagKey: FlagPingletServiceEnabled, FlagDefault: true, SelfHostedServer: true, TypedSettings: true, NativeDetailedTemplate: true},
 	"apprise":  {JSONTemplates: true, HasToken: true, TokenOptional: true, FlagKey: FlagAppriseServiceEnabled, FlagDefault: true, SelfHostedServer: true, TypedSettings: true, NativeDetailedTemplate: true},
@@ -70,6 +73,12 @@ func missingTokenMessage(providerType string) string {
 		return message
 	}
 	return "Enter the token for this provider"
+}
+
+// providerBindsTokenToOrigin reports whether a server URL change to another origin needs a credential again.
+func providerBindsTokenToOrigin(providerType string) bool {
+	spec, ok := lookupProviderType(providerType)
+	return ok && spec.OriginBoundToken
 }
 
 // providerUsesSelfHostedServer reports whether the private-network setting applies to providerType.
