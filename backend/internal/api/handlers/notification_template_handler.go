@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -41,6 +42,11 @@ func (h *NotificationTemplateHandler) Create(c *gin.Context) {
 		return
 	}
 	if err := h.service.CreateTemplate(&t); err != nil {
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			respondTemplateCheckFailure(c, "TEMPLATE_CHECK_FAILED", validationErr)
+			return
+		}
 		if respondPermissionError(c, h.securityService, "notification_template_save_failed", err, h.dataRoot) {
 			return
 		}
@@ -62,6 +68,15 @@ func (h *NotificationTemplateHandler) Update(c *gin.Context) {
 	}
 	t.ID = id
 	if err := h.service.UpdateTemplate(&t); err != nil {
+		if errors.Is(err, services.ErrTemplateNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "template not found"})
+			return
+		}
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			respondTemplateCheckFailure(c, "TEMPLATE_CHECK_FAILED", validationErr)
+			return
+		}
 		if respondPermissionError(c, h.securityService, "notification_template_save_failed", err, h.dataRoot) {
 			return
 		}

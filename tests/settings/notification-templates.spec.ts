@@ -105,7 +105,13 @@ async function createExternalTemplate(
 }
 
 async function openManageTemplates(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Manage Templates" }).click();
+  const manageButton = page.getByRole("button", { name: "Manage Templates" });
+  if (await manageButton.isVisible()) {
+    await manageButton.click();
+  } else if (!(await page.getByTestId("template-name").isVisible())) {
+    // The list is open but a save closed its create form: New Template opens it again.
+    await page.getByRole("button", { name: /new template/i }).click();
+  }
   await expect(page.getByTestId("template-name")).toBeVisible({
     timeout: 5000,
   });
@@ -232,7 +238,8 @@ test.describe("Notification Templates", () => {
             page.getByTestId("template-save-btn").click(),
           ]);
           expect(response.status()).toBe(201);
-          await page.getByTestId("template-cancel-btn").click();
+          // A successful save closes the form (N8), so the next starter opens it again.
+          await expect(page.getByTestId("template-name")).toBeHidden({ timeout: 5000 });
         });
       }
 

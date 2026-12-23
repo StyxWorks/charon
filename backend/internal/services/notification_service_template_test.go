@@ -2,12 +2,15 @@ package services
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	notify "github.com/styxworks/hermes"
+	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/testutil"
@@ -192,4 +195,137 @@ func TestRenderApprisePreview_UnsupportedDefaultIsRejected(t *testing.T) {
 	var validation *ProviderValidationError
 	require.ErrorAs(t, err, &validation)
 	assert.Equal(t, "apprise.notify_type", validation.Field)
+}
+
+// savedTemplateTestService returns a service with the template and provider tables, and no network client.
+func savedTemplateTestService(t *testing.T) (*NotificationService, *gorm.DB) {
+	t.Helper()
+	db := setupNotificationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}))
+	return NewNotificationService(db, nil), db
+}
+
+// requireTemplateCheckRefusal asserts a saved-template refusal: a 400-class validation error on the template field
+// whose message tells the user to wrap values in toJSON and never quotes the template text.
+func requireTemplateCheckRefusal(t *testing.T, err error, templateText string) {
+	t.Helper()
+	var validation *ProviderValidationError
+	require.ErrorAs(t, err, &validation)
+	assert.Equal(t, "template", validation.Field)
+	assert.Contains(t, validation.Message, "toJSON")
+	assert.NotContains(t, validation.Message, templateText)
+}
+
+func TestNotificationService_CreateTemplate_RefusesUnescapedValue(t *testing.T) {
+	t.Parallel()
+	svc, _ := savedTemplateTestService(t)
+
+	const text = `{"message": {{.Message}}}`
+	err := svc.CreateTemplate(&models.NotificationTemplate{Name: "Bad", Config: text})
+	requireTemplateCheckRefusal(t, err, text)
+
+	list, listErr := svc.ListTemplates()
+	require.NoError(t, listErr)
+	assert.Empty(t, list, "a refused template must not be stored")
+}
+
+func TestNotificationService_CreateTemplate_AcceptsEscapedValues(t *testing.T) {
+	t.Parallel()
+	svc, _ := savedTemplateTestService(t)
+
+	tmpl := &models.NotificationTemplate{Name: "Good", Config: `{"message": {{toJSON .Message}}, "static": true}`}
+	require.NoError(t, svc.CreateTemplate(tmpl))
+	assert.NotEmpty(t, tmpl.ID)
+}
+
+func TestNotificationService_CreateTemplate_RefusesNonJSON(t *testing.T) {
+	t.Parallel()
+	svc, _ := savedTemplateTestService(t)
+
+	err := svc.CreateTemplate(&models.NotificationTemplate{Name: "Text", Config: "just some text"})
+	var validation *ProviderValidationError
+	require.ErrorAs(t, err, &validation)
+	assert.Equal(t, "template", validation.Field)
+}
+
+func TestNotificationService_CreateTemplate_RefusesBareNumberWithoutData(t *testing.T) {
+	t.Parallel()
+	svc, _ := savedTemplateTestService(t)
+
+	// Events without ServiceCount would render an empty value here, which is not valid JSON.
+	const text = `{"count": {{index .Data "ServiceCount"}}}`
+	err := svc.CreateTemplate(&models.NotificationTemplate{Name: "Count", Config: text})
+	requireTemplateCheckRefusal(t, err, text)
+}
+
+func TestNotificationService_UpdateTemplate_UnknownIDIsNotFound(t *testing.T) {
+	t.Parallel()
+	svc, _ := savedTemplateTestService(t)
+
+	err := svc.UpdateTemplate(&models.NotificationTemplate{ID: "missing", Name: "x", Config: `{}`})
+	require.ErrorIs(t, err, ErrTemplateNotFound)
+
+	list, listErr := svc.ListTemplates()
+	require.NoError(t, listErr)
+	assert.Empty(t, list, "an update to an unknown ID must not create a row")
+}
+
+func TestNotificationService_UpdateTemplate_RenameSkipsCheck(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+
+	// A template stored before the check existed, with text the check would now refuse.
+	const broken = `{"message": {{.Message}}}`
+	stored := models.NotificationTemplate{ID: "legacy", Name: "Old", Config: broken, CreatedAt: time.Now().Add(-time.Hour)}
+	require.NoError(t, db.Create(&stored).Error)
+
+	require.NoError(t, svc.UpdateTemplate(&models.NotificationTemplate{ID: "legacy", Name: "Renamed", Description: "new", Config: broken}))
+
+	fetched, err := svc.GetTemplate("legacy")
+	require.NoError(t, err)
+	assert.Equal(t, "Renamed", fetched.Name)
+	assert.Equal(t, stored.CreatedAt.Unix(), fetched.CreatedAt.Unix(), "created_at must survive an update")
+}
+
+func TestNotificationService_UpdateTemplate_RefusesBrokenTextAndKeepsRow(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "good", Name: "Good", Config: `{"a": 1}`}).Error)
+
+	const text = `{"message": {{.Message}}}`
+	err := svc.UpdateTemplate(&models.NotificationTemplate{ID: "good", Name: "Good", Config: text})
+	requireTemplateCheckRefusal(t, err, text)
+
+	fetched, getErr := svc.GetTemplate("good")
+	require.NoError(t, getErr)
+	assert.Equal(t, `{"a": 1}`, fetched.Config)
+}
+
+func TestNotificationService_UpdateTemplate_LinkedProviderUsesItsOwnType(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "shared", Name: "Shared", Config: `{"content": "hi"}`}).Error)
+	linked := models.NotificationProvider{ID: "p-linked", Name: "Chat", Type: "discord", Template: "shared", Config: ""}
+	require.NoError(t, db.Create(&linked).Error)
+
+	// A payload the linked Discord sender cannot use: the check runs for the provider's type and refuses the text.
+	const text = `{"content": {{.Message}}}`
+	err := svc.UpdateTemplate(&models.NotificationTemplate{ID: "shared", Name: "Shared", Config: text})
+	requireTemplateCheckRefusal(t, err, text)
+
+	// The same template with escaped values passes for the linked provider.
+	require.NoError(t, svc.UpdateTemplate(&models.NotificationTemplate{ID: "shared", Name: "Shared", Config: `{"content": {{toJSON .Message}}}`}))
+}
+
+func TestNotificationService_CheckSavedTemplateText_DatabaseErrorIsNotAValidationError(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+	require.NoError(t, db.Migrator().DropTable(&models.NotificationProvider{}))
+
+	err := svc.checkSavedTemplateText("shared", `{"a": 1}`)
+	require.Error(t, err)
+	var validation *ProviderValidationError
+	assert.False(t, errors.As(err, &validation))
 }

@@ -690,14 +690,77 @@ func (s *NotificationService) GetTemplate(id string) (*models.NotificationTempla
 	return &t, nil
 }
 
-// CreateTemplate stores a new notification template in the database.
+// ErrTemplateNotFound is returned when an update names a saved template that does not exist.
+var ErrTemplateNotFound = errors.New("notification template not found")
+
+// CreateTemplate checks the text of a new saved template (E3.7) and stores it. A new template has no linked
+// providers, so only the JSON-only check can apply to it.
 func (s *NotificationService) CreateTemplate(t *models.NotificationTemplate) error {
+	if err := s.checkSavedTemplateText("", t.Config); err != nil {
+		return err
+	}
 	return s.DB.Create(t).Error
 }
 
-// UpdateTemplate saves updates to an existing notification template.
+// UpdateTemplate saves updates to an existing notification template. The text is checked only when it changes,
+// so a rename or a new description always saves (E3.7). An unknown ID is ErrTemplateNotFound, never a new row.
 func (s *NotificationService) UpdateTemplate(t *models.NotificationTemplate) error {
+	existing, err := s.GetTemplate(t.ID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrTemplateNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load notification template: %w", err)
+	}
+	if t.Config != existing.Config {
+		if err := s.checkSavedTemplateText(t.ID, t.Config); err != nil {
+			return err
+		}
+	}
+	t.CreatedAt = existing.CreatedAt
 	return s.DB.Save(t).Error
+}
+
+// checkSavedTemplateText checks the text of a saved template before it is stored. Each provider that uses the
+// template (its selector is the template ID) gets the realistic check for its own type, with the template text as
+// its custom text. A template that no provider uses gets the JSON-only check for every real event type. Failures
+// name the template field, so the client can tell them from a provider's config error.
+func (s *NotificationService) checkSavedTemplateText(templateID, text string) error {
+	var linked []models.NotificationProvider
+	if templateID != "" {
+		if err := s.DB.Where("template = ?", templateID).Find(&linked).Error; err != nil {
+			return fmt.Errorf("list providers using notification template: %w", err)
+		}
+	}
+	if len(linked) == 0 {
+		return asSavedTemplateError(checkCustomTemplateText(models.NotificationProvider{}, text, validateTemplatePayloadJSON))
+	}
+	for i := range linked {
+		linked[i].Template = "custom"
+		linked[i].Config = text
+		if err := validateCustomProviderTemplate(&linked[i], nil); err != nil {
+			return asSavedTemplateError(err)
+		}
+	}
+	return nil
+}
+
+// validateTemplatePayloadJSON is the only payload rule for a saved template that no provider uses: the rendered
+// text must be valid JSON.
+func validateTemplatePayloadJSON(rendered string) error {
+	if !json.Valid([]byte(rendered)) {
+		return errors.New("rendered template is not valid JSON")
+	}
+	return nil
+}
+
+// asSavedTemplateError names the template field on a check failure. Other errors pass through unchanged.
+func asSavedTemplateError(err error) error {
+	var validationErr *ProviderValidationError
+	if errors.As(err, &validationErr) {
+		return &ProviderValidationError{Field: "template", Message: validationErr.Message, Err: validationErr.Err}
+	}
+	return err
 }
 
 // DeleteTemplate removes a notification template by its ID.
@@ -1052,7 +1115,6 @@ func checkCustomTemplateProbe(p models.NotificationProvider, template string, ms
 }
 
 // templateSyntaxError is the failure for a custom template that does not render at all. It answers the legacy
-// message and names the config field.
 // message and names the config field.
 func templateSyntaxError(err error) error {
 	return &ProviderValidationError{Field: "config", Message: legacyProviderValidationMessage, Err: err}

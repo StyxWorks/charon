@@ -834,6 +834,8 @@ const Notifications: FC = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [managingTemplates, setManagingTemplates] = useState(false);
+  // The create form has its own flag, so saving a new template closes only the form and keeps the list in view.
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [updateIndicatorId, setUpdateIndicatorId] = useState<string | null>(null);
 
@@ -879,19 +881,29 @@ const Notifications: FC = () => {
     },
   });
 
+  // Template failures show the server's message (for example a refused template or an unknown ID) as a toast (N8).
   const createTemplateMutation = useMutation({
     mutationFn: (data: Partial<ExternalTemplate>) => createExternalTemplate(data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['externalTemplates'] });
+      setCreatingTemplate(false);
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const updateTemplateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<ExternalTemplate> }) => updateExternalTemplate(id, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['externalTemplates'] });
+      setEditingTemplateId(null);
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const deleteTemplateMutation = useMutation({
     mutationFn: (id: string) => deleteExternalTemplate(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const testMutation = useMutation({
@@ -924,12 +936,12 @@ const Notifications: FC = () => {
         <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{t('notificationProviders.externalTemplates')}</h2>
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <Button onClick={() => setManagingTemplates(!managingTemplates)} variant="secondary" size="sm">
+            <Button onClick={() => { setManagingTemplates(!managingTemplates); setCreatingTemplate(!managingTemplates); }} variant="secondary" size="sm">
               {managingTemplates ? t('notificationProviders.hideTemplates') : t('notificationProviders.manageTemplates')}
             </Button>
           )}
           {isAdmin && (
-            <Button onClick={() => { setEditingTemplateId(null); setManagingTemplates(true); }}>
+            <Button onClick={() => { setEditingTemplateId(null); setManagingTemplates(true); setCreatingTemplate(true); }}>
               <Plus className="w-4 h-4 mr-2" />{t('notificationProviders.newTemplate')}
             </Button>
           )}
@@ -954,7 +966,7 @@ const Notifications: FC = () => {
           )}
 
           {/* Create new when editingTemplateId is null and Manage Templates open -> show form */}
-          {isAdmin && editingTemplateId === null && (
+          {isAdmin && editingTemplateId === null && creatingTemplate && (
             <Card className="p-4">
               <h3 className="font-medium mb-2">{t('notificationProviders.createTemplate')}</h3>
               <TemplateForm

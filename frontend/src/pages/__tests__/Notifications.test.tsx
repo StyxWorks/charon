@@ -332,6 +332,85 @@ describe('Notifications', () => {
     confirmSpy.mockRestore()
   })
 
+  it('closes the new template form after a successful save', async () => {
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
+    vi.mocked(notificationsApi.createExternalTemplate).mockResolvedValue({ id: 'tpl-new' } as never)
+
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+    await user.type(screen.getByTestId('template-name'), 'Fresh Template')
+    await user.click(screen.getByTestId('template-save-btn'))
+
+    await waitFor(() => {
+      expect(notificationsApi.createExternalTemplate).toHaveBeenCalled()
+      expect(screen.queryByTestId('template-name')).not.toBeInTheDocument()
+    })
+    // Only the form closes: the template list stays on screen so the saved template can be seen.
+    expect(screen.getByTestId('external-templates-list')).toBeInTheDocument()
+  })
+
+  it('shows the server message as an error toast when creating a template fails and keeps the form open', async () => {
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
+    vi.mocked(notificationsApi.createExternalTemplate).mockRejectedValue(new Error('Use toJSON for every inserted value'))
+
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+    await user.type(screen.getByTestId('template-name'), 'Bad Template')
+    await user.click(screen.getByTestId('template-save-btn'))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Use toJSON for every inserted value')
+    })
+    expect(screen.getByTestId('template-name')).toBeInTheDocument()
+  })
+
+  it('shows an error toast when updating a template fails', async () => {
+    const template = {
+      id: 'template-upd',
+      name: 'Update Me',
+      description: '',
+      template: 'custom' as const,
+      config: '{"a":1}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([template])
+    vi.mocked(notificationsApi.updateExternalTemplate).mockRejectedValue(new Error('template not found'))
+
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+    await user.click(await screen.findByTestId('external-template-edit-template-upd'))
+    await user.click(await screen.findByTestId('template-save-btn'))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('template not found')
+    })
+  })
+
+  it('shows an error toast when deleting a template fails', async () => {
+    const template = {
+      id: 'template-del',
+      name: 'Delete Me',
+      description: '',
+      template: 'custom' as const,
+      config: '{"a":1}',
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    }
+    vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([template])
+    vi.mocked(notificationsApi.deleteExternalTemplate).mockRejectedValue(new Error('template is in use'))
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    renderWithQueryClient(<Notifications />)
+    await user.click(await screen.findByRole('button', { name: 'notificationProviders.manageTemplates' }))
+    await user.click(await screen.findByTestId('external-template-delete-template-del'))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('template is in use')
+    })
+    confirmSpy.mockRestore()
+  })
+
   it('does not render a standalone security notifications section', async () => {
     renderWithQueryClient(<Notifications />)
     await screen.findByTestId('add-provider-btn')
