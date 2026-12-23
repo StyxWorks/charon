@@ -268,6 +268,7 @@ A saved template is a template you write once and reuse. An administrator create
 - **A template in use cannot be deleted.** Charon lists the providers that use it. Change those providers to another template first, then delete it.
 - **An edit that would stop a provider from sending is refused.** If your new text would break a provider that uses the template, Charon refuses the save and names those providers. Nothing is changed.
 - **Every new template and every changed text is checked.** Charon refuses one that would not produce valid JSON or that breaks on a real alert, and it names the fix (see [Template Validation Errors](#template-validation-errors)).
+- **A deleted template means the Minimal layout.** If a provider still points at a saved template that no longer exists, its alerts are sent with the Minimal layout until you choose another template.
 - **Check your alerts after this update.** Before this update, a provider with a saved template sent the Minimal layout, or the old custom text if some was still stored on it. Now each one sends its saved template. Click **Send Test Notification** on each of those providers to see the new alert. Send Test does not work for Web Push yet. For Web Push, see [Template Warnings at Start-Up](#template-warnings-at-start-up).
 
 ## Service-Specific Examples
