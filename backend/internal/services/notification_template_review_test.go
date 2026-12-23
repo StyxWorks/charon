@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"gorm.io/gorm"
+
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
 )
@@ -195,6 +197,42 @@ func TestWarnUnsendableProviderTemplates_CancelledContextStopsWithoutPanic(t *te
 	svc.WarnUnsendableProviderTemplates(ctx)
 
 	assert.Empty(t, startupTemplateWarnings(hook), "a stopped check warns about nothing it did not reach")
+}
+
+// The start-up check ends between two providers when its context does: the providers were read, but none is checked.
+func TestWarnUnsendableProviderTemplates_StopsBetweenProvidersWhenTheContextEnds(t *testing.T) {
+	db := setupNotificationTestDB(t)
+	svc := NewNotificationService(db, nil)
+	hook := logtest.NewLocal(logger.Log().Logger)
+	defer hook.Reset()
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p-stop", Name: "stop", Type: "webhook", URL: probeSafeURL, Template: "custom", Config: unescapedWebhookTemplate, Enabled: true}).Error)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, db.Callback().Query().After("*").Register("test:cancel_after_read", func(*gorm.DB) { cancel() }))
+	svc.WarnUnsendableProviderTemplates(ctx)
+
+	assert.Empty(t, startupTemplateWarnings(hook))
+	require.NotNil(t, hook.LastEntry())
+	assert.Equal(t, startupCheckStoppedMessage, hook.LastEntry().Message)
+}
+
+// A delete that fails after the email rows were set back to Minimal undoes that reset, so nothing is half changed.
+func TestDeleteTemplate_FailedDeleteKeepsTheLinkedRows(t *testing.T) {
+	svc, db, _ := savedTemplateSendService(t, savedTemplateText)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p-mail", Name: "mail", Type: "email", Template: savedTemplateID}).Error)
+	require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("test:fail_delete", func(tx *gorm.DB) {
+		_ = tx.AddError(errors.New("delete failed"))
+	}))
+
+	err := svc.DeleteTemplate(savedTemplateID)
+
+	require.ErrorContains(t, err, "delete notification template")
+	var row models.NotificationProvider
+	require.NoError(t, db.First(&row, "id = ?", "p-mail").Error)
+	assert.Equal(t, savedTemplateID, row.Template)
+	_, err = svc.GetTemplate(savedTemplateID)
+	require.NoError(t, err, "the template is still stored")
 }
 
 func TestStartupCheckKey_SameTypeAndTextShareOneCheck(t *testing.T) {
