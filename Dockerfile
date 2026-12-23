@@ -653,7 +653,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         _retry go get github.com/go-chi/chi/v5@v5.5.0; \
         # GO-2026-6909: add crewjam/saml to build to path vul once one is available.
         # renovate: datasource=go depName=github.com/crewjam/saml
-        _retry go get github.com/crewjam/saml@v0.6.4; \
+        _retry go get github.com/crewjam/saml@v0.6.5; \
         _retry go get golang.org/x/crypto@v${XCRYPTO_VERSION}; \
         _retry go get golang.org/x/net@v${XNET_VERSION}; \
         _retry go get github.com/klauspost/compress@v${KLAUSPOST_COMPRESS_VERSION}; \
