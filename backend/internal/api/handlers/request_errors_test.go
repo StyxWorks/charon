@@ -139,7 +139,11 @@ func setupCredentialStorageFixture(t *testing.T) (*gin.Engine, *gorm.DB, models.
 	}
 	require.NoError(t, db.Create(&provider).Error)
 
-	h := NewCredentialHandler(services.NewCredentialService(db, cryptotest.SingleKey(encryptor)), services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor)))
+	credSvc := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(credSvc.Close)
+	dnsSvc := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(dnsSvc.Close)
+	h := NewCredentialHandler(credSvc, dnsSvc)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.GET("/api/v1/dns-providers/:id/credentials", h.List)

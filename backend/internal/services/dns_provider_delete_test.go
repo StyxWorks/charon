@@ -21,6 +21,7 @@ func newDNSDeleteTestService(t *testing.T) (DNSProviderService, *testDNSFixture)
 	encryptor, err := crypto.NewEncryptionService("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	require.NoError(t, err)
 	svc := NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(svc.Close)
 	return svc, &testDNSFixture{db: db}
 }
 

@@ -37,13 +37,16 @@ func newRuleSetSnapshotService(t *testing.T) (*SecurityService, *gorm.DB) {
 	db := setupRuleSetSnapshotDB(t)
 	seed := models.SecurityRuleSet{UUID: "seed-uuid", Name: "owasp", Mode: "custom", Content: ruleSetContentA, LastUpdated: time.Unix(1000, 0)}
 	require.NoError(t, db.Create(&seed).Error)
-	return NewSecurityService(db), db
+	svc := NewSecurityService(db)
+	t.Cleanup(svc.Close)
+	return svc, db
 }
 
 func TestUpsertRuleSetAsSnapshotCreateStoresUUIDAndTime(t *testing.T) {
 	t.Parallel()
 	db := setupRuleSetSnapshotDB(t)
 	svc := NewSecurityService(db)
+	t.Cleanup(svc.Close)
 
 	before, written, err := svc.UpsertRuleSetAsSnapshot(&models.SecurityRuleSet{Name: "fresh", Mode: "custom", Content: ruleSetContentA})
 
@@ -107,6 +110,7 @@ func TestRestoreRuleSetRemovesCreatedRow(t *testing.T) {
 	t.Parallel()
 	db := setupRuleSetSnapshotDB(t)
 	svc := NewSecurityService(db)
+	t.Cleanup(svc.Close)
 	_, written, err := svc.UpsertRuleSetAsSnapshot(&models.SecurityRuleSet{Name: "fresh", Content: ruleSetContentA})
 	require.NoError(t, err)
 
@@ -121,6 +125,7 @@ func TestRestoreRuleSetKeepsCreatedRowEditedSinceCreate(t *testing.T) {
 	t.Parallel()
 	db := setupRuleSetSnapshotDB(t)
 	svc := NewSecurityService(db)
+	t.Cleanup(svc.Close)
 	_, written, err := svc.UpsertRuleSetAsSnapshot(&models.SecurityRuleSet{Name: "fresh", Content: ruleSetContentA})
 	require.NoError(t, err)
 	require.NoError(t, db.Model(&models.SecurityRuleSet{}).Where("name = ?", "fresh").Update("content", ruleSetContentB).Error)
