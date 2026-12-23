@@ -245,8 +245,8 @@ func TestBuildNotifySenderNtfySetsBearerHeader(t *testing.T) {
 	}
 
 	req, _ := rt.last()
-	if req.URL.String() != provider.URL {
-		t.Fatalf("dispatch URL = %q, want %q", req.URL.String(), provider.URL)
+	if want := "https://ntfy.sh/"; req.URL.String() != want {
+		t.Fatalf("dispatch URL = %q, want the server root %q", req.URL.String(), want)
 	}
 	if got := req.Header.Get("Authorization"); got != "Bearer "+provider.Token {
 		t.Fatalf("Authorization header = %q, want %q", got, "Bearer "+provider.Token)

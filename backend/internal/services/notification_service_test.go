@@ -2511,9 +2511,10 @@ func TestIsSupportedNotificationProviderType_Ntfy(t *testing.T) {
 func TestNotificationService_TestProvider_NtfyUsesNotifyPath(t *testing.T) {
 	t.Setenv("CHARON_ENV", "test")
 
-	var capturedAuth string
+	var capturedAuth, capturedPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		capturedAuth = r.Header.Get("Authorization")
+		capturedPath = r.URL.Path
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
@@ -2523,7 +2524,7 @@ func TestNotificationService_TestProvider_NtfyUsesNotifyPath(t *testing.T) {
 
 	provider := models.NotificationProvider{
 		Type:        "ntfy",
-		URL:         server.URL,
+		URL:         server.URL + "/ntfy-topic",
 		LegacyToken: "ntfy-token",
 		Template:    "minimal",
 	}
@@ -2531,6 +2532,7 @@ func TestNotificationService_TestProvider_NtfyUsesNotifyPath(t *testing.T) {
 	err := svc.TestProvider(provider)
 	require.NoError(t, err)
 	assert.Equal(t, "Bearer ntfy-token", capturedAuth)
+	assert.Equal(t, "/", capturedPath, "JSON is posted to the server root, with the topic in the body")
 }
 
 // TestNotificationService_SendExternal_NtfyUsesNotifyPath is the
@@ -2553,7 +2555,7 @@ func TestNotificationService_SendExternal_NtfyUsesNotifyPath(t *testing.T) {
 	provider := models.NotificationProvider{
 		Name:             "Ntfy E2E",
 		Type:             "ntfy",
-		URL:              server.URL,
+		URL:              server.URL + "/ntfy-topic",
 		Enabled:          true,
 		NotifyProxyHosts: true,
 		Template:         "minimal",
@@ -2567,6 +2569,7 @@ func TestNotificationService_SendExternal_NtfyUsesNotifyPath(t *testing.T) {
 		var payload map[string]any
 		require.NoError(t, json.Unmarshal(body, &payload))
 		assert.NotEmpty(t, payload["message"])
+		assert.Equal(t, "ntfy-topic", payload["topic"])
 	case <-time.After(time.Second):
 		t.Fatal("Timed out waiting for ntfy webhook")
 	}
