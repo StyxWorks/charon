@@ -716,6 +716,8 @@ Uptime alerts about services going down also carry these details. Other events l
 | `{{toJSON (index .Data "ServiceCount")}}` | Number of services that are down |
 | `{{toJSON (index .Data "Services")}}` | List of the services that are down |
 
+Each entry in the list of services has a `Name`, `URL`, `Message`, `PreviousUptime` and `ID`.
+
 > **Note:** **Preview** fills these details with sample values, such as an example host name, so you can see how they will look before you save. **Send Test Notification** sends a real test message to your provider.
 
 ### Security Events
