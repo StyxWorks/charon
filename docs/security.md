@@ -1192,8 +1192,9 @@ Charon supports rich notification formatting for multiple services using customi
    - `{{toJSON .Message}}` — Detailed event description
    - `{{toJSON .EventType}}` — Kind of event (for example `security_waf`, `uptime`, `cert`)
    - `{{toJSON .Time}}` — When the notification was sent (ISO 8601)
-6. Click **"Preview"** to see a sample, then **"Send Test Notification"** to check the real delivery
+6. Click **"Preview"** to see a sample
 7. Save the provider configuration
+8. Click **"Send Test Notification"** to check the real delivery. It is greyed out until the provider is saved (Email is the exception). It does not work for Web Push yet
 
 **For complete examples with all variables and service-specific features, see [Notification Guide](features/notifications.md).**
 
