@@ -703,8 +703,10 @@ var ErrSavedTemplateUnreadable = errors.New("saved notification template could n
 const unknownTemplateMessage = "Choose minimal, detailed, custom or a saved template that still exists"
 
 // CreateTemplate checks the text of a new saved template (E3.7) and stores it. A new template has no linked
-// providers, so only the JSON-only check can apply to it.
+// providers, so only the JSON-only check can apply to it. The ID is always generated here: a client-sent ID is
+// replaced, because clients never choose record IDs.
 func (s *NotificationService) CreateTemplate(t *models.NotificationTemplate) error {
+	t.ID = uuid.New().String()
 	if err := s.checkSavedTemplateText("", t.Config); err != nil {
 		return err
 	}
@@ -1396,8 +1398,9 @@ func (s *NotificationService) resolveSavedTemplate(p models.NotificationProvider
 
 // isLegacyInlineSelector reports whether an unknown, non-UUID selector with inline text is a legacy custom
 // template. Before saved templates, a selector that was not a built-in name sent its own config text, and Hermes still
-// does that. Saved template IDs are always UUIDs (NotificationTemplate.BeforeCreate), so only a non-UUID selector can
-// stand for that legacy value. A UUID whose template is gone is never treated as inline text.
+// does that. New templates always get a server-generated UUID (CreateTemplate), but rows saved earlier may keep
+// other IDs, so this is a best guess: a missing non-UUID selector with inline text counts as legacy text. A UUID
+// whose template is gone is never treated as inline text.
 func isLegacyInlineSelector(p models.NotificationProvider) bool {
 	if strings.TrimSpace(p.Config) == "" {
 		return false

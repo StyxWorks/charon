@@ -718,6 +718,8 @@ Uptime alerts about services going down also carry these details. Other events l
 
 Each entry in the list of services has a `Name`, `URL`, `Message`, `PreviousUptime` and `ID`.
 
+Pinglet templates cannot loop over the list. Pinglet gets the service names as one comma-separated text value instead, so use `{{toJSON (index .Data "ServiceNames")}}`, for example `{"message": {{toJSON .Message}}, "data": {"services": {{toJSON (index .Data "ServiceNames")}}}}`.
+
 > **Note:** **Preview** fills these details with sample values, such as an example host name, so you can see how they will look before you save. **Send Test Notification** sends a real test message to your provider.
 
 ### Security Events

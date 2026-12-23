@@ -254,6 +254,12 @@ func startUptimePipeline(ctx context.Context, gate *dbmaint.Gate, background *sy
 	return done
 }
 
+// startNotificationTemplateCheck runs the start-up template check in the background once the database maintenance
+// gate is idle, the same way the uptime goroutines wait. It is counted by background, so WaitBackground covers it.
+func startNotificationTemplateCheck(ctx context.Context, gate *dbmaint.Gate, background *sync.WaitGroup, check func(context.Context)) {
+	goTracked(background, func() { runWhenIdle(ctx, gate, check) })
+}
+
 // Registered is what RegisterWithDeps hands back to the caller: the uptime shutdown hook, and the CrowdSec
 // lifecycle that the Tier 2 emergency server must share with the API handlers.
 type Registered struct {
@@ -575,7 +581,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	}
 	// Warn about enabled providers whose templates cannot be sent. Read-only, never fails start-up, and runs in the
 	// background so a slow stored template cannot delay it (E3.16). WaitBackground waits for it.
-	goTracked(background, func() { notificationService.WarnUnsendableProviderTemplates(ctx) })
+	startNotificationTemplateCheck(ctx, gate, background, notificationService.WarnUnsendableProviderTemplates)
 
 	// Remote Server Service (needed for Docker handler)
 	remoteServerService := services.NewRemoteServerService(db)

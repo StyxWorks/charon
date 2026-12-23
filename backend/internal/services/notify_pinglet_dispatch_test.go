@@ -287,6 +287,11 @@ func TestPingletMessageData(t *testing.T) {
 			want: nil,
 		},
 		{
+			name: "monitor names go under ServiceNames, never Services",
+			in:   map[string]any{"Services": []monitorDownInfo{{Name: "Web"}, {Name: " API "}}},
+			want: map[string]any{"ServiceNames": "Web, API"},
+		},
+		{
 			name: "booleans are kept",
 			in:   map[string]any{"Enabled": true},
 			want: map[string]any{"Enabled": true},
@@ -335,8 +340,8 @@ func TestNotifyMessageDataFor_PingletJoinsMonitorDownInfo(t *testing.T) {
 		"HostName":     "web-1",
 		"HostIP":       "10.0.0.5",
 		"ServiceCount": 3,
-		"Services":     "Web, API",
-	}, got)
+		"ServiceNames": "Web, API",
+	}, got, "a service-down list is never sent as Services, so a range template renders nothing")
 }
 
 // TestPingletRedirect_ToAnotherHostIsRefused sends through the production transport to a 307 that points at a
