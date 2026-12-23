@@ -1,0 +1,131 @@
+package handlers
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/services"
+)
+
+const (
+	discordSwitchKey  = "feature.notifications.service.discord.enabled"
+	notifyV1SwitchKey = "feature.notifications.engine.notify_v1.enabled"
+)
+
+func providerSwitchKey(providerType string) string {
+	return fmt.Sprintf("feature.notifications.service.%s.enabled", providerType)
+}
+
+// switchEnvNames returns the two environment variables the old fallback read for a flag key.
+func switchEnvNames(key string) []string {
+	short := strings.TrimPrefix(key, "feature.")
+	return []string{
+		strings.ToUpper(strings.ReplaceAll(key, ".", "_")),
+		strings.ToUpper(strings.ReplaceAll(short, ".", "_")),
+	}
+}
+
+func newFlagsRouter(db *gorm.DB) *gin.Engine {
+	h := NewFeatureFlagsHandler(db, nil, nil)
+	r := gin.New()
+	r.GET("/api/v1/feature-flags", h.GetFlags)
+	r.PUT("/api/v1/feature-flags", h.UpdateFlags)
+	return r
+}
+
+func getFlagsForTest(t *testing.T, r *gin.Engine) map[string]bool {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/feature-flags", http.NoBody)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var flags map[string]bool
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &flags))
+	return flags
+}
+
+func putFlagsForTest(t *testing.T, r *gin.Engine, payload map[string]bool) {
+	t.Helper()
+	body, err := json.Marshal(payload)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/feature-flags", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+func TestFeatureFlags_ProviderSwitchesListedWithSendingDefaults(t *testing.T) {
+	db := setupFlagsDB(t)
+	flags := getFlagsForTest(t, newFlagsRouter(db))
+
+	for key, want := range services.NotificationFeatureFlagDefaults() {
+		got, ok := flags[key]
+		require.True(t, ok, "expected provider switch %s to be listed", key)
+		assert.Equal(t, want, got, key)
+	}
+	assert.NotContains(t, flags, discordSwitchKey)
+	assert.NotContains(t, flags, notifyV1SwitchKey)
+}
+
+func TestFeatureFlags_EndpointAgreesWithDispatchWhenEnvFalseAndNoRow(t *testing.T) {
+	for key := range services.NotificationFeatureFlagDefaults() {
+		for _, name := range switchEnvNames(key) {
+			t.Setenv(name, "false")
+		}
+	}
+	db := setupFlagsDB(t)
+	flags := getFlagsForTest(t, newFlagsRouter(db))
+	svc := services.NewNotificationService(db, nil)
+
+	for _, providerType := range services.SupportedNotificationProviderTypes() {
+		key := providerSwitchKey(providerType)
+		dispatch := svc.DispatchEnabled(providerType)
+		if _, listed := flags[key]; !listed {
+			assert.True(t, dispatch, "%s has no switch, so sending is always on", providerType)
+			continue
+		}
+		assert.True(t, dispatch, "%s: environment variables must not switch sending off", providerType)
+		assert.Equal(t, dispatch, flags[key], "%s: endpoint and sending disagree", providerType)
+	}
+}
+
+func TestFeatureFlags_PutStoresListedProviderSwitch(t *testing.T) {
+	db := setupFlagsDB(t)
+	r := newFlagsRouter(db)
+
+	putFlagsForTest(t, r, map[string]bool{providerSwitchKey("slack"): false})
+
+	assert.False(t, getFlagsForTest(t, r)[providerSwitchKey("slack")])
+	assert.False(t, services.NewNotificationService(db, nil).DispatchEnabled("slack"))
+}
+
+func TestFeatureFlags_RemovedSwitchesAreNotStoredOrListed(t *testing.T) {
+	db := setupFlagsDB(t)
+	r := newFlagsRouter(db)
+	// A row left behind by an older release must not change the endpoint or sending.
+	require.NoError(t, db.Create(&models.Setting{Key: discordSwitchKey, Value: "false", Type: "bool", Category: "feature"}).Error)
+
+	putFlagsForTest(t, r, map[string]bool{notifyV1SwitchKey: true, discordSwitchKey: true})
+
+	var count int64
+	require.NoError(t, db.Model(&models.Setting{}).Where("key = ?", notifyV1SwitchKey).Count(&count).Error)
+	assert.Zero(t, count, "removed key must not be stored")
+
+	flags := getFlagsForTest(t, r)
+	assert.NotContains(t, flags, discordSwitchKey)
+	assert.NotContains(t, flags, notifyV1SwitchKey)
+	assert.True(t, services.NewNotificationService(db, nil).DispatchEnabled("discord"))
+}
