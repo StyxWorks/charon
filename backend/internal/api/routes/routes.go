@@ -1007,13 +1007,13 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		// Notification Providers
 		notificationProviderHandler := handlers.NewNotificationProviderHandlerWithDeps(notificationService, securityService, dataRoot)
 		management.GET("/notifications/providers", notificationProviderHandler.List)
-		management.POST("/notifications/providers", notificationProviderHandler.Create)
-		management.PUT("/notifications/providers/:id", notificationProviderHandler.Update)
+		management.POST("/notifications/providers", handlers.LimitSmallJSONBody(), notificationProviderHandler.Create)
+		management.PUT("/notifications/providers/:id", handlers.LimitSmallJSONBody(), notificationProviderHandler.Update)
 		management.DELETE("/notifications/providers/:id", notificationProviderHandler.Delete)
 		// Test/Preview send test messages / render templates with provider
 		// config and have no in-handler admin check — admin-only.
-		management.POST("/notifications/providers/test", middleware.RequireRole(models.RoleAdmin), notificationProviderHandler.Test)
-		management.POST("/notifications/providers/preview", middleware.RequireRole(models.RoleAdmin), notificationProviderHandler.Preview)
+		management.POST("/notifications/providers/test", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.Test)
+		management.POST("/notifications/providers/preview", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.Preview)
 		management.GET("/notifications/templates", notificationProviderHandler.Templates)
 
 		// Web Push provisioning + subscription lifecycle (PR #1340).
@@ -1022,19 +1022,19 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		// subscribe/list/unsubscribe routes are self-service for any
 		// authenticated management-access user (§3.4.0).
 		webPushHandler := handlers.NewWebPushHandler(notificationService)
-		management.POST("/notifications/providers/webpush/provision", middleware.RequireRole(models.RoleAdmin), webPushHandler.Provision)
+		management.POST("/notifications/providers/webpush/provision", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), webPushHandler.Provision)
 		management.GET("/notifications/providers/webpush/vapid-public-key", webPushHandler.VAPIDPublicKey)
-		management.POST("/notifications/providers/webpush/subscriptions", webPushHandler.Subscribe)
+		management.POST("/notifications/providers/webpush/subscriptions", handlers.LimitSmallJSONBody(), webPushHandler.Subscribe)
 		management.GET("/notifications/providers/webpush/subscriptions", webPushHandler.ListSubscriptions)
 		management.DELETE("/notifications/providers/webpush/subscriptions/:id", webPushHandler.Unsubscribe)
 
 		// External notification templates (saved templates for providers)
 		notificationTemplateHandler := handlers.NewNotificationTemplateHandlerWithDeps(notificationService, securityService, dataRoot)
 		management.GET("/notifications/external-templates", notificationTemplateHandler.List)
-		management.POST("/notifications/external-templates", notificationTemplateHandler.Create)
-		management.PUT("/notifications/external-templates/:id", notificationTemplateHandler.Update)
+		management.POST("/notifications/external-templates", handlers.LimitSmallJSONBody(), notificationTemplateHandler.Create)
+		management.PUT("/notifications/external-templates/:id", handlers.LimitSmallJSONBody(), notificationTemplateHandler.Update)
 		management.DELETE("/notifications/external-templates/:id", notificationTemplateHandler.Delete)
-		management.POST("/notifications/external-templates/preview", middleware.RequireRole(models.RoleAdmin), notificationTemplateHandler.Preview)
+		management.POST("/notifications/external-templates/preview", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationTemplateHandler.Preview)
 
 		// Ensure uptime feature flag exists to avoid record-not-found logs
 		defaultUptime := models.Setting{Key: "feature.uptime.enabled", Value: "true", Type: "bool", Category: "feature"}

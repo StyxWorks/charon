@@ -67,6 +67,9 @@ func webPushUserID(c *gin.Context) (string, bool) {
 func (h *WebPushHandler) Provision(c *gin.Context) {
 	var req webPushProvisionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondIfBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request payload"})
 		return
 	}
@@ -115,6 +118,9 @@ func (h *WebPushHandler) Subscribe(c *gin.Context) {
 
 	var req webPushSubscribeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if respondIfBodyTooLarge(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request payload"})
 		return
 	}

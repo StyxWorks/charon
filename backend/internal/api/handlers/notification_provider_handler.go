@@ -267,6 +267,20 @@ func (h *NotificationProviderHandler) List(c *gin.Context) {
 	jsonListForRole(c, http.StatusOK, providers, notificationProviderRedactedFields, notificationProviderFlags)
 }
 
+// bindProviderJSON binds the request body into obj. A body over its limit is answered 413 request_too_large; any other
+// failure is answered 400 with invalidMessage. It returns false once a response has been sent.
+func bindProviderJSON(c *gin.Context, obj any, invalidMessage string) bool {
+	err := c.ShouldBindJSON(obj)
+	if err == nil {
+		return true
+	}
+	if respondIfBodyTooLarge(c, err) {
+		return false
+	}
+	respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", invalidMessage)
+	return false
+}
+
 // bindProviderUpsertWithKeys decodes the request body into req and returns the top-level keys the client sent. The keys
 // tell an event box sent as false apart from one left out, which a Go bool cannot (see services.CreateKeepingSent).
 // On failure it answers 400 (or 413 over the body limit) and returns false.
@@ -346,8 +360,7 @@ func (h *NotificationProviderHandler) Update(c *gin.Context) {
 
 	id := c.Param("id")
 	var req notificationProviderUpsertRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+	if !bindProviderJSON(c, &req, "Invalid notification provider payload") {
 		return
 	}
 
@@ -435,8 +448,7 @@ func rejectCredentialInBody(c *gin.Context, token string) bool {
 
 func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	var req notificationProviderTestRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid test payload")
+	if !bindProviderJSON(c, &req, "Invalid test payload") {
 		return
 	}
 
@@ -506,8 +518,7 @@ func (h *NotificationProviderHandler) Templates(c *gin.Context) {
 // Preview renders the template for a provider and returns the resulting JSON object or an error.
 func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 	var raw map[string]any
-	if err := c.ShouldBindJSON(&raw); err != nil {
-		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid preview payload")
+	if !bindProviderJSON(c, &raw, "Invalid preview payload") {
 		return
 	}
 	tokenText, _ := raw["token"].(string)
