@@ -303,6 +303,7 @@ func TestCoverageBoost_DNSProviderService_SupportedTypes(t *testing.T) {
 	require.NoError(t, err)
 
 	svc := NewDNSProviderService(db, nil)
+	t.Cleanup(svc.Close)
 
 	t.Run("GetSupportedProviderTypes", func(t *testing.T) {
 		types := svc.GetSupportedProviderTypes()

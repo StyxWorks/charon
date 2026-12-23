@@ -483,7 +483,9 @@ func setupCredentialHandlerTestWithCtx(t *testing.T) (*gin.Engine, *gorm.DB, *mo
 	db.Create(provider)
 
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(credService.Close)
 	dnsProviderService := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(dnsProviderService.Close)
 	credHandler := NewCredentialHandler(credService, dnsProviderService)
 
 	router.GET("/api/v1/dns-providers/:id/credentials", credHandler.List)
@@ -521,6 +523,7 @@ func TestCredentialHandler_Update_InvalidProviderType(t *testing.T) {
 
 	// Create credential
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(credService.Close)
 	createReq := services.CreateCredentialRequest{
 		Label:       "Original",
 		Credentials: map[string]string{"api_token": "token"},
@@ -557,7 +560,9 @@ func TestCredentialHandler_List_DatabaseClosed(t *testing.T) {
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(credService.Close)
 	dnsProviderService := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(dnsProviderService.Close)
 	credHandler := NewCredentialHandler(credService, dnsProviderService)
 
 	router.GET("/api/v1/dns-providers/:id/credentials", credHandler.List)
@@ -621,6 +626,7 @@ func TestCredentialHandler_Update_MalformedJSON(t *testing.T) {
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(credService.Close)
 	created, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Malformed JSON Target",
 		Credentials: map[string]string{"api_token": "token"},

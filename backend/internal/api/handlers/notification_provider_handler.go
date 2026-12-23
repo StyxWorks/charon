@@ -111,6 +111,12 @@ func respondSanitizedProviderError(c *gin.Context, status int, code, category, m
 	c.JSON(status, providerErrorBody(c, code, category, message))
 }
 
+// respondProviderTypeDisabled answers a test refused because sending to the provider's type is switched off.
+// The message is the service's fixed text for that type, so the toast shows how to switch it on.
+func respondProviderTypeDisabled(c *gin.Context, err error) {
+	respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_TYPE_DISABLED", "validation", err.Error())
+}
+
 // respondTemplateCheckFailure answers a custom template refused by the realistic check (E3.14). The code is the
 // endpoint's own, and the field names config, as a save does.
 func respondTemplateCheckFailure(c *gin.Context, code string, validationErr *services.ProviderValidationError) {
@@ -168,10 +174,18 @@ type providerStatusRule struct{ code, message string }
 // server root or sub-path with the topic in the body, a rule that allows only the topic path rejects the request.
 const ntfyProxyHint = "If a proxy or firewall sits in front of ntfy, it must allow POSTs to the server root or sub-path, not only the topic path"
 
+// webPushTimeoutMessage answers a Web Push test in which no device answered within its limits.
+const webPushTimeoutMessage = "No subscribed device answered in time. Make sure the device is online, then test again"
+
+// webPushAuthRejectedMessage answers a 401 or 403 from a push service. The server makes the VAPID key, so the user has
+// no credential to check.
+const webPushAuthRejectedMessage = "The push service rejected the signed request. Charon creates this provider's signing key itself, so there is nothing for you to enter. Test again; if it keeps failing, create the Web Push provider again"
+
 // providerStatusMessages gives per-type hints for statuses whose meaning depends on the type. Apprise's 404 means no
 // configuration is saved under the key, and its 424 means nothing was delivered or no destination matched the tag.
-// ntfy's 403 and 404 name the proxy rule, because its requests go to the root, not the topic path. Other types keep
-// the generic auth and not-found messages.
+// ntfy's 403 and 404 name the proxy rule, because its requests go to the root, not the topic path. Web Push's 404 and
+// 410 mean the push service has dropped the device's subscription, which the test has already removed; its 401 and 403
+// never blame credentials, because the server makes the VAPID key. Other types keep the generic auth and not-found messages.
 var providerStatusMessages = map[string]map[string]providerStatusRule{
 	"apprise": {
 		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "Your Apprise server has no configuration saved under this key. Check the config key"},
@@ -180,6 +194,12 @@ var providerStatusMessages = map[string]map[string]providerStatusRule{
 	"ntfy": {
 		"403": {"PROVIDER_TEST_AUTH_REJECTED", "ntfy rejected the request. Verify your credentials. " + ntfyProxyHint},
 		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "ntfy answered that the address was not found. Verify the server URL. " + ntfyProxyHint},
+	},
+	"webpush": {
+		"401": {"PROVIDER_TEST_AUTH_REJECTED", webPushAuthRejectedMessage},
+		"403": {"PROVIDER_TEST_AUTH_REJECTED", webPushAuthRejectedMessage},
+		"404": {"PROVIDER_TEST_SUBSCRIPTION_GONE", "The push service no longer has this device's subscription, so Charon removed it. Enable push on this device again, then test again"},
+		"410": {"PROVIDER_TEST_SUBSCRIPTION_GONE", "The push service no longer has this device's subscription, so Charon removed it. Enable push on this device again, then test again"},
 	},
 }
 
@@ -198,6 +218,10 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	// validation failed", so the specific diagnosis must be matched on the sentinel.
 	if errors.Is(err, services.ErrPrivateDestinationDisabled) {
 		return "PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", "validation", `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+	}
+
+	if errors.Is(err, services.ErrWebPushTestTimedOut) {
+		return "PROVIDER_TEST_TIMEOUT", "dispatch", webPushTimeoutMessage
 	}
 
 	// A refused custom template is checked before the settings rules. The guard runs before Hermes, so its refusal
@@ -462,6 +486,9 @@ func (h *NotificationProviderHandler) Delete(c *gin.Context) {
 // providerWriteOnlyFieldMessage is the generic TOKEN_WRITE_ONLY text, the same for every provider type.
 const providerWriteOnlyFieldMessage = "Provider credentials are accepted only on provider create/update"
 
+// webPushNoDeviceMessage tells the administrator how to make a device available for the Web Push test.
+const webPushNoDeviceMessage = "No Web Push device is subscribed for your account. Open Charon in the browser you want to test, and use Enable push notifications on this device in the Web Push section, then test again"
+
 // rejectCredentialInBody answers 400 TOKEN_WRITE_ONLY and reports true when the body carries a
 // non-blank token. Credentials are accepted only on create/update, whatever type the body claims.
 func rejectCredentialInBody(c *gin.Context, token string) bool {
@@ -485,6 +512,10 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	providerType := strings.ToLower(strings.TrimSpace(req.Type))
 	// Email providers use global SMTP + recipients from the URL field; they don't require a saved provider ID.
 	if providerType == "email" {
+		if err := h.service.CheckProviderTypeSwitch(providerType); err != nil {
+			respondProviderTypeDisabled(c, err)
+			return
+		}
 		provider := models.NotificationProvider{
 			ID:   strings.TrimSpace(req.ID),
 			Name: req.Name,
@@ -516,12 +547,36 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 		return
 	}
 
-	if providerType != "slack" && strings.TrimSpace(provider.URL) == "" {
+	// Checked on the stored row's type, before the configuration check, so a switched-off type sends nothing.
+	if err := h.service.CheckProviderTypeSwitch(provider.Type); err != nil {
+		respondProviderTypeDisabled(c, err)
+		return
+	}
+
+	// The URL check uses the stored type: Slack and Web Push keep their destination elsewhere.
+	storedType := strings.ToLower(strings.TrimSpace(provider.Type))
+	if storedType != "slack" && storedType != "webpush" && strings.TrimSpace(provider.URL) == "" {
 		respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_CONFIG_MISSING", "validation", "Trusted provider configuration is incomplete")
 		return
 	}
 
-	if err := h.service.TestProvider(provider); err != nil {
+	var err error
+	if storedType == "webpush" {
+		// Web Push reaches only the caller's own devices, so the test needs the caller's ID.
+		userID, ok := webPushUserID(c)
+		if !ok {
+			return
+		}
+		err = h.service.TestWebPushProvider(c.Request.Context(), provider, userID)
+	} else {
+		err = h.service.TestProvider(provider)
+	}
+	if err != nil {
+		// Nothing was sent when the caller has no device, so no failure is recorded for it.
+		if errors.Is(err, services.ErrWebPushNoDevice) {
+			respondSanitizedProviderError(c, http.StatusBadRequest, "WEBPUSH_NO_DEVICE", "validation", webPushNoDeviceMessage)
+			return
+		}
 		// Create internal notification for the failure
 		_, _ = h.service.Create(models.NotificationTypeError, "Test Failed", fmt.Sprintf("Provider %s test failed", provider.Name))
 		// A custom template refused before any send answers with the config field, as a save does.

@@ -209,6 +209,7 @@ func TestDNSProviderAndCredential_StaleUsageWrites(t *testing.T) {
 		provider := models.DNSProvider{UUID: uuid.NewString(), Name: "p", ProviderType: "cloudflare", CredentialsEncrypted: ciphertext, KeyVersion: version}
 		require.NoError(t, db.Create(&provider).Error)
 		svc := NewDNSProviderService(db, cipher)
+		t.Cleanup(svc.Close)
 		rotateDuringUpdate(t, db, "dns_providers", provider.ID)
 
 		creds, err := svc.GetDecryptedCredentials(context.Background(), provider.ID)

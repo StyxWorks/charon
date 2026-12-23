@@ -273,6 +273,32 @@ func (s *NotificationService) isDispatchEnabled(providerType string) bool {
 	return s.getFeatureFlagValue(spec.FlagKey, spec.FlagDefault)
 }
 
+// ErrProviderTypeDisabled marks a test send refused because sending to the provider's type is switched off.
+var ErrProviderTypeDisabled = errors.New("notification provider type is switched off")
+
+// providerTypeDisabledError carries the fixed answer for a switched-off type. It names the type and the feature
+// flag API call that switches it on, because there is no UI toggle.
+type providerTypeDisabledError struct {
+	message string
+}
+
+func (e *providerTypeDisabledError) Error() string { return e.message }
+
+func (e *providerTypeDisabledError) Unwrap() error { return ErrProviderTypeDisabled }
+
+// CheckProviderTypeSwitch refuses a test send when sending to providerType is switched off. It reads the same
+// switch dispatch reads. Unknown types and types without a switch pass, so the type checks still answer them.
+func (s *NotificationService) CheckProviderTypeSwitch(providerType string) error {
+	normalized := normalizeProviderType(providerType)
+	spec, ok := lookupProviderType(normalized)
+	if !ok || spec.FlagKey == "" || s.isDispatchEnabled(normalized) {
+		return nil
+	}
+	return &providerTypeDisabledError{message: fmt.Sprintf(
+		`Test not sent: notifications to %s are switched off. Switch them on with the feature flag API: PUT /api/v1/feature-flags with {"%s": true}.`,
+		normalized, spec.FlagKey)}
+}
+
 // providerBoxTicked reports whether the provider's notification box for eventType is ticked. Unknown event
 // types are never ticked.
 func providerBoxTicked(p models.NotificationProvider, eventType string) bool {
@@ -585,6 +611,9 @@ func (s *NotificationService) TestProvider(provider models.NotificationProvider)
 	if !isSupportedNotificationProviderType(providerType) {
 		return fmt.Errorf("unsupported provider type: %s", providerType)
 	}
+	if err := s.CheckProviderTypeSwitch(providerType); err != nil {
+		return err
+	}
 
 	if err := validateDiscordProviderURLFunc(providerType, provider.URL); err != nil {
 		return err
@@ -649,6 +678,9 @@ func (s *NotificationService) testProviderViaNotify(provider models.Notification
 // and still sends/succeeds. Only a real Mailer/SMTP transport failure
 // causes this function to return an error.
 func (s *NotificationService) TestEmailProvider(provider models.NotificationProvider) error {
+	if err := s.CheckProviderTypeSwitch("email"); err != nil {
+		return err
+	}
 	if s.mailService == nil || !s.mailService.IsConfigured() {
 		return fmt.Errorf("email service is not configured; configure SMTP settings before testing email providers")
 	}

@@ -1559,7 +1559,7 @@ func TestTestProvider_WebhookWorksWithoutFeatureFlag(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestTestProvider_GotifyWorksWhenFlagExplicitlyFalse(t *testing.T) {
+func TestTestProvider_GotifyRefusedWhenFlagExplicitlyFalse(t *testing.T) {
 	// See TestTestProvider_GotifyWorksWithoutFeatureFlag's comment.
 	t.Setenv("CHARON_ENV", "test")
 
@@ -1567,10 +1567,12 @@ func TestTestProvider_GotifyWorksWhenFlagExplicitlyFalse(t *testing.T) {
 	_ = db.AutoMigrate(&models.Setting{})
 	svc := NewNotificationService(db, nil)
 
-	// Explicitly set feature flag to false
+	// Explicitly set feature flag to false: the switch applies to test sends too (E4.3, #2373).
 	db.Create(&models.Setting{Key: "feature.notifications.service.gotify.enabled", Value: "false"})
 
+	var hits int
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer ts.Close()
@@ -1581,12 +1583,12 @@ func TestTestProvider_GotifyWorksWhenFlagExplicitlyFalse(t *testing.T) {
 		Template: "minimal",
 	}
 
-	// TestProvider bypasses the dispatch gate, so even with flag=false it should work
 	err := svc.TestProvider(provider)
-	assert.NoError(t, err)
+	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
+	assert.Zero(t, hits, "a switched-off type sends nothing")
 }
 
-func TestTestProvider_WebhookWorksWhenFlagExplicitlyFalse(t *testing.T) {
+func TestTestProvider_WebhookRefusedWhenFlagExplicitlyFalse(t *testing.T) {
 	// See TestTestProvider_GotifyWorksWithoutFeatureFlag's comment: webhook
 	// is also cut over to the extracted notify module.
 	t.Setenv("CHARON_ENV", "test")
@@ -1595,10 +1597,12 @@ func TestTestProvider_WebhookWorksWhenFlagExplicitlyFalse(t *testing.T) {
 	_ = db.AutoMigrate(&models.Setting{})
 	svc := NewNotificationService(db, nil)
 
-	// Explicitly set feature flag to false
+	// Explicitly set feature flag to false: the switch applies to test sends too (E4.3, #2373).
 	db.Create(&models.Setting{Key: "feature.notifications.service.webhook.enabled", Value: "false"})
 
+	var hits int
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer ts.Close()
@@ -1609,9 +1613,9 @@ func TestTestProvider_WebhookWorksWhenFlagExplicitlyFalse(t *testing.T) {
 		Template: "minimal",
 	}
 
-	// TestProvider bypasses the dispatch gate, so even with flag=false it should work
 	err := svc.TestProvider(provider)
-	assert.NoError(t, err)
+	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
+	assert.Zero(t, hits, "a switched-off type sends nothing")
 }
 
 func TestUpdateProvider_TypeMutationBlocked(t *testing.T) {

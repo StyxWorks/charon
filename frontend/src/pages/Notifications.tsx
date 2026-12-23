@@ -110,6 +110,7 @@ const ProviderForm: FC<{
   onSubmit: (data: Partial<NotificationProvider>) => void;
 }> = ({ initialData, isAdmin, onClose, onSubmit }) => {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const { register, handleSubmit, control, getValues, setValue, reset, formState: { errors } } = useForm<AppriseProviderFormValues>({
     defaultValues: defaultProviderValues,
   });
@@ -156,6 +157,10 @@ const ProviderForm: FC<{
       setTestStatus('error');
       toast.error(err.message || t('notificationProviders.testFailed'));
       setTimeout(() => setTestStatus('idle'), 3000);
+    },
+    // The server may prune an expired Web Push subscription during a test, so refresh that list whatever the outcome.
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['webpushSubscriptions'] });
     }
   });
 

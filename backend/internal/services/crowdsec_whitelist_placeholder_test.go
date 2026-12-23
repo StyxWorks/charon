@@ -59,22 +59,31 @@ func TestWhitelistFileStaysInPlaceAcrossAddDeleteCycles(t *testing.T) {
 
 	var missing, probes atomic.Int64
 	stop := make(chan struct{})
+	started := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		probe := func() {
+			if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
+				missing.Add(1)
+			}
+			probes.Add(1)
+		}
+		// The first probe is taken before the cycles start. Without it, a scheduler that never runs this goroutine
+		// during the cycles (GOMAXPROCS=1) would finish with zero probes.
+		probe()
+		close(started)
 		for {
 			select {
 			case <-stop:
 				return
 			default:
 			}
-			if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
-				missing.Add(1)
-			}
-			probes.Add(1)
+			probe()
 		}
 	}()
+	<-started
 
 	const cycles = 40
 	for i := range cycles {

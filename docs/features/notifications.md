@@ -270,7 +270,7 @@ A saved template is a template you write once and reuse. An administrator create
 - **An edit that would stop a provider from sending is refused.** If your new text would break a provider that uses the template, Charon refuses the save and names those providers. Nothing is changed.
 - **Every new template and every changed text is checked.** Charon refuses one that would not produce valid JSON or that breaks on a real alert, and it names the fix (see [Template Validation Errors](#template-validation-errors)).
 - **A deleted template means the Minimal layout.** If a provider still points at a saved template that no longer exists, its alerts are sent with the Minimal layout until you choose another template.
-- **Check your alerts after this update.** Before this update, a provider with a saved template sent the Minimal layout, or the old custom text if some was still stored on it. Now each one sends its saved template. Click **Send Test Notification** on each of those providers to see the new alert. Send Test does not work for Web Push yet. For Web Push, see [Template Warnings at Start-Up](#template-warnings-at-start-up).
+- **Check your alerts after this update.** Before this update, a provider with a saved template sent the Minimal layout, or the old custom text if some was still stored on it. Now each one sends its saved template. Click **Send Test Notification** on each of those providers to see the new alert. This works for Web Push too, and reaches only your own subscribed browsers (see [Web Push](#web-push)).
 
 ## Service-Specific Examples
 
@@ -566,13 +566,7 @@ If you go back to a Charon version that doesn't know about Pinglet, your Pinglet
 
 #### Pinglet notes for administrators
 
-Charon has no on-screen switch to turn off Pinglet sending for everyone. An administrator can turn it off with a settings request to the Charon API, using the setting `feature.notifications.service.pinglet.enabled`:
-
-```json
-{"key": "feature.notifications.service.pinglet.enabled", "value": "false"}
-```
-
-Send this to `POST /api/v1/settings` while signed in as an administrator. Charon checks this setting before every send, so no restart is needed. To turn Pinglet sending back on, send the same request with `"value": "true"`.
+Charon has no on-screen switch to turn off Pinglet sending for everyone. An administrator can turn it off with the steps in [Turning a Provider Type On or Off](#turning-a-provider-type-on-or-off), using the switch `feature.notifications.service.pinglet.enabled`. Charon checks the switch before every send, so no restart is needed. While it is off, **Send Test** refuses to send too.
 
 ### Apprise
 
@@ -692,13 +686,7 @@ If you go back to a Charon version that doesn't know about Apprise, your Apprise
 
 #### Apprise notes for administrators
 
-Charon has no on-screen switch to turn off Apprise sending for everyone. An administrator can turn it off with a settings request to the Charon API, using the setting `feature.notifications.service.apprise.enabled`:
-
-```json
-{"key": "feature.notifications.service.apprise.enabled", "value": "false"}
-```
-
-Send this to `POST /api/v1/settings` while signed in as an administrator. Charon checks this setting before every real alert it sends, so no restart is needed. To turn Apprise sending back on, send the same request with `"value": "true"`. The **Send Test Notification** button does not check this setting, so a test will still reach your Apprise server while it is `false`.
+Charon has no on-screen switch to turn off Apprise sending for everyone. An administrator can turn it off with the steps in [Turning a Provider Type On or Off](#turning-a-provider-type-on-or-off), using the switch `feature.notifications.service.apprise.enabled`. Charon checks the switch before every real alert it sends, so no restart is needed. While it is off, **Send Test Notification** refuses to send too, so a test will not reach your Apprise server.
 
 Charon waits up to 30 seconds for your Apprise server to answer. It tries again, up to three times in total, only if it could not connect or the server said it was too busy. It does not repeat a send that timed out or failed on the server, because that could deliver the alert twice.
 
@@ -733,9 +721,124 @@ Once Web Push is turned on, anyone with a Charon account — not just administra
 
 To stop receiving alerts on a device, find it in the **Subscribed devices** list and click the trash icon next to it.
 
+#### Send a test to your devices
+
+An administrator can click **Send Test** on the Web Push row of the provider list (the paper-plane button on the right). The test goes only to the browsers subscribed under the account that clicked it. Other people's devices receive nothing.
+
+If that account has no subscribed browser, Charon answers `No Web Push device is subscribed for your account`. To fix it, open Charon in the browser you want to test, click **Enable push notifications on this device**, and then click **Send Test** again.
+
 #### Troubleshooting: no permission prompt appeared
 
 If clicking **Enable push notifications on this device** doesn't show a permission prompt, your browser or operating system is blocking notifications at the system level — this happens outside Charon and isn't something Charon controls. Check your browser's site settings and your operating system's notification settings to make sure notifications aren't already blocked for this site.
+
+## Turning a Provider Type On or Off
+
+Each notification type has an on/off switch for the whole Charon instance. Every switch is on by default. When a type's switch is off, Charon sends nothing to any provider of that type, and the **Send Test** button refuses to send.
+
+There is no button on the page for these switches. An administrator changes them by sending a request to Charon from a terminal (the black window where you type commands).
+
+> **New to the terminal?** A terminal is the window where you type commands. On a Mac or Linux computer, open the **Terminal** app. On Windows, open **PowerShell** (click Start, type `PowerShell`, press Enter). Paste each command in turn and press Enter. Replace `localhost:8080` with the address you use to open Charon, and replace the email and password with your own administrator sign-in.
+
+Pick the steps for your computer:
+
+- Mac or Linux: [Mac or Linux (Terminal)](#mac-or-linux-terminal) below.
+- Windows: [Windows (PowerShell)](#windows-powershell) below.
+
+### Mac or Linux (Terminal)
+
+**Step 1: Sign in and save your session.** This creates a file called `charon-cookies.txt` in the folder you are in. The file holds your signed-in session, so keep it private.
+
+```bash
+curl -c charon-cookies.txt -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com", "password": "YOUR_PASSWORD"}'
+```
+
+**Step 2: Turn a type off or on.** Use `false` to turn it off and `true` to turn it on. This example turns off Ntfy:
+
+```bash
+curl -b charon-cookies.txt -X PUT http://localhost:8080/api/v1/feature-flags \
+  -H "Content-Type: application/json" \
+  -d '{"feature.notifications.service.ntfy.enabled": false}'
+```
+
+Charon answers `{"status":"ok"}`. That only means the request arrived. You can change several switches in one request by adding more lines inside the braces, separated by commas.
+
+**Step 3 (required): Check the switch changed.** Run this, then find your switch in the answer. It should now say `false`:
+
+```bash
+curl -b charon-cookies.txt http://localhost:8080/api/v1/feature-flags
+```
+
+If it still says `true`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still answers `ok`. Fix the spelling and run Step 2 again.
+
+If Charon answers `Authorization header required`, your sign-in was not sent. Over plain `http://`, Charon keeps this sign-in only for `localhost` and private network addresses such as `192.168.1.10`, and not for a name such as `http://nas:8080`. Use the `https://` address of Charon, or its private IP address, and start again from Step 1.
+
+**Step 4: Delete the cookie file.** Your session is in `charon-cookies.txt`, so delete it when you are done:
+
+```bash
+rm charon-cookies.txt
+```
+
+### Windows (PowerShell)
+
+The Mac and Linux commands above do not work in PowerShell. Use these steps instead. They work in Windows PowerShell 5.1 (the one built into Windows) and in PowerShell 7. Paste each block in turn. Your sign-in is kept in a variable called `$charon` while the window stays open, so no cookie file is created.
+
+**Step 1: Sign in.**
+
+```powershell
+$login = @{ email = "you@example.com"; password = "YOUR_PASSWORD" } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/login" -Method Post -ContentType "application/json" -Body $login -SessionVariable charon
+```
+
+**Step 2: Turn a type off or on.** Use `$false` to turn it off and `$true` to turn it on. This example turns off Ntfy:
+
+```powershell
+$switch = @{ "feature.notifications.service.ntfy.enabled" = $false } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -Method Put -ContentType "application/json" -Body $switch -WebSession $charon
+```
+
+Charon replies with `status` set to `ok`. That only means the request arrived.
+
+**Step 3 (required): Check the switch changed.** This prints `False` if the switch is now off:
+
+```powershell
+(Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -WebSession $charon).'feature.notifications.service.ntfy.enabled'
+```
+
+If it still prints `True`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still replies `ok`. Fix the spelling and run Step 2 again.
+
+If Charon answers `Authorization header required`, use the `https://` address of Charon, or its private IP address in place of its name, and start again from Step 1.
+
+**Step 4: Close the window.** Closing PowerShell ends your session. This method does not create `charon-cookies.txt`. If you ever ran the Mac or Linux steps on Windows and made that file, delete it with `Remove-Item charon-cookies.txt`.
+
+### Seeing every switch
+
+The Step 3 check lists every switch, not just one. Each shows `true` (on) or `false` (off). On Windows, run the Step 3 check without the name at the end, `Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -WebSession $charon`, to see the full list.
+
+Only an administrator can change a switch, and the change needs your password sign-in. An API key can read the switches but cannot change them.
+
+| Provider type | Switch name |
+| --- | --- |
+| Email | `feature.notifications.service.email.enabled` |
+| Gotify | `feature.notifications.service.gotify.enabled` |
+| Custom Webhook | `feature.notifications.service.webhook.enabled` |
+| Telegram | `feature.notifications.service.telegram.enabled` |
+| Slack | `feature.notifications.service.slack.enabled` |
+| Pushover | `feature.notifications.service.pushover.enabled` |
+| Ntfy | `feature.notifications.service.ntfy.enabled` |
+| Web Push | `feature.notifications.service.webpush.enabled` |
+| Pinglet | `feature.notifications.service.pinglet.enabled` |
+| Apprise | `feature.notifications.service.apprise.enabled` |
+
+Discord does not have a switch. To stop Discord alerts, turn off or delete the Discord provider.
+
+**What happens when a type is off:**
+
+- Providers of that type send no alerts. Charon writes one line to its log, `Notification provider skipped: its provider type is switched off`, at most once an hour for each type.
+- **Send Test** sends nothing and shows the message `Test not sent: notifications to <type> are switched off`, followed by how to switch it on.
+
+**Older environment variables.** Earlier versions could read these switches from environment variables such as `FEATURE_NOTIFICATIONS_...` or `NOTIFICATIONS_...`. Charon no longer reads them for these switches, because sending never did. If you set one, it has no effect. Use the steps above to store the switch instead.
 
 ## Planned Provider Expansion
 
@@ -867,7 +970,7 @@ To find the warnings, run this command and look at the lines it prints:
 docker logs charon 2>&1 | grep -i template
 ```
 
-**Solution:** Open the provider in **Settings** → **Notifications**. For a custom template, fix it as described in [Template Validation Errors](#template-validation-errors). For a saved template that no longer exists, choose another template. For `ntfy server URL has no usable topic`, edit the Topic URL so it ends in your topic name (see [Ntfy](#ntfy)). Save, then click **Send Test Notification**. Send Test does not work for Web Push yet, so for Web Push, restart Charon instead to check the log again, because the check only runs at start-up.
+**Solution:** Open the provider in **Settings** → **Notifications**. For a custom template, fix it as described in [Template Validation Errors](#template-validation-errors). For a saved template that no longer exists, choose another template. For `ntfy server URL has no usable topic`, edit the Topic URL so it ends in your topic name (see [Ntfy](#ntfy)). Save, then click **Send Test Notification**. Send Test runs the same template check, so it shows the problem for Web Push too. Start-up warnings only appear after a restart.
 
 ### Notification Not Received
 

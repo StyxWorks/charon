@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 
+import providerTypesFixture from '../../../../backend/internal/services/testdata/notification_provider_types.json'
 import client from '../client'
 import {
   PROVIDER_TYPE_META,
@@ -29,16 +30,41 @@ const mockedClient = vi.mocked(client)
 
 const translate = ((key: string) => `translated:${key}`) as unknown as TFunction
 
-const SUPPORTED_TYPES = ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'apprise', 'webpush']
+// Shared with the Go suite (backend/internal/services/notification_provider_types_fixture_test.go).
+// One row per provider type: the attributes below must match on both sides.
+const sharedProviderTypes = providerTypesFixture
+
+const SUPPORTED_TYPES = sharedProviderTypes.map((row) => row.type)
+
+type MetaAttributes = {
+  jsonTemplates: boolean
+  userEntersToken: boolean
+  dedicatedFields?: boolean
+  removableToken?: boolean
+}
 
 describe('provider type metadata', () => {
   beforeEach(() => {
     vi.resetAllMocks()
   })
 
-  it('has exactly the supported provider types as its keys', () => {
+  it('matches the shared provider type fixture in both directions', () => {
+    const fromMeta = Object.fromEntries(
+      Object.entries(PROVIDER_TYPE_META as Record<string, MetaAttributes>).map(([type, meta]) => [
+        type,
+        {
+          json_templates: meta.jsonTemplates,
+          user_enters_token: meta.userEntersToken,
+          dedicated_fields: meta.dedicatedFields ?? false,
+          token_optional: meta.removableToken ?? false,
+        },
+      ]),
+    )
+    const fromFixture = Object.fromEntries(sharedProviderTypes.map(({ type, ...attributes }) => [type, attributes]))
+
+    // toEqual reports a type missing or extra on either side, and any differing attribute.
+    expect(fromMeta).toEqual(fromFixture)
     expect([...SUPPORTED_NOTIFICATION_PROVIDER_TYPES].sort()).toEqual([...SUPPORTED_TYPES].sort())
-    expect(Object.keys(PROVIDER_TYPE_META).sort()).toEqual([...SUPPORTED_TYPES].sort())
   })
 
   it('expects lower-case input for the type guard', () => {

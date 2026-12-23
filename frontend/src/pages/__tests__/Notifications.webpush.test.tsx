@@ -57,6 +57,26 @@ const baseSubscription: WebPushSubscription = {
   last_seen_at: '2026-01-02T00:00:00Z',
 }
 
+const webPushProvider: NotificationProvider = {
+  id: 'webpush-provider-1',
+  name: 'Web Push',
+  type: 'webpush',
+  url: '',
+  config: '',
+  template: 'minimal',
+  enabled: true,
+  notify_proxy_hosts: true,
+  notify_remote_servers: true,
+  notify_domains: true,
+  notify_certs: true,
+  notify_uptime: true,
+  notify_security_waf_blocks: false,
+  notify_security_acl_denies: false,
+  notify_security_rate_limit_hits: false,
+  notify_security_crowdsec_decisions: false,
+  created_at: '2024-01-01T00:00:00Z',
+}
+
 const mockPushManager = {
   subscribe: vi.fn(),
   getSubscription: vi.fn(),
@@ -403,6 +423,31 @@ describe('Notifications - Web Push', () => {
     await user.click(await screen.findByTestId('webpush-subscribe-btn'))
 
     expect(await screen.findByTestId('webpush-subscribe-error')).toHaveTextContent('Failed to subscribe this device.')
+  })
+
+  it.each([
+    ['success', () => vi.mocked(notificationsApi.testProvider).mockResolvedValue(undefined)],
+    ['error', () => vi.mocked(notificationsApi.testProvider).mockRejectedValue(new Error('Subscription expired'))],
+  ])('refreshes the subscriptions list after a Web Push provider test settles (%s)', async (_outcome, arrangeTest) => {
+    setSupportsWebPush(true)
+    vi.mocked(notificationsApi.getWebPushVapidPublicKey).mockResolvedValue({ vapid_public_key: 'test-vapid-key' })
+    setupMocks({ subscriptions: [baseSubscription] })
+    vi.mocked(notificationsApi.getProviders).mockResolvedValue([webPushProvider])
+    vi.mocked(notificationsApi.listWebPushSubscriptions)
+      .mockResolvedValueOnce([baseSubscription])
+      .mockResolvedValue([])
+    arrangeTest()
+
+    renderWithQueryClient(<Notifications />)
+
+    await screen.findByTestId('webpush-subscription-row-sub-1')
+    const providerRow = await screen.findByTestId(`provider-row-${webPushProvider.id}`)
+    await user.click(within(providerRow).getByRole('button', { name: /edit/i }))
+    await user.click(screen.getByTestId('provider-test-btn'))
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('webpush-subscription-row-sub-1')).not.toBeInTheDocument()
+    })
   })
 
   it('falls back to the endpoint when a subscription has no user agent', async () => {
