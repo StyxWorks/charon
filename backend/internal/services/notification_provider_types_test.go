@@ -1,7 +1,6 @@
 package services
 
 import (
-	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,12 +42,6 @@ func TestNotificationProviderTypes_PinsCurrentPolicy(t *testing.T) {
 			assert.Equal(t, tt.flagDefault, spec.FlagDefault)
 		})
 	}
-}
-
-func TestSupportedNotificationProviderTypes_ListsElevenSortedTypes(t *testing.T) {
-	want := []string{"apprise", "discord", "email", "gotify", "ntfy", "pinglet", "pushover", "slack", "telegram", "webhook", "webpush"}
-	assert.Equal(t, want, SupportedNotificationProviderTypes())
-	assert.True(t, sort.StringsAreSorted(SupportedNotificationProviderTypes()))
 }
 
 func TestLookupProviderType_NormalisesCaseAndWhitespace(t *testing.T) {

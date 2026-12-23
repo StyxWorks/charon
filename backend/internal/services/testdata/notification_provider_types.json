@@ -1,0 +1,13 @@
+[
+  {"type": "apprise", "json_templates": true, "user_enters_token": true, "dedicated_fields": true, "token_optional": true},
+  {"type": "discord", "json_templates": true, "user_enters_token": false, "dedicated_fields": false, "token_optional": false},
+  {"type": "email", "json_templates": false, "user_enters_token": false, "dedicated_fields": false, "token_optional": false},
+  {"type": "gotify", "json_templates": true, "user_enters_token": true, "dedicated_fields": false, "token_optional": true},
+  {"type": "ntfy", "json_templates": true, "user_enters_token": true, "dedicated_fields": false, "token_optional": true},
+  {"type": "pinglet", "json_templates": true, "user_enters_token": true, "dedicated_fields": true, "token_optional": false},
+  {"type": "pushover", "json_templates": true, "user_enters_token": true, "dedicated_fields": false, "token_optional": false},
+  {"type": "slack", "json_templates": true, "user_enters_token": true, "dedicated_fields": false, "token_optional": false},
+  {"type": "telegram", "json_templates": true, "user_enters_token": true, "dedicated_fields": false, "token_optional": false},
+  {"type": "webhook", "json_templates": true, "user_enters_token": false, "dedicated_fields": false, "token_optional": false},
+  {"type": "webpush", "json_templates": true, "user_enters_token": false, "dedicated_fields": false, "token_optional": false}
+]
