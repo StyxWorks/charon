@@ -772,6 +772,8 @@ curl -b charon-cookies.txt http://localhost:8080/api/v1/feature-flags
 
 If it still says `true`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still answers `ok`. Fix the spelling and run Step 2 again.
 
+If Charon answers `Authorization header required`, your sign-in was not sent. Over plain `http://`, Charon keeps this sign-in only for `localhost` and private network addresses such as `192.168.1.10`, and not for a name such as `http://nas:8080`. Use the `https://` address of Charon, or its private IP address, and start again from Step 1.
+
 **Step 4: Delete the cookie file.** Your session is in `charon-cookies.txt`, so delete it when you are done:
 
 ```bash
@@ -805,6 +807,8 @@ Charon replies with `status` set to `ok`. That only means the request arrived.
 ```
 
 If it still prints `True`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still replies `ok`. Fix the spelling and run Step 2 again.
+
+If Charon answers `Authorization header required`, use the `https://` address of Charon, or its private IP address in place of its name, and start again from Step 1.
 
 **Step 4: Close the window.** Closing PowerShell ends your session. This method does not create `charon-cookies.txt`. If you ever ran the Mac or Linux steps on Windows and made that file, delete it with `Remove-Item charon-cookies.txt`.
 
