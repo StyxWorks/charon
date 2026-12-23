@@ -448,7 +448,7 @@ test.describe('Apprise Notification Provider', () => {
       });
     });
 
-    test('should remove stored credentials with clear_basic_auth and send no token', async ({ page }) => {
+    test('should remove stored credentials with clear_token and send no token', async ({ page }) => {
       const providerName = 'Apprise Clear Creds';
       let capture: WriteCapture = { created: [], updated: [], deleted: [] };
 
@@ -473,8 +473,9 @@ test.describe('Apprise Notification Provider', () => {
           page.getByTestId('provider-save-btn').click(),
         ]);
         expect(capture.updated).toHaveLength(1);
-        expect(capture.updated[0]).toMatchObject({ apprise: { clear_basic_auth: true } });
+        expect(capture.updated[0]).toMatchObject({ clear_token: true });
         expect(capture.updated[0]).not.toHaveProperty('token');
+        expect(capture.updated[0].apprise).not.toHaveProperty('clear_basic_auth');
       });
     });
 

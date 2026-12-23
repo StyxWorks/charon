@@ -47,6 +47,9 @@ Scenarios that automated E2E tests cannot fully verify — real network calls, t
 
 ## 4. Error Hint Display
 
+- [ ] Click **Add Provider**, select **Telegram** type, leave the **Token** field empty, and click **Save**
+- [ ] Confirm the save is refused with "Enter the Telegram bot token" and no provider is added
+
 - [ ] Add a new Telegram provider with an **invalid** bot token (e.g. `000000:FAKE`)
 - [ ] Save the provider, then click **Send Test**
 - [ ] Confirm a toast/notification appears containing a helpful hint (e.g. "Unauthorized" or "bot token is invalid")

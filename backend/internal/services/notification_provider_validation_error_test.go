@@ -103,9 +103,9 @@ func TestCreateProvider_UnwrappedErrorsStayPlain(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Setting{}))
 	svc := NewNotificationService(db, nil)
 
-	provider := models.NotificationProvider{Name: "no url", Type: "slack"}
+	provider := models.NotificationProvider{Name: "unsupported", Type: "unsupported-type"}
 	err := svc.CreateProvider(&provider)
-	require.EqualError(t, err, "slack webhook URL is required")
+	require.EqualError(t, err, "unsupported provider type")
 
 	var validationErr *ProviderValidationError
 	assert.False(t, errors.As(err, &validationErr))

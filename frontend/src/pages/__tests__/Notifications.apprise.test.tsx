@@ -206,10 +206,10 @@ describe('Notifications page with an Apprise provider', () => {
     expect(id).toBe('provider-apprise')
     expect(payload.token).toBeUndefined()
     expect(payload.apprise).toMatchObject({ config_key: 'new-team' })
-    expect(payload.apprise?.clear_basic_auth).toBeFalsy()
+    expect(payload).not.toHaveProperty('clear_token')
   })
 
-  it('removes the stored credentials by sending clear_basic_auth and no token', async () => {
+  it('removes the stored credentials by sending clear_token and no token', async () => {
     vi.mocked(notificationsApi.getProviders).mockResolvedValue([storedApprise])
     renderWithQueryClient(<Notifications />)
     await openEditForStoredApprise(user)
@@ -220,7 +220,8 @@ describe('Notifications page with an Apprise provider', () => {
     await waitFor(() => expect(notificationsApi.updateProvider).toHaveBeenCalledTimes(1))
     const [, payload] = vi.mocked(notificationsApi.updateProvider).mock.calls[0]
     expect(payload.token).toBeUndefined()
-    expect(payload.apprise?.clear_basic_auth).toBe(true)
+    expect(payload.clear_token).toBe(true)
+    expect(payload.apprise).not.toHaveProperty('clear_basic_auth')
     expect(payload).not.toHaveProperty('apprise_auth')
   })
 

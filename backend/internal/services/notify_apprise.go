@@ -266,36 +266,30 @@ func storeAppriseSettings(provider *models.NotificationProvider, cfg appriseServ
 	return nil
 }
 
-// prepareAppriseUpdate validates Apprise settings on update and stores the server-built config. It returns
-// clearCredential true when the request removes the stored Basic Auth. Otherwise a stored credential is kept
-// unless a replacement is sent, and it is never sent to a different origin without being entered again.
-func prepareAppriseUpdate(provider *models.NotificationProvider, existing models.NotificationProvider, replaceCredential bool, credential string, policy notifyAddressPolicy) (clearCredential bool, err error) {
+// prepareAppriseUpdate validates Apprise settings on update and stores the server-built config. When the request
+// clears the credentials (clearCredential, already validated by the caller) the origin rule does not apply.
+// Otherwise a stored credential is kept unless a replacement is sent, and it is never sent to a different origin
+// without being entered again.
+func prepareAppriseUpdate(provider *models.NotificationProvider, existing models.NotificationProvider, clearCredential, replaceCredential bool, credential string, policy notifyAddressPolicy) error {
 	cfg, err := normalizeAppriseSettings(provider.Apprise, policy)
 	if err != nil {
-		return false, err
+		return err
 	}
 
 	switch {
-	case provider.Apprise.ClearBasicAuth:
-		if replaceCredential {
-			return false, &ProviderValidationError{Field: "token", Message: "Clear credentials and a new token cannot both be set"}
-		}
-		clearCredential = true
+	case clearCredential:
 	case replaceCredential:
 		if _, _, err := parseAppriseBasicAuth(credential); err != nil {
-			return false, err
+			return err
 		}
 	case existing.HasStoredToken():
 		storedCfg, parseErr := parseAppriseServiceConfig(existing.ServiceConfig)
-		if parseErr != nil || urlOrigin(storedCfg.BaseURL) != urlOrigin(cfg.BaseURL) {
-			return false, &ProviderValidationError{Field: "token", Message: "Enter the Basic Auth credentials again, or remove them, when changing the server URL"}
+		if parseErr != nil || originChanged(storedCfg.BaseURL, cfg.BaseURL) {
+			return &ProviderValidationError{Field: "token", Message: "Enter the Basic Auth credentials again, or remove them, when changing the server URL"}
 		}
 	}
 
-	if err := storeAppriseSettings(provider, cfg); err != nil {
-		return false, err
-	}
-	return clearCredential, nil
+	return storeAppriseSettings(provider, cfg)
 }
 
 // apprisePreviewTemplate is a local copy of the built-in template of Hermes providers/apprise v0.6.2. Its minimal

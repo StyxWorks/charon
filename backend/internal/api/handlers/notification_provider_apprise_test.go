@@ -51,7 +51,6 @@ func TestNotificationProviderHandler_CreateApprise_ReturnsTypedSettingsWithoutTh
 	assert.Equal(t, "https://93.184.216.34", apprise["base_url"])
 	assert.Equal(t, "charon", apprise["config_key"])
 	assert.Equal(t, "warning", apprise["notify_type"])
-	assert.NotContains(t, apprise, "clear_basic_auth")
 	assert.NotContains(t, w.Body.String(), "handler-s3cret")
 
 	var stored models.NotificationProvider
@@ -76,20 +75,6 @@ func TestNotificationProviderHandler_CreateApprise_RequiresTheSettingsObject(t *
 	w := performProviderRequest(t, r, http.MethodPost, "/api/v1/notifications/providers", body)
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	assert.Equal(t, "apprise", decodeBody(t, w)["field"])
-}
-
-func TestNotificationProviderHandler_UpdateApprise_ClearBasicAuthRemovesTheCredential(t *testing.T) {
-	r, _ := setupPingletProviderRouter(t)
-	created := performProviderRequest(t, r, http.MethodPost, "/api/v1/notifications/providers", appriseRequestBody(nil))
-	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
-	id, _ := decodeBody(t, created)["id"].(string)
-	require.NotEmpty(t, id)
-
-	clearBody := appriseRequestBody(map[string]any{"token": ""})
-	clearBody["apprise"].(map[string]any)["clear_basic_auth"] = true
-	w := performProviderRequest(t, r, http.MethodPut, "/api/v1/notifications/providers/"+id, clearBody)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Equal(t, false, decodeBody(t, w)["has_token"])
 }
 
 func TestNotificationProviderHandler_AppriseIgnoredForOtherTypes(t *testing.T) {

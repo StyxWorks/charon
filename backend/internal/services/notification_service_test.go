@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"io"
@@ -2088,7 +2089,7 @@ func TestNotificationService_CreateProvider_Slack_ClearsTokenField(t *testing.T)
 	provider := &models.NotificationProvider{
 		Name:  "Webhook Test",
 		Type:  "webhook",
-		URL:   "https://example.com/hook",
+		URL:   "https://93.184.216.34/hook",
 		Token: "should-be-cleared",
 	}
 	err := svc.CreateProvider(provider)
@@ -2238,8 +2239,7 @@ func TestCreateProvider_Slack_EmptyTokenRejected(t *testing.T) {
 		Token: "",
 	}
 	err := svc.CreateProvider(provider)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "slack webhook URL is required")
+	requireTokenValidationError(t, err)
 }
 
 func TestCreateProvider_Slack_WhitespaceOnlyTokenRejected(t *testing.T) {
@@ -2253,8 +2253,88 @@ func TestCreateProvider_Slack_WhitespaceOnlyTokenRejected(t *testing.T) {
 		Token: "   ",
 	}
 	err := svc.CreateProvider(provider)
+	requireTokenValidationError(t, err)
+}
+
+// requireTokenValidationError asserts err is the save-time answer for a missing required credential:
+// a ProviderValidationError naming the token field, and not a generic failure.
+func requireTokenValidationError(t *testing.T, err error) {
+	t.Helper()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "slack webhook URL is required")
+	var validationErr *ProviderValidationError
+	require.True(t, errors.As(err, &validationErr), "error must be a ProviderValidationError: %v", err)
+	assert.Equal(t, "token", validationErr.Field)
+}
+
+func TestCreateProvider_RequiredTokenMissingIsValidationError(t *testing.T) {
+	tests := []struct {
+		name     string
+		provider models.NotificationProvider
+	}{
+		{name: "telegram", provider: models.NotificationProvider{Name: "tg", Type: "telegram"}},
+		{name: "telegram whitespace", provider: models.NotificationProvider{Name: "tg", Type: "telegram", Token: " \t"}},
+		{name: "pushover", provider: models.NotificationProvider{Name: "po", Type: "pushover"}},
+		{name: "slack", provider: models.NotificationProvider{Name: "sl", Type: "slack", URL: "#alerts"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewNotificationService(setupNotificationTestDB(t), nil)
+			provider := tt.provider
+			requireTokenValidationError(t, svc.CreateProvider(&provider))
+		})
+	}
+}
+
+func TestCreateProvider_RequiredTokenMissingCreatesNothing(t *testing.T) {
+	db := setupNotificationTestDB(t)
+	svc := NewNotificationService(db, nil)
+
+	provider := models.NotificationProvider{Name: "tg", Type: "telegram"}
+	requireTokenValidationError(t, svc.CreateProvider(&provider))
+
+	var count int64
+	require.NoError(t, db.Model(&models.NotificationProvider{}).Count(&count).Error)
+	assert.Zero(t, count)
+}
+
+func TestCreateProvider_TokenOptionalTypesAcceptBlankToken(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
+	stubAppriseBaseURLValidator(t, nil)
+	db := setupNotificationTestDB(t)
+	svc := NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t)))
+
+	tests := []models.NotificationProvider{
+		{Name: "gotify", Type: "gotify", URL: "https://gotify.lan"},
+		{Name: "ntfy", Type: "ntfy", URL: "https://ntfy.lan"},
+		appriseProviderInput(),
+	}
+	for _, provider := range tests {
+		provider.Token = ""
+		require.NoError(t, svc.CreateProvider(&provider), provider.Type)
+	}
+}
+
+func TestCreateProvider_WebPushNeedsNoAdminToken(t *testing.T) {
+	svc := NewNotificationService(setupNotificationTestDB(t), nil)
+	provider := models.NotificationProvider{Name: "web push", Type: "webpush"}
+	require.NoError(t, svc.CreateProvider(&provider))
+}
+
+func TestUpdateProvider_Telegram_BlankTokenKeepsStoredToken(t *testing.T) {
+	svc := NewNotificationService(setupNotificationTestDB(t), nil, WithSecretCipher(storedSecretCipher(t)))
+	provider := models.NotificationProvider{Name: "tg", Type: "telegram", Token: "123456:stored-bot-token"}
+	require.NoError(t, svc.CreateProvider(&provider))
+
+	update := models.NotificationProvider{ID: provider.ID, Name: "renamed", Type: "telegram", Token: ""}
+	require.NoError(t, svc.UpdateProvider(&update))
+
+	stored := reloadProvider(t, svc, provider.ID)
+	token, err := svc.openProviderToken(stored)
+	require.NoError(t, err)
+	assert.Equal(t, "renamed", stored.Name)
+	assert.Equal(t, "123456:stored-bot-token", token)
 }
 
 func TestCreateProvider_Slack_InvalidTokenRejected(t *testing.T) {

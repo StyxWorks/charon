@@ -131,6 +131,8 @@ func TestCreateProvider_PingletServiceConfigIsBuiltOnlyFromTheTypedSettings(t *t
 }
 
 func TestCreateProvider_NonPingletKeepsPresetServiceConfig(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	svc := NewNotificationService(db, nil)
 	const preset = `{"vapid_public_key":"pub","vapid_subject":"mailto:ops@example.com"}`
@@ -262,6 +264,8 @@ func TestUpdateProvider_PingletRejectsInvalidSettingsBeforeWriting(t *testing.T)
 }
 
 func TestUpdateProvider_NonPingletDoesNotWriteServiceConfig(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
 	db := setupNotificationTestDB(t)
 	svc := NewNotificationService(db, nil)
 	provider := models.NotificationProvider{

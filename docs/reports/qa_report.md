@@ -1,86 +1,88 @@
-# QA Report: Hermes v0.6.2 Upgrade (`fix/hermes-0.6.2`)
+# QA Report: Saving Notification Providers (`fix/notification-provider-save`)
 
-- **Date:** 2026-12-22
-- **Branch / HEAD:** `fix/hermes-0.6.2` @ `dcd513adb` (9 commits on top of `development`)
-- **Tracks:** GitHub #2372
-- **Scope:** full Definition of Done (CLAUDE.md "Task Completion Protocol"), plus a live re-run of steps 3, 7 and 13 of the Apprise manual checklist
+- **Date:** 2026-12-23
+- **Branch / HEAD:** `fix/notification-provider-save` @ `6a9b2eb70` (11 commits on top of `development` `2ae7c0f9d`)
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for PR 2 of the notifications backlog, E2.1 to E2.7, plus validation when saving providers and a size limit on notification write requests
 
-## Verdict: READY TO OPEN THE PR
+## Verdict: PASS
 
-No blocking findings. Every gate passes and QA changed no code. Two low or informational notes follow.
+No blocking findings. The first run, at `b0a6a24e3`, failed on one unit test. Two commits followed (`aee38282c`, `6a9b2eb70`), and QA re-ran every check they affect. QA changed no code.
 
-| ID | Severity | Blocks merge | Summary |
+| ID | Severity | Status | Summary |
 | --- | --- | --- | --- |
-| N1 | Low (docs) | No | Manual checklist step 7 restores the server address before restarting Apprise; that save is refused |
-| N2 | Info | No | Branch is 4 commits behind `origin/development` (merges cleanly) |
+| B1 | High (test regression) | **Fixed** | `TestRegister_ProvidersCreatedAtRuntimeStayEnabledAfterRestart` looked up a name that does not exist |
+| N1 | Medium (test reliability) | **Fixed** | Four more unit tests passed only when live DNS answered |
+| N2 | Low (coverage) | Open, not blocking | 12 changed lines count as uncovered, and 6 of them are in fact tested |
 
-### N1: Order of the last instruction in checklist step 7
+### B1 and N1: Tests that needed DNS
 
-- **Where:** `docs/issues/apprise-notification-provider-manual-testing.md`, step 7, "Retry check"
-- **Observed:** it says to set the address back to `http://apprise:8000` and then start the container. With the container stopped, the name does not resolve, so the save answers `400 PROVIDER_VALIDATION_FAILED`, "Server URL could not be resolved or is not allowed".
-- **Fix:** swap the order: start the container first, then set the address back.
+Providers are now checked for a valid address on save (E2.3), and these tests saved providers under names that need a DNS lookup. They now use a public IP address. The full `-race` run passes. The notification tests in `services`, `api/handlers` and `api/routes` also pass in a container with no network.
 
-### N2: Branch drift
+### N2: Lines reported as uncovered
 
-The 4 commits are two frontend dependency bumps (#2380 and #2381). They touch only `frontend/package.json` and `frontend/package-lock.json`. `git merge-tree` reports no conflicts. QA did not test the merged result; CI on the PR will.
+| File | Lines | Path |
+| --- | --- | --- |
+| `backend/internal/api/handlers/webpush_handler.go` | 71-72, 122-123 | Web Push request over the size limit. **Tested** |
+| `backend/internal/api/handlers/notification_provider_handler.go` | 278-279 | Update, test or preview request over the size limit. **Tested** |
+| `backend/internal/api/handlers/notification_provider_handler.go` | 302-304 | Second decode of the body fails. Looks unreachable |
+| `backend/internal/api/handlers/notification_provider_handler.go` | 337-339 | Column lookup fails |
+
+The tested lines are exercised by `TestNotificationWriteRoutes_OversizedBodyIsRefused413` in the `routes` package. Go counts coverage per package, so they show as uncovered in `handlers`.
 
 ## 1. Definition of Done
 
-Coverage ran before the patch report, because the report reads the coverage files and those on disk were stale or missing.
+"Re-run" rows are results at `6a9b2eb70`. "First run" rows are results at `b0a6a24e3`; the later commits change only backend Go files outside the models, so those results still apply.
 
-| Step | Command | Result | Numbers / notes |
+| Step | Command | Run | Result | Numbers / notes |
+| --- | --- | --- | --- | --- |
+| 0 | `skill-runner.sh docker-rebuild-e2e` | Re-run | PASS | Rebuilt from HEAD and healthy |
+| 1 | Playwright, 5 affected spec files | Re-run | PASS | **194 passed**, 0 failed. See section 2 |
+| 1 | Playwright, 8 other spec files | First run | PASS | **109 passed**, 0 failed |
+| 1.5 | `scan-gorm-security.sh --check` | First run | PASS | 0 critical, high or medium. 3 informational suggestions |
+| 2 | `scripts/local-patch-report.sh` | Re-run | PASS | **93.7%** overall (177 of 189), backend 93.1%, frontend 100%. Both artifacts written |
+| 3 | CodeQL and Trivy | None | Deferred to CI | A `fix` with no new feature surface. No suppression file changed |
+| 4 | `lefthook run pre-commit` on the changed files | Both | PASS | See the note below |
+| 5 | `make lint-backend` (full config with gosec) | Re-run | PASS | **0 issues.** No code changed afterwards |
+| 6 | `scripts/go-test-coverage.sh` (`-race`) | Re-run | PASS | **0 failures, 0 data races.** Lines 93.6%, statements 94.6% (gate 87%) |
+| 6 | `scripts/frontend-test-coverage.sh` | First run | PASS | Lines 93.51%, statements 92.37%, branches 87.76%, functions 89.48%. 444 files, 5575 tests passed, 2 todo |
+| 7 | `npm run type-check` | First run | PASS | |
+| 8 | `go build ./...` | Re-run | PASS | |
+| 8 | `npm run build` | First run | PASS | Initial-chunk check passes |
+
+**Note on step 4:** the plain command skips every hook when nothing is staged, so the changed files were passed to it. The first run covered the whole branch with `--force`: 22 hooks passed, and shellcheck stopped only because the branch has no `.sh` file. The re-run covered the new commits: 9 hooks passed and the other 14 did not apply.
+
+## 2. Playwright
+
+| Spec | Project | Run | Passed |
 | --- | --- | --- | --- |
-| 0 | `skill-runner.sh docker-rebuild-e2e` | PASS | The running E2E image was older than the branch, so it was rebuilt first |
-| 1 | Playwright, `apprise-notification-provider.spec.ts` and `notifications-payload.spec.ts`, `--project=firefox` | PASS | **35 passed**, 0 failed, 0 skipped |
-| 2 | `scripts/local-patch-report.sh` | PASS | **100%** (8 of 8 changed lines, all backend). Both artifacts written |
-| 3 | CodeQL and Trivy | Deferred to CI | A `fix` with no new feature surface. No suppression file changed |
-| 4 | `lefthook run pre-commit --all-files` | PASS | **23 of 23 hooks.** Semgrep: 0 findings. The plain command also exits 0, but skips every hook on a clean tree |
-| 5 | `make lint-backend` (full config with gosec) | PASS | **0 issues.** Run after all other checks; no code changed afterwards |
-| 6 | `scripts/go-test-coverage.sh` (`-race`) | PASS | **Statements 94.6%, lines 93.7%** (gate 87%). 0 failures, 0 data races. `services` 93.5% and `api/handlers` 94.1%, both run uncached |
-| 6 | `scripts/frontend-test-coverage.sh` | PASS | **Lines 93.51%, statements 92.36%, branches 87.73%, functions 89.48%.** 442 files, 5562 tests passed, 2 todo |
-| 7 | `npm run type-check` | PASS | |
-| 8 | `go build ./...`, `npm run build` | PASS | Initial-chunk check passes |
-| 9 | `go test -count=1 ./...` | PASS | 55 packages, 0 failures |
-| 10 | `sync-docs.sh`, `zensical build --strict` (0.1.7) | PASS | 89 pages, no issues |
-| 11 | Clean-up review of the diff | PASS | No debug output, commented-out code, skips or scratch files. Working tree clean before this report |
+| `notifications` | firefox | Re-run | 32 |
+| `notifications-payload` | firefox | Re-run | 12 |
+| `notifications-provider-save` | firefox | Re-run | 5 |
+| `notifications-webpush` | firefox | Re-run | 7 |
+| `authorization-rbac` | security-tests | Re-run | 138 |
+| `notifications-private-destinations` | firefox | First run | 14 |
+| `apprise-notification-provider` | firefox | First run | 24 |
+| `ntfy-notification-provider` | firefox | First run | 12 |
+| `pinglet-notification-provider` | firefox | First run | 17 |
+| `email-notification-provider` | firefox | First run | 12 |
+| `pushover-notification-provider` | firefox | First run | 11 |
+| `slack-notification-provider` | firefox | First run | 10 |
+| `telegram-notification-provider` | firefox | First run | 9 |
 
-### Spec acceptance checks
+The re-run specs ran one at a time with no overlap. They include both specs that use saved templates (`notifications` and `authorization-rbac`). In the first run, ntfy, Pinglet, Slack and Telegram overlapped with another spec on the shared container and still passed.
 
-- `go.mod` pins `v0.6.2`. `go mod tidy -diff` is empty and `go mod verify` passes.
-- E1 to E8 are each covered by passing tests, with none skipped.
-- All 28 locale files are updated.
-- No Hermes `v0.6.0` reference remains outside `docs/plans/` and `docs/reports/`.
-- No GORM scan was needed: no model, query or migration changed.
+## 3. Requirement checks
 
-## 2. Live smoke test (real `caronc/apprise`)
+| Requirement | Result | Evidence |
+| --- | --- | --- |
+| E2.1 Event boxes keep the sent value | PASS | E2E through the form and a reload, plus unit tests |
+| E2.2 Missing credential gives 400 on `token` | PASS | E2E for Slack, unit tests for all three types |
+| E2.3 Address checked on create and change | PASS | E2E for an unresolvable name and a metadata address |
+| E2.4 Unchanged address is not checked | PASS | Code review and unit tests |
+| E2.5 Message names the private-network setting | PASS | Unit tests. E2E confirms the metadata refusal does not name it |
+| E2.6 `clear_token` removes the credential | PASS | E2E for Gotify with the server state checked |
+| E2.7 `clear_token` conflicts give 400 on `token` | PASS | Code review and unit tests |
+| Validation when saving providers | PASS | Code review and unit tests |
+| Request size limit (64 KiB) | PASS | All 9 notification write routes that read JSON answer 413 through the real router. A small request is not refused |
 
-### Setup
-
-A throwaway Docker network held four containers: Charon from the freshly built `charon:local` in production mode (`CHARON_ENV=production`), `caronc/apprise:latest`, an HTTP echo receiver, and a small server that answers 302 and 308. Failed dials were counted with the kernel's `Tcp: AttemptFails` counter inside the Charon container. All containers, volumes, the network and the generated secrets were removed afterwards.
-
-### Results
-
-| # | Check | Result | Observed |
-| --- | --- | --- | --- |
-| 3 | Type `warning`, format `markdown` | PASS | Charon sent `"format":"markdown","type":"warning"`. The receiver got `type: warning` |
-| 3 | Template `"type": "failure"` against form `warning` | PASS | The template wins: `failure` was sent and received |
-| 3 | Tag `dev`, template tag `qa` | PASS | Delivered to `/dev` only. Preview also shows `dev` |
-| 3 | Tag blank, template tag `qa` | PASS | Delivered to `/qa` only |
-| 7 | Destination sleeps 15 s | PASS | Delivered in 15.7 s. Receiver 1, Apprise 1 POST |
-| 7 | Destination sleeps 40 s | PASS | `PROVIDER_TEST_TIMEOUT` at 30.0 s. Apprise logged one `499`. Receiver saw exactly 1 attempt, checked again 45 s later |
-| 7 | Apprise stopped, container name | RECORDED | `PROVIDER_TEST_URL_INVALID`, "Provider URL is invalid or blocked. Verify the URL and try again", in 13 ms and 24 ms |
-| 7 | Apprise stopped, IP address with a closed port | PASS | **Exactly 3 failed dials** on each of two runs, 752 ms and 836 ms. `PROVIDER_TEST_CONNECTION_REFUSED`, "Provider host refused the connection. Verify port and service availability" |
-| 7 | Apprise started again | PASS | Delivered |
-| 13 | Canary template (`attach` only when `.EventType` is `test`) | PASS | Saved. The test send gave `PROVIDER_TEST_VALIDATION_FAILED` with the new text ending "format, tag and template". Apprise 0 requests, canary fetched 0 times |
-| 13 | Charon log | PASS | No template text or URL. A refused test send writes only the access-log line, as recorded in the Apprise QA pass. The provider-name log line belongs to event sends, which were not re-run |
-| Extra | `template` field | PASS | An object is sent unchanged and Apprise accepts it. A string is refused on save: `Custom template field "template" must be an object of names and values` |
-| Extra | Server answers 302 or 308 | PASS | `PROVIDER_TEST_REDIRECTED` with the new message. The redirect target got 0 requests |
-
-**Note on step 7:** the host's own address is public, so the private Docker gateway address stood in for `<lan-ip>`. The network path differs slightly, but the refused dial is the same.
-
-## 3. Security review notes
-
-- Redirects that leave the original server deliver no request and no credential, shown by unit tests and by the live 302 and 308 checks.
-- The template allowlist gains only `template`, which must be an object. `urls` and `attach` are still refused on save and on every send.
-- Apprise retries only failed dials and HTTP 429. Live timeouts were not repeated, so slow servers do not cause duplicate alerts.
-- The Charon log had no hits for `Authorization`, `config_key` or the config keys searched. No Gotify token or other secret appears in this report.
+`clear_basic_auth` is gone from product code; only tests that assert its absence mention it. The new text exists in all 28 locales, in English like the neighbouring notification strings.

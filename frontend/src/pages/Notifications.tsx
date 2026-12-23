@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   isSupportedNotificationProviderType,
+  providerCanRemoveToken,
   providerHasDedicatedFields,
   providerSupportsJSONTemplates,
   providerTokenLabelKey,
@@ -18,6 +19,7 @@ import {
 import { getProviders, createProvider, updateProvider, deleteProvider, testProvider, getTemplates, previewProvider, type NotificationProvider, getExternalTemplates, previewExternalTemplate, type ExternalTemplate, createExternalTemplate, updateExternalTemplate, deleteExternalTemplate, type NotificationTemplate, provisionWebPush, getWebPushVapidPublicKey, subscribeWebPush, listWebPushSubscriptions, unsubscribeWebPush, type WebPushSubscription } from '../api/notifications';
 import { AppriseProviderFields, type AppriseProviderFormValues } from '../components/notifications/AppriseProviderFields';
 import { APPRISE_TEMPLATE_PRESETS, BLANK_APPRISE_AUTH, EMPTY_APPRISE_SETTINGS, packAppriseBasicAuth } from '../components/notifications/appriseSettings';
+import { ClearSavedTokenCheckbox } from '../components/notifications/ClearSavedTokenCheckbox';
 import { PingletProviderFields } from '../components/notifications/PingletProviderFields';
 import { EMPTY_PINGLET_SETTINGS, PINGLET_TEMPLATE_PRESETS } from '../components/notifications/pingletSettings';
 import { PrivateNetworkCard } from '../components/notifications/PrivateNetworkCard';
@@ -42,20 +44,21 @@ const normalizeProviderType = (providerType: string | undefined): SupportedNotif
  */
 const buildProviderRequest = (data: AppriseProviderFormValues): Partial<NotificationProvider> => {
   const type = normalizeProviderType(data.type);
-  const { apprise_auth: appriseAuth, ...formValues } = data;
+  const { apprise_auth: appriseAuth, clear_token: clearToken, ...formValues } = data;
   const payload: Partial<NotificationProvider> = {
     ...formValues,
     type,
   };
 
+  // clear_token only applies to a stored provider of a type that can drop its token. It is never sent with a token.
+  const removesToken = clearToken === true && Boolean(formValues.id) && providerCanRemoveToken(type);
+
   if (type === 'apprise') {
-    // Removing the stored credentials sends no token and sets clear_basic_auth. Otherwise an empty pair sends no token, which keeps the stored one.
-    payload.gotify_token = formValues.apprise?.clear_basic_auth
-      ? ''
-      : packAppriseBasicAuth(appriseAuth?.username ?? '', appriseAuth?.password ?? '');
+    // An empty Basic Auth pair sends no token, which keeps the stored one.
+    payload.gotify_token = packAppriseBasicAuth(appriseAuth?.username ?? '', appriseAuth?.password ?? '');
   }
 
-  if (providerUserEntersToken(type)) {
+  if (providerUserEntersToken(type) && !removesToken) {
     const normalizedToken = typeof payload.gotify_token === 'string' ? payload.gotify_token.trim() : '';
 
     if (normalizedToken.length > 0) {
@@ -68,6 +71,9 @@ const buildProviderRequest = (data: AppriseProviderFormValues): Partial<Notifica
   }
 
   delete payload.gotify_token;
+  if (removesToken) {
+    payload.clear_token = true;
+  }
 
   // Each typed settings object is sent only with its own provider type.
   if (type !== 'pinglet') delete payload.pinglet;
@@ -86,6 +92,7 @@ const defaultProviderValues: AppriseProviderFormValues = {
   enabled: true,
   config: '',
   gotify_token: '',
+  clear_token: false,
   pinglet: EMPTY_PINGLET_SETTINGS,
   apprise: EMPTY_APPRISE_SETTINGS,
   apprise_auth: BLANK_APPRISE_AUTH,
@@ -134,6 +141,7 @@ const ProviderForm: FC<{
         ...initialData,
         type: normalizeProviderType(initialData.type),
         gotify_token: '',
+        clear_token: false,
         pinglet: { ...EMPTY_PINGLET_SETTINGS, ...initialData.pinglet },
         apprise: { ...EMPTY_APPRISE_SETTINGS, ...initialData.apprise },
         apprise_auth: BLANK_APPRISE_AUTH,
@@ -199,7 +207,11 @@ const ProviderForm: FC<{
   const templatePresets = isApprise ? APPRISE_TEMPLATE_PRESETS : isPinglet ? PINGLET_TEMPLATE_PRESETS : GENERIC_TEMPLATE_PRESETS;
   const isNew = !watchedId;
   const showsTokenField = providerUserEntersToken(type);
+  const clearTokenChecked = useWatch({ control, name: 'clear_token' }) === true;
+  const showsClearTokenCheckbox = Boolean(initialData?.has_token) && providerCanRemoveToken(type);
   useEffect(() => {
+    // A ticked removal never carries over to another type or another provider.
+    setValue('clear_token', false, { shouldDirty: false, shouldTouch: false });
     if (!providerUserEntersToken(type)) {
       setValue('gotify_token', '', { shouldDirty: false, shouldTouch: false });
     }
@@ -354,11 +366,22 @@ const ProviderForm: FC<{
             type="password"
             autoComplete="new-password"
             {...register('gotify_token')}
+            disabled={clearTokenChecked}
             data-testid="provider-gotify-token"
             placeholder={initialData?.has_token ? t('notificationProviders.gotifyTokenKeepPlaceholder') : t(providerTokenPlaceholderKey(type))}
             className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm"
             aria-describedby={initialData?.has_token ? 'gotify-token-stored-hint' : undefined}
           />
+          {showsClearTokenCheckbox && (
+            <div className="mt-2">
+              <ClearSavedTokenCheckbox
+                id="provider-token-clear"
+                testId="provider-token-clear"
+                label={t('notificationProviders.clearSavedToken')}
+                register={register}
+              />
+            </div>
+          )}
           {initialData?.has_token && (
             <p id="gotify-token-stored-hint" data-testid="gotify-token-stored-indicator" className="text-xs text-green-600 dark:text-green-400 mt-1">
               {t('notificationProviders.gotifyTokenStored')}

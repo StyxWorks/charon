@@ -1341,6 +1341,7 @@
     "appriseBasicAuthHelp": "Only needed if your Apprise server requires a login. Over plain http:// these are sent unencrypted across your network.",
     "appriseBasicAuthStored": "Credentials are saved. Leave blank to keep them.",
     "appriseBasicAuthClear": "Remove saved credentials",
+    "clearSavedToken": "Remove the saved token",
     "appriseBasicAuthReenterHint": "The server address changed. Enter the Basic Auth username and password again.",
     "appriseBasicAuthReenterError": "Enter the Basic Auth username and password again when the server address changes.",
     "appriseBasicAuthPairError": "Enter both username and password",

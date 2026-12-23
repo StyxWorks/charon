@@ -6,7 +6,7 @@
  * - Gotify, ntfy, webhook and Pinglet reaching a private destination over HTTP once on
  * - Public-service types (Discord, Slack, Telegram, Pushover) unaffected by the setting
  * - The "private and off" test-send diagnosis and the Pinglet save message
- * - Refusals that stay in force with the setting on (link-local, privileged port)
+ * - Refusals that stay in force whatever the setting (link-local metadata addresses)
  * - Admin-only write, generic settings refusal and the audit entry on change
  *
  * Private destinations use the upstream-main compose service, a Docker-bridge address in the
@@ -305,11 +305,15 @@ test.describe('Notifications - Private Network Servers', () => {
   test.describe('Test send with the setting off', () => {
     test('webhook to a private address fails with PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED and sends nothing', async ({ page }) => {
       const name = uniqueName('webhook-off');
+      // The address is checked on save, so the provider is created while the setting is on and the setting is
+      // turned off afterwards, before the test send is asserted.
+      await setPrivateDestinations(page.request, adminToken, true);
       const providerId = await createProviderViaApi(page.request, adminToken, {
         name,
         type: 'webhook',
         url: `${PRIVATE_UPSTREAM}/hook`,
       });
+      await setPrivateDestinations(page.request, adminToken, false);
 
       await test.step('API test send returns the specific code', async () => {
         const result = await sendTestViaApi(page.request, adminToken, {
@@ -432,14 +436,24 @@ test.describe('Notifications - Private Network Servers', () => {
       }
     });
 
-    test('link-local metadata address stays refused with the setting on', async ({ page }) => {
-      await setPrivateDestinations(page.request, adminToken, true);
+    test('link-local metadata address is refused on save whatever the private-network setting', async ({ page }) => {
+      // Refused at save time, so no provider can be stored with this address and the send path is not reached.
       const url = 'http://169.254.169.254/latest/meta-data/';
-      const name = uniqueName('metadata');
-      const providerId = await createProviderViaApi(page.request, adminToken, { name, type: 'webhook', url });
-      const result = await sendTestViaApi(page.request, adminToken, sendPayloadFor(name, 'webhook', { url }, providerId));
-      expect(result.status).toBe(400);
-      expect(result.body.code).toBe('PROVIDER_TEST_URL_INVALID');
+      const settingName = 'Allow notification servers on my private network';
+
+      for (const allow of [true, false]) {
+        await test.step(`setting ${allow ? 'on' : 'off'}`, async () => {
+          await setPrivateDestinations(page.request, adminToken, allow);
+          const response = await page.request.post(PROVIDERS_ENDPOINT, {
+            headers: { Authorization: `Bearer ${adminToken}` },
+            data: { name: uniqueName(`metadata-${allow ? 'on' : 'off'}`), type: 'webhook', url, enabled: true },
+          });
+          expect(response.status()).toBe(400);
+          const body = await response.json();
+          expect(body).toMatchObject({ code: 'PROVIDER_VALIDATION_FAILED', field: 'url' });
+          expect(JSON.stringify(body)).not.toContain(settingName);
+        });
+      }
     });
   });
 });

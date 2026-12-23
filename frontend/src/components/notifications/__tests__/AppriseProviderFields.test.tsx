@@ -216,7 +216,8 @@ describe('AppriseProviderFields', () => {
     await user.click(screen.getByRole('button', { name: 'submit' }))
 
     await waitFor(() => expect(onSubmitSpy).toHaveBeenCalledTimes(1))
-    expect(onSubmitSpy.mock.calls[0][0].apprise?.clear_basic_auth).toBe(true)
+    expect(onSubmitSpy.mock.calls[0][0].clear_token).toBe(true)
+    expect(onSubmitSpy.mock.calls[0][0].apprise).not.toHaveProperty('clear_basic_auth')
   })
 
   it('asks for the credentials again when the scheme changes on the same host', async () => {

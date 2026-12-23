@@ -97,15 +97,5 @@ func TestNotificationProvider_AppriseJSONUsesSnakeCaseTags(t *testing.T) {
 		"tag":         "ops",
 		"notify_type": "warning",
 		"format":      "markdown",
-	}, decoded.Apprise, "clear_basic_auth is omitted when false")
-}
-
-func TestAppriseSettings_ClearBasicAuthWireFormat(t *testing.T) {
-	var settings models.AppriseSettings
-	require.NoError(t, json.Unmarshal([]byte(`{"base_url":"http://apprise:8000","config_key":"charon","clear_basic_auth":true}`), &settings))
-	assert.True(t, settings.ClearBasicAuth)
-
-	body, err := json.Marshal(models.AppriseSettings{BaseURL: "http://apprise:8000", ConfigKey: "charon", ClearBasicAuth: true})
-	require.NoError(t, err)
-	assert.Contains(t, string(body), `"clear_basic_auth":true`)
+	}, decoded.Apprise)
 }

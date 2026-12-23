@@ -1904,7 +1904,7 @@ test.describe('Notification Providers', () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await page.getByTestId('provider-name').fill(name);
         await page.getByTestId('provider-type').selectOption('gotify');
-        await page.getByTestId('provider-url').fill('https://gotify.test.local/message');
+        await page.getByTestId('provider-url').fill('https://example.com/message');
         await page.getByTestId('provider-gotify-token').fill(GOTIFY_FIXTURE_TOKEN);
         await page.getByTestId('provider-save-btn').click();
       });
