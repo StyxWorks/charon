@@ -134,7 +134,7 @@ test.describe("Notification Templates", () => {
      * shape for every provider, so it does not match what is sent.
      * Priority: P1
      */
-    test.fixme("should preview the JSON body each provider type really receives (#2143, #2336)", async ({
+    test("should preview the JSON body each provider type really receives (#2143, #2336)", async ({
       page,
     }) => {
       const providerTypes = [

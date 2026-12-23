@@ -507,6 +507,16 @@ describe('Notifications', () => {
     expect(payload.type).toBe('discord')
   })
 
+  it('hides Preview for an email provider, which has no JSON body', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithQueryClient(<Notifications />)
+
+    await user.click(await screen.findByTestId('add-provider-btn'))
+    await user.selectOptions(screen.getByTestId('provider-type'), 'email')
+
+    expect(screen.queryByTestId('provider-preview-btn')).not.toBeInTheDocument()
+  })
+
   it('uses previewProvider for non-uuid template selections', async () => {
     vi.mocked(notificationsApi.previewProvider).mockResolvedValue({
       rendered: '{"message":"preview"}',

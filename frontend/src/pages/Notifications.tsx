@@ -512,7 +512,7 @@ const ProviderForm: FC<{
 
       <div className="flex justify-end gap-2 pt-4">
         <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-        {isAdmin && (
+        {isAdmin && !isEmail && (
           <Button
             type="button"
             variant="secondary"
