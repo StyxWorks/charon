@@ -389,11 +389,10 @@ test.describe("Notification Templates", () => {
 
     /**
      * Test: A saved template that a provider uses cannot be deleted
-     * Finding: N2. Deleting a template in use should answer 409 and name the providers.
-     * Today the delete succeeds, so the provider is left pointing at a missing template.
+     * Finding: N2. Deleting a template in use answers 409 and names the providers (E3.6).
      * Priority: P1
      */
-    test.fixme("should refuse to delete a saved template that a provider still uses and name the provider", async ({
+    test("should refuse to delete a saved template that a provider still uses and name the provider", async ({
       page,
       adminUser,
     }) => {

@@ -93,6 +93,17 @@ func (h *NotificationTemplateHandler) Delete(c *gin.Context) {
 
 	id := c.Param("id")
 	if err := h.service.DeleteTemplate(id); err != nil {
+		if errors.Is(err, services.ErrTemplateNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "template not found"})
+			return
+		}
+		var inUse *services.TemplateInUseError
+		if errors.As(err, &inUse) {
+			response := providerErrorBody(c, "TEMPLATE_IN_USE", "validation", inUse.Error())
+			response["providers"] = inUse.Providers
+			c.JSON(http.StatusConflict, response)
+			return
+		}
 		if respondPermissionError(c, h.securityService, "notification_template_delete_failed", err, h.dataRoot) {
 			return
 		}

@@ -740,21 +740,66 @@ func (s *NotificationService) UpdateTemplate(t *models.NotificationTemplate) err
 func (s *NotificationService) checkSavedTemplateText(templateID, text string) error {
 	var linked []models.NotificationProvider
 	if templateID != "" {
-		if err := s.DB.Where("template = ?", templateID).Find(&linked).Error; err != nil {
-			return fmt.Errorf("list providers using notification template: %w", err)
+		var err error
+		if linked, err = linkedProviders(s.DB, templateID); err != nil {
+			return err
 		}
 	}
 	if len(linked) == 0 {
 		return asSavedTemplateError(checkCustomTemplateText(models.NotificationProvider{}, text, validateTemplatePayloadJSON))
 	}
-	for i := range linked {
-		linked[i].Template = "custom"
-		linked[i].Config = text
-		if err := s.validateCustomProviderTemplate(&linked[i], nil); err != nil {
-			return asSavedTemplateError(err)
+
+	// One check per provider type (E3.10). A refusal names every linked provider of the refused type. The names
+	// are provider names only: the template text never appears in the message.
+	var order []string
+	byType := make(map[string][]models.NotificationProvider)
+	for _, p := range linked {
+		typ := normalizeProviderType(p.Type)
+		if _, seen := byType[typ]; !seen {
+			order = append(order, typ)
+		}
+		byType[typ] = append(byType[typ], p)
+	}
+
+	var refused []string
+	var first *ProviderValidationError
+	for _, typ := range order {
+		probe := byType[typ][0]
+		probe.Template = "custom"
+		probe.Config = text
+		err := s.validateCustomProviderTemplate(&probe, nil)
+		if err == nil {
+			continue
+		}
+		var validationErr *ProviderValidationError
+		if !errors.As(err, &validationErr) {
+			return err
+		}
+		if first == nil {
+			first = validationErr
+		}
+		for _, p := range byType[typ] {
+			refused = append(refused, p.Name)
 		}
 	}
-	return nil
+	if first == nil {
+		return nil
+	}
+	return &ProviderValidationError{
+		Field:   "template",
+		Message: fmt.Sprintf("%s (providers that would not send it: %s)", first.Message, strings.Join(refused, ", ")),
+		Err:     first.Err,
+	}
+}
+
+// linkedProviders returns the providers whose selector is the given saved template ID, ordered by name. It reads
+// through db, so a caller inside a transaction checks and acts on the same rows.
+func linkedProviders(db *gorm.DB, templateID string) ([]models.NotificationProvider, error) {
+	var linked []models.NotificationProvider
+	if err := db.Where("template = ?", templateID).Order("name asc").Find(&linked).Error; err != nil {
+		return nil, fmt.Errorf("list providers using notification template: %w", err)
+	}
+	return linked, nil
 }
 
 // validateTemplatePayloadJSON is the only payload rule for a saved template that no provider uses: the rendered
@@ -775,9 +820,46 @@ func asSavedTemplateError(err error) error {
 	return err
 }
 
-// DeleteTemplate removes a notification template by its ID.
+// TemplateInUseError is returned when a saved template is still used by providers (E3.6). Providers lists their
+// names, ordered by name, so the client can show which ones to change first.
+type TemplateInUseError struct {
+	Providers []string
+}
+
+func (e *TemplateInUseError) Error() string {
+	return "notification template is used by providers: " + strings.Join(e.Providers, ", ")
+}
+
+// DeleteTemplate removes a saved template by its ID. The check for linked providers and the delete run in one
+// transaction, so a provider linked in the meantime cannot be left pointing at a deleted template. An unknown ID is
+// ErrTemplateNotFound.
 func (s *NotificationService) DeleteTemplate(id string) error {
-	return s.DB.Delete(&models.NotificationTemplate{}, "id = ?", id).Error
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		var existing models.NotificationTemplate
+		if err := tx.Where("id = ?", id).First(&existing).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrTemplateNotFound
+			}
+			return fmt.Errorf("load notification template: %w", err)
+		}
+
+		linked, err := linkedProviders(tx, id)
+		if err != nil {
+			return err
+		}
+		if len(linked) > 0 {
+			names := make([]string, 0, len(linked))
+			for _, p := range linked {
+				names = append(names, p.Name)
+			}
+			return &TemplateInUseError{Providers: names}
+		}
+
+		if err := tx.Delete(&models.NotificationTemplate{}, "id = ?", id).Error; err != nil {
+			return fmt.Errorf("delete notification template: %w", err)
+		}
+		return nil
+	})
 }
 
 // RenderTemplate renders a provider template with provided data and returns

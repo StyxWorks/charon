@@ -20,7 +20,7 @@ func TestNotificationService_TemplateCRUD(t *testing.T) {
 	t.Parallel()
 
 	db := testutil.OpenMemoryDB(t)
-	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}))
+	require.NoError(t, db.AutoMigrate(&models.NotificationTemplate{}, &models.NotificationProvider{}))
 
 	svc := NewNotificationService(db, nil)
 
@@ -328,4 +328,88 @@ func TestNotificationService_CheckSavedTemplateText_DatabaseErrorIsNotAValidatio
 	require.Error(t, err)
 	var validation *ProviderValidationError
 	assert.False(t, errors.As(err, &validation))
+}
+
+func TestNotificationService_DeleteTemplate_UnknownIDIsNotFound(t *testing.T) {
+	t.Parallel()
+	svc, _ := savedTemplateTestService(t)
+
+	err := svc.DeleteTemplate("missing")
+	require.ErrorIs(t, err, ErrTemplateNotFound)
+}
+
+func TestNotificationService_DeleteTemplate_UnusedTemplateIsRemoved(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "idle", Name: "Idle", Config: `{"a": 1}`}).Error)
+
+	require.NoError(t, svc.DeleteTemplate("idle"))
+	_, err := svc.GetTemplate("idle")
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}
+
+func TestNotificationService_DeleteTemplate_InUseNamesProvidersAndKeepsRow(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}))
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "shared", Name: "Shared", Config: `{"content": "secret text"}`}).Error)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p-b", Name: "Beta Hook", Type: "webhook", Template: "shared"}).Error)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p-a", Name: "Alpha Hook", Type: "discord", Template: "shared"}).Error)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p-c", Name: "Unrelated", Type: "webhook", Template: "minimal"}).Error)
+
+	err := svc.DeleteTemplate("shared")
+	var inUse *TemplateInUseError
+	require.ErrorAs(t, err, &inUse)
+	assert.Equal(t, []string{"Alpha Hook", "Beta Hook"}, inUse.Providers)
+	assert.Contains(t, err.Error(), "Alpha Hook")
+	assert.NotContains(t, err.Error(), "secret text")
+
+	fetched, getErr := svc.GetTemplate("shared")
+	require.NoError(t, getErr, "a template in use must not be deleted")
+	assert.Equal(t, `{"content": "secret text"}`, fetched.Config)
+}
+
+func TestNotificationService_DeleteTemplate_DatabaseErrorIsNotInUse(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "t1", Name: "T", Config: `{}`}).Error)
+	require.NoError(t, db.Migrator().DropTable(&models.NotificationProvider{}))
+
+	err := svc.DeleteTemplate("t1")
+	require.Error(t, err)
+	var inUse *TemplateInUseError
+	assert.False(t, errors.As(err, &inUse))
+}
+
+func TestNotificationService_UpdateTemplate_UnchangedTextIsNotCheckedForLinkedProviders(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}))
+
+	// A text stored before the check existed, already refused for its linked provider.
+	const broken = `{"content": {{.Message}}}`
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "old", Name: "Old", Config: broken}).Error)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p-old", Name: "Legacy Chat", Type: "discord", Template: "old"}).Error)
+
+	require.NoError(t, svc.UpdateTemplate(&models.NotificationTemplate{ID: "old", Name: "Renamed", Config: broken}))
+}
+
+func TestNotificationService_UpdateTemplate_LinkedRefusalNamesProviders(t *testing.T) {
+	t.Parallel()
+	svc, db := savedTemplateTestService(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}))
+	require.NoError(t, db.Create(&models.NotificationTemplate{ID: "shared", Name: "Shared", Config: `{"content": "hi"}`}).Error)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p-2", Name: "Chat Two", Type: "discord", Template: "shared"}).Error)
+	require.NoError(t, db.Create(&models.NotificationProvider{ID: "p-1", Name: "Chat One", Type: "discord", Template: "shared"}).Error)
+
+	const text = `{"content": {{.Message}}}`
+	err := svc.UpdateTemplate(&models.NotificationTemplate{ID: "shared", Name: "Shared", Config: text})
+	requireTemplateCheckRefusal(t, err, text)
+	var validation *ProviderValidationError
+	require.ErrorAs(t, err, &validation)
+	assert.Contains(t, validation.Message, "Chat One, Chat Two")
+
+	fetched, getErr := svc.GetTemplate("shared")
+	require.NoError(t, getErr)
+	assert.Equal(t, `{"content": "hi"}`, fetched.Config, "a refused edit must not be stored")
 }
