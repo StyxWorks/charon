@@ -210,3 +210,30 @@ func TestUpdateTemplate_NtfyLinkedProviderWithTopicInURLAccepted(t *testing.T) {
 	edited := models.NotificationTemplate{ID: tmpl.ID, Name: "Saved", Config: `{"message": {{toJSON .Message}}}`}
 	require.NoError(t, svc.UpdateTemplate(&edited))
 }
+
+// E8.2 and E8.3: the check Preview runs covers only an ntfy form with a URL typed in. A saved template that is gone or
+// cannot be read keeps its own error, so it is never reported as a topic problem.
+func TestCheckProviderTopic_ChecksOnlyNtfyFormsWithAURL(t *testing.T) {
+	db := setupNotificationTestDB(t)
+	svc := NewNotificationService(db, nil)
+	for name, form := range map[string]models.NotificationProvider{
+		"another type":     {Type: "gotify", URL: ntfySaveHost, Template: "minimal"},
+		"blank URL":        {Type: "ntfy", URL: "  ", Template: "minimal"},
+		"topic in the URL": {Type: "ntfy", URL: ntfySaveHost + "/my-topic", Template: "minimal"},
+	} {
+		assert.NoError(t, svc.CheckProviderTopic(form), name)
+	}
+	requireNtfyTopicRefused(t, svc.CheckProviderTopic(models.NotificationProvider{Type: "NTFY", URL: ntfySaveHost, Template: "minimal"}))
+
+	savedForm := models.NotificationProvider{Type: "ntfy", URL: ntfySaveHost + "/my-topic", Template: savedTemplateID}
+	var validationErr *ProviderValidationError
+	err := svc.CheckProviderTopic(savedForm)
+	require.ErrorAs(t, err, &validationErr)
+	assert.Equal(t, "template", validationErr.Field)
+	assert.NotErrorIs(t, err, errNtfyTopicUnusable)
+
+	require.NoError(t, db.Migrator().DropTable(&models.NotificationTemplate{}))
+	err = svc.CheckProviderTopic(savedForm)
+	require.ErrorIs(t, err, ErrSavedTemplateUnreadable)
+	assert.NotErrorIs(t, err, errNtfyTopicUnusable)
+}

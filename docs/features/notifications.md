@@ -483,6 +483,7 @@ For ntfy, **Detailed sends exactly the same alert as Minimal**. ntfy shows only 
 ntfy's default limit is 4,096 bytes, which is about 4,000 plain letters. Accented letters and emoji take more room. A longer alert is sent a different way, and only works if:
 
 - The ntfy server must have **attachments turned on**. Ask whoever runs the ntfy server.
+- The alert then shows as a file (`attachment.txt`) that holds the text, not as a normal message. The server deletes that file after a while, often a few hours.
 - The alert's title and tags then travel inside the web address. That address can appear in the access logs of your ntfy server or of a proxy in front of it.
 - To keep alerts short, use a custom template that sends only the title as the message:
 
