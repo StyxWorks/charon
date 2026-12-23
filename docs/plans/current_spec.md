@@ -81,6 +81,10 @@ None of the original 18 was fixed at the start. **#2133 is mostly fixed**, and p
 | N13 | When saving fails, the server names the bad `field`, but the form shows only a toast and marks nothing. The value does reach the page, in `error.response.data.field`; the API client only copies the message, and the page never reads the field | `createMutation` and `updateMutation` in `Notifications.tsx` | Low | 6 |
 | N14 | Pinglet alerts for a service that is down never listed the service names: the list is passed as monitor records, which the Pinglet path did not read | `joinPingletServices` | Low | 3 |
 | N15 | A template that cannot be rendered counted as a failed delivery for every browser, so ten alerts removed the push subscriptions | Web Push fan-out | Medium | 3 |
+| N16 | Send Test on an old ntfy address carrying a refused parameter such as `auth` says the server could not be reached, instead of naming the parameter. Same wrong branch as N7 | `classifyProviderTestFailure` | Low | 5, with N7 |
+| N17 | The template list describes Detailed as the full payload with all data, which is not true for ntfy and Apprise | template list endpoint | Low | 6 |
+| N18 | Hermes escapes an already-escaped path a second time, for webhook and ntfy addresses (Hermes #166, fixed in v0.6.5) | Hermes | Medium | 9, with its update |
+| N19 | Since Hermes v0.6.4, `actions`, `attach`, `filename`, `delay`, `email` and `call` in an ntfy template are not sent. They did work for a root address with a template `topic`. Documented and in the release note; forwarding them needs a Hermes change and is not scheduled | Hermes | Low | Not scheduled |
 
 One further hardening item is **not described here**, because repo rules keep security-sensitive detail out of public files. The user approved it for PR 2 (**D5**). Its detail lives in the private advisory.
 
@@ -299,7 +303,7 @@ For E8.3, call a new `checkNtfyTopic(provider)` in `notify_typed_settings.go` ri
 
 **What the check cannot catch.** Hermes reads `https://host/topic/publish` as topic `publish` under `/topic/`, and `https://host/push` with a templated topic as topic `push` on the root. Both are valid URLs, so neither is refused. Send Test should show the server's error for the first. The second can appear to work on the wrong topic, so the release note names it.
 
-**Silently dropped fields.** Hermes drops a bad `priority`, `tags`, `icon`, `click` or `markdown` and sends the rest. Charon does not refuse or warn: these fields have no effect today either, the alert still arrives, and Preview shows exactly what is left. The docs list the accepted values.
+**Silently dropped fields.** Hermes drops a bad `priority`, `tags`, `icon`, `click` or `markdown` and sends the rest. Charon does not refuse or warn: the alert still arrives, and Preview shows exactly what is left. Some of them did work before for a root address with a template `topic` (N19). The docs list the accepted values.
 
 **"Detailed" (Q2).** Recommended: accept that Detailed sends the same as Minimal for ntfy, as it already does for Apprise, and say so in the docs. No code. `NativeDetailedTemplate` stays unset, because it changes nothing here. If the user wants the details kept, add an ntfy-only template that appends them to `message` only when present, and make it a fourth commit.
 
