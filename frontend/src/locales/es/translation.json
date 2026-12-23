@@ -1211,7 +1211,7 @@
     "detailedTemplate": "Plantilla Detallada",
     "customTemplate": "Personalizada",
     "template": "Plantilla",
-    "savedTemplateTextSource": "El texto proviene de la plantilla guardada Â«{{name}}Â». EdÃ­tala en Plantillas Externas para cambiar lo que se envÃ­a.",
+    "savedTemplateTextSource": "El texto proviene de la plantilla guardada «{{name}}». Edítala en Plantillas Externas para cambiar lo que se envía.",
     "availableVariables": "Variables disponibles: .Title, .Message, .Time, .EventType y .Data para los detalles del host (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Inserta cada valor con toJSON, por ejemplo {{toJSON .Message}}, nunca \"{{.Message}}\" entre comillas.",
     "notificationEvents": "Eventos de Notificación",
     "proxyHosts": "Proxy Hosts",

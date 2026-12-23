@@ -1211,7 +1211,7 @@
     "detailedTemplate": "详细模板",
     "customTemplate": "自定义",
     "template": "模板",
-    "savedTemplateTextSource": "ææ¬æ¥èªå·²ä¿å­çæ¨¡æ¿ã{{name}}ããè¥è¦æ´æ¹åéåå®¹ï¼è¯·å¨å¤é¨æ¨¡æ¿ä¸­ç¼è¾è¯¥æ¨¡æ¿ã",
+    "savedTemplateTextSource": "文本来自已保存的模板“{{name}}”。若要更改发送内容，请在外部模板中编辑该模板。",
     "availableVariables": "可用变量：.Title、.Message、.Time、.EventType，以及用于主机详情的 .Data（index .Data \"HostName\"、\"HostIP\"、\"ServiceCount\"、\"Services\"）。每个值都请用 toJSON 插入，例如 {{toJSON .Message}}，不要把 \"{{.Message}}\" 放在引号中。",
     "notificationEvents": "通知事件",
     "proxyHosts": "代理主机",

@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "Texten kommer frÃ¥n den sparade mallen Â«{{name}}Â». Ãndra den under External Templates fÃ¶r att Ã¤ndra vad som skickas.",
+    "savedTemplateTextSource": "Texten kommer från den sparade mallen ”{{name}}”. Ändra den under External Templates för att ändra vad som skickas.",
     "availableVariables": "Tillgängliga variabler: .Title, .Message, .Time, .EventType och .Data för värdinformation (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Infoga varje värde med toJSON, till exempel {{toJSON .Message}}, aldrig \"{{.Message}}\" inom citattecken.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

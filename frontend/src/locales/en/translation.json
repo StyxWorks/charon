@@ -1211,7 +1211,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "Text comes from the saved template Â«{{name}}Â». Change it under External Templates to change what is sent.",
+    "savedTemplateTextSource": "Text comes from the saved template “{{name}}”. Change it under External Templates to change what is sent.",
     "availableVariables": "Available variables: .Title, .Message, .Time, .EventType, and .Data for host details (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Insert every value with toJSON, for example {{toJSON .Message}}, never \"{{.Message}}\" in quotes.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

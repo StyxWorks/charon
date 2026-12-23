@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "Il testo proviene dal modello salvato Â«{{name}}Â». Modificalo in External Templates per cambiare ciÃ² che viene inviato.",
+    "savedTemplateTextSource": "Il testo proviene dal modello salvato «{{name}}». Modificalo in External Templates per cambiare ciò che viene inviato.",
     "availableVariables": "Variabili disponibili: .Title, .Message, .Time, .EventType e .Data per i dettagli dell'host (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Inserisci ogni valore con toJSON, per esempio {{toJSON .Message}}, mai \"{{.Message}}\" tra virgolette.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

@@ -1211,7 +1211,7 @@
     "detailedTemplate": "Modèle Détaillé",
     "customTemplate": "Personnalisé",
     "template": "Modèle",
-    "savedTemplateTextSource": "Le texte provient du modÃ¨le enregistrÃ© Â«{{name}}Â». Modifiez-le dans ModÃ¨les Externes pour changer ce qui est envoyÃ©.",
+    "savedTemplateTextSource": "Le texte provient du modèle enregistré « {{name}} ». Modifiez-le dans Modèles Externes pour changer ce qui est envoyé.",
     "availableVariables": "Variables disponibles : .Title, .Message, .Time, .EventType, et .Data pour les détails de l'hôte (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Insérez chaque valeur avec toJSON, par exemple {{toJSON .Message}}, jamais \"{{.Message}}\" entre guillemets.",
     "notificationEvents": "Événements de Notification",
     "proxyHosts": "Hôtes Proxy",

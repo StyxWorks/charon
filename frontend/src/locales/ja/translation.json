@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "ãã­ã¹ãã¯ä¿å­æ¸ã¿ãã³ãã¬ã¼ãã{{name}}ãããåå¾ããã¾ããéä¿¡åå®¹ãå¤æ´ããã«ã¯ External Templates ã§ç·¨éãã¦ãã ããã",
+    "savedTemplateTextSource": "テキストは保存済みテンプレート「{{name}}」から取得されます。送信内容を変更するには External Templates で編集してください。",
     "availableVariables": "利用できる変数: .Title, .Message, .Time, .EventType、およびホストの詳細用の .Data (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\")。すべての値は toJSON を使って挿入してください。例: {{toJSON .Message}}。引用符で囲んだ \"{{.Message}}\" は使わないでください。",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "Metin, kayÄ±tlÄ± Åablon Â«{{name}}Â» Ã¼zerinden gelir. GÃ¶nderilen iÃ§eriÄi deÄiÅtirmek iÃ§in External Templates bÃ¶lÃ¼mÃ¼nde dÃ¼zenleyin.",
+    "savedTemplateTextSource": "Metin, kayıtlı şablon “{{name}}” üzerinden gelir. Gönderilen içeriği değiştirmek için External Templates bölümünde düzenleyin.",
     "availableVariables": "Kullanılabilir değişkenler: .Title, .Message, .Time, .EventType ve sunucu ayrıntıları için .Data (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Her değeri toJSON ile ekleyin, örneğin {{toJSON .Message}}; tırnak içinde \"{{.Message}}\" kullanmayın.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

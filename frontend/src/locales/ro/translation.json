@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "Textul provine din Èablonul salvat Â«{{name}}Â». ModificaÈi-l Ã®n External Templates pentru a schimba ce se trimite.",
+    "savedTemplateTextSource": "Textul provine din șablonul salvat „{{name}}”. Modificați-l în External Templates pentru a schimba ce se trimite.",
     "availableVariables": "Variabile disponibile: .Title, .Message, .Time, .EventType și .Data pentru detaliile gazdei (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Inserați fiecare valoare cu toJSON, de exemplu {{toJSON .Message}}, niciodată \"{{.Message}}\" între ghilimele.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

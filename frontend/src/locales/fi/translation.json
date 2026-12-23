@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "Teksti on tallennetusta mallineesta Â«{{name}}Â». Muuta sitÃ¤ kohdassa External Templates, jos haluat muuttaa lÃ¤hetettÃ¤vÃ¤Ã¤ sisÃ¤ltÃ¶Ã¤.",
+    "savedTemplateTextSource": "Teksti on tallennetusta mallineesta \"{{name}}\". Muuta sitä kohdassa External Templates, jos haluat muuttaa lähetettävää sisältöä.",
     "availableVariables": "Käytettävissä olevat muuttujat: .Title, .Message, .Time, .EventType ja .Data isäntätietoihin (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Lisää jokainen arvo toJSON-funktiolla, esimerkiksi {{toJSON .Message}}, älä koskaan \"{{.Message}}\" lainausmerkeissä.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

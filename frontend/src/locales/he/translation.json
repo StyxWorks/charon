@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "×××§×¡× ××××¢ ×××ª×× ××ª ××©×××¨× Â«{{name}}Â». ×¢×¨×× ×××ª× ×ª××ª External Templates ××× ××©× ××ª ×× × ×©××.",
+    "savedTemplateTextSource": "הטקסט מגיע מהתבנית השמורה «{{name}}». ערוך אותה תחת External Templates כדי לשנות מה נשלח.",
     "availableVariables": "משתנים זמינים: .Title, .Message, .Time, .EventType, ו-.Data לפרטי המארח (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). הוסיפו כל ערך עם toJSON, למשל {{toJSON .Message}}, לעולם לא \"{{.Message}}\" במירכאות.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",

@@ -1070,7 +1070,7 @@
     "detailedTemplate": "Detailed Template",
     "customTemplate": "Custom",
     "template": "Template",
-    "savedTemplateTextSource": "Î¤Î¿ ÎºÎµÎ¯Î¼ÎµÎ½Î¿ ÏÏÎ¿Î­ÏÏÎµÏÎ±Î¹ Î±ÏÏ ÏÎ¿ Î±ÏÎ¿Î¸Î·ÎºÎµÏÎ¼Î­Î½Î¿ ÏÏÏÏÏÏÎ¿ Â«{{name}}Â». ÎÎ»Î»Î¬Î¾ÏÎµ ÏÎ¿ ÏÏÎ¿ External Templates Î³Î¹Î± Î½Î± Î±Î»Î»Î¬Î¾ÎµÏÎµ ÏÎ¿ ÏÎµÏÎ¹ÎµÏÏÎ¼ÎµÎ½Î¿ ÏÎ¿Ï Î±ÏÎ¿ÏÏÎ­Î»Î»ÎµÏÎ±Î¹.",
+    "savedTemplateTextSource": "Το κείμενο προέρχεται από το αποθηκευμένο πρότυπο «{{name}}». Αλλάξτε το στο External Templates για να αλλάξετε το περιεχόμενο που αποστέλλεται.",
     "availableVariables": "Διαθέσιμες μεταβλητές: .Title, .Message, .Time, .EventType και .Data για στοιχεία κεντρικού υπολογιστή (index .Data \"HostName\", \"HostIP\", \"ServiceCount\", \"Services\"). Εισάγετε κάθε τιμή με toJSON, για παράδειγμα {{toJSON .Message}}, ποτέ \"{{.Message}}\" σε εισαγωγικά.",
     "notificationEvents": "Notification Events",
     "proxyHosts": "Proxy Hosts",
