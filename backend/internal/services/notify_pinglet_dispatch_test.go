@@ -272,6 +272,11 @@ func TestPingletMessageData(t *testing.T) {
 			want: map[string]any{"Services": "a, 2"},
 		},
 		{
+			name: "monitor entries with blank names are omitted",
+			in:   map[string]any{"Services": []monitorDownInfo{{Name: " "}, {Name: ""}}},
+			want: nil,
+		},
+		{
 			name: "empty services are omitted",
 			in:   map[string]any{"Services": []string{}, "HostName": "h"},
 			want: map[string]any{"HostName": "h"},
@@ -308,6 +313,30 @@ func TestNotifyMessageDataFor(t *testing.T) {
 		"ServiceCount": nil,
 		"Services":     []string{"web"},
 	}, legacy, "non-Pinglet providers keep the legacy four-key shape")
+}
+
+// TestNotifyMessageDataFor_PingletJoinsMonitorDownInfo drives the real service-down data path. Uptime passes
+// Services as []monitorDownInfo, so Pinglet's flat data must carry the monitor names, not drop them.
+func TestNotifyMessageDataFor_PingletJoinsMonitorDownInfo(t *testing.T) {
+	data := map[string]any{
+		"HostName":     "web-1",
+		"HostIP":       "10.0.0.5",
+		"ServiceCount": 3,
+		"Services": []monitorDownInfo{
+			{ID: "1", Name: "Web"},
+			{ID: "2", Name: "   "},
+			{ID: "3", Name: ""},
+			{ID: "4", Name: "API"},
+		},
+	}
+
+	got := notifyMessageDataFor("pinglet", data)
+	assert.Equal(t, map[string]any{
+		"HostName":     "web-1",
+		"HostIP":       "10.0.0.5",
+		"ServiceCount": 3,
+		"Services":     "Web, API",
+	}, got)
 }
 
 // TestPingletRedirect_ToAnotherHostIsRefused sends through the production transport to a 307 that points at a
