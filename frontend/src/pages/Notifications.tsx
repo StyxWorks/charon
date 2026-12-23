@@ -1015,7 +1015,9 @@ const Notifications: FC = () => {
                 <div>
                   <h4 className="font-medium text-gray-900 dark:text-white">{t_template.name}</h4>
                   <p className="text-sm text-gray-500 mt-1">{t_template.description}</p>
-                  <pre className="mt-2 text-xs font-mono bg-gray-50 dark:bg-gray-800 p-2 rounded max-h-44 overflow-auto">{t_template.config}</pre>
+                  {t_template.config && (
+                    <pre className="mt-2 text-xs font-mono bg-gray-50 dark:bg-gray-800 p-2 rounded max-h-44 overflow-auto">{t_template.config}</pre>
+                  )}
                 </div>
                 {isAdmin && (
                   <div className="flex flex-col gap-2 ml-4">
