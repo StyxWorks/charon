@@ -88,8 +88,10 @@ func TestAppriseDispatch_FailureLogsNeverContainSecrets(t *testing.T) {
 
 		provider := appriseLogProviderInput(srv.URL)
 		provider.Template = "custom"
-		provider.Config = template
+		provider.Config = `{"body": {{toJSON .Message}}}`
 		require.NoError(t, svc.CreateProvider(&provider))
+		// The save check refuses the injecting template, so the row is stored as it would be before the check existed.
+		storeConfigBypassingCheck(t, db, provider.ID, template)
 		var saved models.NotificationProvider
 		require.NoError(t, db.First(&saved, "id = ?", provider.ID).Error)
 

@@ -416,7 +416,7 @@ test.describe('Notifications Payload Matrix', () => {
           name: 'ssrf-test',
           url: 'https://127.0.0.1/internal',
           template: 'custom',
-          config: '{"message":"{{.Message}}"}',
+          config: '{"message": {{toJSON .Message}}}',
         },
       });
 
@@ -436,7 +436,7 @@ test.describe('Notifications Payload Matrix', () => {
           name: 'query-token-test',
           url: `https://gotify.example.com/message?token=${queryToken}`,
           template: 'custom',
-          config: '{"message":"{{.Message}}"}',
+          config: '{"message": {{toJSON .Message}}}',
         },
       });
 
@@ -484,7 +484,7 @@ test.describe('Notifications Payload Matrix', () => {
           name: 'dns-rebinding-observable',
           url: `https://${blockedHostname}/notify`,
           template: 'custom',
-          config: '{"message":"{{.Message}}"}',
+          config: '{"message": {{toJSON .Message}}}',
         },
       });
 
@@ -655,7 +655,7 @@ test.describe('Notifications Payload Matrix', () => {
           type: 'gotify',
           url: 'https://example.com/message',
           token: 'write-only-secret-token',
-          config: '{"message":"{{.Message}}"}',
+          config: '{"message": {{toJSON .Message}}}',
         },
       });
 

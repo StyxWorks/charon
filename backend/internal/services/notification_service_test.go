@@ -794,7 +794,7 @@ func TestUpdateProvider_ValidCustomTemplate(t *testing.T) {
 
 	// Update to valid custom template
 	provider.Template = "custom"
-	provider.Config = `{"msg": {{toJSON .Message}}, "title": {{toJSON .Title}}}`
+	provider.Config = `{"content": {{toJSON .Message}}, "title": {{toJSON .Title}}}`
 
 	err := svc.UpdateProvider(provider)
 	require.NoError(t, err)

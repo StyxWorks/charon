@@ -111,6 +111,14 @@ func respondSanitizedProviderError(c *gin.Context, status int, code, category, m
 	c.JSON(status, providerErrorBody(c, code, category, message))
 }
 
+// respondTemplateCheckFailure answers a custom template refused by the realistic check (E3.14). The code is the
+// endpoint's own, and the field names config, as a save does.
+func respondTemplateCheckFailure(c *gin.Context, code string, validationErr *services.ProviderValidationError) {
+	response := providerErrorBody(c, code, "validation", validationErr.Message)
+	response["field"] = validationErr.Field
+	c.JSON(http.StatusBadRequest, response)
+}
+
 // respondProviderValidationError answers a user-correctable configuration error. The field key is
 // present only when the error names one, so legacy errors keep their original response shape.
 func respondProviderValidationError(c *gin.Context, validationErr *services.ProviderValidationError) {
@@ -510,6 +518,12 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	if err := h.service.TestProvider(provider); err != nil {
 		// Create internal notification for the failure
 		_, _ = h.service.Create(models.NotificationTypeError, "Test Failed", fmt.Sprintf("Provider %s test failed", provider.Name))
+		// A custom template refused before any send answers with the config field, as a save does.
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			respondTemplateCheckFailure(c, "PROVIDER_TEST_VALIDATION_FAILED", validationErr)
+			return
+		}
 		// Classify on the stored row's type: req.Type is client-supplied and must not steer the message.
 		code, category, message := classifyProviderTestFailure(provider.Type, err)
 		respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
@@ -546,6 +560,16 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 	var payload map[string]any
 	if d, ok := raw["data"].(map[string]any); ok {
 		payload = d
+	}
+	// A custom template that is refused is not previewed, so the answer matches what a send would do.
+	if err := h.service.CheckProviderTemplate(provider); err != nil {
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			respondTemplateCheckFailure(c, "TEMPLATE_PREVIEW_FAILED", validationErr)
+			return
+		}
+		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", "Template preview failed")
+		return
 	}
 	payload = previewSampleData(payload)
 

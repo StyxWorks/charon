@@ -9,7 +9,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	notify "github.com/styxworks/hermes"
 	"github.com/styxworks/hermes/providers/webhook"
 
 	"github.com/styxworks/charon/backend/internal/models"
@@ -220,12 +219,18 @@ func parseApprisePayload(rendered string) (map[string]any, error) {
 	return payload, nil
 }
 
-// validateAppriseTemplate is the Apprise branch of validateCustomProviderTemplate. It runs on save only. It
-// canonicalises provider.Template in place (a blank selector becomes custom or minimal, and an unknown selector
-// is an error). Step (a) is defence in depth for API callers, because the send-time guard enforces the same
-// rules on every row. It then requires a non-blank config for custom. When Hermes would use the custom template
-// (hermesUsesCustomTemplate), it renders the config once with the fixed preview message and checks the payload.
+// validateAppriseTemplate is the Apprise branch of validateCustomProviderTemplate, with the realistic check on. It
+// runs on save only.
 func validateAppriseTemplate(provider *models.NotificationProvider) error {
+	return validateAppriseTemplateChecked(provider, true)
+}
+
+// validateAppriseTemplateChecked canonicalises provider.Template in place (a blank selector becomes custom or
+// minimal, and an unknown selector is an error). Step (a) is defence in depth for API callers, because the send-time
+// guard enforces the same rules on every row. It then requires a non-blank config for custom. When Hermes would use
+// the custom template (hermesUsesCustomTemplate) and probe is set, it renders the config with the realistic probes
+// and checks every payload. probe is false for an update that keeps the stored selection and text (E3.15).
+func validateAppriseTemplateChecked(provider *models.NotificationProvider, probe bool) error {
 	selector, known := canonicalizeTemplateSelector(provider.Template, provider.Config)
 	if !known {
 		return &ProviderValidationError{Field: "template", Message: "Template must be minimal, detailed or custom"}
@@ -235,16 +240,10 @@ func validateAppriseTemplate(provider *models.NotificationProvider) error {
 	if selector == "custom" && strings.TrimSpace(provider.Config) == "" {
 		return &ProviderValidationError{Field: "config", Message: "Custom template is required when the template is custom"}
 	}
-	if !hermesUsesCustomTemplate(provider.Template, provider.Config) {
+	if !probe || !hermesUsesCustomTemplate(provider.Template, provider.Config) {
 		return nil
 	}
-
-	previewMsg := notify.Message{Title: "Preview", Body: "Preview", EventType: "preview"}
-	rendered, _, err := webhook.RenderPreview(provider.Config, previewMsg)
-	if err != nil {
-		return legacyProviderValidationError(fmt.Errorf("invalid custom template: %w", err))
-	}
-	return validateApprisePayload(rendered)
+	return checkCustomTemplateText(*provider, provider.Config, validateApprisePayload)
 }
 
 // storeAppriseSettings writes the server-built config and the derived display URL onto provider.

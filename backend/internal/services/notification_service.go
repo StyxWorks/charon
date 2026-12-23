@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -273,30 +274,8 @@ func (s *NotificationService) isDispatchEnabled(providerType string) bool {
 // providerBoxTicked reports whether the provider's notification box for eventType is ticked. Unknown event
 // types are never ticked.
 func providerBoxTicked(p models.NotificationProvider, eventType string) bool {
-	switch eventType {
-	case "proxy_host":
-		return p.NotifyProxyHosts
-	case "remote_server":
-		return p.NotifyRemoteServers
-	case "domain":
-		return p.NotifyDomains
-	case "cert", "cert_expiry":
-		return p.NotifyCerts
-	case "uptime":
-		return p.NotifyUptime
-	case NotificationEventSecurityWAF:
-		return p.NotifySecurityWAFBlocks
-	case NotificationEventSecurityACL:
-		return p.NotifySecurityACLDenies
-	case NotificationEventSecurityRateLimit:
-		return p.NotifySecurityRateLimitHits
-	case NotificationEventSecurityCrowdSec:
-		return p.NotifySecurityCrowdSecDecisions
-	case "test":
-		return true
-	default:
-		return false
-	}
+	box, ok := notificationEventBoxes[eventType]
+	return ok && box(p)
 }
 
 // providerReceives reports whether a provider is sent a notification of eventType: its type is supported and
@@ -612,6 +591,11 @@ func (s *NotificationService) TestProvider(provider models.NotificationProvider)
 		return fmt.Errorf("provider type %q does not support JSON templates", providerType)
 	}
 
+	// Refused before any destination is checked or request is made, so a broken stored template sends nothing.
+	if err := s.CheckProviderTemplate(provider); err != nil {
+		return err
+	}
+
 	return s.testProviderViaNotify(provider)
 }
 
@@ -804,7 +788,7 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 		}
 	}
 
-	if err := validateCustomProviderTemplate(provider); err != nil {
+	if err := validateCustomProviderTemplate(provider, nil); err != nil {
 		return err
 	}
 	if err := s.sealProviderToken(provider); err != nil {
@@ -888,7 +872,7 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		}
 	}
 
-	if err := validateCustomProviderTemplate(provider); err != nil {
+	if err := validateCustomProviderTemplate(provider, &existing); err != nil {
 		return err
 	}
 
@@ -976,33 +960,156 @@ func tokenClearRequested(providerType string, clearToken, sentToken bool) (bool,
 	return true, nil
 }
 
-// validateCustomProviderTemplate renders a custom template with providers/webhook.RenderPreview, the
-// same TemplateData shape dispatch uses, so a broken template is rejected on save. A Pinglet template
-// must also render a payload Pinglet accepts, and must not be empty.
-func validateCustomProviderTemplate(provider *models.NotificationProvider) error {
-	// Apprise canonicalises the selector first, so its check must run before the exact "custom" gate below.
-	if normalizeProviderType(provider.Type) == appriseProviderType {
-		return validateAppriseTemplate(provider)
+// customTemplateRefusalMessage answers a custom template that renders a payload which is not valid for every
+// message, or which the provider type does not accept. It names the fix. It never quotes the template, the probe
+// text or the rendered payload. The wording matches the send-time refusal in the handlers.
+const customTemplateRefusalMessage = "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value"
+
+// realisticProbeText holds an apostrophe, quotes, a backslash, a tab and line breaks: the characters that break a
+// template which inserts a value without toJSON (N12, E3.13).
+const realisticProbeText = "It's \"quoted\" with a \\ backslash,\na tab\there and a line break"
+
+// realisticProbeMessages are the messages every custom template is rendered with before it is accepted. Each real
+// event type (notificationEventTypes) and "test" is rendered once with event data shaped as dispatch builds it, and
+// once without. The host and service names carry the awkward text, so an unescaped name is refused too.
+func realisticProbeMessages() []notify.Message {
+	services := []monitorDownInfo{
+		{ID: "probe-1", Name: "It's \"svc\"", URL: "https://example.invalid/a\\b", Message: realisticProbeText, PreviousUptime: "99%"},
+		{ID: "probe-2", Name: "plain service", URL: "https://example.invalid/c", Message: "down", PreviousUptime: "100%"},
 	}
-	if strings.ToLower(strings.TrimSpace(provider.Template)) != "custom" {
-		return nil
+	var probes []notify.Message
+	for _, eventType := range notificationEventTypes() {
+		withData := map[string]any{
+			"EventType":    eventType,
+			"HostName":     "web's \"host\"\nline",
+			"HostIP":       "192.0.2.10",
+			"Status":       "DOWN",
+			"ServiceCount": len(services),
+			"Services":     services,
+			"Time":         "Mon, 02 Jan 2006 15:04:05 MST",
+		}
+		for _, data := range []map[string]any{withData, nil} {
+			probes = append(probes, notify.Message{
+				Title:     "Charon's \"probe\"",
+				Body:      realisticProbeText,
+				EventType: eventType,
+				Data:      data,
+			})
+		}
 	}
-	if strings.TrimSpace(provider.Config) == "" {
-		if provider.Type == pingletProviderType {
-			return &ProviderValidationError{Field: "config", Message: "Custom template is required when the template is custom"}
+	return probes
+}
+
+// checkCustomTemplateText refuses a custom template that does not produce a valid payload for every realistic
+// message. A template that does not render for a plain sentence is refused with the legacy message, as before.
+// Any other failure is refused with customTemplateRefusalMessage. For Pinglet and Apprise, validate checks each
+// rendered payload. For every other JSON type, the real sender of that type builds the body with a capturing
+// transport, so the provider's own payload rules (for example discord content or embeds) run on each probe. Nothing
+// here quotes the template, the probe text or the rendered payload.
+func checkCustomTemplateText(p models.NotificationProvider, template string, validate func(rendered string) error) error {
+	plain := notify.Message{Title: "Preview", Body: "Preview", EventType: "preview"}
+	if rendered, _, err := webhook.RenderPreview(template, plain); err != nil {
+		// RenderPreview returns the rendered text only when the text is not JSON. That is a refusal, not a syntax error.
+		if rendered == "" {
+			return templateSyntaxError(fmt.Errorf("invalid custom template: %w", err))
+		}
+		return templateRefusedError()
+	}
+	for _, msg := range realisticProbeMessages() {
+		if err := checkCustomTemplateProbe(p, template, msg, validate); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkCustomTemplateProbe renders template with one probe message and checks the payload it gives.
+func checkCustomTemplateProbe(p models.NotificationProvider, template string, msg notify.Message, validate func(string) error) error {
+	if validate != nil {
+		rendered, _, err := webhook.RenderPreview(template, msg)
+		if err != nil {
+			return templateRefusedError()
+		}
+		if err := validate(rendered); err != nil {
+			var validationErr *ProviderValidationError
+			if errors.As(err, &validationErr) {
+				return validationErr
+			}
+			return templateRefusedError()
 		}
 		return nil
 	}
 
-	previewMsg := notify.Message{Title: "Preview", Body: "Preview", EventType: "preview"}
-	rendered, _, err := webhook.RenderPreview(provider.Config, previewMsg)
-	if err != nil {
-		return legacyProviderValidationError(fmt.Errorf("invalid custom template: %w", err))
-	}
-	if provider.Type == pingletProviderType {
-		return validatePingletPayload(rendered)
+	// The real sender of this type, with the template as the custom text and the preview's placeholder destination.
+	// Its error can quote the payload, so it is never wrapped or returned.
+	withTemplate := p
+	withTemplate.Config = template
+	body, err := renderPreviewBody(previewProviderFor(withTemplate), msg)
+	if err != nil || !json.Valid([]byte(body)) {
+		return templateRefusedError()
 	}
 	return nil
+}
+
+// templateSyntaxError is the failure for a custom template that does not render at all. It answers the legacy
+// message and names the config field.
+// message and names the config field.
+func templateSyntaxError(err error) error {
+	return &ProviderValidationError{Field: "config", Message: legacyProviderValidationMessage, Err: err}
+}
+
+// templateRefusedError is the failure for a custom template that renders, but not with realistic text.
+func templateRefusedError() error {
+	return &ProviderValidationError{Field: "config", Message: customTemplateRefusalMessage}
+}
+
+// templateSelectionUnchanged reports whether an update keeps the template selection and the custom text of the
+// stored provider. A create has nothing stored, so it is never unchanged (E3.15).
+func templateSelectionUnchanged(provider, existing *models.NotificationProvider) bool {
+	if existing == nil {
+		return false
+	}
+	selector := func(p *models.NotificationProvider) string { return strings.ToLower(strings.TrimSpace(p.Template)) }
+	return selector(provider) == selector(existing) && provider.Config == existing.Config
+}
+
+// validateCustomProviderTemplate checks a custom template on save. existing is the stored provider on update and nil
+// on create. The realistic check runs only when the template selection or custom text changed (E3.15). The selector
+// and the required-field rules always run. A Pinglet template must also render a payload Pinglet accepts, and must
+// not be empty when the template is custom.
+func validateCustomProviderTemplate(provider, existing *models.NotificationProvider) error {
+	// Checked before Apprise canonicalises the selector in place.
+	probe := !templateSelectionUnchanged(provider, existing)
+
+	// Apprise canonicalises the selector first, so its check must run before the exact "custom" gate below.
+	if normalizeProviderType(provider.Type) == appriseProviderType {
+		return validateAppriseTemplateChecked(provider, probe)
+	}
+	if provider.Type == pingletProviderType && strings.ToLower(strings.TrimSpace(provider.Template)) == "custom" &&
+		strings.TrimSpace(provider.Config) == "" {
+		return &ProviderValidationError{Field: "config", Message: "Custom template is required when the template is custom"}
+	}
+	// Only the sends whose payload comes from the custom text are checked, the same rule Hermes applies.
+	if !probe || !hermesUsesCustomTemplate(provider.Template, provider.Config) {
+		return nil
+	}
+
+	// Pinglet has its own payload rule. Every other JSON type is checked by its real sender (nil validate).
+	var validate func(rendered string) error
+	if provider.Type == pingletProviderType {
+		validate = validatePingletPayload
+	}
+	return checkCustomTemplateText(*provider, provider.Config, validate)
+}
+
+// CheckProviderTemplate runs the realistic custom-template check on provider as it stands. Send Test and Preview call
+// it before they send or render anything, so a refused template is never posted. Email has no JSON body, so it is
+// not checked.
+func (s *NotificationService) CheckProviderTemplate(provider models.NotificationProvider) error {
+	if normalizeProviderType(provider.Type) == "email" {
+		return nil
+	}
+	return validateCustomProviderTemplate(&provider, nil)
 }
 
 func (s *NotificationService) DeleteProvider(id string) error {

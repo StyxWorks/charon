@@ -16,7 +16,9 @@ import (
 const (
 	selectorTestSavedTemplateID = "3f2c1a9e-7b4d-4c1e-9a8f-2d6b5e4c3a10"
 	selectorTestBodyText        = `{"body": {{toJSON .Message}}}`
-	selectorTestPingletText     = `{"message": {{toJSON .Message}}, "priority": "normal", "level": "info"}`
+	// selectorTestAllTypesText carries the field each non-Apprise sender needs, so the save check accepts it for each.
+	selectorTestAllTypesText = `{"content": {{toJSON .Message}}, "message": {{toJSON .Message}}, "text": {{toJSON .Message}}}`
+	selectorTestPingletText  = `{"message": {{toJSON .Message}}, "priority": "normal", "level": "info"}`
 )
 
 type selectorTestCase struct {
@@ -45,9 +47,13 @@ var selectorTestCases = []selectorTestCase{
 func selectorTestProvider(providerType string, c selectorTestCase) models.NotificationProvider {
 	provider := models.NotificationProvider{Type: providerType, Template: c.selector}
 	if c.hasText {
-		provider.Config = selectorTestBodyText
-		if providerType == pingletProviderType {
+		switch providerType {
+		case pingletProviderType:
 			provider.Config = selectorTestPingletText
+		case appriseProviderType:
+			provider.Config = selectorTestBodyText
+		default:
+			provider.Config = selectorTestAllTypesText
 		}
 	}
 	return provider
@@ -75,7 +81,7 @@ func TestTemplateSelector_AppriseCurrentBehaviour(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := selectorTestProvider(appriseProviderType, tc.selectorTestCase)
-			err := validateCustomProviderTemplate(&provider)
+			err := validateCustomProviderTemplate(&provider, nil)
 			if tc.wantField == "" {
 				require.NoError(t, err)
 				assert.Equal(t, tc.wantTemplate, provider.Template)
@@ -93,7 +99,7 @@ func TestTemplateSelector_OtherTypesKeepTheSelectorAsGiven(t *testing.T) {
 		for _, c := range selectorTestCases {
 			t.Run(providerType+" "+c.name, func(t *testing.T) {
 				provider := selectorTestProvider(providerType, c)
-				err := validateCustomProviderTemplate(&provider)
+				err := validateCustomProviderTemplate(&provider, nil)
 
 				assert.Equal(t, c.selector, provider.Template)
 				if providerType == pingletProviderType && c.selector == "custom" && !c.hasText {
@@ -110,7 +116,7 @@ func TestTemplateSelector_UnparseableCustomTextIsRefused(t *testing.T) {
 	for _, providerType := range []string{appriseProviderType, "webhook"} {
 		t.Run(providerType, func(t *testing.T) {
 			provider := models.NotificationProvider{Type: providerType, Template: "custom", Config: `{"body": {{toJSON .Message}`}
-			require.Error(t, validateCustomProviderTemplate(&provider))
+			require.Error(t, validateCustomProviderTemplate(&provider, nil))
 		})
 	}
 }

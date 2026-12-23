@@ -853,8 +853,8 @@ func TestNotificationProviderHandler_TokenWriteOnly_BlankTokenPassesThrough(t *t
 }
 
 // A test request cannot steer the failure message by claiming another provider type: classification uses the
-// stored row's type. The stored webhook template renders invalid JSON, which is the error Hermes returns for
-// any provider type, so only the row type decides whether the Pinglet settings message applies.
+// stored row's type. The stored webhook template inserts the message without toJSON, so the realistic check refuses
+// it before any send, with the config field. Only the row type decides the message, so the Pinglet one never applies.
 func TestNotificationProviderHandler_Test_ClassifiesByStoredRowTypeNotRequestType(t *testing.T) {
 	r, db := setupNotificationProviderTest(t)
 
@@ -875,6 +875,7 @@ func TestNotificationProviderHandler_Test_ClassifiesByStoredRowTypeNotRequestTyp
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "PROVIDER_TEST_FAILED")
+	assert.Contains(t, w.Body.String(), "PROVIDER_TEST_VALIDATION_FAILED")
+	assert.Contains(t, w.Body.String(), `"field":"config"`)
 	assert.NotContains(t, w.Body.String(), "Pinglet settings are invalid")
 }

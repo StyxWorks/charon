@@ -70,10 +70,14 @@ func requireRefused(t *testing.T, err error, rt *capturingRoundTripper) {
 	assert.Empty(t, rt.requests, "a refused payload is never sent")
 }
 
-// (1) A conditional injection passes the save check on the preview event and is refused on a real event.
+// (1) A conditional injection is refused by the save check, whose probes carry an event type, and by the guard on a
+// real event for a row stored before the check existed.
 func TestTemplateGuard_ConditionalInjectionIsRefusedOnRealEvents(t *testing.T) {
 	provider := newGuardAppriseProvider(t, "custom", injectingTemplate)
-	require.NoError(t, validateCustomProviderTemplate(&provider), "the save check only sees the preview event")
+	// The validator names the disallowed key, so this message is its own, not the generic refusal.
+	var validationErr *ProviderValidationError
+	require.ErrorAs(t, validateCustomProviderTemplate(&provider, nil), &validationErr)
+	assert.Equal(t, "config", validationErr.Field)
 
 	rt, err := sendGuardedApprise(t, provider, notify.Message{Body: "waf", EventType: "security_waf"})
 	requireRefused(t, err, rt)
