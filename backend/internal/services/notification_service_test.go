@@ -656,8 +656,8 @@ func TestRenderTemplate_TemplateExecutionError(t *testing.T) {
 	// Go templates don't error on missing fields, they just render "<no value>"
 	// So this should actually succeed but produce invalid JSON
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "parse rendered template")
-	assert.NotEmpty(t, rendered)
+	assert.Contains(t, err.Error(), "invalid JSON payload")
+	assert.Empty(t, rendered, "a body that is not JSON is never sent, so it is never previewed")
 	assert.Nil(t, parsed)
 }
 
@@ -679,8 +679,8 @@ func TestRenderTemplate_InvalidJSONOutput(t *testing.T) {
 
 	rendered, parsed, err := svc.RenderTemplate(provider, data)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "parse rendered template")
-	assert.NotEmpty(t, rendered) // Rendered string returned even on validation error
+	assert.Contains(t, err.Error(), "invalid JSON payload")
+	assert.Empty(t, rendered, "a body that is not JSON is never sent, so it is never previewed")
 	assert.Nil(t, parsed)
 }
 

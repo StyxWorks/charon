@@ -106,10 +106,11 @@ func (h *NotificationTemplateHandler) Preview(c *gin.Context) {
 		tmplStr = s
 	}
 
-	data := map[string]any{}
+	var data map[string]any
 	if d, ok := raw["data"].(map[string]any); ok {
 		data = d
 	}
+	data = previewSampleData(data)
 
 	// Build a fake provider to leverage existing RenderTemplate logic
 	provider := models.NotificationProvider{Template: "custom", Config: tmplStr}

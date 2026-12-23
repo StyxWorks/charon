@@ -1,9 +1,7 @@
 package services
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -12,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"text/template"
 	"time"
 
 	notify "github.com/styxworks/hermes"
@@ -733,48 +730,10 @@ func (s *NotificationService) RenderTemplate(p models.NotificationProvider, data
 	if normalizeProviderType(p.Type) == appriseProviderType {
 		return renderApprisePreview(p, data)
 	}
-
-	// Built-in templates
-	const minimalTemplate = `{"message": {{toJSON .Message}}, "title": {{toJSON .Title}}, "time": {{toJSON .Time}}, "event": {{toJSON .EventType}}}`
-	const detailedTemplate = `{"title": {{toJSON .Title}}, "message": {{toJSON .Message}}, "time": {{toJSON .Time}}, "event": {{toJSON .EventType}}, "host": {{toJSON .HostName}}, "host_ip": {{toJSON .HostIP}}, "service_count": {{toJSON .ServiceCount}}, "services": {{toJSON .Services}}, "data": {{toJSON .}}}`
-
-	tmplStr := p.Config
-	switch strings.ToLower(strings.TrimSpace(p.Template)) {
-	case "detailed":
-		tmplStr = detailedTemplate
-	case "minimal":
-		tmplStr = minimalTemplate
-	case "custom":
-		if tmplStr == "" {
-			tmplStr = minimalTemplate
-		}
-	default:
-		if tmplStr == "" {
-			tmplStr = minimalTemplate
-		}
+	if normalizeProviderType(p.Type) == "email" {
+		return "", nil, ErrPreviewUnavailable
 	}
-
-	// Parse and execute template with helper funcs
-	tmpl, err := template.New("webhook").Funcs(template.FuncMap{
-		"toJSON": func(v any) string {
-			b, _ := json.Marshal(v)
-			return string(b)
-		},
-	}).Parse(tmplStr)
-	if err != nil {
-		return "", nil, fmt.Errorf("failed to parse webhook template: %w", err)
-	}
-
-	var body bytes.Buffer
-	if err := tmpl.Execute(&body, data); err != nil {
-		return "", nil, fmt.Errorf("failed to execute webhook template: %w", err)
-	}
-
-	// Validate produced JSON
-	if err := json.Unmarshal(body.Bytes(), &parsed); err != nil {
-		return body.String(), nil, fmt.Errorf("failed to parse rendered template: %w", err)
-	}
-	return body.String(), parsed, nil
+	return renderJSONPreview(p, data)
 }
 
 // Provider Management

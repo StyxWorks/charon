@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/styxworks/charon/backend/internal/models"
@@ -548,22 +547,13 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 	if d, ok := raw["data"].(map[string]any); ok {
 		payload = d
 	}
-
-	if payload == nil {
-		payload = map[string]any{}
-	}
-
-	// Add some defaults for preview
-	if _, ok := payload["Title"]; !ok {
-		payload["Title"] = "Preview Title"
-	}
-	if _, ok := payload["Message"]; !ok {
-		payload["Message"] = "Preview Message"
-	}
-	payload["Time"] = time.Now().Format(time.RFC3339)
-	payload["EventType"] = "preview"
+	payload = previewSampleData(payload)
 
 	rendered, parsed, err := h.service.RenderTemplate(provider, payload)
+	if errors.Is(err, services.ErrPreviewUnavailable) {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "PREVIEW_UNAVAILABLE", "validation", "This provider type sends no JSON body, so there is nothing to preview")
+		return
+	}
 	if err != nil {
 		_ = rendered
 		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", "Template preview failed")
