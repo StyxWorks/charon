@@ -43,8 +43,12 @@ cannot fully cover.
 
 - [ ] Create Ntfy provider with URL only (no token) — succeeds
 - [ ] Create Ntfy provider with URL + token — succeeds
-- [ ] Edit Ntfy provider: change URL — preserves token (shows "Leave blank to keep")
+- [ ] Edit Ntfy provider: change only the topic part of the URL on the same server — saves and keeps the saved token (Token box shows "Leave blank to keep")
+- [ ] Edit Ntfy provider: change to a different server (different `http`/`https`, host or port) with the Token box empty and "Remove the saved token" not ticked — save refused with "Enter the token again, or remove it, when changing the server URL"
+- [ ] Edit Ntfy provider: change to a different server and type a new token — saves
+- [ ] Edit Ntfy provider: tick "Remove the saved token" with the Token box empty — saves, and the Token box is locked while ticked
 - [ ] Edit Ntfy provider: clear and re-enter token — updates token
+- [ ] Rename a Ntfy provider without changing its URL — saves (address is not checked again)
 - [ ] Delete Ntfy provider — removed from list
 - [ ] Create multiple Ntfy providers with different topics — all coexist
 
@@ -69,7 +73,10 @@ cannot fully cover.
 ### Edge Cases
 
 - [ ] Invalid URL (not http/https) — form validation rejects
-- [ ] Self-hosted ntfy URL with non-standard port (e.g., `http://192.168.1.50:8080/alerts`) — accepted and dispatches
+- [ ] Self-hosted ntfy URL with non-standard port (e.g., `http://192.168.1.50:8080/alerts`) — refused with the private-network switch off; accepted and dispatches with the switch on (admin)
+- [ ] URL with a `#` part at the end (e.g., `https://ntfy.sh/charon-alerts#x`) — save refused with "Server URL must not contain a fragment"
+- [ ] URL with a `token=` (or `auth`, `apikey`, `api_key`) query parameter — save refused; token entered in the Token box instead
+- [ ] URL whose name cannot be found — save refused with "Server URL could not be resolved or is not allowed"
 - [ ] Very long topic name in URL — accepted
 - [ ] Unicode characters in message template — dispatches correctly
 - [ ] Feature flag disabled (`feature.notifications.service.ntfy.enabled = false`) — ntfy dispatch silently skipped

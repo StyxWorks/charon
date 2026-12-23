@@ -119,6 +119,27 @@ Every provider type is set up on this same page, including Gotify and its token.
 
 > **Receivers on your own network:** By default, notifications cannot reach `localhost`, a home network address, or a Docker network name. A public HTTPS address works, and so does a Tailscale address over HTTPS. To reach a server on your own network over plain HTTP, an admin can turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
 
+### Server Address Checks and Saved Tokens
+
+Charon checks the server address of Gotify, ntfy and custom webhook providers when you save them. The check runs when you add a provider or change its address. Charon will not save the provider and shows a message if:
+
+- The server name cannot be found, or the address is not allowed. A home network address is refused until an admin turns on the private-network switch below.
+- The address has a `#` sign in it, followed by more text.
+- The address has a `token`, `auth`, `apikey` or `api_key` setting after the `?` sign, such as `?token=...`. Remove that setting from the address. For Gotify and ntfy, type the token in the **Token** box instead.
+
+Renaming a provider or turning it off does not check the address again, so you can still do those things on a provider that was saved earlier.
+
+**Changing the server address of a Gotify or ntfy provider**
+
+- To keep the saved token, leave the **Token** box empty. Changing only the part after the server address, such as `/alerts`, keeps the token.
+- To point the provider at a different server (a different `http` or `https`, host name or port), type the token again in the **Token** box, or tick **Remove the saved token**. If you do neither, Charon shows the message "Enter the token again, or remove it, when changing the server URL" and does not save.
+
+**Removing a saved token**
+
+1. On the edit form for a Gotify or ntfy provider, tick **Remove the saved token**.
+2. Leave the **Token** box empty. It is locked while the box is ticked.
+3. Click save.
+
 ### Notification Servers on Your Own Network
 
 By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, a self-hosted Pinglet server, or a self-hosted Apprise server, you can allow it.
@@ -276,7 +297,7 @@ Slack notifications send messages to a channel using an Incoming Webhook URL.
 4. Copy the Webhook URL (it looks like `https://hooks.slack.com/services/T.../B.../...`)
 5. In Charon, go to **Settings** → **Notifications** and click **"Add Provider"**
 6. Select **Slack** as the service type
-7. Paste your Webhook URL into the **Webhook URL** field
+7. Paste your Webhook URL into the **Webhook URL** field. This is required. Charon will not save a Slack provider without it.
 8. Optionally enter a channel display name (e.g., `#alerts`) for easy identification
 9. Configure notification triggers and save
 
@@ -316,7 +337,7 @@ Pushover delivers push notifications directly to your iOS, Android, or desktop d
 3. Create a new **Application/API Token** for Charon
 4. In Charon, go to **Settings** → **Notifications** and click **"Add Provider"**
 5. Select **Pushover** as the service type
-6. Enter your **Application API Token** in the token field
+6. Enter your **Application API Token** in the token field. This is required. Charon will not save a Pushover provider without it.
 7. Enter your **User Key** in the User Key field
 8. Configure notification triggers and save
 

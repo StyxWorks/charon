@@ -19,7 +19,7 @@ Manual test plan for the Slack notification provider feature. Covers scenarios t
 ## Pre-requisites
 
 - A Slack workspace with at least one channel
-- An Incoming Webhook URL created via Slack App configuration (https://api.slack.com/messaging/webhooks)
+- An Incoming Webhook URL created via Slack App configuration ([Slack webhook guide](https://api.slack.com/messaging/webhooks))
 - Access to the Charon instance
 
 ## Test Cases
@@ -56,7 +56,7 @@ Manual test plan for the Slack notification provider feature. Covers scenarios t
 
 ### Edge Cases
 
-- [ ] Creating provider with empty URL field succeeds (URL is optional channel display name)
+- [ ] Creating provider with empty Webhook URL field is refused with "Enter the Slack webhook URL" (the webhook URL is required; the channel name is optional)
 - [ ] Very long channel name in URL field is handled gracefully
 - [ ] Multiple Slack providers with different webhooks can coexist
 - [ ] Switching provider type from Slack to Discord clears the token field appropriately
