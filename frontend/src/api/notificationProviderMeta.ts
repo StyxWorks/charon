@@ -22,6 +22,8 @@ interface ProviderTypeMeta {
   urlPlaceholder: UrlPlaceholder;
   /** The type renders its own settings component; hide the generic URL and token blocks. */
   dedicatedFields?: boolean;
+  /** The server accepts clear_token to remove a stored credential for this type. */
+  removableToken?: boolean;
 }
 
 const GOTIFY_TOKEN_LABEL_KEY = 'notificationProviders.gotifyToken';
@@ -40,6 +42,7 @@ export const PROVIDER_TYPE_META = {
     tokenLabelKey: GOTIFY_TOKEN_LABEL_KEY,
     tokenPlaceholderKey: GOTIFY_TOKEN_PLACEHOLDER_KEY,
     urlPlaceholder: { literal: 'https://gotify.example.com/message' },
+    removableToken: true,
   },
   webhook: {
     userEntersToken: false,
@@ -78,6 +81,7 @@ export const PROVIDER_TYPE_META = {
     tokenLabelKey: 'notificationProviders.ntfyAccessToken',
     tokenPlaceholderKey: 'notificationProviders.ntfyAccessTokenPlaceholder',
     urlPlaceholder: { literal: 'https://ntfy.sh/my-topic' },
+    removableToken: true,
   },
   pinglet: {
     userEntersToken: true,
@@ -94,6 +98,7 @@ export const PROVIDER_TYPE_META = {
     // Basic Auth is entered as username and password in AppriseProviderFields and packed into the token.
     urlPlaceholder: { literal: '' },
     dedicatedFields: true,
+    removableToken: true,
   },
   webpush: {
     userEntersToken: false,
@@ -124,6 +129,10 @@ export const providerUserEntersToken = (type: string | undefined): boolean =>
 /** True when the type renders its own settings component, so the generic URL and token blocks are hidden. */
 export const providerHasDedicatedFields = (type: string | undefined): boolean =>
   metaFor(type)?.dedicatedFields ?? false;
+
+/** True when a stored credential can be removed with clear_token for this type. */
+export const providerCanRemoveToken = (type: string | undefined): boolean =>
+  metaFor(type)?.removableToken ?? false;
 
 /** True when the type can use a JSON payload template. */
 export const providerSupportsJSONTemplates = (type: string | undefined): boolean =>

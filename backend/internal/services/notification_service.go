@@ -787,7 +787,8 @@ func (s *NotificationService) ListProviders() ([]models.NotificationProvider, er
 
 // CreateProvider validates and stores a new provider. sentColumns are the defaulted columns the client sent (see
 // SentDefaultColumns), so an event box sent as false is stored as false instead of its column default (see
-// CreateKeepingSent). Callers that send no columns get the plain create.
+// CreateKeepingSent). Callers that send no columns get the plain create. ClearToken is ignored: there is no
+// stored credential to remove yet.
 func (s *NotificationService) CreateProvider(provider *models.NotificationProvider, sentColumns ...string) error {
 	provider.Type = strings.ToLower(strings.TrimSpace(provider.Type))
 	if !isSupportedNotificationProviderType(provider.Type) {
@@ -832,7 +833,6 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 	}
 
 	if provider.Type == appriseProviderType {
-		// ClearBasicAuth has no meaning on create: there are no stored credentials to remove.
 		cfg, err := normalizeAppriseSettings(provider.Apprise, s.addressPolicyFor(appriseProviderType))
 		if err != nil {
 			return err
@@ -881,14 +881,19 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		return err
 	}
 
-	// The stored credential is kept when the request sends none; a type without a credential
-	// clears it. Only a new credential is sealed and written.
+	// The stored credential is kept when the request sends none, unless clear_token removes it. A type
+	// without a credential keeps nothing. Only a new credential is sealed and written.
 	credential := provider.Token
+	sentToken := strings.TrimSpace(credential) != ""
+	clearCredential, err := tokenClearRequested(provider.Type, provider.ClearToken, sentToken)
+	if err != nil {
+		return err
+	}
 	replaceCredential := true
 	switch {
 	case !ProviderTypeHasToken(provider.Type):
 		credential = ""
-	case strings.TrimSpace(credential) == "":
+	case !sentToken:
 		replaceCredential = false
 	}
 
@@ -911,11 +916,8 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		}
 	}
 
-	clearCredential := false
 	if provider.Type == appriseProviderType {
-		var err error
-		clearCredential, err = prepareAppriseUpdate(provider, existing, replaceCredential, credential, s.addressPolicyFor(appriseProviderType))
-		if err != nil {
+		if err := prepareAppriseUpdate(provider, existing, clearCredential, replaceCredential, credential, s.addressPolicyFor(appriseProviderType)); err != nil {
 			return err
 		}
 	}
@@ -968,6 +970,22 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 	return s.DB.Model(&models.NotificationProvider{}).
 		Where("id = ?", provider.ID).
 		Updates(updates).Error
+}
+
+// tokenClearRequested validates a clear_token update and reports whether the stored credential is removed. A
+// request that also sends a token is refused, and so is one for a type whose credential is required. A type
+// with no credential has nothing to remove, so the flag changes nothing there.
+func tokenClearRequested(providerType string, clearToken, sentToken bool) (bool, error) {
+	if !clearToken {
+		return false, nil
+	}
+	if sentToken {
+		return false, &ProviderValidationError{Field: "token", Message: "Clear the saved token or enter a new one, not both"}
+	}
+	if ProviderTypeHasToken(providerType) && !providerTokenRemovable(providerType) {
+		return false, &ProviderValidationError{Field: "token", Message: "This provider needs its token, so the token cannot be removed"}
+	}
+	return true, nil
 }
 
 // validateCustomProviderTemplate renders a custom template with providers/webhook.RenderPreview, the

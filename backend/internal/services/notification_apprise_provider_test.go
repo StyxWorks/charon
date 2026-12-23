@@ -76,12 +76,12 @@ func TestCreateProvider_AppriseWithoutCredentialStoresNoAuth(t *testing.T) {
 	assert.False(t, provider.HasStoredToken())
 }
 
-func TestCreateProvider_AppriseIgnoresClearBasicAuth(t *testing.T) {
+func TestCreateProvider_AppriseIgnoresClearToken(t *testing.T) {
 	stubAppriseBaseURLValidator(t, nil)
 	svc := NewNotificationService(setupNotificationTestDB(t), nil)
 	provider := appriseProviderInput()
 	provider.Token = ""
-	provider.Apprise.ClearBasicAuth = true
+	provider.ClearToken = true
 	require.NoError(t, svc.CreateProvider(&provider))
 	assert.Equal(t, "https://apprise.lan/notify/charon", provider.URL)
 }
@@ -191,8 +191,8 @@ func TestUpdateProvider_AppriseClearRemovesTheCredential(t *testing.T) {
 	svc, created := createdAppriseProvider(t)
 
 	update := models.NotificationProvider{
-		ID: created.ID, Name: "Open", Enabled: true, Template: "minimal",
-		Apprise: &models.AppriseSettings{BaseURL: "https://apprise.lan", ConfigKey: "charon", ClearBasicAuth: true},
+		ID: created.ID, Name: "Open", Enabled: true, Template: "minimal", ClearToken: true,
+		Apprise: &models.AppriseSettings{BaseURL: "https://apprise.lan", ConfigKey: "charon"},
 	}
 	require.NoError(t, svc.UpdateProvider(&update))
 
@@ -213,8 +213,8 @@ func TestUpdateProvider_AppriseClearWithCredentialIsRejected(t *testing.T) {
 	svc, created := createdAppriseProvider(t)
 
 	update := models.NotificationProvider{
-		ID: created.ID, Name: "Conflict", Enabled: true, Template: "minimal", Token: "user:pass",
-		Apprise: &models.AppriseSettings{BaseURL: "https://apprise.lan", ConfigKey: "charon", ClearBasicAuth: true},
+		ID: created.ID, Name: "Conflict", Enabled: true, Template: "minimal", Token: "user:pass", ClearToken: true,
+		Apprise: &models.AppriseSettings{BaseURL: "https://apprise.lan", ConfigKey: "charon"},
 	}
 	requireValidationField(t, svc.UpdateProvider(&update), "token")
 

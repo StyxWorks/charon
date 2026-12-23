@@ -15,6 +15,7 @@ type NotificationProvider struct {
 	Type           string     `json:"type" gorm:"index"`                         // provider type; see services.IsSupportedNotificationProviderType
 	URL            string     `json:"url"`                                       // destination URL (or recipients for email, chat id for Telegram, user key for Pushover)
 	Token          string     `gorm:"-" json:"-"`                                // In-memory credential (e.g., Gotify token); stored as LegacyToken or TokenEnc
+	ClearToken     bool       `gorm:"-" json:"-"`                                // Request-only: true removes the stored credential on update (gotify, ntfy, apprise)
 	LegacyToken    string     `gorm:"column:token" json:"-"`                     // Stored credential as entered when no encryption key is configured (empty on encrypted rows)
 	HasToken       bool       `json:"has_token" gorm:"-"`                        // Computed: indicates whether a token is set (never exposes raw value)
 	Engine         string     `json:"engine,omitempty" gorm:"index"`             // notify_v1 (notify-only runtime)
@@ -79,8 +80,6 @@ type AppriseSettings struct {
 	Tag        string `json:"tag"`
 	NotifyType string `json:"notify_type"` // "", info, success, warning, failure
 	Format     string `json:"format"`      // "", text, markdown, html
-	// ClearBasicAuth is request-only: true removes the stored credentials on update. Responses never set it.
-	ClearBasicAuth bool `json:"clear_basic_auth,omitempty"`
 }
 
 func (n *NotificationProvider) BeforeCreate(tx *gorm.DB) (err error) {

@@ -57,6 +57,13 @@ func providerTokenRequired(providerType string) bool {
 	return ok && spec.HasToken && !spec.TokenOptional
 }
 
+// providerTokenRemovable reports whether an update may remove a stored credential that the type carries. Only
+// types whose credential is optional qualify. A required credential, and Web Push's server-made key, is kept.
+func providerTokenRemovable(providerType string) bool {
+	spec, ok := lookupProviderType(providerType)
+	return ok && spec.HasToken && spec.TokenOptional
+}
+
 // missingTokenMessage is the fixed, value-free message for a create that lacks its required credential.
 func missingTokenMessage(providerType string) string {
 	if message, ok := requiredTokenMessages[normalizeProviderType(providerType)]; ok {

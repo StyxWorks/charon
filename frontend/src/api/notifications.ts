@@ -36,8 +36,6 @@ export interface AppriseSettings {
   tag: string;
   notify_type: AppriseNotifyType;
   format: AppriseFormat;
-  /** Request-only: true removes the stored Basic Auth credentials. */
-  clear_basic_auth?: boolean;
 }
 
 /** Typed Pinglet settings. The API key is not part of this object; it travels in `token`. */
@@ -64,6 +62,8 @@ export interface NotificationProvider {
   template?: string;
   gotify_token?: string;
   token?: string;
+  /** Request-only, update only: true removes the stored credential for Gotify, ntfy and Apprise. Never sent with a token. */
+  clear_token?: boolean;
   has_token?: boolean;
   /** Pinglet settings. Omitted for other types and for non-admin reads. */
   pinglet?: PingletSettings;

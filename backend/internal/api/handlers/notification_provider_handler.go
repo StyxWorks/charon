@@ -30,6 +30,7 @@ type notificationProviderUpsertRequest struct {
 	Config                          string                  `json:"config"`
 	Template                        string                  `json:"template"`
 	Token                           string                  `json:"token,omitempty"`
+	ClearToken                      bool                    `json:"clear_token,omitempty"`
 	Pinglet                         *models.PingletSettings `json:"pinglet,omitempty"`
 	Apprise                         *models.AppriseSettings `json:"apprise,omitempty"`
 	Enabled                         bool                    `json:"enabled"`
@@ -62,6 +63,7 @@ func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider
 		Config:                          r.Config,
 		Template:                        r.Template,
 		Token:                           strings.TrimSpace(r.Token),
+		ClearToken:                      r.ClearToken,
 		Enabled:                         r.Enabled,
 		NotifyProxyHosts:                r.NotifyProxyHosts,
 		NotifyRemoteServers:             r.NotifyRemoteServers,

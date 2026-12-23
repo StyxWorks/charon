@@ -165,7 +165,6 @@ func TestAppriseSettingsView(t *testing.T) {
 	view := AppriseSettingsView(`{"base_url":"http://apprise:8000","config_key":"charon","tag":"ops","notify_type":"warning","format":"text"}`)
 	require.NotNil(t, view)
 	assert.Equal(t, &models.AppriseSettings{BaseURL: "http://apprise:8000", ConfigKey: "charon", Tag: "ops", NotifyType: "warning", Format: "text"}, view)
-	assert.False(t, view.ClearBasicAuth, "responses never set clear_basic_auth")
 	assert.Nil(t, AppriseSettingsView("{not json"))
 }
 
@@ -316,27 +315,15 @@ func TestValidateAppriseTemplate_MinimalIgnoresTheConfigText(t *testing.T) {
 	assert.Equal(t, "minimal", provider.Template)
 }
 
-func TestPrepareAppriseUpdate_ClearRemovesCredentialsOnly(t *testing.T) {
+func TestPrepareAppriseUpdate_ClearSkipsTheOriginRule(t *testing.T) {
 	stubAppriseBaseURLValidator(t, nil)
 	existing := storedAppriseProvider(t, "http://apprise:8000")
 	provider := models.NotificationProvider{Type: appriseProviderType, Apprise: validAppriseSettings()}
 	provider.Apprise.BaseURL = "http://other:8000"
-	provider.Apprise.ClearBasicAuth = true
 
-	clearCredential, err := prepareAppriseUpdate(&provider, existing, false, "", notifyAddressPolicy{envAllowHTTP: true})
-	require.NoError(t, err)
-	assert.True(t, clearCredential, "a host change needs no re-entry when the credentials are being removed")
+	err := prepareAppriseUpdate(&provider, existing, true, false, "", notifyAddressPolicy{envAllowHTTP: true})
+	require.NoError(t, err, "a host change needs no re-entry when the credentials are being removed")
 	assert.Contains(t, provider.ServiceConfig, "http://other:8000")
-}
-
-func TestPrepareAppriseUpdate_ClearAndNewTokenConflict(t *testing.T) {
-	stubAppriseBaseURLValidator(t, nil)
-	existing := storedAppriseProvider(t, "http://apprise:8000")
-	provider := models.NotificationProvider{Type: appriseProviderType, Apprise: validAppriseSettings()}
-	provider.Apprise.ClearBasicAuth = true
-
-	_, err := prepareAppriseUpdate(&provider, existing, true, "user:pass", notifyAddressPolicy{envAllowHTTP: true})
-	requireValidationField(t, err, "token")
 }
 
 func TestPrepareAppriseUpdate_ReplacementTokenIsValidated(t *testing.T) {
@@ -344,11 +331,10 @@ func TestPrepareAppriseUpdate_ReplacementTokenIsValidated(t *testing.T) {
 	existing := storedAppriseProvider(t, "http://apprise:8000")
 	provider := models.NotificationProvider{Type: appriseProviderType, Apprise: validAppriseSettings()}
 
-	clearCredential, err := prepareAppriseUpdate(&provider, existing, true, "user:pass", notifyAddressPolicy{envAllowHTTP: true})
+	err := prepareAppriseUpdate(&provider, existing, false, true, "user:pass", notifyAddressPolicy{envAllowHTTP: true})
 	require.NoError(t, err)
-	assert.False(t, clearCredential)
 
-	_, err = prepareAppriseUpdate(&provider, existing, true, "nocolon", notifyAddressPolicy{envAllowHTTP: true})
+	err = prepareAppriseUpdate(&provider, existing, false, true, "nocolon", notifyAddressPolicy{envAllowHTTP: true})
 	requireValidationField(t, err, "token")
 }
 
@@ -358,9 +344,8 @@ func TestPrepareAppriseUpdate_KeepsCredentialsWhenOriginUnchanged(t *testing.T) 
 	provider := models.NotificationProvider{Type: appriseProviderType, Apprise: validAppriseSettings()}
 	provider.Apprise.BaseURL = "https://apprise.lan/"
 
-	clearCredential, err := prepareAppriseUpdate(&provider, existing, false, "", notifyAddressPolicy{envAllowHTTP: true})
+	err := prepareAppriseUpdate(&provider, existing, false, false, "", notifyAddressPolicy{envAllowHTTP: true})
 	require.NoError(t, err)
-	assert.False(t, clearCredential)
 }
 
 func TestPrepareAppriseUpdate_OriginChangeRequiresReentry(t *testing.T) {
@@ -369,7 +354,7 @@ func TestPrepareAppriseUpdate_OriginChangeRequiresReentry(t *testing.T) {
 	for _, baseURL := range []string{"http://apprise.lan", "https://apprise.other", "https://apprise.lan:8443"} {
 		provider := models.NotificationProvider{Type: appriseProviderType, Apprise: validAppriseSettings()}
 		provider.Apprise.BaseURL = baseURL
-		_, err := prepareAppriseUpdate(&provider, existing, false, "", notifyAddressPolicy{envAllowHTTP: true, privateNetworks: true})
+		err := prepareAppriseUpdate(&provider, existing, false, false, "", notifyAddressPolicy{envAllowHTTP: true, privateNetworks: true})
 		requireValidationField(t, err, "token")
 		assert.Equal(t, "Enter the Basic Auth credentials again, or remove them, when changing the server URL", appriseMessageFor(err), baseURL)
 	}
@@ -379,7 +364,7 @@ func TestPrepareAppriseUpdate_UnreadableStoredConfigCountsAsChanged(t *testing.T
 	stubAppriseBaseURLValidator(t, nil)
 	existing := models.NotificationProvider{Type: appriseProviderType, ServiceConfig: "{broken", TokenEnc: "sealed"}
 	provider := models.NotificationProvider{Type: appriseProviderType, Apprise: validAppriseSettings()}
-	_, err := prepareAppriseUpdate(&provider, existing, false, "", notifyAddressPolicy{envAllowHTTP: true})
+	err := prepareAppriseUpdate(&provider, existing, false, false, "", notifyAddressPolicy{envAllowHTTP: true})
 	requireValidationField(t, err, "token")
 }
 
@@ -388,15 +373,14 @@ func TestPrepareAppriseUpdate_NoStoredCredentialsNeedsNoReentry(t *testing.T) {
 	existing := models.NotificationProvider{Type: appriseProviderType, ServiceConfig: `{"base_url":"https://old.lan","config_key":"charon"}`}
 	provider := models.NotificationProvider{Type: appriseProviderType, Apprise: validAppriseSettings()}
 	provider.Apprise.BaseURL = "https://new.lan"
-	clearCredential, err := prepareAppriseUpdate(&provider, existing, false, "", notifyAddressPolicy{envAllowHTTP: true})
+	err := prepareAppriseUpdate(&provider, existing, false, false, "", notifyAddressPolicy{envAllowHTTP: true})
 	require.NoError(t, err)
-	assert.False(t, clearCredential)
 }
 
 func TestPrepareAppriseUpdate_InvalidSettingsFailFirst(t *testing.T) {
 	stubAppriseBaseURLValidator(t, nil)
 	provider := models.NotificationProvider{Type: appriseProviderType}
-	_, err := prepareAppriseUpdate(&provider, models.NotificationProvider{}, false, "", notifyAddressPolicy{})
+	err := prepareAppriseUpdate(&provider, models.NotificationProvider{}, false, false, "", notifyAddressPolicy{})
 	requireValidationField(t, err, "apprise")
 }
 

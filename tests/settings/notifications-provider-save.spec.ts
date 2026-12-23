@@ -285,7 +285,7 @@ test.describe("Notification Provider Save Checks", () => {
      * a "Remove" checkbox that clears its credential.
      * Priority: P2
      */
-    test.fixme('should remove a saved Gotify token when "Remove the saved token" is ticked (#2368)', async ({
+    test('should remove a saved Gotify token when "Remove the saved token" is ticked (#2368)', async ({
       page,
       adminUser,
     }) => {

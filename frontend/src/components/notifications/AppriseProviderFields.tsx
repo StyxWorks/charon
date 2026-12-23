@@ -13,6 +13,7 @@ import {
   type AppriseAuthFormValues,
   type AppriseAuthProblem,
 } from './appriseSettings';
+import { ClearSavedTokenCheckbox } from './ClearSavedTokenCheckbox';
 
 import type { NotificationProvider } from '../../api/notifications';
 
@@ -46,7 +47,7 @@ export const AppriseProviderFields: FC<AppriseProviderFieldsProps> = ({ register
   const allowPrivateHttp = networkSettings?.allow_private_destinations ?? false;
 
   const baseUrl = useWatch({ control, name: 'apprise.base_url' });
-  const clearChecked = useWatch({ control, name: 'apprise.clear_basic_auth' }) === true;
+  const clearChecked = useWatch({ control, name: 'clear_token' }) === true;
   const username = useWatch({ control, name: 'apprise_auth.username' }) ?? '';
 
   // Stored credentials are reused only while the server origin is unchanged. A changed origin needs
@@ -272,18 +273,12 @@ export const AppriseProviderFields: FC<AppriseProviderFieldsProps> = ({ register
             )}
 
             {hasStoredCredentials && (
-              <div className="flex items-center">
-                <input
-                  id="provider-apprise-auth-clear"
-                  type="checkbox"
-                  {...register('apprise.clear_basic_auth')}
-                  data-testid="provider-apprise-auth-clear"
-                  className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                />
-                <label htmlFor="provider-apprise-auth-clear" className="ml-2 block text-sm text-gray-700 dark:text-gray-300">
-                  {t('notificationProviders.appriseBasicAuthClear')}
-                </label>
-              </div>
+              <ClearSavedTokenCheckbox
+                id="provider-apprise-auth-clear"
+                testId="provider-apprise-auth-clear"
+                label={t('notificationProviders.appriseBasicAuthClear')}
+                register={register}
+              />
             )}
           </div>
         </div>
