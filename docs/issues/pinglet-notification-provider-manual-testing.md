@@ -31,7 +31,7 @@ PINGLET_LIVE_KEY=... PINGLET_LIVE_NAMESPACE=... PINGLET_LIVE_TOPIC=... \
 8. **Security event.** Tick a security event box on the provider and trigger one (for example a request your WAF blocks). Confirm it reaches the device.
 9. **No key in logs.** Look through Charon's container logs. They must contain neither `pinglet_` nor `Bearer`.
 10. **Backup and restore.** Create a backup with a Pinglet provider, restore it, then send a test. The saved key must still work.
-11. **Kill switch.** As an admin, call the settings API to set `feature.notifications.service.pinglet.enabled` to `false` and confirm sends stop. Set it back to `true` and confirm they resume. There is no toggle in the UI for this.
+11. **Kill switch.** As an admin, sign in from a terminal and send `PUT /api/v1/feature-flags` with `{"feature.notifications.service.pinglet.enabled": false}` (steps in the features guide, Turning a Provider Type On or Off). Confirm sends stop, and that **Send Test** answers `Test not sent` without sending. Set it back to `true` and confirm they resume. There is no toggle in the UI for this.
 12. **Key re-entry.** Edit the provider and change the Custom server URL. The form must ask for the API key again.
 13. **Custom server URL.** An `http://` address must be refused inline. An `https://` address is accepted.
 
