@@ -461,8 +461,8 @@ func TestSecurityService_LogAudit(t *testing.T) {
 	assert.NotEmpty(t, audit.UUID)
 	assert.False(t, audit.CreatedAt.IsZero())
 
-	// Give time for async audit logging to process
-	time.Sleep(150 * time.Millisecond)
+	// Wait until the worker has persisted every accepted audit
+	svc.Flush()
 
 	// Verify audit was stored
 	var stored models.SecurityAudit
@@ -768,8 +768,8 @@ func TestSecurityService_AsyncAuditLogging(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotEmpty(t, audit.UUID)
 
-	// Give some time for async processing
-	time.Sleep(100 * time.Millisecond)
+	// Wait until the worker has persisted every accepted audit
+	svc.Flush()
 
 	// Verify audit was stored
 	var stored models.SecurityAudit
@@ -778,9 +778,16 @@ func TestSecurityService_AsyncAuditLogging(t *testing.T) {
 	assert.Equal(t, "test_action", stored.Action)
 }
 
+// TestSecurityService_LogAudit_ChannelFullFallsBackToSyncWrite proves that when the queue is full, LogAudit persists the
+// record on the caller's goroutine, so the row is there when LogAudit returns. The service has no worker, so nothing
+// drains the queue and it stays full for the whole test.
 func TestSecurityService_LogAudit_ChannelFullFallsBackToSyncWrite(t *testing.T) {
 	db := setupSecurityTestDB(t)
-	svc := newTestSecurityService(t, db)
+	svc := &SecurityService{
+		db:        db,
+		auditChan: make(chan *models.SecurityAudit, 100),
+		done:      make(chan struct{}),
+	}
 
 	for i := 0; i < cap(svc.auditChan); i++ {
 		svc.auditChan <- &models.SecurityAudit{
@@ -798,14 +805,9 @@ func TestSecurityService_LogAudit_ChannelFullFallsBackToSyncWrite(t *testing.T) 
 	err := svc.LogAudit(audit)
 	assert.NoError(t, err)
 
-	assert.Eventually(t, func() bool {
-		var stored models.SecurityAudit
-		queryErr := db.Where("uuid = ?", audit.UUID).First(&stored).Error
-		if queryErr != nil {
-			return false
-		}
-		return stored.Actor == "sync-fallback"
-	}, time.Second, 20*time.Millisecond)
+	var stored models.SecurityAudit
+	require.NoError(t, db.Where("uuid = ?", audit.UUID).First(&stored).Error)
+	assert.Equal(t, "sync-fallback", stored.Actor)
 }
 
 // TestSecurityService_ListAuditLogs_EdgeCases tests edge cases for audit log listing.

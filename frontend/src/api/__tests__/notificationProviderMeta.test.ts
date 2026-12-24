@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 
+import providerTypesFixture from '../../../../backend/internal/services/testdata/notification_provider_types.json'
 import client from '../client'
 import {
   PROVIDER_TYPE_META,
   isSupportedNotificationProviderType,
+  providerHasDedicatedFields,
   providerSupportsJSONTemplates,
   providerTokenLabelKey,
   providerTokenPlaceholderKey,
@@ -28,16 +30,41 @@ const mockedClient = vi.mocked(client)
 
 const translate = ((key: string) => `translated:${key}`) as unknown as TFunction
 
-const SUPPORTED_TYPES = ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'webpush']
+// Shared with the Go suite (backend/internal/services/notification_provider_types_fixture_test.go).
+// One row per provider type: the attributes below must match on both sides.
+const sharedProviderTypes = providerTypesFixture
+
+const SUPPORTED_TYPES = sharedProviderTypes.map((row) => row.type)
+
+type MetaAttributes = {
+  jsonTemplates: boolean
+  userEntersToken: boolean
+  dedicatedFields?: boolean
+  removableToken?: boolean
+}
 
 describe('provider type metadata', () => {
   beforeEach(() => {
     vi.resetAllMocks()
   })
 
-  it('has exactly the supported provider types as its keys', () => {
+  it('matches the shared provider type fixture in both directions', () => {
+    const fromMeta = Object.fromEntries(
+      Object.entries(PROVIDER_TYPE_META as Record<string, MetaAttributes>).map(([type, meta]) => [
+        type,
+        {
+          json_templates: meta.jsonTemplates,
+          user_enters_token: meta.userEntersToken,
+          dedicated_fields: meta.dedicatedFields ?? false,
+          token_optional: meta.removableToken ?? false,
+        },
+      ]),
+    )
+    const fromFixture = Object.fromEntries(sharedProviderTypes.map(({ type, ...attributes }) => [type, attributes]))
+
+    // toEqual reports a type missing or extra on either side, and any differing attribute.
+    expect(fromMeta).toEqual(fromFixture)
     expect([...SUPPORTED_NOTIFICATION_PROVIDER_TYPES].sort()).toEqual([...SUPPORTED_TYPES].sort())
-    expect(Object.keys(PROVIDER_TYPE_META).sort()).toEqual([...SUPPORTED_TYPES].sort())
   })
 
   it('expects lower-case input for the type guard', () => {
@@ -49,7 +76,7 @@ describe('provider type metadata', () => {
     expect(isSupportedNotificationProviderType('toString')).toBe(false)
   })
 
-  it.each(['gotify', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet'])('%s lets the user enter a token', (type) => {
+  it.each(['gotify', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'apprise'])('%s lets the user enter a token', (type) => {
     expect(providerUserEntersToken(type)).toBe(true)
   })
 
@@ -65,6 +92,22 @@ describe('provider type metadata', () => {
   it('matches token visibility case-insensitively', () => {
     expect(providerUserEntersToken('GOTIFY')).toBe(true)
     expect(providerUserEntersToken('Discord')).toBe(false)
+  })
+
+  it('marks pinglet and apprise as rendering their own dedicated fields', () => {
+    expect(providerHasDedicatedFields('pinglet')).toBe(true)
+    expect(providerHasDedicatedFields('PINGLET')).toBe(true)
+    expect(providerHasDedicatedFields('apprise')).toBe(true)
+    expect(providerHasDedicatedFields('APPRISE')).toBe(true)
+    for (const type of SUPPORTED_TYPES.filter((t) => t !== 'pinglet' && t !== 'apprise')) {
+      expect(providerHasDedicatedFields(type)).toBe(false)
+    }
+  })
+
+  it('treats unknown and missing types as having no dedicated fields', () => {
+    expect(providerHasDedicatedFields(undefined)).toBe(false)
+    expect(providerHasDedicatedFields('unknown')).toBe(false)
+    expect(providerHasDedicatedFields('toString')).toBe(false)
   })
 
   it('enables JSON templates for every type except email', () => {
@@ -114,6 +157,17 @@ describe('provider type metadata', () => {
     expect(providerUrlPlaceholder(translate, 'slack')).toBe('#general')
     expect(providerUrlPlaceholder(translate, 'ntfy')).toBe('https://ntfy.sh/my-topic')
     expect(providerUrlPlaceholder(translate, 'pushover')).toBe('translated:notificationProviders.pushoverUserKeyPlaceholder')
+  })
+
+  it('uses no generic URL placeholder for apprise, which has its own server URL field', () => {
+    expect(providerUrlPlaceholder(translate, 'apprise')).toBe('')
+  })
+
+  it('gives apprise no token label or placeholder keys, because its Basic Auth fields have their own i18n keys', () => {
+    expect(PROVIDER_TYPE_META.apprise).not.toHaveProperty('tokenLabelKey')
+    expect(PROVIDER_TYPE_META.apprise).not.toHaveProperty('tokenPlaceholderKey')
+    expect(PROVIDER_TYPE_META.apprise.dedicatedFields).toBe(true)
+    expect(PROVIDER_TYPE_META.apprise.jsonTemplates).toBe(true)
   })
 
   it('falls back to the webhook URL placeholder for webhook, webpush, unknown and missing types', () => {

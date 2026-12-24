@@ -25,6 +25,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/config"
 	"github.com/styxworks/charon/backend/internal/crowdsec"
 	"github.com/styxworks/charon/backend/internal/crypto"
+	"github.com/styxworks/charon/backend/internal/database"
 	"github.com/styxworks/charon/backend/internal/dbmaint"
 	"github.com/styxworks/charon/backend/internal/geoip"
 	"github.com/styxworks/charon/backend/internal/hecate"
@@ -254,6 +255,12 @@ func startUptimePipeline(ctx context.Context, gate *dbmaint.Gate, background *sy
 	return done
 }
 
+// startNotificationTemplateCheck runs the start-up template check in the background once the database maintenance
+// gate is idle, the same way the uptime goroutines wait. It is counted by background, so WaitBackground covers it.
+func startNotificationTemplateCheck(ctx context.Context, gate *dbmaint.Gate, background *sync.WaitGroup, check func(context.Context)) {
+	goTracked(background, func() { runWhenIdle(ctx, gate, check) })
+}
+
 // Registered is what RegisterWithDeps hands back to the caller: the uptime shutdown hook, and the CrowdSec
 // lifecycle that the Tier 2 emergency server must share with the API handlers.
 type Registered struct {
@@ -262,6 +269,8 @@ type Registered struct {
 	// BrowserOrigin is the cross-origin guard shared by the protected, session and import routes and the WebSocket
 	// handlers. The settings API refreshes it when the public address changes.
 	BrowserOrigin *middleware.BrowserOriginGuard
+	// BackupService is the backup service registration wired, with its restore fix-ups. Tests read its registrations.
+	BackupService *services.BackupService
 
 	// background counts the goroutines RegisterWithDeps started; uptime is the service whose checks they may spawn.
 	// Both are nil when registration failed before anything started.
@@ -325,6 +334,13 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	// Create or update the schema first (shared with the server boot and the migrate command).
 	if err := MigrateSchema(db); err != nil {
 		return Registered{UptimeShutdown: uptimeShutdown}, err
+	}
+	// Every account gets a UUID before any session token is checked. Accounts stored without one, from before the
+	// column was written or from an older backup, are given one here. A failure is logged and retried on the next start.
+	if assigned, err := database.BackfillAccountUUIDs(db); err != nil {
+		logger.Log().WithError(err).Warn("Failed to assign UUIDs to accounts; retrying on next start")
+	} else if assigned > 0 {
+		logger.Log().WithField("count", assigned).Info("Assigned UUIDs to accounts that had none")
 	}
 	// Invite tokens stored before hashing move to the hashed column so their links keep working. A failure is logged;
 	// those invites answer 404 until they are sent again.
@@ -535,6 +551,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	backupService.AddRestoreFixup("notification_provider_states", services.ReconcileNotificationProviderStates) // a restored backup keeps providers enabled as its start-up check would
 	backupService.AddRestoreFixup("forward_auth_legacy_reset", services.ForwardAuthLegacyResetFixup)            // a backup taken before the reset holds gateway flags that it turns off (#1395)
 	backupService.AddRestoreFixup("legacy_api_keys", services.DiscardLegacyAPIKeysFixup)                        // a backup taken before the discard holds plaintext keys that it clears again
+	backupService.AddRestoreFixup("forward_auth_decisions", authHandler.ForgetForwardAuthDecisions)             // a restore drops the gateway decisions cached before it
 	for _, fixup := range credentialRestoreFixups(secrets) {
 		backupService.AddRestoreFixup(fixup.name, fixup.run)
 	}
@@ -573,6 +590,9 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	if err := notificationService.EnsureNotifyOnlyProviderMigration(context.Background()); err != nil {
 		return Registered{UptimeShutdown: uptimeShutdown}, fmt.Errorf("notify-only provider migration: %w", err)
 	}
+	// Warn about enabled providers whose templates cannot be sent. Read-only, never fails start-up, and runs in the
+	// background so a slow stored template cannot delay it (E3.16). WaitBackground waits for it.
+	startNotificationTemplateCheck(ctx, gate, background, notificationService.WarnUnsendableProviderTemplates)
 
 	// Remote Server Service (needed for Docker handler)
 	remoteServerService := services.NewRemoteServerService(db)
@@ -742,6 +762,12 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		management.PUT("/security/notifications/settings", securityNotificationHandler.DeprecatedUpdateSettings)
 		management.GET("/notifications/settings/security", securityNotificationHandler.GetSettings)
 		management.PUT("/notifications/settings/security", securityNotificationHandler.UpdateSettings)
+
+		// Private-network opt-in for notification servers. GET is open to every management role; PUT is admin-only
+		// (the handler also checks, as the provider handler does).
+		notificationSettingsHandler := handlers.NewNotificationSettingsHandler(notificationService, securityService, dataRoot)
+		management.GET("/notifications/settings/network", notificationSettingsHandler.GetNetworkSettings)
+		management.PUT("/notifications/settings/network", middleware.RequireRole(models.RoleAdmin), notificationSettingsHandler.UpdateNetworkSettings)
 
 		// System permissions diagnostics and repair
 		systemPermissionsHandler := handlers.NewSystemPermissionsHandler(cfg, securityService, nil)
@@ -932,6 +958,8 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 			} else {
 				logger.Log().WithError(caErr).Warn("Orthrus CA initialization failed — agent tunnel feature unavailable")
 			}
+			// A live restore replaces agent keys: the sessions connected before it end, and agents reconnect with the key they hold.
+			backupService.AddRestoreFixup("orthrus_agent_sessions", orthrusServer.RestoreFixup)
 
 			hecateSvc := services.NewHecateService(db, secrets, tunnelMgr)
 			orthrsuSvc := services.NewOrthrusService(db, orthrusServer)
@@ -1001,13 +1029,13 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		// Notification Providers
 		notificationProviderHandler := handlers.NewNotificationProviderHandlerWithDeps(notificationService, securityService, dataRoot)
 		management.GET("/notifications/providers", notificationProviderHandler.List)
-		management.POST("/notifications/providers", notificationProviderHandler.Create)
-		management.PUT("/notifications/providers/:id", notificationProviderHandler.Update)
+		management.POST("/notifications/providers", handlers.LimitSmallJSONBody(), notificationProviderHandler.Create)
+		management.PUT("/notifications/providers/:id", handlers.LimitSmallJSONBody(), notificationProviderHandler.Update)
 		management.DELETE("/notifications/providers/:id", notificationProviderHandler.Delete)
 		// Test/Preview send test messages / render templates with provider
 		// config and have no in-handler admin check — admin-only.
-		management.POST("/notifications/providers/test", middleware.RequireRole(models.RoleAdmin), notificationProviderHandler.Test)
-		management.POST("/notifications/providers/preview", middleware.RequireRole(models.RoleAdmin), notificationProviderHandler.Preview)
+		management.POST("/notifications/providers/test", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.Test)
+		management.POST("/notifications/providers/preview", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.Preview)
 		management.GET("/notifications/templates", notificationProviderHandler.Templates)
 
 		// Web Push provisioning + subscription lifecycle (PR #1340).
@@ -1016,19 +1044,19 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		// subscribe/list/unsubscribe routes are self-service for any
 		// authenticated management-access user (§3.4.0).
 		webPushHandler := handlers.NewWebPushHandler(notificationService)
-		management.POST("/notifications/providers/webpush/provision", middleware.RequireRole(models.RoleAdmin), webPushHandler.Provision)
+		management.POST("/notifications/providers/webpush/provision", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), webPushHandler.Provision)
 		management.GET("/notifications/providers/webpush/vapid-public-key", webPushHandler.VAPIDPublicKey)
-		management.POST("/notifications/providers/webpush/subscriptions", webPushHandler.Subscribe)
+		management.POST("/notifications/providers/webpush/subscriptions", handlers.LimitSmallJSONBody(), webPushHandler.Subscribe)
 		management.GET("/notifications/providers/webpush/subscriptions", webPushHandler.ListSubscriptions)
 		management.DELETE("/notifications/providers/webpush/subscriptions/:id", webPushHandler.Unsubscribe)
 
 		// External notification templates (saved templates for providers)
 		notificationTemplateHandler := handlers.NewNotificationTemplateHandlerWithDeps(notificationService, securityService, dataRoot)
 		management.GET("/notifications/external-templates", notificationTemplateHandler.List)
-		management.POST("/notifications/external-templates", notificationTemplateHandler.Create)
-		management.PUT("/notifications/external-templates/:id", notificationTemplateHandler.Update)
+		management.POST("/notifications/external-templates", handlers.LimitSmallJSONBody(), notificationTemplateHandler.Create)
+		management.PUT("/notifications/external-templates/:id", handlers.LimitSmallJSONBody(), notificationTemplateHandler.Update)
 		management.DELETE("/notifications/external-templates/:id", notificationTemplateHandler.Delete)
-		management.POST("/notifications/external-templates/preview", middleware.RequireRole(models.RoleAdmin), notificationTemplateHandler.Preview)
+		management.POST("/notifications/external-templates/preview", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationTemplateHandler.Preview)
 
 		// Ensure uptime feature flag exists to avoid record-not-found logs
 		defaultUptime := models.Setting{Key: "feature.uptime.enabled", Value: "true", Type: "bool", Category: "feature"}
@@ -1065,6 +1093,12 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 			logger.Log().WithError(err).Error("Failed to remove copied Plex placeholder headers from existing proxy hosts; will retry next boot")
 		} else {
 			services.ReportPlexHeaderMigration(changed)
+		}
+
+		if removed, err := services.PruneOrphanedWebPushSubscriptions(db); err != nil {
+			logger.Log().WithError(err).Error("Failed to remove Web Push subscriptions of missing users; will retry next boot")
+		} else if removed > 0 {
+			logger.Log().WithField("count", removed).Info("Removed Web Push subscriptions whose user no longer exists")
 		}
 
 		if err := services.ExpireOwnerlessChallenges(db); err != nil {
@@ -1439,6 +1473,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		UptimeShutdown: uptimeShutdown,
 		CrowdSec:       handlers.LifecycleOrNil(crowdsecHandler),
 		BrowserOrigin:  browserOrigin,
+		BackupService:  backupService,
 		background:     background,
 		uptime:         uptimeService,
 	}, nil

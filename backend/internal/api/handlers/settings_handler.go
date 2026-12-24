@@ -203,6 +203,24 @@ func respondUseTypedSMTPSettings(c *gin.Context) {
 	})
 }
 
+// notificationNetworkSettingKeys are owned by PUT /api/v1/notifications/settings/network, the only writer, so
+// every change is audited.
+var notificationNetworkSettingKeys = []string{services.NotificationAllowPrivateDestinationsKey}
+
+// isNotificationNetworkSettingKey reports whether key is one of those rows. The match is normalised, as
+// isSMTPPasswordSettingKey is, so a differently cased spelling is refused too.
+func isNotificationNetworkSettingKey(key string) bool {
+	return slices.Contains(notificationNetworkSettingKeys, strings.ToLower(strings.TrimSpace(key)))
+}
+
+// respondUseTypedNotificationNetworkSettings refuses a generic write of the private-network opt-in.
+func respondUseTypedNotificationNetworkSettings(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error":      "notification network settings must be updated via PUT /api/v1/notifications/settings/network",
+		"error_code": "use_typed_notification_network_settings_endpoint",
+	})
+}
+
 // isInternalSettingKey reports whether key is reserved. It matches on the
 // normalized key prefix only, never on the client-supplied Category.
 func isInternalSettingKey(key string) bool {
@@ -411,6 +429,12 @@ func (h *SettingsHandler) UpdateSetting(c *gin.Context) {
 	// The SMTP password keys are sealed by the typed SMTP endpoint only.
 	if isSMTPPasswordSettingKey(req.Key) {
 		respondUseTypedSMTPSettings(c)
+		return
+	}
+
+	// The private-network opt-in is written by its typed endpoint only, so every change is audited.
+	if isNotificationNetworkSettingKey(req.Key) {
+		respondUseTypedNotificationNetworkSettings(c)
 		return
 	}
 
@@ -632,6 +656,14 @@ func (h *SettingsHandler) PatchConfig(c *gin.Context) {
 	for _, key := range smtpPasswordSettingKeys {
 		if _, found := updates[key]; found {
 			respondUseTypedSMTPSettings(c)
+			return
+		}
+	}
+
+	// Checked after flattening, like the keys above, so the nested and differently cased spellings are caught too.
+	for key := range updates {
+		if isNotificationNetworkSettingKey(key) {
+			respondUseTypedNotificationNetworkSettings(c)
 			return
 		}
 	}

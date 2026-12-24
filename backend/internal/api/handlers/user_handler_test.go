@@ -621,7 +621,7 @@ func TestUserHandler_UpdateProfile_Errors(t *testing.T) {
 
 func setupUserHandlerWithProxyHosts(t *testing.T) (*UserHandler, *gorm.DB) {
 	db := OpenTestDB(t)
-	_ = db.AutoMigrate(&models.User{}, &models.Setting{}, &models.ProxyHost{}, &models.SecurityAudit{})
+	_ = db.AutoMigrate(&models.User{}, &models.Setting{}, &models.ProxyHost{}, &models.SecurityAudit{}, &models.WebPushSubscription{})
 	handler := newUserHandlerForTest(t, db, nil)
 	handler.SetPasswordAttemptGuard(allowAllPasswordGuard{})
 	return handler, db

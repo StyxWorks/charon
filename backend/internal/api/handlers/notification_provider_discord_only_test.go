@@ -37,7 +37,7 @@ func TestDiscordOnly_CreateRejectsNonDiscord(t *testing.T) {
 		{"webhook", "webhook", "", http.StatusCreated, ""},
 		{"gotify", "gotify", "", http.StatusCreated, ""},
 		{"slack", "slack", "https://hooks.slack.com/services/T1234567890/B1234567890/XXXXXXXXXXXXXXXXXXXX", http.StatusCreated, ""},
-		{"telegram", "telegram", "", http.StatusCreated, ""},
+		{"telegram", "telegram", "123456:test-bot-token", http.StatusCreated, ""},
 		{"generic", "generic", "", http.StatusBadRequest, "UNSUPPORTED_PROVIDER_TYPE"},
 		{"email", "email", "", http.StatusCreated, ""},
 	}
@@ -47,7 +47,7 @@ func TestDiscordOnly_CreateRejectsNonDiscord(t *testing.T) {
 			payload := map[string]interface{}{
 				"name":               "Test Provider",
 				"type":               tc.providerType,
-				"url":                "https://example.com/webhook",
+				"url":                "https://93.184.216.34/webhook",
 				"token":              tc.token,
 				"enabled":            true,
 				"notify_proxy_hosts": true,

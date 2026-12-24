@@ -19,6 +19,7 @@ import (
 func TestCredentialService_Update_PersistsEveryRequestField(t *testing.T) {
 	db := newSecretWriteDB(t)
 	svc := NewCredentialService(db, cryptoCipherForTest(t))
+	t.Cleanup(svc.Close)
 	provider := models.DNSProvider{UUID: uuid.NewString(), Name: "p", ProviderType: "cloudflare"}
 	require.NoError(t, db.Create(&provider).Error)
 
@@ -78,6 +79,7 @@ func TestCredentialService_Update_PersistsEveryRequestField(t *testing.T) {
 func TestDNSProviderService_Update_PersistsEveryRequestField(t *testing.T) {
 	db := newSecretWriteDB(t)
 	svc := NewDNSProviderService(db, cryptoCipherForTest(t))
+	t.Cleanup(svc.Close)
 
 	newProvider := func(t *testing.T) models.DNSProvider {
 		t.Helper()

@@ -21,6 +21,7 @@ package services
 // (or equivalent) asserts that allowlist is a subset of
 // notify.RegisteredTypes(), catching drift between the two.
 import (
+	_ "github.com/styxworks/hermes/providers/apprise"
 	_ "github.com/styxworks/hermes/providers/discord"
 	_ "github.com/styxworks/hermes/providers/email"
 	_ "github.com/styxworks/hermes/providers/gotify"

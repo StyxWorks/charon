@@ -1,0 +1,14 @@
+[
+  {"input": "HTTPS://Example.COM/path", "origin": "https://example.com"},
+  {"input": "https://a:443", "origin": "https://a"},
+  {"input": "http://a:80", "origin": "http://a"},
+  {"input": "https://a:8443", "origin": "https://a:8443"},
+  {"input": "http://a:443", "origin": "http://a:443"},
+  {"input": "https://a/some/path/", "origin": "https://a"},
+  {"input": "http://[FD00:0::1]:8000", "origin": "http://[fd00::1]:8000"},
+  {"input": "http://192.168.1.5:8000", "origin": "http://192.168.1.5:8000"},
+  {"input": "https://münchen.example.com", "origin": "https://xn--mnchen-3ya.example.com"},
+  {"input": "not a url at all", "origin": ""},
+  {"input": "/just/a/path", "origin": ""},
+  {"input": "mailto:a@b.com", "origin": ""}
+]

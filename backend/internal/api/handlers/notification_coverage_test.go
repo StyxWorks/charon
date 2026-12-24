@@ -364,7 +364,7 @@ func TestNotificationProviderHandler_Test_RejectsGotifyTokenWithWhitespace(t *te
 }
 
 func TestClassifyProviderTestFailure_NilError(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(nil)
+	code, category, message := classifyProviderTestFailure("webhook", nil)
 
 	assert.Equal(t, "PROVIDER_TEST_FAILED", code)
 	assert.Equal(t, "dispatch", category)
@@ -372,7 +372,7 @@ func TestClassifyProviderTestFailure_NilError(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_DefaultStatusCode(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("provider returned status 500"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("provider returned status 500"))
 
 	assert.Equal(t, "PROVIDER_TEST_REMOTE_REJECTED", code)
 	assert.Equal(t, "dispatch", category)
@@ -380,7 +380,7 @@ func TestClassifyProviderTestFailure_DefaultStatusCode(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_GenericError(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("something completely unexpected"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("something completely unexpected"))
 
 	assert.Equal(t, "PROVIDER_TEST_FAILED", code)
 	assert.Equal(t, "dispatch", category)
@@ -388,7 +388,7 @@ func TestClassifyProviderTestFailure_GenericError(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_InvalidDiscordWebhookURL(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("invalid discord webhook url"))
+	code, category, message := classifyProviderTestFailure("discord", errors.New("invalid discord webhook url"))
 
 	assert.Equal(t, "PROVIDER_TEST_URL_INVALID", code)
 	assert.Equal(t, "validation", category)
@@ -396,7 +396,7 @@ func TestClassifyProviderTestFailure_InvalidDiscordWebhookURL(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_URLValidation(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("destination URL validation failed"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("destination URL validation failed"))
 
 	assert.Equal(t, "PROVIDER_TEST_URL_INVALID", code)
 	assert.Equal(t, "validation", category)
@@ -404,7 +404,7 @@ func TestClassifyProviderTestFailure_URLValidation(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_AuthRejected(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: provider returned status 401"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: provider returned status 401"))
 
 	assert.Equal(t, "PROVIDER_TEST_AUTH_REJECTED", code)
 	assert.Equal(t, "dispatch", category)
@@ -412,7 +412,7 @@ func TestClassifyProviderTestFailure_AuthRejected(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_EndpointNotFound(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: provider returned status 404"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: provider returned status 404"))
 
 	assert.Equal(t, "PROVIDER_TEST_ENDPOINT_NOT_FOUND", code)
 	assert.Equal(t, "dispatch", category)
@@ -420,7 +420,7 @@ func TestClassifyProviderTestFailure_EndpointNotFound(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_UnreachableEndpoint(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed"))
 
 	assert.Equal(t, "PROVIDER_TEST_UNREACHABLE", code)
 	assert.Equal(t, "dispatch", category)
@@ -428,7 +428,7 @@ func TestClassifyProviderTestFailure_UnreachableEndpoint(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_DNSLookupFailed(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed: dns lookup failed"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed: dns lookup failed"))
 
 	assert.Equal(t, "PROVIDER_TEST_DNS_FAILED", code)
 	assert.Equal(t, "dispatch", category)
@@ -436,7 +436,7 @@ func TestClassifyProviderTestFailure_DNSLookupFailed(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_ConnectionRefused(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed: connection refused"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed: connection refused"))
 
 	assert.Equal(t, "PROVIDER_TEST_CONNECTION_REFUSED", code)
 	assert.Equal(t, "dispatch", category)
@@ -444,7 +444,7 @@ func TestClassifyProviderTestFailure_ConnectionRefused(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_Timeout(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed: request timed out"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed: request timed out"))
 
 	assert.Equal(t, "PROVIDER_TEST_TIMEOUT", code)
 	assert.Equal(t, "dispatch", category)
@@ -452,7 +452,7 @@ func TestClassifyProviderTestFailure_Timeout(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_TLSHandshakeFailed(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("failed to send webhook: outbound request failed: tls handshake failed"))
+	code, category, message := classifyProviderTestFailure("webhook", errors.New("failed to send webhook: outbound request failed: tls handshake failed"))
 
 	assert.Equal(t, "PROVIDER_TEST_TLS_FAILED", code)
 	assert.Equal(t, "dispatch", category)
@@ -460,7 +460,7 @@ func TestClassifyProviderTestFailure_TLSHandshakeFailed(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_SlackInvalidPayload(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("invalid_payload"))
+	code, category, message := classifyProviderTestFailure("slack", errors.New("invalid_payload"))
 
 	assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code)
 	assert.Equal(t, "validation", category)
@@ -468,7 +468,7 @@ func TestClassifyProviderTestFailure_SlackInvalidPayload(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_SlackMissingTextOrFallback(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("missing_text_or_fallback"))
+	code, category, message := classifyProviderTestFailure("slack", errors.New("missing_text_or_fallback"))
 
 	assert.Equal(t, "PROVIDER_TEST_VALIDATION_FAILED", code)
 	assert.Equal(t, "validation", category)
@@ -476,7 +476,7 @@ func TestClassifyProviderTestFailure_SlackMissingTextOrFallback(t *testing.T) {
 }
 
 func TestClassifyProviderTestFailure_SlackNoService(t *testing.T) {
-	code, category, message := classifyProviderTestFailure(errors.New("no_service"))
+	code, category, message := classifyProviderTestFailure("slack", errors.New("no_service"))
 
 	assert.Equal(t, "PROVIDER_TEST_AUTH_REJECTED", code)
 	assert.Equal(t, "dispatch", category)
@@ -762,7 +762,7 @@ func TestNotificationTemplateHandler_Preview_WithStoredTemplate(t *testing.T) {
 	// Create a template
 	tmpl := &models.NotificationTemplate{
 		Name:   "Test",
-		Config: `{"title": "{{.Title}}"}`,
+		Config: `{"title": {{toJSON .Title}}}`,
 	}
 	require.NoError(t, svc.CreateTemplate(tmpl))
 
@@ -845,7 +845,7 @@ func TestNotificationProviderHandler_Update_TypeChangeRejected(t *testing.T) {
 	payload := map[string]any{
 		"name": "Changed Type Provider",
 		"type": "gotify",
-		"url":  "https://gotify.example.com",
+		"url":  "https://203.0.113.10",
 	}
 	body, _ := json.Marshal(payload)
 
@@ -979,14 +979,14 @@ func TestNotificationProviderHandler_Update_GotifyKeepsExistingToken(t *testing.
 		ID:          "gotify-keep-token",
 		Name:        "Gotify Provider",
 		Type:        "gotify",
-		URL:         "https://gotify.example.com",
+		URL:         "https://203.0.113.10",
 		LegacyToken: "existing-secret-token",
 	}
 	require.NoError(t, db.Create(&existing).Error)
 
 	payload := map[string]any{
 		"name":     "Updated Gotify",
-		"url":      "https://gotify.example.com/new",
+		"url":      "https://203.0.113.10/new",
 		"template": "minimal",
 	}
 	body, _ := json.Marshal(payload)
@@ -1030,4 +1030,73 @@ func TestNotificationProviderHandler_Test_ReadDBError(t *testing.T) {
 
 	assert.Equal(t, 500, w.Code)
 	assert.Contains(t, w.Body.String(), "PROVIDER_READ_FAILED")
+}
+
+// TestClassifyProviderTestFailure_Redirects pins E2 and §3.7: 301, 302, 303, 307 and 308 are reported as a redirect,
+// with or without Hermes's hint, for every provider type that can be tested. The error texts are the ones Hermes
+// returns: "failed to send <type> notification: provider returned status <code>[: <hint>]", where the hint is one of
+// the two texts Hermes adds for a refused redirect, or none at all when the limit is 0.
+func TestClassifyProviderTestFailure_Redirects(t *testing.T) {
+	prefixes := map[string]string{
+		"webhook": "failed to send webhook: ",
+		"pinglet": "failed to send pinglet notification: ",
+		"apprise": "failed to send apprise notification: ",
+	}
+	hints := []string{
+		"",
+		": redirect would change the request method and was not followed",
+		": redirect to another host was not followed",
+	}
+	redirectStatuses := []string{"301", "302", "303", "307", "308"}
+
+	for providerType, prefix := range prefixes {
+		for _, status := range redirectStatuses {
+			for _, hint := range hints {
+				raw := prefix + "provider returned status " + status + hint
+				code, category, message := classifyProviderTestFailure(providerType, errors.New(raw))
+
+				assert.Equal(t, "PROVIDER_TEST_REDIRECTED", code, raw)
+				assert.Equal(t, "dispatch", category, raw)
+				assert.Equal(t, "The server answered with a redirect (HTTP "+status+"), which Charon did not follow. Enter the address that answers directly, not a sign-in page, then test again", message, raw)
+				assert.NotContains(t, message, "redirect would change", raw)
+				assert.NotContains(t, message, "another host", raw)
+			}
+		}
+	}
+}
+
+// TestClassifyProviderTestFailure_OtherRedirectsAreRemoteRejected pins §3.7: 300, 304 and 400 do not point to a new
+// address, so they keep the generic remote-rejected answer with the status.
+func TestClassifyProviderTestFailure_OtherRedirectsAreRemoteRejected(t *testing.T) {
+	for providerType, prefix := range map[string]string{
+		"webhook": "failed to send webhook: ",
+		"pinglet": "failed to send pinglet notification: ",
+		"apprise": "failed to send apprise notification: ",
+	} {
+		for _, status := range []string{"300", "304", "400"} {
+			raw := prefix + "provider returned status " + status
+			code, category, message := classifyProviderTestFailure(providerType, errors.New(raw))
+
+			assert.Equal(t, "PROVIDER_TEST_REMOTE_REJECTED", code, raw)
+			assert.Equal(t, "dispatch", category, raw)
+			assert.Contains(t, message, "HTTP "+status, raw)
+			assert.NotContains(t, message, "redirect", raw)
+		}
+	}
+}
+
+// TestClassifyProviderTestFailure_NoStatusStaysUnreachable pins the E2 exception: an error that reports no status,
+// such as a connection failure, keeps PROVIDER_TEST_UNREACHABLE and never gets the redirect answer.
+func TestClassifyProviderTestFailure_NoStatusStaysUnreachable(t *testing.T) {
+	for providerType, prefix := range map[string]string{
+		"webhook": "failed to send webhook: ",
+		"pinglet": "failed to send pinglet notification: ",
+		"apprise": "failed to send apprise notification: ",
+	} {
+		raw := prefix + "outbound request failed: connection failed"
+		code, category, _ := classifyProviderTestFailure(providerType, errors.New(raw))
+
+		assert.Equal(t, "PROVIDER_TEST_UNREACHABLE", code, raw)
+		assert.Equal(t, "dispatch", category, raw)
+	}
 }

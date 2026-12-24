@@ -102,7 +102,9 @@ func TestSecurityServiceGet_DatabaseErrorIsReturnedNotMapped(t *testing.T) {
 	require.NoError(t, db.Create(&models.SecurityConfig{UUID: "u-default", Name: models.DefaultSecurityConfigName}).Error)
 	gormfault.Inject(t, db, gormfault.Query, "security_configs", nil)
 
-	cfg, err := NewSecurityService(db).Get()
+	svc := NewSecurityService(db)
+	t.Cleanup(svc.Close)
+	cfg, err := svc.Get()
 
 	require.Error(t, err)
 	assert.Nil(t, cfg)

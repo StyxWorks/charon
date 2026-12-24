@@ -3,9 +3,11 @@ package handlers
 import (
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/services"
 )
 
 // FeatureFlagsHandler exposes simple DB-backed feature flags with env fallback. The Cerberus flag is a security switch and
@@ -32,29 +35,54 @@ func NewFeatureFlagsHandler(db *gorm.DB, caddyMgr CaddyConfigManager, cerberus C
 	}
 }
 
-// defaultFlags lists the canonical feature flags we expose.
-var defaultFlags = []string{
-	"feature.cerberus.enabled",
-	"feature.uptime.enabled",
-	"feature.crowdsec.console_enrollment",
-	"feature.notifications.engine.notify_v1.enabled",
-	"feature.notifications.service.discord.enabled",
-	"feature.notifications.service.email.enabled",
-	"feature.notifications.service.gotify.enabled",
-	"feature.notifications.service.webhook.enabled",
-	"feature.notifications.service.telegram.enabled",
+// coreFlagDefaults are the non-notification flags the endpoint exposes, with the value used when no setting exists.
+var coreFlagDefaults = map[string]bool{
+	"feature.cerberus.enabled":            false, // Cerberus OFF by default (per diagnostic fix)
+	"feature.uptime.enabled":              true,  // Uptime enabled by default
+	"feature.crowdsec.console_enrollment": false,
 }
 
-var defaultFlagValues = map[string]bool{
-	"feature.cerberus.enabled":                       false, // Cerberus OFF by default (per diagnostic fix)
-	"feature.uptime.enabled":                         true,  // Uptime enabled by default
-	"feature.crowdsec.console_enrollment":            false,
-	"feature.notifications.engine.notify_v1.enabled": false,
-	"feature.notifications.service.discord.enabled":  false,
-	"feature.notifications.service.email.enabled":    false,
-	"feature.notifications.service.gotify.enabled":   false,
-	"feature.notifications.service.webhook.enabled":  false,
-	"feature.notifications.service.telegram.enabled": false,
+// notificationFlagDefaults are the provider type switches. They come from the same table dispatch reads, so the
+// endpoint reports the value sending uses.
+var notificationFlagDefaults = services.NotificationFeatureFlagDefaults()
+
+// defaultFlagValues maps every flag the endpoint reports to its default.
+var defaultFlagValues = buildDefaultFlagValues()
+
+// defaultFlags lists the exposed flag keys in sorted order.
+var defaultFlags = sortedFlagKeys(defaultFlagValues)
+
+func buildDefaultFlagValues() map[string]bool {
+	values := maps.Clone(coreFlagDefaults)
+	maps.Copy(values, notificationFlagDefaults)
+	return values
+}
+
+func sortedFlagKeys(values map[string]bool) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// envFlagValue reads a core flag from the environment. It tries the full key, then the key without its "feature."
+// prefix. Provider switches never reach it, because sending does not read the environment.
+func envFlagValue(key string) (value, found bool) {
+	names := []string{strings.ToUpper(strings.ReplaceAll(key, ".", "_"))}
+	if short, ok := strings.CutPrefix(key, "feature."); ok {
+		names = append(names, strings.ToUpper(strings.ReplaceAll(short, ".", "_")))
+	}
+	for _, name := range names {
+		if ev, ok := os.LookupEnv(name); ok {
+			if bv, err := strconv.ParseBool(ev); err == nil {
+				return bv, true
+			}
+			return ev == "1", true
+		}
+	}
+	return false, false
 }
 
 // GetFlags returns a map of feature flag -> bool. DB setting takes precedence
@@ -85,46 +113,22 @@ func (h *FeatureFlagsHandler) GetFlags(c *gin.Context) {
 
 	// Process all flags using the map
 	for _, key := range defaultFlags {
-		defaultVal := true
-		if v, ok := defaultFlagValues[key]; ok {
-			defaultVal = v
-		}
-
 		// Check if flag exists in DB
 		if s, exists := settingsMap[key]; exists {
 			v := strings.ToLower(strings.TrimSpace(s.Value))
-			b := v == "1" || v == "true" || v == "yes"
-			result[key] = b
+			result[key] = v == "1" || v == "true" || v == "yes"
 			continue
 		}
 
-		// Fallback to env vars. Try FEATURE_... and also stripped service name e.g. CERBERUS_ENABLED
-		envKey := strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
-		if ev, ok := os.LookupEnv(envKey); ok {
-			if bv, err := strconv.ParseBool(ev); err == nil {
+		// Provider switches read only the stored setting, as sending does. Environment variables are not consulted.
+		if _, isProviderSwitch := notificationFlagDefaults[key]; !isProviderSwitch {
+			if bv, ok := envFlagValue(key); ok {
 				result[key] = bv
 				continue
 			}
-			// accept 1/0
-			result[key] = ev == "1"
-			continue
 		}
 
-		// Try shorter variant after removing leading "feature."
-		if strings.HasPrefix(key, "feature.") {
-			short := strings.ToUpper(strings.ReplaceAll(strings.TrimPrefix(key, "feature."), ".", "_"))
-			if ev, ok := os.LookupEnv(short); ok {
-				if bv, err := strconv.ParseBool(ev); err == nil {
-					result[key] = bv
-					continue
-				}
-				result[key] = ev == "1"
-				continue
-			}
-		}
-
-		// Default based on declared flag value
-		result[key] = defaultVal
+		result[key] = defaultFlagValues[key]
 	}
 
 	c.JSON(http.StatusOK, result)

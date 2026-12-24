@@ -2,11 +2,17 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
+
+	"github.com/styxworks/charon/backend/internal/logger"
 )
 
 // ApplyPendingRestore consumes the durable pending-restore marker written by
@@ -47,15 +53,19 @@ func ApplyPendingRestore(dbPath string) error {
 	}
 
 	if integrityErr := sqliteIntegrityCheck(pendingPath); integrityErr != nil {
-		failedPath := pendingPath + ".failed"
-		_ = os.Remove(failedPath)
-		if renameErr := os.Rename(pendingPath, failedPath); renameErr != nil {
-			return fmt.Errorf("pending-restore file failed integrity check (%v) and could not be quarantined: %w", integrityErr, renameErr)
-		}
-		// The old dbPath is left untouched and remains authoritative — the
-		// swap never happened, so we mark the outcome on it directly.
-		markPendingRestoreOutcome(dbPath, "restore_failed")
-		return fmt.Errorf("pending-restore file failed integrity check, quarantined as %s: %w", failedPath, integrityErr)
+		return quarantinePendingRestore(dbPath, pendingPath, fmt.Errorf("pending-restore file failed integrity check: %w", integrityErr))
+	}
+
+	// The restored accounts take their session state from the database they replace, read here before that database
+	// is removed. An unreadable one leaves previous empty, so every restored account gets a fresh session version, and its
+	// API keys and invitations follow the backup instead of the current database; both should be reviewed afterwards. A
+	// failure to apply the state quarantines the restore, so the current database stays authoritative.
+	previous, readErr := readCurrentAccountStates(dbPath)
+	if readErr != nil {
+		logger.Log().WithError(readErr).Warn("current database unreadable at restore; every restored account gets a fresh session version, and API keys and invitations follow the backup; review them")
+	}
+	if carryErr := carryAccountStatesIntoPending(pendingPath, previous, time.Now()); carryErr != nil {
+		return quarantinePendingRestore(dbPath, pendingPath, fmt.Errorf("pending-restore file could not take the current account state: %w", carryErr))
 	}
 
 	for _, suffix := range []string{"", "-wal", "-shm"} {
@@ -114,4 +124,83 @@ func markPendingRestoreOutcome(dbPath, status string) {
 	}()
 
 	_, _ = db.Exec("UPDATE backup_records SET status = ? WHERE status = 'restore_pending'", status)
+}
+
+// quarantinePendingRestore moves a pending-restore file that must not be installed to ".pending-restore.failed", with
+// its sidecars removed, and marks the outcome on the current database, which stays authoritative. cause is returned,
+// wrapped with the quarantine location.
+func quarantinePendingRestore(dbPath, pendingPath string, cause error) error {
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_ = os.Remove(pendingPath + suffix)
+	}
+	failedPath := pendingPath + ".failed"
+	_ = os.Remove(failedPath)
+	if renameErr := os.Rename(pendingPath, failedPath); renameErr != nil {
+		return fmt.Errorf("%w; the file could not be quarantined: %w", cause, renameErr)
+	}
+	markPendingRestoreOutcome(dbPath, "restore_failed")
+	return fmt.Errorf("%w; quarantined as %s", cause, failedPath)
+}
+
+// readCurrentAccountStates reads the account state of the database at dbPath. A missing or unreadable file is an error,
+// and the caller then treats the database as having no accounts.
+func readCurrentAccountStates(dbPath string) (AccountSnapshot, error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return AccountSnapshot{}, fmt.Errorf("stat current database: %w", err)
+	}
+	var states AccountSnapshot
+	err := withSQLiteGorm(dbPath, func(db *gorm.DB) error {
+		var readErr error
+		states, readErr = SnapshotAccountStates(db)
+		return readErr
+	})
+	return states, err
+}
+
+// carryAccountStatesIntoPending applies the account state of previous to the accounts in the pending database. The write
+// is one transaction. The database then leaves WAL mode, so the single file that replaces the current database holds
+// every change and no sidecar is left behind. A failure at any step, including the close, is returned.
+func carryAccountStatesIntoPending(pendingPath string, previous AccountSnapshot, now time.Time) error {
+	return withSQLiteGorm(pendingPath, func(db *gorm.DB) error {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			return ReconcileRestoredAccounts(tx, previous, now)
+		}); err != nil {
+			return err
+		}
+		var mode string
+		if err := db.Raw("PRAGMA journal_mode=DELETE").Scan(&mode).Error; err != nil {
+			return fmt.Errorf("switch pending database out of WAL mode: %w", err)
+		}
+		if !strings.EqualFold(mode, "delete") {
+			return fmt.Errorf("pending database is in %q journal mode after the switch", mode)
+		}
+		return nil
+	})
+}
+
+// withSQLiteGorm opens the SQLite file at path for the restore helpers, runs fn, and closes the file. The file is not
+// migrated. A connection waits up to five seconds for a busy database rather than failing at once. A failed close is
+// returned unless fn already failed, in which case both are returned.
+func withSQLiteGorm(path string, fn func(*gorm.DB) error) error {
+	dsn, err := buildDSN(path, []string{"busy_timeout(5000)"})
+	if err != nil {
+		return fmt.Errorf("build database connection string: %w", err)
+	}
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: gormlogger.Discard})
+	if err != nil {
+		return fmt.Errorf("open database %s: %w", path, err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("access database %s: %w", path, err)
+	}
+	fnErr := fn(db)
+	if closeErr := sqlDB.Close(); closeErr != nil {
+		closeErr = fmt.Errorf("close database %s: %w", path, closeErr)
+		if fnErr != nil {
+			return errors.Join(fnErr, closeErr)
+		}
+		return closeErr
+	}
+	return fnErr
 }

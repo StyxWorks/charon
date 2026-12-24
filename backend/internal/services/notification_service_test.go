@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"io"
@@ -26,7 +27,7 @@ import (
 
 func setupNotificationTestDB(t *testing.T) *gorm.DB {
 	db := testutil.OpenMemoryDB(t)
-	_ = db.AutoMigrate(&models.Notification{}, &models.NotificationProvider{})
+	_ = db.AutoMigrate(&models.Notification{}, &models.NotificationProvider{}, &models.NotificationTemplate{})
 	return db
 }
 
@@ -655,8 +656,8 @@ func TestRenderTemplate_TemplateExecutionError(t *testing.T) {
 	// Go templates don't error on missing fields, they just render "<no value>"
 	// So this should actually succeed but produce invalid JSON
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "parse rendered template")
-	assert.NotEmpty(t, rendered)
+	assert.Contains(t, err.Error(), "invalid JSON payload")
+	assert.Empty(t, rendered, "a body that is not JSON is never sent, so it is never previewed")
 	assert.Nil(t, parsed)
 }
 
@@ -678,8 +679,8 @@ func TestRenderTemplate_InvalidJSONOutput(t *testing.T) {
 
 	rendered, parsed, err := svc.RenderTemplate(provider, data)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "parse rendered template")
-	assert.NotEmpty(t, rendered) // Rendered string returned even on validation error
+	assert.Contains(t, err.Error(), "invalid JSON payload")
+	assert.Empty(t, rendered, "a body that is not JSON is never sent, so it is never previewed")
 	assert.Nil(t, parsed)
 }
 
@@ -793,7 +794,7 @@ func TestUpdateProvider_ValidCustomTemplate(t *testing.T) {
 
 	// Update to valid custom template
 	provider.Template = "custom"
-	provider.Config = `{"msg": {{toJSON .Message}}, "title": {{toJSON .Title}}}`
+	provider.Config = `{"content": {{toJSON .Message}}, "title": {{toJSON .Title}}}`
 
 	err := svc.UpdateProvider(provider)
 	require.NoError(t, err)
@@ -1444,20 +1445,20 @@ func TestIsSupportedNotificationProviderType_Email(t *testing.T) {
 	assert.True(t, isSupportedNotificationProviderType("email"))
 }
 
-func TestIsDispatchEnabled_EmailDefaultFalse(t *testing.T) {
+func TestIsDispatchEnabled_EmailDefaultTrue(t *testing.T) {
 	db := setupNotificationTestDB(t)
 	_ = db.AutoMigrate(&models.Setting{})
 	svc := NewNotificationService(db, nil)
 
-	// No feature flag row — email defaults to false
-	assert.False(t, svc.isDispatchEnabled("email"))
+	// No feature flag row — email defaults to true
+	assert.True(t, svc.isDispatchEnabled("email"))
 
-	// Explicitly set flag to true — should now return true
+	// Explicitly stored off keeps its effect — the default only applies when no row exists.
 	require.NoError(t, db.Create(&models.Setting{
 		Key:   FlagEmailServiceEnabled,
-		Value: "true",
+		Value: "false",
 	}).Error)
-	assert.True(t, svc.isDispatchEnabled("email"))
+	assert.False(t, svc.isDispatchEnabled("email"))
 }
 
 // TestSendExternal_EmailProvider_NilMailService_DoesNotPanic verifies that when an
@@ -1558,7 +1559,7 @@ func TestTestProvider_WebhookWorksWithoutFeatureFlag(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestTestProvider_GotifyWorksWhenFlagExplicitlyFalse(t *testing.T) {
+func TestTestProvider_GotifyRefusedWhenFlagExplicitlyFalse(t *testing.T) {
 	// See TestTestProvider_GotifyWorksWithoutFeatureFlag's comment.
 	t.Setenv("CHARON_ENV", "test")
 
@@ -1566,10 +1567,12 @@ func TestTestProvider_GotifyWorksWhenFlagExplicitlyFalse(t *testing.T) {
 	_ = db.AutoMigrate(&models.Setting{})
 	svc := NewNotificationService(db, nil)
 
-	// Explicitly set feature flag to false
+	// Explicitly set feature flag to false: the switch applies to test sends too (E4.3, #2373).
 	db.Create(&models.Setting{Key: "feature.notifications.service.gotify.enabled", Value: "false"})
 
+	var hits int
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer ts.Close()
@@ -1580,12 +1583,12 @@ func TestTestProvider_GotifyWorksWhenFlagExplicitlyFalse(t *testing.T) {
 		Template: "minimal",
 	}
 
-	// TestProvider bypasses the dispatch gate, so even with flag=false it should work
 	err := svc.TestProvider(provider)
-	assert.NoError(t, err)
+	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
+	assert.Zero(t, hits, "a switched-off type sends nothing")
 }
 
-func TestTestProvider_WebhookWorksWhenFlagExplicitlyFalse(t *testing.T) {
+func TestTestProvider_WebhookRefusedWhenFlagExplicitlyFalse(t *testing.T) {
 	// See TestTestProvider_GotifyWorksWithoutFeatureFlag's comment: webhook
 	// is also cut over to the extracted notify module.
 	t.Setenv("CHARON_ENV", "test")
@@ -1594,10 +1597,12 @@ func TestTestProvider_WebhookWorksWhenFlagExplicitlyFalse(t *testing.T) {
 	_ = db.AutoMigrate(&models.Setting{})
 	svc := NewNotificationService(db, nil)
 
-	// Explicitly set feature flag to false
+	// Explicitly set feature flag to false: the switch applies to test sends too (E4.3, #2373).
 	db.Create(&models.Setting{Key: "feature.notifications.service.webhook.enabled", Value: "false"})
 
+	var hits int
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer ts.Close()
@@ -1608,9 +1613,9 @@ func TestTestProvider_WebhookWorksWhenFlagExplicitlyFalse(t *testing.T) {
 		Template: "minimal",
 	}
 
-	// TestProvider bypasses the dispatch gate, so even with flag=false it should work
 	err := svc.TestProvider(provider)
-	assert.NoError(t, err)
+	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
+	assert.Zero(t, hits, "a switched-off type sends nothing")
 }
 
 func TestUpdateProvider_TypeMutationBlocked(t *testing.T) {
@@ -1947,9 +1952,8 @@ func TestIsDispatchEnabled_TelegramDisabledByFlag(t *testing.T) {
 // TestNotificationService_TestProvider_TelegramUsesNotifyPath verifies
 // Telegram TestProvider dispatch after cutover to the extracted notify
 // module (buildNotifySender). buildNotifySender leaves telegram.Config's
-// BaseURL empty (notify_provider_adapter.go), so — unlike the old
-// svc.telegramAPIBaseURL test seam — dispatch always targets the real
-// Telegram Bot API; a capturing fake RoundTripper (via
+// BaseURL empty (notify_provider_adapter.go), so dispatch always targets
+// the real Telegram Bot API; a capturing fake RoundTripper (via
 // WithNotifyTransportWrapper) intercepts before any real network call,
 // same as the Discord/Slack/Pushover notify-path tests.
 func TestNotificationService_TestProvider_TelegramUsesNotifyPath(t *testing.T) {
@@ -2089,7 +2093,7 @@ func TestNotificationService_CreateProvider_Slack_ClearsTokenField(t *testing.T)
 	provider := &models.NotificationProvider{
 		Name:  "Webhook Test",
 		Type:  "webhook",
-		URL:   "https://example.com/hook",
+		URL:   "https://93.184.216.34/hook",
 		Token: "should-be-cleared",
 	}
 	err := svc.CreateProvider(provider)
@@ -2239,8 +2243,7 @@ func TestCreateProvider_Slack_EmptyTokenRejected(t *testing.T) {
 		Token: "",
 	}
 	err := svc.CreateProvider(provider)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "slack webhook URL is required")
+	requireTokenValidationError(t, err)
 }
 
 func TestCreateProvider_Slack_WhitespaceOnlyTokenRejected(t *testing.T) {
@@ -2254,8 +2257,88 @@ func TestCreateProvider_Slack_WhitespaceOnlyTokenRejected(t *testing.T) {
 		Token: "   ",
 	}
 	err := svc.CreateProvider(provider)
+	requireTokenValidationError(t, err)
+}
+
+// requireTokenValidationError asserts err is the save-time answer for a missing required credential:
+// a ProviderValidationError naming the token field, and not a generic failure.
+func requireTokenValidationError(t *testing.T, err error) {
+	t.Helper()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "slack webhook URL is required")
+	var validationErr *ProviderValidationError
+	require.True(t, errors.As(err, &validationErr), "error must be a ProviderValidationError: %v", err)
+	assert.Equal(t, "token", validationErr.Field)
+}
+
+func TestCreateProvider_RequiredTokenMissingIsValidationError(t *testing.T) {
+	tests := []struct {
+		name     string
+		provider models.NotificationProvider
+	}{
+		{name: "telegram", provider: models.NotificationProvider{Name: "tg", Type: "telegram"}},
+		{name: "telegram whitespace", provider: models.NotificationProvider{Name: "tg", Type: "telegram", Token: " \t"}},
+		{name: "pushover", provider: models.NotificationProvider{Name: "po", Type: "pushover"}},
+		{name: "slack", provider: models.NotificationProvider{Name: "sl", Type: "slack", URL: "#alerts"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewNotificationService(setupNotificationTestDB(t), nil)
+			provider := tt.provider
+			requireTokenValidationError(t, svc.CreateProvider(&provider))
+		})
+	}
+}
+
+func TestCreateProvider_RequiredTokenMissingCreatesNothing(t *testing.T) {
+	db := setupNotificationTestDB(t)
+	svc := NewNotificationService(db, nil)
+
+	provider := models.NotificationProvider{Name: "tg", Type: "telegram"}
+	requireTokenValidationError(t, svc.CreateProvider(&provider))
+
+	var count int64
+	require.NoError(t, db.Model(&models.NotificationProvider{}).Count(&count).Error)
+	assert.Zero(t, count)
+}
+
+func TestCreateProvider_TokenOptionalTypesAcceptBlankToken(t *testing.T) {
+	stubProviderDestinationCheck(t, nil)
+
+	stubAppriseBaseURLValidator(t, nil)
+	db := setupNotificationTestDB(t)
+	svc := NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t)))
+
+	tests := []models.NotificationProvider{
+		{Name: "gotify", Type: "gotify", URL: "https://gotify.lan"},
+		{Name: "ntfy", Type: "ntfy", URL: "https://ntfy.lan/topic"},
+		appriseProviderInput(),
+	}
+	for _, provider := range tests {
+		provider.Token = ""
+		require.NoError(t, svc.CreateProvider(&provider), provider.Type)
+	}
+}
+
+func TestCreateProvider_WebPushNeedsNoAdminToken(t *testing.T) {
+	svc := NewNotificationService(setupNotificationTestDB(t), nil)
+	provider := models.NotificationProvider{Name: "web push", Type: "webpush"}
+	require.NoError(t, svc.CreateProvider(&provider))
+}
+
+func TestUpdateProvider_Telegram_BlankTokenKeepsStoredToken(t *testing.T) {
+	svc := NewNotificationService(setupNotificationTestDB(t), nil, WithSecretCipher(storedSecretCipher(t)))
+	provider := models.NotificationProvider{Name: "tg", Type: "telegram", Token: "123456:stored-bot-token"}
+	require.NoError(t, svc.CreateProvider(&provider))
+
+	update := models.NotificationProvider{ID: provider.ID, Name: "renamed", Type: "telegram", Token: ""}
+	require.NoError(t, svc.UpdateProvider(&update))
+
+	stored := reloadProvider(t, svc, provider.ID)
+	token, err := svc.openProviderToken(stored)
+	require.NoError(t, err)
+	assert.Equal(t, "renamed", stored.Name)
+	assert.Equal(t, "123456:stored-bot-token", token)
 }
 
 func TestCreateProvider_Slack_InvalidTokenRejected(t *testing.T) {
@@ -2354,9 +2437,8 @@ func TestIsDispatchEnabled_PushoverDisabledByFlag(t *testing.T) {
 // TestNotificationService_TestProvider_PushoverUsesNotifyPath verifies
 // Pushover TestProvider dispatch after cutover to the extracted notify
 // module (buildNotifySender). buildNotifySender leaves pushover.Config's
-// BaseURL empty (notify_provider_adapter.go), so — unlike the old
-// svc.pushoverAPIBaseURL test seam — dispatch always targets Pushover's
-// real production API; a capturing fake RoundTripper (via
+// BaseURL empty (notify_provider_adapter.go), so dispatch always targets
+// Pushover's real production API; a capturing fake RoundTripper (via
 // WithNotifyTransportWrapper) intercepts before any real network call,
 // same as the Discord/Slack notify-path tests.
 func TestNotificationService_TestProvider_PushoverUsesNotifyPath(t *testing.T) {
@@ -2433,9 +2515,10 @@ func TestIsSupportedNotificationProviderType_Ntfy(t *testing.T) {
 func TestNotificationService_TestProvider_NtfyUsesNotifyPath(t *testing.T) {
 	t.Setenv("CHARON_ENV", "test")
 
-	var capturedAuth string
+	var capturedAuth, capturedPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		capturedAuth = r.Header.Get("Authorization")
+		capturedPath = r.URL.Path
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
@@ -2445,7 +2528,7 @@ func TestNotificationService_TestProvider_NtfyUsesNotifyPath(t *testing.T) {
 
 	provider := models.NotificationProvider{
 		Type:        "ntfy",
-		URL:         server.URL,
+		URL:         server.URL + "/ntfy-topic",
 		LegacyToken: "ntfy-token",
 		Template:    "minimal",
 	}
@@ -2453,6 +2536,7 @@ func TestNotificationService_TestProvider_NtfyUsesNotifyPath(t *testing.T) {
 	err := svc.TestProvider(provider)
 	require.NoError(t, err)
 	assert.Equal(t, "Bearer ntfy-token", capturedAuth)
+	assert.Equal(t, "/", capturedPath, "JSON is posted to the server root, with the topic in the body")
 }
 
 // TestNotificationService_SendExternal_NtfyUsesNotifyPath is the
@@ -2475,7 +2559,7 @@ func TestNotificationService_SendExternal_NtfyUsesNotifyPath(t *testing.T) {
 	provider := models.NotificationProvider{
 		Name:             "Ntfy E2E",
 		Type:             "ntfy",
-		URL:              server.URL,
+		URL:              server.URL + "/ntfy-topic",
 		Enabled:          true,
 		NotifyProxyHosts: true,
 		Template:         "minimal",
@@ -2489,6 +2573,7 @@ func TestNotificationService_SendExternal_NtfyUsesNotifyPath(t *testing.T) {
 		var payload map[string]any
 		require.NoError(t, json.Unmarshal(body, &payload))
 		assert.NotEmpty(t, payload["message"])
+		assert.Equal(t, "ntfy-topic", payload["topic"])
 	case <-time.After(time.Second):
 		t.Fatal("Timed out waiting for ntfy webhook")
 	}

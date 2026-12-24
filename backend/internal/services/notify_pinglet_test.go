@@ -16,7 +16,7 @@ func stubPingletBaseURLValidator(t *testing.T, result error) *[]string {
 	t.Helper()
 	var checked []string
 	original := validatePingletBaseURLFunc
-	validatePingletBaseURLFunc = func(rawURL string, _ bool) error {
+	validatePingletBaseURLFunc = func(rawURL string, _ notifyAddressPolicy) error {
 		checked = append(checked, rawURL)
 		return result
 	}
@@ -41,14 +41,14 @@ func TestNormalizePingletSettings_ValidInputIsStoredInCanonicalForm(t *testing.T
 
 	cfg, err := normalizePingletSettings(&models.PingletSettings{
 		Namespace: "  acme  ", Topic: "alerts", Priority: "URGENT", Level: "Warning",
-	}, false)
+	}, notifyAddressPolicy{})
 
 	require.NoError(t, err)
 	assert.Equal(t, pingletServiceConfig{Namespace: "acme", Topic: "alerts", Priority: "urgent", Level: "warning"}, cfg)
 }
 
 func TestNormalizePingletSettings_NilSettingsNamesThePinglet(t *testing.T) {
-	_, err := normalizePingletSettings(nil, false)
+	_, err := normalizePingletSettings(nil, notifyAddressPolicy{})
 	requireValidationField(t, err, "pinglet")
 }
 
@@ -72,7 +72,7 @@ func TestNormalizePingletSettings_NamespaceRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := normalizePingletSettings(&models.PingletSettings{Namespace: tt.namespace, Topic: "alerts"}, false)
+			_, err := normalizePingletSettings(&models.PingletSettings{Namespace: tt.namespace, Topic: "alerts"}, notifyAddressPolicy{})
 			if tt.valid {
 				require.NoError(t, err)
 				return
@@ -101,7 +101,7 @@ func TestNormalizePingletSettings_TopicRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: tt.topic}, false)
+			_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: tt.topic}, notifyAddressPolicy{})
 			if tt.valid {
 				require.NoError(t, err)
 				return
@@ -114,20 +114,20 @@ func TestNormalizePingletSettings_TopicRules(t *testing.T) {
 func TestNormalizePingletSettings_PriorityAndLevelAreCaseInsensitive(t *testing.T) {
 	stubPingletBaseURLValidator(t, nil)
 
-	cfg, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", Priority: "SILENT", Level: "ERROR"}, false)
+	cfg, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", Priority: "SILENT", Level: "ERROR"}, notifyAddressPolicy{})
 	require.NoError(t, err)
 	assert.Equal(t, "silent", cfg.Priority)
 	assert.Equal(t, "error", cfg.Level)
 
-	_, err = normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", Priority: "loud"}, false)
+	_, err = normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", Priority: "loud"}, notifyAddressPolicy{})
 	requireValidationField(t, err, "pinglet.priority")
 
-	_, err = normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", Level: "debug"}, false)
+	_, err = normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", Level: "debug"}, notifyAddressPolicy{})
 	requireValidationField(t, err, "pinglet.level")
 }
 
 func TestNormalizePingletSettings_ValidationErrorsDoNotEchoTheValue(t *testing.T) {
-	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", Priority: "LoudSecretValue"}, false)
+	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", Priority: "LoudSecretValue"}, notifyAddressPolicy{})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "LoudSecretValue")
 }
@@ -154,7 +154,7 @@ func TestNormalizePingletSettings_BaseURLStructuralRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: tt.baseURL}, tt.allowHTTP)
+			_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: tt.baseURL}, notifyAddressPolicy{envAllowHTTP: tt.allowHTTP})
 			if tt.valid {
 				require.NoError(t, err)
 				return
@@ -167,7 +167,7 @@ func TestNormalizePingletSettings_BaseURLStructuralRules(t *testing.T) {
 func TestNormalizePingletSettings_BaseURLIsCheckedAfterStructure(t *testing.T) {
 	checked := stubPingletBaseURLValidator(t, nil)
 
-	cfg, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "  https://pinglet.example/  "}, false)
+	cfg, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "  https://pinglet.example/  "}, notifyAddressPolicy{})
 	require.NoError(t, err)
 	assert.Equal(t, "https://pinglet.example", cfg.BaseURL)
 	assert.Equal(t, []string{"https://pinglet.example"}, *checked)
@@ -176,7 +176,7 @@ func TestNormalizePingletSettings_BaseURLIsCheckedAfterStructure(t *testing.T) {
 func TestNormalizePingletSettings_StructurallyInvalidBaseURLNeverReachesTheNetworkCheck(t *testing.T) {
 	checked := stubPingletBaseURLValidator(t, nil)
 
-	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://u@pinglet.example"}, false)
+	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://u@pinglet.example"}, notifyAddressPolicy{})
 	requireValidationField(t, err, "pinglet.base_url")
 	assert.Empty(t, *checked)
 }
@@ -184,7 +184,7 @@ func TestNormalizePingletSettings_StructurallyInvalidBaseURLNeverReachesTheNetwo
 func TestNormalizePingletSettings_DefaultBaseURLSkipsTheNetworkCheck(t *testing.T) {
 	checked := stubPingletBaseURLValidator(t, nil)
 
-	cfg, err := normalizePingletSettings(validPingletSettings(), false)
+	cfg, err := normalizePingletSettings(validPingletSettings(), notifyAddressPolicy{})
 	require.NoError(t, err)
 	assert.Empty(t, cfg.BaseURL)
 	assert.Empty(t, *checked)
@@ -193,17 +193,17 @@ func TestNormalizePingletSettings_DefaultBaseURLSkipsTheNetworkCheck(t *testing.
 func TestNormalizePingletSettings_NetworkCheckFailureIsAFieldError(t *testing.T) {
 	stubPingletBaseURLValidator(t, errors.New("lookup failed"))
 
-	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://pinglet.example"}, false)
+	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://pinglet.example"}, notifyAddressPolicy{})
 	requireValidationField(t, err, "pinglet.base_url")
 	assert.Contains(t, err.Error(), "lookup failed", "the underlying detail is kept for logs")
 }
 
 func TestPingletBaseURLValidator_RealCheckBlocksPrivateAddressLiterals(t *testing.T) {
 	// Real validator (no stub). IP literals are answered without a DNS query.
-	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://10.0.0.1"}, false)
+	_, err := normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://10.0.0.1"}, notifyAddressPolicy{})
 	requireValidationField(t, err, "pinglet.base_url")
 
-	_, err = normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://127.0.0.1"}, false)
+	_, err = normalizePingletSettings(&models.PingletSettings{Namespace: "acme", Topic: "alerts", BaseURL: "https://127.0.0.1"}, notifyAddressPolicy{})
 	requireValidationField(t, err, "pinglet.base_url")
 }
 

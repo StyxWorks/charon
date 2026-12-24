@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bytes"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"io"
 	"net/http"
@@ -1916,4 +1917,56 @@ func TestRegister_ResetsLegacyForwardAuthFlagsAtStartup(t *testing.T) {
 	assert.False(t, host.ForwardAuthEnabled)
 	var marker models.Setting
 	require.NoError(t, db.Where("key = ?", services.ForwardAuthLegacyResetMarker).First(&marker).Error)
+}
+
+// TestRegister_NotificationNetworkSettingsPutRequiresAdminRole verifies that the private-network opt-in write is
+// guarded by RequireRole(admin) at the route level, while the read stays open to management roles.
+func TestRegister_NotificationNetworkSettingsPutRequiresAdminRole(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+
+	db := testutil.OpenMemoryDB(t)
+
+	cfg := testConfig(t, config.Config{JWTSecret: "test-secret"})
+	RegisterForTest(t, router, db, cfg)
+
+	authSvc := services.NewAuthService(db, cfg)
+
+	userAcct := &models.User{
+		UUID:    uuid.NewString(),
+		Email:   "user-notify-network-authz@example.com",
+		Role:    models.RoleUser,
+		Enabled: true,
+	}
+	require.NoError(t, db.Create(userAcct).Error)
+	userToken, err := authSvc.GenerateToken(userAcct)
+	require.NoError(t, err)
+
+	adminAcct := &models.User{
+		UUID:    uuid.NewString(),
+		Email:   "admin-notify-network-authz@example.com",
+		Role:    models.RoleAdmin,
+		Enabled: true,
+	}
+	require.NoError(t, db.Create(adminAcct).Error)
+	adminToken, err := authSvc.GenerateToken(adminAcct)
+	require.NoError(t, err)
+
+	const path = "/api/v1/notifications/settings/network"
+	do := func(method, token string) int {
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(`{"allow_private_destinations":true}`))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	assert.Equal(t, http.StatusUnauthorized, do(http.MethodPut, ""), "no token must be rejected with 401")
+	assert.Equal(t, http.StatusForbidden, do(http.MethodPut, userToken), "role=user must be rejected with 403 on the PUT")
+	adminCode := do(http.MethodPut, adminToken)
+	assert.NotEqual(t, http.StatusUnauthorized, adminCode, "role=admin must not be rejected as unauthorized")
+	assert.NotEqual(t, http.StatusForbidden, adminCode, "role=admin must reach the handler, not be forbidden")
 }

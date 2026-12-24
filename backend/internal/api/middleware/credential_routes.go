@@ -405,6 +405,8 @@ var credentialRouteClasses = map[string]CredentialPolicy{
 	"DELETE /api/v1/notifications/providers/webpush/subscriptions/:id": CredentialAPIKeyOK,
 	"GET /api/v1/notifications/settings/security":                      CredentialAPIKeyOK,
 	"PUT /api/v1/notifications/settings/security":                      CredentialSessionOnly, // judged: security settings write
+	"GET /api/v1/notifications/settings/network":                       CredentialAPIKeyOK,
+	"PUT /api/v1/notifications/settings/network":                       CredentialSessionOnly, // judged: relaxes the outbound destination policy
 
 	// --- Stats, logs, system, uptime, websockets --------------------------------------------------------------
 	"GET /api/v1/stats/summary":                          CredentialAPIKeyOK,

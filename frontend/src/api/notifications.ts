@@ -1,6 +1,7 @@
 import client from './client';
 import {
   isSupportedNotificationProviderType,
+  providerHasDedicatedFields,
   providerUserEntersToken,
   type SupportedNotificationProviderType,
 } from './notificationProviderMeta';
@@ -24,6 +25,18 @@ const resolveProviderTypeOrThrow = (type: string | undefined): SupportedNotifica
 
 export type PingletPriority = '' | 'silent' | 'normal' | 'urgent';
 export type PingletLevel = '' | 'info' | 'success' | 'warning' | 'error';
+
+export type AppriseNotifyType = '' | 'info' | 'success' | 'warning' | 'failure';
+export type AppriseFormat = '' | 'text' | 'markdown' | 'html';
+
+/** Typed Apprise settings. Basic Auth credentials are not part of this object; they travel in `token`. */
+export interface AppriseSettings {
+  base_url: string;
+  config_key: string;
+  tag: string;
+  notify_type: AppriseNotifyType;
+  format: AppriseFormat;
+}
 
 /** Typed Pinglet settings. The API key is not part of this object; it travels in `token`. */
 export interface PingletSettings {
@@ -49,9 +62,13 @@ export interface NotificationProvider {
   template?: string;
   gotify_token?: string;
   token?: string;
+  /** Request-only, update only: true removes the stored credential for Gotify, ntfy and Apprise. Never sent with a token. */
+  clear_token?: boolean;
   has_token?: boolean;
   /** Pinglet settings. Omitted for other types and for non-admin reads. */
   pinglet?: PingletSettings;
+  /** Apprise settings. Omitted for other types and for non-admin reads. */
+  apprise?: AppriseSettings;
   enabled: boolean;
   notify_proxy_hosts: boolean;
   notify_remote_servers: boolean;
@@ -81,11 +98,16 @@ const sanitizeProviderForWriteAction = (data: Partial<NotificationProvider>): Pa
 
   delete payload.gotify_token;
 
-  // The server takes Pinglet settings only from the typed object and derives the display URL itself.
-  if (type === 'pinglet') {
+  // Typed-settings providers take their settings only from the typed object, and the server derives
+  // their display URL. Each typed object is kept only for its own provider type.
+  if (providerHasDedicatedFields(type)) {
     delete payload.url;
-  } else {
+  }
+  if (type !== 'pinglet') {
     delete payload.pinglet;
+  }
+  if (type !== 'apprise') {
+    delete payload.apprise;
   }
 
   if (!providerUserEntersToken(type)) {
@@ -329,4 +351,30 @@ export const listWebPushSubscriptions = async () => {
  */
 export const unsubscribeWebPush = async (id: string) => {
   await client.delete(`/notifications/providers/webpush/subscriptions/${id}`);
+};
+
+/** Admin-controlled setting that lets notification servers sit on private addresses (see docs/features/notifications.md). */
+export interface NotificationNetworkSettings {
+  allow_private_destinations: boolean;
+}
+
+/**
+ * Fetches the private-network notification setting. Readable by admins and standard users.
+ * @returns Promise resolving to the stored setting
+ * @throws {AxiosError} If the request fails
+ */
+export const getNotificationNetworkSettings = async () => {
+  const response = await client.get<NotificationNetworkSettings>('/notifications/settings/network');
+  return response.data;
+};
+
+/**
+ * Updates the private-network notification setting. Admin only.
+ * @param settings - The new setting value
+ * @returns Promise resolving to the stored setting
+ * @throws {AxiosError} 403 for non-admins, 400 when the value is not a boolean
+ */
+export const updateNotificationNetworkSettings = async (settings: NotificationNetworkSettings) => {
+  const response = await client.put<NotificationNetworkSettings>('/notifications/settings/network', settings);
+  return response.data;
 };

@@ -43,8 +43,12 @@ cannot fully cover.
 
 - [ ] Create Ntfy provider with URL only (no token) — succeeds
 - [ ] Create Ntfy provider with URL + token — succeeds
-- [ ] Edit Ntfy provider: change URL — preserves token (shows "Leave blank to keep")
+- [ ] Edit Ntfy provider: change only the topic part of the URL on the same server — saves and keeps the saved token (Token box shows "Leave blank to keep")
+- [ ] Edit Ntfy provider: change to a different server (different `http`/`https`, host or port) with the Token box empty and "Remove the saved token" not ticked — save refused with "Enter the token again, or remove it, when changing the server URL"
+- [ ] Edit Ntfy provider: change to a different server and type a new token — saves
+- [ ] Edit Ntfy provider: tick "Remove the saved token" with the Token box empty — saves, and the Token box is locked while ticked
 - [ ] Edit Ntfy provider: clear and re-enter token — updates token
+- [ ] Rename a Ntfy provider without changing its URL — saves (address is not checked again)
 - [ ] Delete Ntfy provider — removed from list
 - [ ] Create multiple Ntfy providers with different topics — all coexist
 
@@ -53,9 +57,12 @@ cannot fully cover.
 - [ ] Send test notification to ntfy.sh cloud topic — push received on device
 - [ ] Send test notification to self-hosted ntfy instance — push received
 - [ ] Send test notification with minimal template — message body is correct
-- [ ] Send test notification with detailed template — title and body formatted correctly
+- [ ] Send test notification with detailed template — arrives exactly as with the minimal template (ntfy sends no extra fields for Detailed)
 - [ ] Send test notification with custom JSON template — all fields arrive as specified
-- [ ] Token-protected topic with valid token — notification delivered
+- [ ] Title, priority and tags show in the ntfy app: send a test with `title`, `priority` (for example `4`) and `tags` (for example `["rotating_light"]`) set in a custom template
+- [ ] Message over 4096 bytes, on a server with attachments turned on — arrives in full, with the title shown
+- [ ] Self-hosted ntfy behind a reverse proxy under a sub-path (for example `https://example.com/ntfy/charon-alerts`) — notification delivered, with the proxy allowing POST to `https://example.com/ntfy/` and to the topic path
+- [ ] Token-protected topic with valid token — notification delivered, with title and tags shown
 - [ ] Token-protected topic with no token — notification rejected by ntfy (expected 401)
 - [ ] Token-protected topic with invalid token — notification rejected by ntfy (expected 401)
 
@@ -69,10 +76,18 @@ cannot fully cover.
 ### Edge Cases
 
 - [ ] Invalid URL (not http/https) — form validation rejects
-- [ ] Self-hosted ntfy URL with non-standard port (e.g., `http://192.168.1.50:8080/alerts`) — accepted and dispatches
-- [ ] Very long topic name in URL — accepted
+- [ ] Self-hosted ntfy URL with non-standard port (e.g., `http://192.168.1.50:8080/alerts`) — refused with the private-network switch off; accepted and dispatches with the switch on (admin)
+- [ ] URL with a `#` part at the end (e.g., `https://ntfy.sh/charon-alerts#x`) — save refused with "Server URL must not contain a fragment"
+- [ ] URL with a `token=` (or `auth`, `apikey`, `api_key`) query parameter — save refused; token entered in the Token box instead
+- [ ] URL whose name cannot be found — save refused with "Server URL could not be resolved or is not allowed"
+- [ ] Topic name of exactly 64 letters, digits, `-` or `_` in URL — accepted
+- [ ] Topic name of 65 characters in URL — save refused with "Server URL must end in the ntfy topic name"
+- [ ] URL ending in `/publish` (e.g., `https://ntfy.sh/charon-alerts/publish`) — Send Test fails with the server's error; removing `/publish` fixes it
+- [ ] Template sets `topic` to `charon`, URL is `https://ntfy.example.com/alerts` (no trailing slash) — save accepted; Preview shows topic `alerts` and the alert goes to `alerts`, not `charon`; same URL with a trailing slash (`https://ntfy.example.com/alerts/`) — accepted, Preview shows `charon` and the alert goes to `charon`
+- [ ] Template sets `topic`, URL is the server root (`https://ntfy.example.com/`) — accepted
+- [ ] Template with `message` set to a number — refused on save, with the message naming the field
 - [ ] Unicode characters in message template — dispatches correctly
-- [ ] Feature flag disabled (`feature.notifications.service.ntfy.enabled = false`) — ntfy dispatch silently skipped
+- [ ] Feature flag disabled (`feature.notifications.service.ntfy.enabled = false`) — ntfy alerts are not sent; Charon writes one warning, "Notification provider skipped: its provider type is switched off", at most once an hour
 - [ ] Network timeout to unreachable ntfy server — error handled gracefully, no crash
 
 ### Accessibility
@@ -93,6 +108,5 @@ cannot fully cover.
 
 ## Related
 
-- Spec: `docs/plans/current_spec.md`
 - QA Report: `docs/reports/qa_report_ntfy_notifications.md`
 - E2E Tests: `tests/settings/ntfy-notification-provider.spec.ts`

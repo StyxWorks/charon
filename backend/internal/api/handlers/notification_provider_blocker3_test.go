@@ -49,7 +49,7 @@ func TestBlocker3_CreateProviderRejectsNonDiscordWithSecurityEvents(t *testing.T
 			payload := map[string]interface{}{
 				"name":                       "Test Provider",
 				"type":                       tc.providerType,
-				"url":                        "https://example.com/webhook",
+				"url":                        "https://93.184.216.34/webhook",
 				"token":                      tc.token,
 				"enabled":                    true,
 				"notify_security_waf_blocks": true, // Security event enabled
@@ -148,7 +148,7 @@ func TestBlocker3_CreateProviderAcceptsNonDiscordWithoutSecurityEvents(t *testin
 	payload := map[string]interface{}{
 		"name":                       "Test Webhook",
 		"type":                       "webhook",
-		"url":                        "https://example.com/webhook",
+		"url":                        "https://93.184.216.34/webhook",
 		"enabled":                    true,
 		"notify_proxy_hosts":         true,
 		"notify_security_waf_blocks": false, // Security events disabled
@@ -310,7 +310,7 @@ func TestBlocker3_MultipleSecurityEventsEnforcesDiscordOnly(t *testing.T) {
 			payload := map[string]interface{}{
 				"name":    "Test Webhook",
 				"type":    "webhook",
-				"url":     "https://example.com/webhook",
+				"url":     "https://93.184.216.34/webhook",
 				"enabled": true,
 				field:     true, // Enable this security event
 			}

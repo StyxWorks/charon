@@ -97,6 +97,8 @@ func (m *MockDNSProviderService) TestCredentials(ctx context.Context, req servic
 	return args.Get(0).(*services.TestResult), args.Error(1)
 }
 
+func (m *MockDNSProviderService) Close() {}
+
 func (m *MockDNSProviderService) GetSupportedProviderTypes() []string {
 	args := m.Called()
 	return args.Get(0).([]string)
@@ -1193,7 +1195,9 @@ func TestDNSProviderHandler_TestCredentials_EndpointPolicyAndRoleGate(t *testing
 	require.NoError(t, dnsprovider.Global().Register(endpointPolicyFakeProvider{ProviderPlugin: base}))
 	t.Cleanup(func() { dnsprovider.Global().Unregister("endpoint_policy_handler_fake") })
 
-	handler := NewDNSProviderHandler(services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor)))
+	dnsSvc := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(dnsSvc.Close)
+	handler := NewDNSProviderHandler(dnsSvc)
 
 	var role atomic.Value
 	router := gin.New()

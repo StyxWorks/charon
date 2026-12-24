@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-03e880273bfed805
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:72e64af674230bbd7cdb1d1067ccd83ed57157becb2b997113db2dd04950ce43
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-09e2a4e9a5b060cd
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:0207fdf3b4a3012991e948f5e09c87ce349f3b3080d7037833385ce2389fff33
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -648,12 +648,12 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # Renovate tracks these via regex manager in renovate.json
         _retry go get github.com/expr-lang/expr@v${EXPR_LANG_VERSION}; \
         # renovate: datasource=go depName=github.com/hslatman/ipstore      
-        _retry go get github.com/hslatman/ipstore@v0.5.0; \
+        _retry go get github.com/hslatman/ipstore@v0.6.0; \
         # renovate: datasource=go depName=github.com/go-chi/chi/v5
         _retry go get github.com/go-chi/chi/v5@v5.5.0; \
         # GO-2026-6909: add crewjam/saml to build to path vul once one is available.
         # renovate: datasource=go depName=github.com/crewjam/saml
-        _retry go get github.com/crewjam/saml@v0.6.3; \
+        _retry go get github.com/crewjam/saml@v0.6.5; \
         _retry go get golang.org/x/crypto@v${XCRYPTO_VERSION}; \
         _retry go get golang.org/x/net@v${XNET_VERSION}; \
         _retry go get github.com/klauspost/compress@v${KLAUSPOST_COMPRESS_VERSION}; \
@@ -908,9 +908,9 @@ RUN set -e; \
     _retry go get go.opentelemetry.io/otel@v1.48.0; \
     # GHSA-xmrv-pmrh-hhx2: AWS SDK v2 event stream injection
     # renovate: datasource=go depName=github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream
-    _retry go get github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream@v1.8.1; \
+    _retry go get github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream@v1.8.2; \
     # renovate: datasource=go depName=github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs
-    _retry go get github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs@v1.96.0; \
+    _retry go get github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs@v1.96.1; \
     _retry go get github.com/aws/aws-sdk-go-v2/service/kinesis@v1.43.7; \
     _retry go get github.com/aws/aws-sdk-go-v2/service/s3@v1.102.1; \
     # CVE-2026-32952: go-ntlmssp DoS via malicious NTLM challenge response
@@ -1058,21 +1058,14 @@ ARG SQLITE_VERSION
 
 # sqlite-libs / sqlite and busybox / busybox-extras are installed in the --upgrade step below, so a
 # stale cached base layer cannot satisfy them (the --upgrade step always runs in this layer).
-# The fixed builds (busybox 1.38.0-r10, sqlite 3.54.1-r1) are floors on amd64 only. Alpine v3.25
-# aarch64 has no fixed build yet (see SECURITY.md, Known Vulnerabilities), so arm64 takes the newest
-# package Alpine publishes. The amd64 floors also cover CVE-2026-119586 (SQLite) and CVE-2026-38753 (BusyBox).
-ARG TARGETARCH
+# The floors on busybox and sqlite apply to every architecture. They also cover CVE-2026-119586
+# (SQLite, fixed in 3.54.1-r1) and CVE-2026-38753 (BusyBox, fixed in 1.38.0-r10).
 RUN apk add --no-cache --no-logfile \
     bash "ca-certificates-bundle>=${CA_CERTIFICATES_VERSION}" tzdata gettext libcap libcap-utils \
     c-ares "libxml2>=${LIBXML2_VERSION}" "zlib=${ZLIB_VERSION}" \
-    && if [ "${TARGETARCH}" = "amd64" ]; then \
-         BUSYBOX_FLOOR=">=${BUSYBOX_RUNTIME_VERSION}"; SQLITE_FLOOR=">=${SQLITE_VERSION}"; \
-       else \
-         BUSYBOX_FLOOR=""; SQLITE_FLOOR=""; \
-       fi \
     && apk add --no-cache --no-logfile --upgrade "musl>=${MUSL_VERSION}" "musl-utils>=${MUSL_VERSION}" \
-    "busybox${BUSYBOX_FLOOR}" "busybox-extras${BUSYBOX_FLOOR}" \
-    "sqlite-libs${SQLITE_FLOOR}" "sqlite${SQLITE_FLOOR}" \
+    "busybox>=${BUSYBOX_RUNTIME_VERSION}" "busybox-extras>=${BUSYBOX_RUNTIME_VERSION}" \
+    "sqlite-libs>=${SQLITE_VERSION}" "sqlite>=${SQLITE_VERSION}" \
     # CVE-2026-34743: xz-libs DoS via buffer overflow in index decoding (fixed in 5.8.3-r0)
     xz-libs
 

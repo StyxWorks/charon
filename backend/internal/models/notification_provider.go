@@ -15,13 +15,14 @@ type NotificationProvider struct {
 	Type           string     `json:"type" gorm:"index"`                         // provider type; see services.IsSupportedNotificationProviderType
 	URL            string     `json:"url"`                                       // destination URL (or recipients for email, chat id for Telegram, user key for Pushover)
 	Token          string     `gorm:"-" json:"-"`                                // In-memory credential (e.g., Gotify token); stored as LegacyToken or TokenEnc
+	ClearToken     bool       `gorm:"-" json:"-"`                                // Request-only: true removes the stored credential on update (gotify, ntfy, apprise)
 	LegacyToken    string     `gorm:"column:token" json:"-"`                     // Stored credential as entered when no encryption key is configured (empty on encrypted rows)
 	HasToken       bool       `json:"has_token" gorm:"-"`                        // Computed: indicates whether a token is set (never exposes raw value)
 	Engine         string     `json:"engine,omitempty" gorm:"index"`             // notify_v1 (notify-only runtime)
 	Config         string     `json:"config"`                                    // JSON payload template for custom webhooks
 	ServiceConfig  string     `json:"service_config,omitempty" gorm:"type:text"` // JSON blob for typed service config
 	LegacyURL      string     `json:"legacy_url,omitempty"`                      // Audit field: preserved original URL during migration
-	Template       string     `json:"template" gorm:"default:minimal"`           // minimal|detailed|custom
+	Template       string     `json:"template" gorm:"default:minimal"`           // minimal, detailed, custom, or a saved template ID (a UUID); email rows are always minimal
 	MigrationState string     `json:"migration_state,omitempty" gorm:"index"`    // pending | migrated | deprecated
 	MigrationError string     `json:"migration_error,omitempty" gorm:"type:text"`
 	LastMigratedAt *time.Time `json:"last_migrated_at,omitempty"`
@@ -30,6 +31,10 @@ type NotificationProvider struct {
 	// Pinglet is the typed view of ServiceConfig for a "pinglet" provider. It is computed by the
 	// handler from the stored JSON and, on requests, carries the settings the client sent. Never stored.
 	Pinglet *PingletSettings `json:"pinglet,omitempty" gorm:"-"`
+
+	// Apprise is the typed view of ServiceConfig for an "apprise" provider. Like Pinglet, it is computed
+	// by the handler and never stored as a column.
+	Apprise *AppriseSettings `json:"apprise,omitempty" gorm:"-"`
 
 	// Notification Preferences
 	NotifyProxyHosts    bool `json:"notify_proxy_hosts" gorm:"default:true"`
@@ -65,6 +70,16 @@ type PingletSettings struct {
 	BaseURL   string `json:"base_url"`
 	Priority  string `json:"priority"`
 	Level     string `json:"level"`
+}
+
+// AppriseSettings is the client-facing shape of an Apprise provider's settings. It is stored as JSON in
+// ServiceConfig, never as columns. Basic Auth credentials are not part of it; they travel in Token.
+type AppriseSettings struct {
+	BaseURL    string `json:"base_url"`
+	ConfigKey  string `json:"config_key"`
+	Tag        string `json:"tag"`
+	NotifyType string `json:"notify_type"` // "", info, success, warning, failure
+	Format     string `json:"format"`      // "", text, markdown, html
 }
 
 func (n *NotificationProvider) BeforeCreate(tx *gorm.DB) (err error) {

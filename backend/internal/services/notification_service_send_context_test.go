@@ -194,7 +194,7 @@ func TestSendExternal_EmailSendFinishesAfterCallerContextEnds(t *testing.T) {
 		NotifyProxyHosts: true,
 	}
 	require.NoError(t, db.Create(&provider).Error)
-	// Email dispatch is behind a feature flag that defaults to off.
+	// Email dispatch is behind a feature flag that defaults to on.
 	require.NoError(t, db.AutoMigrate(&models.Setting{}))
 	require.NoError(t, db.Create(&models.Setting{Key: FlagEmailServiceEnabled, Value: "true"}).Error)
 
@@ -219,8 +219,8 @@ func TestSendExternal_WebPushSendsFinishAfterCallerContextEnds(t *testing.T) {
 
 	p256dhA, authA := validSubscriberKeys(t)
 	p256dhB, authB := validSubscriberKeys(t)
-	subA := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/a", P256dh: p256dhA, LegacyAuth: authA}
-	subB := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u2", Endpoint: "https://push.example.net/b", P256dh: p256dhB, LegacyAuth: authB}
+	subA := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/a", P256dh: p256dhA, LegacyAuth: authA}
+	subB := models.WebPushSubscription{ProviderID: provider.ID, UserID: "2", Endpoint: "https://push.example.net/b", P256dh: p256dhB, LegacyAuth: authB}
 	require.NoError(t, db.Create(&subA).Error)
 	require.NoError(t, db.Create(&subB).Error)
 
@@ -343,7 +343,7 @@ func TestDispatchWebPushViaNotify_FanOutStopsAtTotalLimit(t *testing.T) {
 	var subs []models.WebPushSubscription
 	for _, name := range []string{"a", "b", "c"} {
 		p256dh, auth := validSubscriberKeys(t)
-		sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u-" + name, Endpoint: "https://push.example.net/" + name, P256dh: p256dh, LegacyAuth: auth}
+		sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/" + name, P256dh: p256dh, LegacyAuth: auth}
 		require.NoError(t, db.Create(&sub).Error)
 		subs = append(subs, sub)
 	}
@@ -384,7 +384,7 @@ func TestRecordWebPushSendResult_CancelledSendIsNotCountedAsFailure(t *testing.T
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, fmt.Errorf("failed to send web push: %w", context.Canceled))
+	svc.recordWebPushSendResult("Web Push test", sub, fmt.Errorf("failed to send web push: %w", context.Canceled))
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error, "subscription must not be pruned")
@@ -407,7 +407,7 @@ func TestRecordWebPushSendResult_DeadlineStillCountsAsFailure(t *testing.T) {
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, fmt.Errorf("failed to send web push: %w", context.DeadlineExceeded))
+	svc.recordWebPushSendResult("Web Push test", sub, fmt.Errorf("failed to send web push: %w", context.DeadlineExceeded))
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)

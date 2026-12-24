@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/styxworks/charon/backend/internal/models"
@@ -29,7 +29,9 @@ type notificationProviderUpsertRequest struct {
 	Config                          string                  `json:"config"`
 	Template                        string                  `json:"template"`
 	Token                           string                  `json:"token,omitempty"`
+	ClearToken                      bool                    `json:"clear_token,omitempty"`
 	Pinglet                         *models.PingletSettings `json:"pinglet,omitempty"`
+	Apprise                         *models.AppriseSettings `json:"apprise,omitempty"`
 	Enabled                         bool                    `json:"enabled"`
 	NotifyProxyHosts                bool                    `json:"notify_proxy_hosts"`
 	NotifyRemoteServers             bool                    `json:"notify_remote_servers"`
@@ -60,6 +62,7 @@ func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider
 		Config:                          r.Config,
 		Template:                        r.Template,
 		Token:                           strings.TrimSpace(r.Token),
+		ClearToken:                      r.ClearToken,
 		Enabled:                         r.Enabled,
 		NotifyProxyHosts:                r.NotifyProxyHosts,
 		NotifyRemoteServers:             r.NotifyRemoteServers,
@@ -71,9 +74,13 @@ func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider
 		NotifySecurityRateLimitHits:     r.NotifySecurityRateLimitHits,
 		NotifySecurityCrowdSecDecisions: r.NotifySecurityCrowdSecDecisions,
 	}
-	// Only a Pinglet provider reads the settings object; every other type ignores it.
-	if strings.EqualFold(strings.TrimSpace(r.Type), "pinglet") {
+	// Each typed provider reads only its own settings object; every other type ignores both.
+	providerType := strings.ToLower(strings.TrimSpace(r.Type))
+	switch providerType {
+	case "pinglet":
 		provider.Pinglet = r.Pinglet
+	case "apprise":
+		provider.Apprise = r.Apprise
 	}
 	return provider
 }
@@ -104,6 +111,20 @@ func respondSanitizedProviderError(c *gin.Context, status int, code, category, m
 	c.JSON(status, providerErrorBody(c, code, category, message))
 }
 
+// respondProviderTypeDisabled answers a test refused because sending to the provider's type is switched off.
+// The message is the service's fixed text for that type, so the toast shows how to switch it on.
+func respondProviderTypeDisabled(c *gin.Context, err error) {
+	respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_TYPE_DISABLED", "validation", err.Error())
+}
+
+// respondTemplateCheckFailure answers a custom template refused by the realistic check (E3.14). The code is the
+// endpoint's own, and the field names config, as a save does.
+func respondTemplateCheckFailure(c *gin.Context, code string, validationErr *services.ProviderValidationError) {
+	response := providerErrorBody(c, code, "validation", validationErr.Message)
+	response["field"] = validationErr.Field
+	c.JSON(http.StatusBadRequest, response)
+}
+
 // respondProviderValidationError answers a user-correctable configuration error. The field key is
 // present only when the error names one, so legacy errors keep their original response shape.
 func respondProviderValidationError(c *gin.Context, validationErr *services.ProviderValidationError) {
@@ -119,26 +140,103 @@ func respondProviderValidationError(c *gin.Context, validationErr *services.Prov
 func presentProvider(p *models.NotificationProvider) {
 	p.HasToken = p.HasStoredToken()
 	p.Token = ""
-	if p.Type == "pinglet" {
+	switch p.Type {
+	case "pinglet":
 		p.Pinglet = services.PingletSettingsView(p.ServiceConfig)
+	case "apprise":
+		p.Apprise = services.AppriseSettingsView(p.ServiceConfig)
 	}
 }
 
 var providerStatusCodePattern = regexp.MustCompile(`provider returned status\s+(\d{3})(?::\s*(.+))?`)
 
-// isPingletSettingsError matches the Hermes Pinglet errors that describe saved settings or the template.
-// Transport errors arrive wrapped as "failed to send pinglet notification: ...", so the prefix keeps them out.
-func isPingletSettingsError(errText string) bool {
-	return strings.HasPrefix(errText, "pinglet ") || strings.HasPrefix(errText, "invalid json payload")
+// providerSettingsErrorRule maps a provider's own settings or template errors (raised by Hermes before any
+// request is sent) to a fixed, value-free message.
+type providerSettingsErrorRule struct{ prefix, message string }
+
+// providerSettingsErrorRules is keyed by provider type. Transport errors from a provider arrive wrapped as
+// "failed to send <type> notification: ...", so the prefix keeps them out of the settings branch.
+var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
+	"pinglet": {"pinglet ", "Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template"},
+	"apprise": {"apprise ", "Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template"},
 }
 
-func classifyProviderTestFailure(err error) (code, category, message string) {
+// templateRefusalMessages names the fields each type accepts, for the types the send-time guard covers.
+var templateRefusalMessages = map[string]string{
+	"apprise": services.CustomTemplateRefusalMessage + " and set only body, title, type, format, tag and template",
+	"pinglet": services.CustomTemplateRefusalMessage + ". Set a message, and a priority (silent, normal or urgent) and level (info, success, warning or error) only when you need them",
+}
+
+// providerStatusRule is the fixed answer for one HTTP status that a provider type's own server returns.
+type providerStatusRule struct{ code, message string }
+
+// ntfyProxyHint tells the user what a reverse proxy or firewall in front of ntfy must allow. Since ntfy posts to the
+// server root or sub-path with the topic in the body, a rule that allows only the topic path rejects the request.
+const ntfyProxyHint = "If a proxy or firewall sits in front of ntfy, it must allow POSTs to the server root or sub-path, not only the topic path"
+
+// webPushTimeoutMessage answers a Web Push test in which no device answered within its limits.
+const webPushTimeoutMessage = "No subscribed device answered in time. Make sure the device is online, then test again"
+
+// webPushAuthRejectedMessage answers a 401 or 403 from a push service. The server makes the VAPID key, so the user has
+// no credential to check.
+const webPushAuthRejectedMessage = "The push service rejected the signed request. Charon creates this provider's signing key itself, so there is nothing for you to enter. Test again; if it keeps failing, create the Web Push provider again"
+
+// providerStatusMessages gives per-type hints for statuses whose meaning depends on the type. Apprise's 404 means no
+// configuration is saved under the key, and its 424 means nothing was delivered or no destination matched the tag.
+// ntfy's 403 and 404 name the proxy rule, because its requests go to the root, not the topic path. Web Push's 404 and
+// 410 mean the push service has dropped the device's subscription, which the test has already removed; its 401 and 403
+// never blame credentials, because the server makes the VAPID key. Other types keep the generic auth and not-found messages.
+var providerStatusMessages = map[string]map[string]providerStatusRule{
+	"apprise": {
+		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "Your Apprise server has no configuration saved under this key. Check the config key"},
+		"424": {"PROVIDER_TEST_REMOTE_REJECTED", "Your Apprise server could not deliver to at least one destination, or no destination matched the tag. Check the Apprise server's logs and the tag"},
+	},
+	"ntfy": {
+		"403": {"PROVIDER_TEST_AUTH_REJECTED", "ntfy rejected the request. Verify your credentials. " + ntfyProxyHint},
+		"404": {"PROVIDER_TEST_ENDPOINT_NOT_FOUND", "ntfy answered that the address was not found. Verify the server URL. " + ntfyProxyHint},
+	},
+	"webpush": {
+		"401": {"PROVIDER_TEST_AUTH_REJECTED", webPushAuthRejectedMessage},
+		"403": {"PROVIDER_TEST_AUTH_REJECTED", webPushAuthRejectedMessage},
+		"404": {"PROVIDER_TEST_SUBSCRIPTION_GONE", "The push service no longer has this device's subscription, so Charon removed it. Enable push on this device again, then test again"},
+		"410": {"PROVIDER_TEST_SUBSCRIPTION_GONE", "The push service no longer has this device's subscription, so Charon removed it. Enable push on this device again, then test again"},
+	},
+}
+
+func classifyProviderTestFailure(providerType string, err error) (code, category, message string) {
+	providerType = strings.ToLower(strings.TrimSpace(providerType))
+
 	if err == nil {
 		return "PROVIDER_TEST_FAILED", "dispatch", "Provider test failed"
 	}
 
 	if errors.Is(err, services.ErrProviderCredentialUnreadable) {
 		return "PROVIDER_CREDENTIAL_UNREADABLE", "validation", "The stored provider credential cannot be opened with the configured encryption keys"
+	}
+
+	// Checked before the generic URL branch: the wrapper reduces validator errors to "destination url
+	// validation failed", so the specific diagnosis must be matched on the sentinel.
+	if errors.Is(err, services.ErrPrivateDestinationDisabled) {
+		return "PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", "validation", `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+	}
+
+	if errors.Is(err, services.ErrWebPushTestTimedOut) {
+		return "PROVIDER_TEST_TIMEOUT", "dispatch", webPushTimeoutMessage
+	}
+
+	// A refused custom template is checked before the settings rules. The guard runs before Hermes, so its refusal
+	// never reaches the Hermes errors that the settings rules match.
+	if errors.Is(err, services.ErrCustomTemplatePayloadRefused) {
+		message, ok := templateRefusalMessages[providerType]
+		if !ok {
+			message = services.CustomTemplateRefusalMessage
+		}
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", message
+	}
+
+	// A template over a rendering limit is refused before any payload is built, so it gets its own message.
+	if services.IsTemplateLimitError(err) {
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", services.CustomTemplateLimitMessage
 	}
 
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
@@ -154,11 +252,17 @@ func classifyProviderTestFailure(err error) (code, category, message string) {
 		if len(statusMatch) >= 3 && strings.TrimSpace(statusMatch[2]) != "" {
 			hint = ": " + strings.TrimSpace(statusMatch[2])
 		}
+		if rule, ok := providerStatusMessages[providerType][statusMatch[1]]; ok {
+			return rule.code, "dispatch", rule.message
+		}
 		switch statusMatch[1] {
 		case "401", "403":
 			return "PROVIDER_TEST_AUTH_REJECTED", "dispatch", "Provider rejected authentication. Verify your credentials"
 		case "404":
 			return "PROVIDER_TEST_ENDPOINT_NOT_FOUND", "dispatch", "Provider endpoint was not found. Verify the provider URL path"
+		case "301", "302", "303", "307", "308":
+			// Only these statuses point to another address. Hermes's hint is dropped: it adds nothing the user can act on.
+			return "PROVIDER_TEST_REDIRECTED", "dispatch", fmt.Sprintf("The server answered with a redirect (HTTP %s), which Charon did not follow. Enter the address that answers directly, not a sign-in page, then test again", statusMatch[1])
 		default:
 			return "PROVIDER_TEST_REMOTE_REJECTED", "dispatch", fmt.Sprintf("Provider rejected the test request (HTTP %s)%s", statusMatch[1], hint)
 		}
@@ -178,9 +282,11 @@ func classifyProviderTestFailure(err error) (code, category, message string) {
 		return "PROVIDER_TEST_UNREACHABLE", "dispatch", "Could not reach provider endpoint. Verify URL, DNS, and network connectivity"
 	}
 
-	if isPingletSettingsError(errText) {
-		return "PROVIDER_TEST_VALIDATION_FAILED", "validation",
-			"Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template"
+	// "invalid json payload" is Hermes' rendered-template error for any provider type, so it only counts as a
+	// settings error for a type that has a rule; every other type falls through to the generic failure.
+	if rule, ok := providerSettingsErrorRules[providerType]; ok &&
+		(strings.HasPrefix(errText, rule.prefix) || strings.HasPrefix(errText, "invalid json payload")) {
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", rule.message
 	}
 
 	if strings.Contains(errText, "invalid_payload") ||
@@ -216,14 +322,52 @@ func (h *NotificationProviderHandler) List(c *gin.Context) {
 	jsonListForRole(c, http.StatusOK, providers, notificationProviderRedactedFields, notificationProviderFlags)
 }
 
+// bindProviderJSON binds the request body into obj. A body over its limit is answered 413 request_too_large; any other
+// failure is answered 400 with invalidMessage. It returns false once a response has been sent.
+func bindProviderJSON(c *gin.Context, obj any, invalidMessage string) bool {
+	err := c.ShouldBindJSON(obj)
+	if err == nil {
+		return true
+	}
+	if respondIfBodyTooLarge(c, err) {
+		return false
+	}
+	respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", invalidMessage)
+	return false
+}
+
+// bindProviderUpsertWithKeys decodes the request body into req and returns the top-level keys the client sent. The keys
+// tell an event box sent as false apart from one left out, which a Go bool cannot (see services.CreateKeepingSent).
+// On failure it answers 400 (or 413 over the body limit) and returns false.
+func bindProviderUpsertWithKeys(c *gin.Context, req *notificationProviderUpsertRequest) ([]string, bool) {
+	raw, err := c.GetRawData()
+	if err != nil {
+		if respondIfBodyTooLarge(c, err) {
+			return nil, false
+		}
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+		return nil, false
+	}
+	if err := json.Unmarshal(raw, req); err != nil {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+		return nil, false
+	}
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+		return nil, false
+	}
+	return requestKeys(sent), true
+}
+
 func (h *NotificationProviderHandler) Create(c *gin.Context) {
 	if !requireAdmin(c) {
 		return
 	}
 
 	var req notificationProviderUpsertRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+	sentKeys, ok := bindProviderUpsertWithKeys(c, &req)
+	if !ok {
 		return
 	}
 
@@ -243,7 +387,12 @@ func (h *NotificationProviderHandler) Create(c *gin.Context) {
 	provider.LastMigratedAt = nil
 	provider.LegacyURL = ""
 
-	if err := h.service.CreateProvider(&provider); err != nil {
+	sentColumns, err := services.SentDefaultColumns(h.service.DB, &models.NotificationProvider{}, sentKeys, reflect.Bool)
+	if err != nil {
+		respondSanitizedProviderError(c, http.StatusInternalServerError, "PROVIDER_CREATE_FAILED", "internal", "Failed to create provider")
+		return
+	}
+	if err := h.service.CreateProviderContext(c.Request.Context(), &provider, sentColumns...); err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondProviderValidationError(c, validationErr)
@@ -266,8 +415,7 @@ func (h *NotificationProviderHandler) Update(c *gin.Context) {
 
 	id := c.Param("id")
 	var req notificationProviderUpsertRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid notification provider payload")
+	if !bindProviderJSON(c, &req, "Invalid notification provider payload") {
 		return
 	}
 
@@ -304,10 +452,14 @@ func (h *NotificationProviderHandler) Update(c *gin.Context) {
 	provider.LastMigratedAt = nil
 	provider.LegacyURL = ""
 
-	if err := h.service.UpdateProvider(&provider); err != nil {
+	if err := h.service.UpdateProviderContext(c.Request.Context(), &provider); err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondProviderValidationError(c, validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrProviderChanged) {
+			respondSanitizedProviderError(c, http.StatusConflict, "PROVIDER_CHANGED", "conflict", "The provider changed while you were saving. Reload it and try again")
 			return
 		}
 		if respondPermissionError(c, h.securityService, "notification_provider_save_failed", err, h.dataRoot) {
@@ -339,6 +491,9 @@ func (h *NotificationProviderHandler) Delete(c *gin.Context) {
 // providerWriteOnlyFieldMessage is the generic TOKEN_WRITE_ONLY text, the same for every provider type.
 const providerWriteOnlyFieldMessage = "Provider credentials are accepted only on provider create/update"
 
+// webPushNoDeviceMessage tells the administrator how to make a device available for the Web Push test.
+const webPushNoDeviceMessage = "No Web Push device is subscribed for your account. Open Charon in the browser you want to test, and use Enable push notifications on this device in the Web Push section, then test again"
+
 // rejectCredentialInBody answers 400 TOKEN_WRITE_ONLY and reports true when the body carries a
 // non-blank token. Credentials are accepted only on create/update, whatever type the body claims.
 func rejectCredentialInBody(c *gin.Context, token string) bool {
@@ -351,8 +506,7 @@ func rejectCredentialInBody(c *gin.Context, token string) bool {
 
 func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	var req notificationProviderTestRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid test payload")
+	if !bindProviderJSON(c, &req, "Invalid test payload") {
 		return
 	}
 
@@ -363,6 +517,10 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	providerType := strings.ToLower(strings.TrimSpace(req.Type))
 	// Email providers use global SMTP + recipients from the URL field; they don't require a saved provider ID.
 	if providerType == "email" {
+		if err := h.service.CheckProviderTypeSwitch(providerType); err != nil {
+			respondProviderTypeDisabled(c, err)
+			return
+		}
 		provider := models.NotificationProvider{
 			ID:   strings.TrimSpace(req.ID),
 			Name: req.Name,
@@ -370,7 +528,7 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 			URL:  req.URL,
 		}
 		if err := h.service.TestEmailProvider(provider); err != nil {
-			code, category, message := classifyProviderTestFailure(err)
+			code, category, message := classifyProviderTestFailure("email", err)
 			respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
 			return
 		}
@@ -394,15 +552,50 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 		return
 	}
 
-	if providerType != "slack" && strings.TrimSpace(provider.URL) == "" {
+	// Checked on the stored row's type, before the configuration check, so a switched-off type sends nothing.
+	if err := h.service.CheckProviderTypeSwitch(provider.Type); err != nil {
+		respondProviderTypeDisabled(c, err)
+		return
+	}
+
+	// The URL check uses the stored type: Slack and Web Push keep their destination elsewhere.
+	storedType := strings.ToLower(strings.TrimSpace(provider.Type))
+	if storedType != "slack" && storedType != "webpush" && strings.TrimSpace(provider.URL) == "" {
 		respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_CONFIG_MISSING", "validation", "Trusted provider configuration is incomplete")
 		return
 	}
 
-	if err := h.service.TestProvider(provider); err != nil {
+	var err error
+	if storedType == "webpush" {
+		// Web Push reaches only the caller's own devices, so the test needs the caller's ID.
+		userID, ok := webPushUserID(c)
+		if !ok {
+			return
+		}
+		err = h.service.TestWebPushProvider(c.Request.Context(), provider, userID)
+	} else {
+		err = h.service.TestProviderContext(c.Request.Context(), provider)
+	}
+	if err != nil {
+		// Nothing was sent when the caller has no device, so no failure is recorded for it.
+		if errors.Is(err, services.ErrWebPushNoDevice) {
+			respondSanitizedProviderError(c, http.StatusBadRequest, "WEBPUSH_NO_DEVICE", "validation", webPushNoDeviceMessage)
+			return
+		}
 		// Create internal notification for the failure
 		_, _ = h.service.Create(models.NotificationTypeError, "Test Failed", fmt.Sprintf("Provider %s test failed", provider.Name))
-		code, category, message := classifyProviderTestFailure(err)
+		// A custom template refused before any send answers with the config field, as a save does.
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			respondTemplateCheckFailure(c, "PROVIDER_TEST_VALIDATION_FAILED", validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrSavedTemplateUnreadable) {
+			respondSanitizedProviderError(c, http.StatusInternalServerError, "TEMPLATE_READ_FAILED", "internal", "Failed to read the saved template")
+			return
+		}
+		// Classify on the stored row's type: req.Type is client-supplied and must not steer the message.
+		code, category, message := classifyProviderTestFailure(provider.Type, err)
 		respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
 		return
 	}
@@ -421,8 +614,7 @@ func (h *NotificationProviderHandler) Templates(c *gin.Context) {
 // Preview renders the template for a provider and returns the resulting JSON object or an error.
 func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 	var raw map[string]any
-	if err := c.ShouldBindJSON(&raw); err != nil {
-		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid preview payload")
+	if !bindProviderJSON(c, &raw, "Invalid preview payload") {
 		return
 	}
 	tokenText, _ := raw["token"].(string)
@@ -439,25 +631,34 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 	if d, ok := raw["data"].(map[string]any); ok {
 		payload = d
 	}
-
-	if payload == nil {
-		payload = map[string]any{}
+	// A custom template or an ntfy topic that is refused is not previewed, so the answer matches what a send would do.
+	err := h.service.CheckProviderTemplateContext(c.Request.Context(), provider)
+	if err == nil {
+		err = h.service.CheckProviderTopic(provider)
 	}
-
-	// Add some defaults for preview
-	if _, ok := payload["Title"]; !ok {
-		payload["Title"] = "Preview Title"
+	if err != nil {
+		var validationErr *services.ProviderValidationError
+		if errors.As(err, &validationErr) {
+			respondTemplateCheckFailure(c, "TEMPLATE_PREVIEW_FAILED", validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrSavedTemplateUnreadable) {
+			respondSanitizedProviderError(c, http.StatusInternalServerError, "TEMPLATE_READ_FAILED", "internal", "Failed to read the saved template")
+			return
+		}
+		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", templatePreviewFailedMessage)
+		return
 	}
-	if _, ok := payload["Message"]; !ok {
-		payload["Message"] = "Preview Message"
-	}
-	payload["Time"] = time.Now().Format(time.RFC3339)
-	payload["EventType"] = "preview"
+	payload = services.PreviewSampleData(payload)
 
 	rendered, parsed, err := h.service.RenderTemplate(provider, payload)
+	if errors.Is(err, services.ErrPreviewUnavailable) {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "PREVIEW_UNAVAILABLE", "validation", "This provider type sends no JSON body, so there is nothing to preview")
+		return
+	}
 	if err != nil {
 		_ = rendered
-		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", "Template preview failed")
+		respondSanitizedProviderError(c, http.StatusBadRequest, "TEMPLATE_PREVIEW_FAILED", "validation", templatePreviewFailedMessage)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"rendered": rendered, "parsed": parsed})
@@ -465,7 +666,7 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 
 // notificationProviderRedactedFields are the provider fields that can carry a
 // webhook secret or a destination. Only administrators receive them.
-var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet"}
+var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet", "apprise"}
 
 // notificationProviderFlags tells non-admin callers whether a URL is set without revealing it.
 func notificationProviderFlags(p models.NotificationProvider) map[string]any {

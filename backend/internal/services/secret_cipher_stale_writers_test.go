@@ -209,6 +209,7 @@ func TestDNSProviderAndCredential_StaleUsageWrites(t *testing.T) {
 		provider := models.DNSProvider{UUID: uuid.NewString(), Name: "p", ProviderType: "cloudflare", CredentialsEncrypted: ciphertext, KeyVersion: version}
 		require.NoError(t, db.Create(&provider).Error)
 		svc := NewDNSProviderService(db, cipher)
+		t.Cleanup(svc.Close)
 		rotateDuringUpdate(t, db, "dns_providers", provider.ID)
 
 		creds, err := svc.GetDecryptedCredentials(context.Background(), provider.ID)
@@ -223,6 +224,7 @@ func TestDNSProviderAndCredential_StaleUsageWrites(t *testing.T) {
 		provider := models.DNSProvider{UUID: uuid.NewString(), Name: "p", ProviderType: "cloudflare", CredentialsEncrypted: ciphertext, KeyVersion: version}
 		require.NoError(t, db.Create(&provider).Error)
 		svc := NewDNSProviderService(db, cipher)
+		t.Cleanup(svc.Close) // runs before the DB and TempDir cleanups, so no audit write outlives them
 		rotateDuringUpdate(t, db, "dns_providers", provider.ID)
 
 		_, err := svc.Test(context.Background(), provider.ID)
@@ -242,6 +244,7 @@ func TestDNSProviderAndCredential_StaleUsageWrites(t *testing.T) {
 		credential := models.DNSProviderCredential{UUID: uuid.NewString(), DNSProviderID: provider.ID, Label: "c", CredentialsEncrypted: ciphertext, KeyVersion: version}
 		require.NoError(t, db.Create(&credential).Error)
 		svc := NewCredentialService(db, cipher)
+		t.Cleanup(svc.Close) // runs before the DB and TempDir cleanups, so no audit write outlives them
 		rotateDuringUpdate(t, db, "dns_provider_credentials", credential.ID)
 
 		_, err := svc.Test(context.Background(), provider.ID, credential.ID)

@@ -20,12 +20,3 @@ CVE-2026-116587
 CVE-2026-116585
 CVE-2026-116586
 
-# CVE-2026-38755: BusyBox ash heap overflow (DoS)
-# Severity: HIGH — Packages: busybox / busybox-binsh / busybox-extras 1.38.0-r10 (Alpine 3.25 base)
-# Heap overflow in evalcommand() (shell/ash.c) via crafted shell input. busybox provides /bin/sh
-# (ash) at runtime only for the static .docker/docker-entrypoint.sh (no attacker-controlled script
-# content). Grype still reports it at 1.38.0-r10 (2026-12-17); kept here in sync with .grype.yaml.
-# Review by: 2027-01-01 (added 2026-12-04)
-# See also: .grype.yaml for full justification
-# exp: 2027-01-01
-CVE-2026-38755

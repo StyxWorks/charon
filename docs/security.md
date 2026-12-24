@@ -1187,13 +1187,14 @@ Charon supports rich notification formatting for multiple services using customi
    - **Minimal**: Simple text-based notifications
    - **Detailed**: Rich formatting with comprehensive event data
    - **Custom**: Define your own JSON structure
-5. Use template variables for dynamic content:
-   - `{{.Title}}` — Short event title
-   - `{{.Message}}` — Detailed event description
-   - `{{.EventType}}` — Kind of event (for example `security_waf`, `uptime`, `cert`)
-   - `{{.Time}}` — When the notification was sent (ISO 8601)
-6. Click **"Send Test Notification"** to preview output
+5. Use template variables for dynamic content. Wrap each one in `toJSON` with no quotes around it, for example `{{toJSON .Title}}`:
+   - `{{toJSON .Title}}` — Short event title
+   - `{{toJSON .Message}}` — Detailed event description
+   - `{{toJSON .EventType}}` — Kind of event (for example `security_waf`, `uptime`, `cert`)
+   - `{{toJSON .Time}}` — When the notification was sent (ISO 8601)
+6. Click **"Preview"** to see a sample
 7. Save the provider configuration
+8. Click **"Send Test Notification"** to check the real delivery. It is greyed out until the provider is saved (Email is the exception)
 
 **For complete examples with all variables and service-specific features, see [Notification Guide](features/notifications.md).**
 
@@ -1621,6 +1622,8 @@ Charon implements four-layer SSRF protection to prevent attacks against internal
 - Link-local addresses (169.254.0.0/16, fe80::/10)
 - Cloud metadata endpoints (169.254.169.254/32)
 - IPv6 private ranges (fc00::/7)
+
+**Notification servers on your own network (opt-in)**: An admin can turn on the "Private network servers" setting on the Notifications page. It lets self-hosted notification servers (Gotify, ntfy, custom webhook, Pinglet custom server) use addresses on your home network, including plain `http://` to those addresses only. Loopback, link-local, cloud metadata and Charon's own ports stay blocked, and the setting is off by default. See [Notification Servers on Your Own Network](features/notifications.md#notification-servers-on-your-own-network).
 
 **Where Applied**:
 

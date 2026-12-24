@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -47,7 +48,11 @@ func CheckDestination(dest netip.AddrPort, policy AddressPolicy, guards ...DialG
 	if policy.Blocked(net.IP(addr.AsSlice())) {
 		return fmt.Errorf("destination refused by address policy: %w", ErrBlockedAddress)
 	}
-	literal := netip.AddrPortFrom(addr, dest.Port())
+	return checkGuards(netip.AddrPortFrom(addr, dest.Port()), guards)
+}
+
+// checkGuards runs each non-nil guard against one literal destination and returns the first refusal.
+func checkGuards(literal netip.AddrPort, guards []DialGuard) error {
 	for _, guard := range guards {
 		if guard == nil {
 			continue
@@ -57,4 +62,22 @@ func CheckDestination(dest netip.AddrPort, policy AddressPolicy, guards ...DialG
 		}
 	}
 	return nil
+}
+
+// checkResolvedGuards runs the guards against one resolved address before any connection is made. Unlike
+// CheckDestination it does not re-apply the address policy: the caller has already checked every resolved
+// address against the policy.
+func checkResolvedGuards(ip net.IP, port string, guards []DialGuard) error {
+	if len(guards) == 0 {
+		return nil
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return fmt.Errorf("invalid resolved address: %w", ErrBlockedAddress)
+	}
+	portNumber, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		return fmt.Errorf("invalid destination port: %w", ErrBlockedAddress)
+	}
+	return checkGuards(netip.AddrPortFrom(addr.WithZone("").Unmap(), uint16(portNumber)), guards)
 }

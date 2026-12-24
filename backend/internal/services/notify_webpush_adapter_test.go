@@ -9,23 +9,31 @@ import (
 	"fmt"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/styxworks/hermes/providers/webpush"
 	"github.com/styxworks/hermes/transport"
 	"gorm.io/gorm"
 
+	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
 )
 
 func setupWebPushAdapterTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := testutil.OpenMemoryDB(t)
-	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.WebPushSubscription{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.NotificationProvider{}, &models.WebPushSubscription{}))
+	// The owners of the fixture subscriptions. Dispatch only reaches owners that exist, are enabled and have management access.
+	for _, id := range []uint{1, 2, 7, 8} {
+		seedRecipientUser(t, db, id, models.RoleUser, true)
+	}
 	return db
 }
 
@@ -170,7 +178,7 @@ func TestDispatchWebPushViaNotify_MalformedServiceConfigLogsAndReturns(t *testin
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush", LegacyToken: "priv", ServiceConfig: "not-json"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/a", P256dh: "x", LegacyAuth: "y"}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/a", P256dh: "x", LegacyAuth: "y"}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -189,7 +197,7 @@ func TestDispatchWebPushViaNotify_MissingVAPIDFieldsLogsAndReturns(t *testing.T)
 		ServiceConfig: `{"vapid_public_key":"BN...","vapid_subject":"mailto:ops@example.com"}`,
 	}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/b", P256dh: "x", LegacyAuth: "y"}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/b", P256dh: "x", LegacyAuth: "y"}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -221,8 +229,8 @@ func TestDispatchWebPushViaNotify_FansOutToEverySubscription(t *testing.T) {
 
 	p256dhA, authA := validSubscriberKeys(t)
 	p256dhB, authB := validSubscriberKeys(t)
-	subA := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/subA", P256dh: p256dhA, LegacyAuth: authA, FailureCount: 3}
-	subB := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u2", Endpoint: "https://push.example.net/subB", P256dh: p256dhB, LegacyAuth: authB}
+	subA := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/subA", P256dh: p256dhA, LegacyAuth: authA, FailureCount: 3}
+	subB := models.WebPushSubscription{ProviderID: provider.ID, UserID: "2", Endpoint: "https://push.example.net/subB", P256dh: p256dhB, LegacyAuth: authB}
 	require.NoError(t, db.Create(&subA).Error)
 	require.NoError(t, db.Create(&subB).Error)
 
@@ -249,8 +257,8 @@ func TestDispatchWebPushViaNotify_Prunes404And410Immediately(t *testing.T) {
 
 	p256dh404, auth404 := validSubscriberKeys(t)
 	p256dh410, auth410 := validSubscriberKeys(t)
-	sub404 := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/gone404", P256dh: p256dh404, LegacyAuth: auth404}
-	sub410 := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u2", Endpoint: "https://push.example.net/gone410", P256dh: p256dh410, LegacyAuth: auth410}
+	sub404 := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/gone404", P256dh: p256dh404, LegacyAuth: auth404}
+	sub410 := models.WebPushSubscription{ProviderID: provider.ID, UserID: "2", Endpoint: "https://push.example.net/gone410", P256dh: p256dh410, LegacyAuth: auth410}
 	require.NoError(t, db.Create(&sub404).Error)
 	require.NoError(t, db.Create(&sub410).Error)
 
@@ -272,7 +280,7 @@ func TestDispatchWebPushViaNotify_NonGoneFailureIncrementsFailureCountBelowThres
 	require.NoError(t, db.Create(&provider).Error)
 
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/flaky", P256dh: p256dh, LegacyAuth: auth, FailureCount: 3}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/flaky", P256dh: p256dh, LegacyAuth: auth, FailureCount: 3}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -293,7 +301,7 @@ func TestDispatchWebPushViaNotify_PrunesAtMaxConsecutiveFailures(t *testing.T) {
 	require.NoError(t, db.Create(&provider).Error)
 
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/dying", P256dh: p256dh, LegacyAuth: auth, FailureCount: webpushMaxConsecutiveFailures - 1}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/dying", P256dh: p256dh, LegacyAuth: auth, FailureCount: webpushMaxConsecutiveFailures - 1}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -313,11 +321,11 @@ func TestRecordWebPushSendResult_SuccessResetsFailureCount(t *testing.T) {
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/ok", P256dh: "x", LegacyAuth: "y", FailureCount: 5}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/ok", P256dh: "x", LegacyAuth: "y", FailureCount: 5}
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, nil)
+	svc.recordWebPushSendResult("Web Push test", sub, nil)
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
@@ -352,7 +360,7 @@ func TestRecordWebPushSendResult_DBErrorsAreLoggedNotPanicked(t *testing.T) {
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/closed", P256dh: "x", LegacyAuth: "y", FailureCount: webpushMaxConsecutiveFailures - 1}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/closed", P256dh: "x", LegacyAuth: "y", FailureCount: webpushMaxConsecutiveFailures - 1}
 	require.NoError(t, db.Create(&sub).Error)
 
 	sqlDB, err := db.DB()
@@ -363,17 +371,17 @@ func TestRecordWebPushSendResult_DBErrorsAreLoggedNotPanicked(t *testing.T) {
 
 	// Each branch's DB write now fails (connection closed) — all must be
 	// logged, never panicked.
-	assert.NotPanics(t, func() { svc.recordWebPushSendResult(sub, nil) })
+	assert.NotPanics(t, func() { svc.recordWebPushSendResult("Web Push test", sub, nil) })
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(sub, errors.New("provider returned status 410: gone"))
+		svc.recordWebPushSendResult("Web Push test", sub, errors.New("provider returned status 410: gone"))
 	})
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(sub, errors.New("provider returned status 500"))
+		svc.recordWebPushSendResult("Web Push test", sub, errors.New("provider returned status 500"))
 	})
 	lowFailureSub := sub
 	lowFailureSub.FailureCount = 0
 	assert.NotPanics(t, func() {
-		svc.recordWebPushSendResult(lowFailureSub, errors.New("provider returned status 500"))
+		svc.recordWebPushSendResult("Web Push test", lowFailureSub, errors.New("provider returned status 500"))
 	})
 }
 
@@ -381,13 +389,121 @@ func TestRecordWebPushSendResult_AmbiguousFailureNoStatusStillCountsAsFailure(t 
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/ambiguous", P256dh: "x", LegacyAuth: "y"}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/ambiguous", P256dh: "x", LegacyAuth: "y"}
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
-	svc.recordWebPushSendResult(sub, errors.New("outbound request failed: connection refused"))
+	svc.recordWebPushSendResult("Web Push test", sub, errors.New("outbound request failed: connection refused"))
 
 	var reloaded models.WebPushSubscription
 	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
 	assert.Equal(t, 1, reloaded.FailureCount)
+}
+
+// --- dispatchWebPushViaNotify: private destinations ---
+
+// A Web Push subscription on a private address is refused through the real dispatch path (no transport override)
+// even with the private-destinations setting on. Web Push is a public-service type, so it keeps the strict policy.
+// If the adapter's provider type string drifted from "webpush", the self-hosted policy would apply here instead.
+func TestDispatchWebPushViaNotify_PrivateEndpointRefusedWithSettingOn(t *testing.T) {
+	db := setupWebPushAdapterTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Setting{}))
+	provider := validWebPushProvider(t)
+	require.NoError(t, db.Create(&provider).Error)
+
+	p256dh, auth := validSubscriberKeys(t)
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://192.168.1.5/push/sub", P256dh: p256dh, LegacyAuth: auth}
+	require.NoError(t, db.Create(&sub).Error)
+
+	svc := NewNotificationService(db, nil)
+	storePrivateDestinationsSetting(t, svc, "true")
+	hook := captureWebPushLogs(t)
+
+	svc.dispatchWebPushViaNotify(context.Background(), provider, "test", "Title", "Message", nil)
+
+	var reloaded models.WebPushSubscription
+	require.NoError(t, db.First(&reloaded, "id = ?", sub.ID).Error)
+	assert.Equal(t, 1, reloaded.FailureCount, "the refused send is recorded as an ordinary failure")
+	assert.True(t, webPushLogMentions(hook, "destination URL validation failed"), "refusal must come from the URL validator, not from a dial")
+}
+
+// captureWebPushLogs attaches a test hook to the shared logger and detaches it when the test ends.
+func captureWebPushLogs(t *testing.T) *logtest.Hook {
+	t.Helper()
+	lg := logger.Log().Logger
+	original := make(logrus.LevelHooks, len(lg.Hooks))
+	for level, hooks := range lg.Hooks {
+		original[level] = append([]logrus.Hook(nil), hooks...)
+	}
+	hook := logtest.NewLocal(lg)
+	t.Cleanup(func() { lg.ReplaceHooks(original) })
+	return hook
+}
+
+func webPushLogMentions(hook *logtest.Hook, substr string) bool {
+	for _, entry := range hook.AllEntries() {
+		if v, ok := entry.Data[logrus.ErrorKey]; ok {
+			if err, isErr := v.(error); isErr && strings.Contains(err.Error(), substr) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// --- render and validation failures are not device failures ---
+
+// setupTemplateFailingWebPush returns a provider with the given custom template and one subscription that already
+// has webpushMaxConsecutiveFailures-1 failures, so any counted failure would prune it.
+func setupTemplateFailingWebPush(t *testing.T, template string) (*gorm.DB, models.NotificationProvider, models.WebPushSubscription, *statusByEndpointRoundTripper) {
+	t.Helper()
+	db := setupWebPushAdapterTestDB(t)
+	provider := validWebPushProvider(t)
+	provider.Template = "custom"
+	provider.Config = template
+	require.NoError(t, db.Create(&provider).Error)
+
+	p256dh, auth := validSubscriberKeys(t)
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/device", P256dh: p256dh, LegacyAuth: auth, FailureCount: webpushMaxConsecutiveFailures - 1}
+	require.NoError(t, db.Create(&sub).Error)
+	return db, provider, sub, newStatusByEndpointRoundTripper()
+}
+
+func requireSubscriptionUntouched(t *testing.T, db *gorm.DB, sub models.WebPushSubscription, rt *statusByEndpointRoundTripper) {
+	t.Helper()
+	var stored models.WebPushSubscription
+	require.NoError(t, db.First(&stored, "id = ?", sub.ID).Error, "the subscription is not pruned")
+	assert.Equal(t, sub.FailureCount, stored.FailureCount, "no failure is counted for a render or validation error")
+	assert.Zero(t, rt.count(sub.Endpoint), "no request is made for a payload that does not render")
+}
+
+func TestDispatchWebPushViaNotify_RenderErrorDoesNotCountAsDeviceFailure(t *testing.T) {
+	db, provider, sub, rt := setupTemplateFailingWebPush(t, `{"text": {{.Message}}}`)
+	svc := NewNotificationService(db, nil, WithNotifyTransportWrapper(newWebPushTestWrapper(rt)))
+	hook := captureWebPushLogs(t)
+
+	svc.dispatchWebPushViaNotify(context.Background(), provider, "test", "Title", "Message", nil)
+
+	requireSubscriptionUntouched(t, db, sub, rt)
+	assert.True(t, webPushLogHasReason(hook, webPushPayloadRefusedReason), "the fixed reason is logged")
+}
+
+func TestDispatchWebPushViaNotify_OversizePayloadDoesNotCountAsDeviceFailure(t *testing.T) {
+	pad := strings.Repeat("x", webpush.MaxPlaintextSize)
+	db, provider, sub, rt := setupTemplateFailingWebPush(t, `{"message": {{toJSON .Message}}, "pad": "`+pad+`"}`)
+	svc := NewNotificationService(db, nil, WithNotifyTransportWrapper(newWebPushTestWrapper(rt)))
+
+	svc.dispatchWebPushViaNotify(context.Background(), provider, "test", "Title", "Message", nil)
+
+	requireSubscriptionUntouched(t, db, sub, rt)
+}
+
+// webPushLogHasReason reports whether an entry carries reason as its fixed reason field.
+func webPushLogHasReason(hook *logtest.Hook, reason string) bool {
+	for _, entry := range hook.AllEntries() {
+		if got, _ := entry.Data["reason"].(string); got == reason {
+			return true
+		}
+	}
+	return false
 }

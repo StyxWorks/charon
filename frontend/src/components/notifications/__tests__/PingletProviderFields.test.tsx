@@ -1,12 +1,18 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useForm } from 'react-hook-form'
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 
 import { PingletProviderFields } from '../PingletProviderFields'
 import { EMPTY_PINGLET_SETTINGS } from '../pingletSettings'
 
 import type { NotificationProvider } from '../../../api/notifications'
+
+const networkSettingsMock = vi.hoisted(() => vi.fn<() => { data: { allow_private_destinations: boolean } | undefined }>())
+
+vi.mock('../../../hooks/useNotificationNetworkSettings', () => ({
+  useNotificationNetworkSettings: () => networkSettingsMock(),
+}))
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -48,6 +54,10 @@ const mountFields = (initialData?: Partial<NotificationProvider>) => {
 }
 
 describe('PingletProviderFields', () => {
+  beforeEach(() => {
+    networkSettingsMock.mockReturnValue({ data: { allow_private_destinations: false } })
+  })
+
   it('renders namespace, topic and API key inputs with the shared test ids', () => {
     mountFields()
 
@@ -182,17 +192,34 @@ describe('PingletProviderFields', () => {
     expect(onSubmitSpy).not.toHaveBeenCalled()
   })
 
-  it('blocks an http:// custom server URL inline and marks the field invalid', async () => {
+  it('blocks an http:// custom server URL while the private-network setting is off and points at that setting', async () => {
     onSubmitSpy.mockClear()
+    networkSettingsMock.mockReturnValue({ data: { allow_private_destinations: false } })
     const user = mountFields()
 
     await user.type(screen.getByTestId('provider-pinglet-base-url'), 'http://self.example.com')
     await user.click(screen.getByRole('button', { name: 'submit' }))
 
     const input = screen.getByTestId('provider-pinglet-base-url')
-    await waitFor(() => expect(screen.getByTestId('provider-pinglet-base-url-error')).toHaveTextContent('notificationProviders.pingletBaseUrlInvalid'))
+    await waitFor(() => expect(screen.getByTestId('provider-pinglet-base-url-error')).toHaveTextContent('notificationProviders.providerBaseUrlPrivateNetworkOff'))
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(onSubmitSpy).not.toHaveBeenCalled()
+  })
+
+  it('accepts an http:// custom server URL once the private-network setting is on', async () => {
+    onSubmitSpy.mockClear()
+    networkSettingsMock.mockReturnValue({ data: { allow_private_destinations: true } })
+    const user = mountFields()
+
+    await user.type(screen.getByTestId('provider-pinglet-namespace'), 'acme')
+    await user.type(screen.getByTestId('provider-pinglet-topic'), 'alerts')
+    await user.type(screen.getByTestId('provider-gotify-token'), 'pinglet_0123456789abcdef')
+    await user.type(screen.getByTestId('provider-pinglet-base-url'), 'http://self.example.com')
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+
+    await waitFor(() => expect(onSubmitSpy).toHaveBeenCalled())
+    expect(screen.getByTestId('provider-pinglet-base-url')).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.queryByTestId('provider-pinglet-base-url-error')).not.toBeInTheDocument()
   })
 
   it('accepts an https:// custom server URL', async () => {

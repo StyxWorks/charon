@@ -21,6 +21,7 @@ Notifications can be triggered by various events:
 | **Pushover** | ✅ Yes | ✅ HTTP API | ✅ Priority + Sound |
 | **Ntfy** | ✅ Yes | ✅ HTTP API | ✅ Priority + Tags |
 | **Pinglet** | ✅ Yes | ✅ HTTP API | ✅ Priority + Level |
+| **Apprise** | ✅ Yes | ✅ Your Apprise server | ✅ Type + Format + Tags |
 | **Telegram** | ✅ Yes | ✅ Bot API | ✅ Rich Text |
 | **Custom Webhook** | ✅ Yes | ✅ HTTP API | ✅ Template-Controlled |
 | **Web Push** | ✅ Yes | ✅ Browser Push | ✅ Native OS/Browser Notifications |
@@ -54,7 +55,7 @@ Only requests that Charon refuses count. If your own app answers with a `403` or
 3. Tick the security events that provider should receive: **Web application firewall**, **Access list**, **Rate limit** and/or **CrowdSec**
 4. Save
 
-Every provider type can receive security events, including Discord, Slack, Gotify, Pushover, Ntfy, Pinglet, Telegram, Custom Webhook, Web Push and Email. All four boxes start off. The boxes on each provider are the only control. There is no separate on/off switch anywhere else.
+Every provider type can receive security events, including Discord, Slack, Gotify, Pushover, Ntfy, Pinglet, Apprise, Telegram, Custom Webhook, Web Push and Email. All four boxes start off. The boxes on each provider are the only control for security events.
 
 **How alerts are grouped:** one client can cause many refusals in a short time, so Charon groups them:
 
@@ -116,7 +117,74 @@ After going back to an older version of Charon, enter notification provider toke
 
 Every provider type is set up on this same page, including Gotify and its token. Charon accepts the token here and stores it locked with your encryption key when one is set.
 
-> **Receivers on the same host:** Notification webhooks cannot target loopback addresses (`localhost`, `127.0.0.1`, `::1`). If your receiver runs on the same machine as Charon, use the host's non-loopback address instead (for example its LAN IP or a Docker network hostname).
+> **Receivers on your own network:** By default, notifications cannot reach `localhost`, a home network address, or a Docker network name. A public HTTPS address works, and so does a Tailscale address over HTTPS. To reach a server on your own network over plain HTTP, an admin can turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
+### Server Address Checks and Saved Tokens
+
+Charon checks the server address of Gotify, ntfy and custom webhook providers when you save them. The check runs when you add a provider or change its address. Charon will not save the provider and shows a message if:
+
+- The server name cannot be found, or the address is not allowed. A home network address is refused until an admin turns on the private-network switch below.
+- The address has a `#` sign in it, followed by more text.
+- For ntfy, the address does not end in a usable topic name. See [Ntfy](#ntfy) for the rules.
+- The address has a `token`, `auth`, `apikey` or `api_key` setting after the `?` sign, such as `?token=...`. Remove that setting from the address. For Gotify and ntfy, type the token in the **Token** box instead.
+
+Renaming a provider or turning it off does not check the address again, so you can still do those things on a provider that was saved earlier.
+
+**Addresses are used exactly as you type them**
+
+Charon does not change the address you enter for a webhook, Gotify, ntfy, Apprise or Pinglet provider. Some addresses have special characters in them, such as a space. Those are written with a code that starts with `%`, such as `%20` for a space. Type that code **once**.
+
+If you typed `%2520` instead, the code is wrong: it means a `%` sign followed by `20`, so the other server receives the text `%20` rather than a space. If you added an extra `%25` to fix a failed alert, change it back to the single code, for example from `%2520` to `%20`, then click **Send Test Notification**.
+
+One exception: when an address also has a raw space or a non-ASCII character, a `%2F` code in it is sent as `/`. Write spaces and special characters in their encoded form too, such as `%20` for a space and `%C3%A9` for `é`.
+
+**Changing the server address of a Gotify or ntfy provider**
+
+- To keep the saved token, leave the **Token** box empty. Changing only the part after the server address, such as `/alerts`, keeps the token.
+- To point the provider at a different server (a different `http` or `https`, host name or port), type the token again in the **Token** box, or tick **Remove the saved token**. If you do neither, Charon shows the message "Enter the token again, or remove it, when changing the server URL" and does not save.
+
+**Removing a saved token**
+
+1. On the edit form for a Gotify or ntfy provider, tick **Remove the saved token**.
+2. Leave the **Token** box empty. It is locked while the box is ticked.
+3. Click save.
+
+### Notification Servers on Your Own Network
+
+By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, a self-hosted Pinglet server, or a self-hosted Apprise server, you can allow it.
+
+**Turn it on (admins only)**
+
+1. Go to **Settings** → **Notifications**.
+2. Find the **Private network servers** card below your providers.
+3. Turn on **Allow notification servers on my private network**.
+
+Only admins can change this switch. Other users can see it but cannot change it. Every change is saved to the audit log.
+
+**What the switch allows**
+
+- **Plain `http://` to your own network.** Once the switch is on, a server on your home network can use `http://`. This works only for addresses on your own network. Anything on the internet still needs `https://`.
+- **Your home network ranges.** These include the `192.168.x.x`, `10.x.x.x` and `172.16.x.x` to `172.31.x.x` addresses that home routers hand out, plus Tailscale addresses (`100.64.x.x` to `100.127.x.x`).
+
+**What stays blocked, even with the switch on**
+
+- `localhost` and `127.0.0.1`, which point at the Charon machine itself.
+- Link-local and cloud metadata addresses, such as `169.254.169.254`. Cloud providers use these for internal settings.
+- Ports Charon keeps for its own internal use on this machine.
+- Any other port below 1024 besides 80 and 443, such as `81`. This applies even to an address on your own network — use a higher port on your notification server if you can.
+- Public internet addresses over plain `http://`.
+
+Discord, Slack, Telegram, Pushover and Web Push are not affected by this switch.
+
+**Examples**
+
+- `http://192.168.1.20:8080` for a server on another computer in your home.
+- `http://gotify:80` for a Gotify service in the same Docker setup as Charon, named `gotify`.
+- `http://host.docker.internal:8080` for a server on the computer that runs Charon. This works only when that name points to an address on your own network.
+
+**Self-signed certificates.** If your home server uses a self-signed certificate (one your computer does not recognize), `https://` will fail. Use `http://` for that server instead. Charon does not skip the certificate check.
+
+**OrbStack and rootless Podman.** On these setups, `host.docker.internal` (OrbStack) or `host.containers.internal` (rootless Podman) points to an address that Charon always blocks, so it will not work. Use your host computer's own LAN IP address instead, such as `http://192.168.1.20:8080`.
 
 ### JSON Template Support
 
@@ -174,6 +242,53 @@ Create your own template with complete control over structure and formatting.
 - Standard templates don't meet your needs
 - You have specific formatting requirements
 - Integrating with custom systems
+
+Write your template in the box, then click **Preview** to see a sample, and **Send Test Notification** to check it. Charon checks the template when you save it, so a template that would break is refused with a message that explains the fix.
+
+**Size and time limits for custom templates:**
+
+- The template text may be up to **10 KB** (about 10,000 letters).
+- The finished message may be up to **1 MB**.
+- The template may run up to **100,000 loop steps** (repeats inside `{{range}}`).
+- Each render must finish within **5 seconds**.
+- Checking a template, which renders it for several sample events, must finish within **10 seconds** in total.
+
+A template over one of these limits is refused when you save it, preview it or send a test. Charon shows this message: "The custom template is over a rendering limit. Templates may be up to 10 KB, render to at most 1 MB, run at most 100,000 loop steps, nest at most 100 levels and build at most 8 MB of text from function results. One render may take at most 5 seconds, and checking a template takes at most 10 seconds in total. Shorten the template or its loops, then try again". Most home setups never come close to these limits. If you hit one, shorten the text or remove the loop that repeats the most.
+
+### Wrapping Values in toJSON
+
+This rule applies to **custom** and **saved** templates for every JSON-based service on this page, including Apprise and Pinglet. Email does not use templates.
+
+Every value you put into a template must be wrapped in `toJSON`, and you must leave out the quotes around it. `toJSON` adds the quotes for you and keeps the text safe when a message contains a quote, a backslash or a line break.
+
+Right: the value is wrapped in `toJSON`, with no quotes around it.
+
+```json
+{
+  "message": {{toJSON .Message}}
+}
+```
+
+Wrong: Charon refuses this template, because a message with a quote or a line break would break the alert.
+
+```json
+{
+  "message": "{{.Message}}"
+}
+```
+
+Numbers need `toJSON` too, for example `{{toJSON (index .Data "ServiceCount")}}`. Charon refuses a number without it, because some alerts do not have that number.
+
+### Saved Templates
+
+A saved template is a template you write once and reuse. An administrator creates it under **External Templates** on the Notifications page, then chooses it in the **Template** list of any JSON-based provider. Email does not use saved templates.
+
+- **One edit changes every provider that uses it.** Each provider always sends the saved template's current text.
+- **A template in use cannot be deleted.** Charon lists the providers that use it. Change those providers to another template first, then delete it.
+- **An edit that would stop a provider from sending is refused.** If your new text would break a provider that uses the template, Charon refuses the save and names those providers. Nothing is changed.
+- **Every new template and every changed text is checked.** Charon refuses one that would not produce valid JSON or that breaks on a real alert, and it names the fix (see [Template Validation Errors](#template-validation-errors)).
+- **A deleted template means the Minimal layout.** If a provider still points at a saved template that no longer exists, its alerts are sent with the Minimal layout until you choose another template.
+- **Check your alerts after this update.** Before this update, a provider with a saved template sent the Minimal layout, or the old custom text if some was still stored on it. Now each one sends its saved template. Click **Send Test Notification** on each of those providers to see the new alert. This works for Web Push too, and reaches only your own subscribed browsers (see [Web Push](#web-push)).
 
 ## Service-Specific Examples
 
@@ -238,7 +353,7 @@ Slack notifications send messages to a channel using an Incoming Webhook URL.
 4. Copy the Webhook URL (it looks like `https://hooks.slack.com/services/T.../B.../...`)
 5. In Charon, go to **Settings** → **Notifications** and click **"Add Provider"**
 6. Select **Slack** as the service type
-7. Paste your Webhook URL into the **Webhook URL** field
+7. Paste your Webhook URL into the **Webhook URL** field. This is required. Charon will not save a Slack provider without it.
 8. Optionally enter a channel display name (e.g., `#alerts`) for easy identification
 9. Configure notification triggers and save
 
@@ -278,7 +393,7 @@ Pushover delivers push notifications directly to your iOS, Android, or desktop d
 3. Create a new **Application/API Token** for Charon
 4. In Charon, go to **Settings** → **Notifications** and click **"Add Provider"**
 5. Select **Pushover** as the service type
-6. Enter your **Application API Token** in the token field
+6. Enter your **Application API Token** in the token field. This is required. Charon will not save a Pushover provider without it.
 7. Enter your **User Key** in the User Key field
 8. Configure notification triggers and save
 
@@ -314,24 +429,36 @@ Pushover delivers push notifications directly to your iOS, Android, or desktop d
 
 ### Ntfy
 
-Ntfy delivers push notifications to your phone or desktop using a simple HTTP-based publish/subscribe model. Works with the free hosted service at [ntfy.sh](https://ntfy.sh) or your own self-hosted instance.
+Ntfy delivers push notifications to your phone or desktop, through the free ntfy app. Works with the free hosted service at [ntfy.sh](https://ntfy.sh) or your own self-hosted ntfy server.
 
 **Setup:**
 
-1. Pick a topic name (or use an existing one) on [ntfy.sh](https://ntfy.sh) or your self-hosted server
+1. Pick a topic name (or use an existing one) on [ntfy.sh](https://ntfy.sh) or your self-hosted server. A topic is a channel name, such as `charon-alerts`.
 2. In Charon, go to **Settings** → **Notifications** and click **"Add Provider"**
 3. Select **Ntfy** as the service type
-4. Enter your Topic URL (e.g., `https://ntfy.sh/charon-alerts` or `https://ntfy.example.com/charon-alerts`)
+4. Enter your **Topic URL**. It must end in your topic name, for example `https://ntfy.sh/charon-alerts` or `https://ntfy.example.com/charon-alerts`
 5. (Optional) Add an access token if your topic requires authentication
 6. Configure notification triggers and save
 
+If your ntfy server runs on your own network, an admin must turn on the **Private network servers** switch first. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
 > **Security:** Your access token is stored securely and is never shown in API responses.
+
+#### The Topic URL Rules
+
+- **Easiest:** put the topic name at the end of the Topic URL, and leave `topic` out of your template. The name in the address is the one Charon uses.
+- **Topic set in the template:** if your template has its own `topic` line, the Topic URL must be only the server address, such as `https://ntfy.example.com/`, or end in a `/`, such as `https://ntfy.example.com/alerts/`. Without the `/`, the last part of the address is read as the topic name. For example, with the Topic URL `https://ntfy.example.com/alerts` and a template `topic` of `charon`, the alert goes to `alerts`, not `charon`. Charon accepts this save, so check the topic in Preview.
+- **Topic name rules:** letters, numbers, `-` and `_` only, up to 64 characters.
+- **Old `/publish` addresses no longer work.** If your address ends in `/publish`, such as `https://ntfy.example.com/charon-alerts/publish`, delete `/publish`.
+
+Charon checks the Topic URL when you save. It refuses a save, and Send Test, if the address does not give a usable topic. Preview uses the Topic URL you typed, so the topic it shows is the one that will be used.
 
 #### Basic Message
 
+Use with the Topic URL `https://ntfy.sh/charon-alerts`:
+
 ```json
 {
-  "topic": "charon-alerts",
   "title": {{toJSON .Title}},
   "message": {{toJSON .Message}}
 }
@@ -341,7 +468,6 @@ Ntfy delivers push notifications to your phone or desktop using a simple HTTP-ba
 
 ```json
 {
-  "topic": "charon-alerts",
   "title": {{toJSON .Title}},
   "message": {{toJSON .Message}},
   "priority": 4,
@@ -349,13 +475,56 @@ Ntfy delivers push notifications to your phone or desktop using a simple HTTP-ba
 }
 ```
 
-**Ntfy priority levels:**
+#### Fields Ntfy Accepts
 
-- `1` - Min
-- `2` - Low
-- `3` - Default
-- `4` - High
-- `5` - Max (urgent)
+- `message` (required): the alert text. It must be text, not a number.
+- `title`: the heading. Titles longer than 1024 bytes are cut short.
+- `priority`: how urgent the alert is. `1` is Min, `2` Low, `3` Default, `4` High and `5` Max (urgent). Any other number is left out.
+- `tags`: a list of short words, such as `["rotating_light"]`. Tags past about 512 bytes in total are left out.
+- `click`: a web address to open when the alert is tapped.
+- `icon`: a web address of a picture. It must start with `http://` or `https://`.
+- `markdown`: `true` to show the message as formatted text.
+- `topic`: used only when the Topic URL has no topic name.
+
+Other fields, such as `time`, `event` and `data`, are not sent to ntfy. A field with the wrong kind of value, such as text where a number belongs, is left out.
+
+**No longer sent in a custom template:** action buttons (`actions`), attachments (`attach`, `filename`), delayed delivery (`delay`), `email` and `call`. Charon does not send these any more. They did work before this update for people whose Topic URL was the server root and whose template set `topic`. If you used them, they will stop working after the update.
+
+A `message` that is a number or an object is refused when you save. It must be plain text.
+
+#### Detailed Is the Same as Minimal for Ntfy
+
+For ntfy, **Detailed sends exactly the same alert as Minimal**. ntfy shows only the title and message, so the extra fields that Detailed adds are not sent. Most alerts already name the host and services in the message. Monitor IDs and links are not sent, and for a single service the host name is not sent either. To keep those details, write a custom template that adds them to `message`.
+
+#### Long Messages
+
+ntfy's default limit is 4,096 bytes, which is about 4,000 plain letters. Accented letters and emoji take more room. A longer alert is sent a different way, and only works if:
+
+- The ntfy server must have **attachments turned on**. Ask whoever runs the ntfy server.
+- The alert then shows as a file (`attachment.txt`) that holds the text, not as a normal message. The server deletes that file after a while, often a few hours.
+- The alert's title and tags then travel inside the web address. That address can appear in the access logs of your ntfy server or of a proxy in front of it.
+- To keep alerts short, use a custom template that sends only the title as the message:
+
+```json
+{
+  "title": {{toJSON .Title}},
+  "message": {{toJSON .Title}}
+}
+```
+
+#### Settings in the Address That Are Ignored
+
+Charon removes these settings if you add them after the `?` in the Topic URL: `message`, `m`, `x-message`, `template`, `tpl`, `x-template`, `filename`, `file`, `f` and `x-filename`. Put the message and template in your template instead. If the address turns on ntfy's templating, any setting in it that contains `{{` is ignored too.
+
+#### Proxy or Firewall
+
+If a proxy or firewall sits in front of ntfy, it must allow POST requests to the server address (for example `https://ntfy.example.com/`) as well as to the topic address (`https://ntfy.example.com/charon-alerts`). If your server sits under a sub-path, such as `https://example.com/ntfy/`, allow that sub-path too. A rule that allows only the topic address stops alerts from arriving.
+
+#### After Updating Charon
+
+Click **Send Test Notification** on each ntfy provider. A provider whose address does not give a usable topic cannot send, and Send Test shows why. Charon also writes a warning at start-up, `ntfy server URL has no usable topic`, for each such provider that is switched on. It does not turn the provider off, so fix the Topic URL and save.
+
+If an alert is rejected with error 403 or 404 after the update, your proxy may allow only the topic address. Allow the server address too, as described in [Proxy or Firewall](#proxy-or-firewall).
 
 ### Pinglet
 
@@ -387,7 +556,7 @@ Open the closed **Advanced** section on the form to change these. You can leave 
 
 - **Priority:** how urgent the alert feels. Choose **Default**, **Silent**, **Normal** or **Urgent**.
 - **Level:** the kind of alert. Choose **Default**, **Info**, **Success**, **Warning** or **Error**.
-- **Custom server URL:** leave this blank to use pinglet.dev. Only fill it in if Pinglet tells you to.
+- **Custom server URL:** leave this blank to use pinglet.dev. Only fill it in if Pinglet tells you to. If your own Pinglet server is on your home network, an admin must first turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
 
 > **Important:** If you change the Custom server URL, Charon asks you to enter the API key again before you can save. This keeps your key from being sent to an address you didn't type in on purpose.
 
@@ -396,6 +565,8 @@ Open the closed **Advanced** section on the form to change these. You can leave 
 For Pinglet, Charon offers two built-in templates, **Minimal** and **Detailed**. Minimal sends the title and message. Detailed also adds the host name, host IP address and service count.
 
 > **Note:** Detailed puts its extra details in a `data` field. That field may need a Pinglet Pro account. Free accounts may ignore it or reject the message. If you write your own **custom** template, it must include `"message"`. It may also set `"priority"` or `"level"`, using lower-case values such as `"urgent"` or `"warning"`.
+
+Charon checks a custom Pinglet template before every alert. If the message would not be one that Pinglet accepts, Charon does not send that alert, and it writes an error to the log with the provider's name. Use **Send Test Notification** after you change a custom template, so you know it works before a real alert needs it.
 
 #### Pinglet troubleshooting
 
@@ -413,13 +584,129 @@ If you go back to a Charon version that doesn't know about Pinglet, your Pinglet
 
 #### Pinglet notes for administrators
 
-Charon has no on-screen switch to turn off Pinglet sending for everyone. An administrator can turn it off with a settings request to the Charon API, using the setting `feature.notifications.service.pinglet.enabled`:
+Charon has no on-screen switch to turn off Pinglet sending for everyone. An administrator can turn it off with the steps in [Turning a Provider Type On or Off](#turning-a-provider-type-on-or-off), using the switch `feature.notifications.service.pinglet.enabled`. Charon checks the switch before every send, so no restart is needed. While it is off, **Send Test** refuses to send too.
+
+### Apprise
+
+Apprise is not built into Charon. You need your own **Apprise API server**, a free program you run yourself that forwards messages to many services, such as Discord, email and Matrix. Think of it as a post office: Charon hands each alert to your Apprise server, and the server delivers it to the destinations you saved there. Find the program at [github.com/caronc/apprise-api](https://github.com/caronc/apprise-api).
+
+**Step 1: Set up your Apprise server**
+
+1. Run your Apprise API server. It listens on port `8000` by default.
+2. Open the server's page and save your destinations (for example, your Discord channel or your email address) under a **config key**. A config key is a short name for that saved set of destinations, such as `alerts`. Use only letters, numbers, `_` or `-`, up to 128 characters.
+3. Optional: turn on **Basic Auth** on the server, which asks for a username and password. See [Basic Auth](#basic-auth-for-apprise) below.
+4. Write down the server's address, such as `http://192.168.1.20:8000`, and your config key.
+
+| On your Apprise server | In Charon |
+| --- | --- |
+| The running server and its address | **Server URL** |
+| Your destinations, their logins and their tags, saved under one config key | **Config key** |
+| Which destinations carry which tag | Optional **Tag** filter |
+| Basic Auth username and password, if you turned it on | Optional **Basic Auth** username and password |
+| Nothing else | Message type, format and template, and which Charon events go to this provider |
+
+**Step 2: Connect Apprise in Charon**
+
+1. Go to **Settings** → **Notifications** and click **"Add Provider"**
+2. Under **Provider Type**, select **Apprise**
+3. Enter a **Name** (any label, such as "Home alerts")
+4. Enter your **Server URL** and **Config key**
+5. Optional: enter a **Tag** (see [Tags](#tags-for-apprise) below) and your Basic Auth username and password
+6. Tick the events you want sent to Apprise, then click **Save**
+
+**Step 3: Send a test**
+
+Click **Send Test Notification** on the Apprise row. If the test message reaches your destination, you're all set.
+
+> **Your server must be reachable from Charon.** If your Apprise server runs on your home network or in the same Docker setup as Charon, an admin must first turn on the switch described in [Notification Servers on Your Own Network](#notification-servers-on-your-own-network). Charon uses plain `http://` only for addresses on your own network. Anything on the internet needs `https://`.
+
+#### Tags for Apprise
+
+A **tag** is a label you attach to destinations on your Apprise server, such as `dev` or `after-hours`. The tag in Charon chooses which of those destinations receive the message.
+
+- **A comma means OR.** `dev, qa` notifies destinations tagged `dev` **or** `qa`.
+- **A space means AND.** `devops after-hours` notifies only destinations tagged **both** `devops` **and** `after-hours`. A `+` works the same way as a space.
+- **No tag means only untagged destinations.** If you leave the tag blank, only destinations that have no tag are notified. This holds unless a custom template sets a tag (see below).
+
+A tag you enter in Charon **replaces** any `tag` set in a custom template. Leave the tag blank if you want the template to choose.
+
+If no destination matches your tag, your Apprise server reports an error. See [Apprise troubleshooting](#apprise-troubleshooting).
+
+#### Basic Auth for Apprise
+
+Basic Auth is a username and password that your Apprise server checks before it accepts a message. Turn it on in your Apprise server's settings, then enter the same username and password in Charon.
+
+> **Important:** Charon sends Basic Auth details over plain `http://` **without encryption**. Anyone on the same network who can see the traffic could read them. Use Basic Auth over `http://` only on a network you trust. For a server on the internet, use an `https://` address.
+
+> **Treat the config key like a password.** When Basic Auth is turned off on your Apprise server, anyone who can reach that server and knows the config key can send messages through it. They can also read the destinations saved under that key, including their passwords. Don't share the config key, and turn on Basic Auth if other people can reach your server.
+
+#### Advanced options
+
+Open the closed **Advanced** section on the form to change these. You can leave them alone to start.
+
+- **Message type:** the kind of message. Choose **Info**, **Success**, **Warning** or **Failure**. Leave it blank to let your Apprise server decide.
+- **Format:** how the text is shown. Choose **Text**, **Markdown** or **HTML**. Leave it blank to let your Apprise server decide.
+- **Template:** how the message is built. See [Message templates](#message-templates-for-apprise) below.
+
+#### Message templates for Apprise
+
+Apprise has three template choices. **Minimal** and **Detailed** send the same thing: the message and the title. Apprise then shows it however each destination likes. Choose **Custom** to write your own.
+
+A custom template must include `"body"`, which is the text of the message. It may also include `"title"`, `"type"`, `"format"`, `"tag"` and `"template"`. Charon refuses any other field.
+
+`"template"` fills in `${NAME}` markers in a configuration saved on the Apprise server. Most people do not need it.
+
+**Every value you insert must use `toJSON`.** This keeps the text safe inside the message, so a stray quote or brace cannot break the message or add extra fields. See [Wrapping Values in toJSON](#wrapping-values-in-tojson).
+
+Right:
 
 ```json
-{"key": "feature.notifications.service.pinglet.enabled", "value": "false"}
+"body": {{toJSON .Message}}
 ```
 
-Send this to `POST /api/v1/settings` while signed in as an administrator. Charon checks this setting before every send, so no restart is needed. To turn Pinglet sending back on, send the same request with `"value": "true"`.
+Wrong (Charon refuses this, so do not copy it):
+
+```json
+"body": "{{.Message}}"
+```
+
+Charon checks each custom message right before it is sent. If the template would produce anything other than the allowed fields, Charon refuses to send that message and logs only the provider's name.
+
+#### Apprise troubleshooting
+
+**Message:** `Provider rejected authentication. Verify your credentials`
+
+**Solution:** Your Basic Auth username or password is wrong, or Basic Auth is turned on and you left it blank in Charon. Check both on your Apprise server, then edit the provider in Charon and enter them again.
+
+**Message:** `Your Apprise server has no configuration saved under this key. Check the config key`
+
+**Solution:** Nothing is saved on your Apprise server under the config key you entered. Open your Apprise server, check the spelling and capitals of the key, then edit the provider in Charon.
+
+**Message:** `Your Apprise server could not deliver to at least one destination, or no destination matched the tag. Check the Apprise server's logs and the tag`
+
+**Solution:** Either one of your destinations failed (for example, a wrong password for Discord or email), or no destination has the tag you entered. Check the Apprise server's logs. Then check the tag against the tags on your destinations, or leave the tag blank to test with only untagged destinations.
+
+**Message:** `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+
+**Solution:** An admin must turn on the **Private network servers** switch on the Notifications page. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
+**Message:** `The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value and set only body, title, type, format, tag and template`
+
+**Solution:** Edit your custom template. Make sure every inserted value uses `toJSON`, and that the template has only the allowed fields. Compare it with the right example above.
+
+**Message:** `Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template`
+
+**Solution:** Check each field against Step 1. The config key may use only letters, numbers, `_` or `-`. Type and format must be one of the choices in the Advanced section, and the template must be Minimal, Detailed or Custom.
+
+#### Going back to an older version of Charon
+
+If you go back to a Charon version that doesn't know about Apprise, your Apprise providers stop sending and show as not supported. They are not deleted. Upgrading again usually restarts sending on its own. If a provider shows as disabled after you upgrade, turn it back on yourself.
+
+#### Apprise notes for administrators
+
+Charon has no on-screen switch to turn off Apprise sending for everyone. An administrator can turn it off with the steps in [Turning a Provider Type On or Off](#turning-a-provider-type-on-or-off), using the switch `feature.notifications.service.apprise.enabled`. Charon checks the switch before every real alert it sends, so no restart is needed. While it is off, **Send Test Notification** refuses to send too, so a test will not reach your Apprise server.
+
+Charon waits up to 30 seconds for your Apprise server to answer. It tries again, up to three times in total, only if it could not connect or the server said it was too busy. It does not repeat a send that timed out or failed on the server, because that could deliver the alert twice.
 
 ### Web Push
 
@@ -435,31 +722,150 @@ Web Push has two steps: an administrator turns it on for the whole Charon instan
 4. Enter a **Contact URI** — this is just a contact address (an email like `mailto:admin@example.com`, or a webpage like `https://example.com`) that the browser's push service may use to reach you if something goes wrong. It's not shown to anyone else.
 5. Click **Provision Web Push**
 
-That's it — Web Push is now available for everyone with a Charon account to subscribe to.
+That's it — Web Push is now available for everyone who can manage Charon (administrators and regular users) to subscribe to.
 
 > **Note:** This only needs to happen once. There's currently no way to regenerate these keys later — doing so would silently disconnect every device that has already subscribed — so treat this as a one-time setup step rather than something to redo.
 
 #### Step 2: Subscribe your device (every user, on every device)
 
-Once Web Push is turned on, anyone with a Charon account — not just administrators — can subscribe their own browser:
+Once Web Push is turned on, anyone who can manage Charon — administrators and regular users, but not accounts that only get access to your sites through Charon — can subscribe their own browser:
 
 1. Go to **Settings** → **Notifications**
 2. In the **Web Push** card, click **Enable push notifications on this device**
 3. Your browser will show a permission prompt — click **Allow**
 4. Your device now appears in the **Subscribed devices** list, and you'll start receiving alerts there
 
+Alerts go only to accounts that are currently active and can manage Charon. If an account is turned off and later turned back on, it starts receiving alerts again on the devices it had saved.
+
 **What "per-device" means:** each browser you enable this on is its own independent subscription. If you enable it on your phone's browser and your laptop's browser, both receive alerts — turning one off doesn't affect the other. If you switch to a different browser, or clear your browser's site data, that subscription is gone and you'll need to click **Enable push notifications on this device** again from the new browser.
 
 To stop receiving alerts on a device, find it in the **Subscribed devices** list and click the trash icon next to it.
+
+#### Send a test to your devices
+
+An administrator can click **Send Test** on the Web Push row of the provider list (the paper-plane button on the right). The test goes only to the browsers subscribed under the account that clicked it. Other people's devices receive nothing.
+
+If that account has no subscribed browser, Charon answers `No Web Push device is subscribed for your account`. To fix it, open Charon in the browser you want to test, click **Enable push notifications on this device**, and then click **Send Test** again.
 
 #### Troubleshooting: no permission prompt appeared
 
 If clicking **Enable push notifications on this device** doesn't show a permission prompt, your browser or operating system is blocking notifications at the system level — this happens outside Charon and isn't something Charon controls. Check your browser's site settings and your operating system's notification settings to make sure notifications aren't already blocked for this site.
 
+## Turning a Provider Type On or Off
+
+Each notification type has an on/off switch for the whole Charon instance. Every switch is on by default. When a type's switch is off, Charon sends nothing to any provider of that type, and the **Send Test** button refuses to send.
+
+There is no button on the page for these switches. An administrator changes them by sending a request to Charon from a terminal (the black window where you type commands).
+
+> **New to the terminal?** A terminal is the window where you type commands. On a Mac or Linux computer, open the **Terminal** app. On Windows, open **PowerShell** (click Start, type `PowerShell`, press Enter). Paste each command in turn and press Enter. Replace `localhost:8080` with the address you use to open Charon, and replace the email and password with your own administrator sign-in.
+
+Pick the steps for your computer:
+
+- Mac or Linux: [Mac or Linux (Terminal)](#mac-or-linux-terminal) below.
+- Windows: [Windows (PowerShell)](#windows-powershell) below.
+
+### Mac or Linux (Terminal)
+
+**Step 1: Sign in and save your session.** This creates a file called `charon-cookies.txt` in the folder you are in. The file holds your signed-in session, so keep it private.
+
+```bash
+curl -c charon-cookies.txt -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com", "password": "YOUR_PASSWORD"}'
+```
+
+**Step 2: Turn a type off or on.** Use `false` to turn it off and `true` to turn it on. This example turns off Ntfy:
+
+```bash
+curl -b charon-cookies.txt -X PUT http://localhost:8080/api/v1/feature-flags \
+  -H "Content-Type: application/json" \
+  -d '{"feature.notifications.service.ntfy.enabled": false}'
+```
+
+Charon answers `{"status":"ok"}`. That only means the request arrived. You can change several switches in one request by adding more lines inside the braces, separated by commas.
+
+**Step 3 (required): Check the switch changed.** Run this, then find your switch in the answer. It should now say `false`:
+
+```bash
+curl -b charon-cookies.txt http://localhost:8080/api/v1/feature-flags
+```
+
+If it still says `true`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still answers `ok`. Fix the spelling and run Step 2 again.
+
+If Charon answers `Authorization header required`, your sign-in was not sent. Over plain `http://`, Charon keeps this sign-in only for `localhost` and private network addresses such as `192.168.1.10`, and not for a name such as `http://nas:8080`. Use the `https://` address of Charon, or its private IP address, and start again from Step 1.
+
+**Step 4: Delete the cookie file.** Your session is in `charon-cookies.txt`, so delete it when you are done:
+
+```bash
+rm charon-cookies.txt
+```
+
+### Windows (PowerShell)
+
+The Mac and Linux commands above do not work in PowerShell. Use these steps instead. They work in Windows PowerShell 5.1 (the one built into Windows) and in PowerShell 7. Paste each block in turn. Your sign-in is kept in a variable called `$charon` while the window stays open, so no cookie file is created.
+
+**Step 1: Sign in.**
+
+```powershell
+$login = @{ email = "you@example.com"; password = "YOUR_PASSWORD" } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/login" -Method Post -ContentType "application/json" -Body $login -SessionVariable charon
+```
+
+**Step 2: Turn a type off or on.** Use `$false` to turn it off and `$true` to turn it on. This example turns off Ntfy:
+
+```powershell
+$switch = @{ "feature.notifications.service.ntfy.enabled" = $false } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -Method Put -ContentType "application/json" -Body $switch -WebSession $charon
+```
+
+Charon replies with `status` set to `ok`. That only means the request arrived.
+
+**Step 3 (required): Check the switch changed.** This prints `False` if the switch is now off:
+
+```powershell
+(Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -WebSession $charon).'feature.notifications.service.ntfy.enabled'
+```
+
+If it still prints `True`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still replies `ok`. Fix the spelling and run Step 2 again.
+
+If Charon answers `Authorization header required`, use the `https://` address of Charon, or its private IP address in place of its name, and start again from Step 1.
+
+**Step 4: Close the window.** Closing PowerShell ends your session. This method does not create `charon-cookies.txt`. If you ever ran the Mac or Linux steps on Windows and made that file, delete it with `Remove-Item charon-cookies.txt`.
+
+### Seeing every switch
+
+The Step 3 check lists every switch, not just one. Each shows `true` (on) or `false` (off). On Windows, run the Step 3 check without the name at the end, `Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -WebSession $charon`, to see the full list.
+
+Only an administrator can change a switch, and the change needs your password sign-in. An API key can read the switches but cannot change them.
+
+| Provider type | Switch name |
+| --- | --- |
+| Email | `feature.notifications.service.email.enabled` |
+| Gotify | `feature.notifications.service.gotify.enabled` |
+| Custom Webhook | `feature.notifications.service.webhook.enabled` |
+| Telegram | `feature.notifications.service.telegram.enabled` |
+| Slack | `feature.notifications.service.slack.enabled` |
+| Pushover | `feature.notifications.service.pushover.enabled` |
+| Ntfy | `feature.notifications.service.ntfy.enabled` |
+| Web Push | `feature.notifications.service.webpush.enabled` |
+| Pinglet | `feature.notifications.service.pinglet.enabled` |
+| Apprise | `feature.notifications.service.apprise.enabled` |
+
+Discord does not have a switch. To stop Discord alerts, turn off or delete the Discord provider.
+
+**What happens when a type is off:**
+
+- Providers of that type send no alerts. Charon writes one line to its log, `Notification provider skipped: its provider type is switched off`, at most once an hour for each type.
+- **Send Test** sends nothing and shows the message `Test not sent: notifications to <type> are switched off`, followed by how to switch it on.
+
+**Older environment variables.** Earlier versions could read these switches from environment variables such as `FEATURE_NOTIFICATIONS_...` or `NOTIFICATIONS_...`. Charon no longer reads them for these switches, because sending never did. If you set one, it has no effect. Use the steps above to store the switch instead.
+
 ## Planned Provider Expansion
 
 Additional providers are planned for later staged
 releases. This page will be expanded as each provider is validated and released.
+
+A service Charon does not support directly can usually still be reached through your own Apprise server, which already knows how to send to many popular services. See [Apprise](#apprise).
 
 ## Template Variables
 
@@ -467,14 +873,14 @@ JSON templates can use these variables:
 
 | Variable | Description | Example |
 | ---------- | ------------- | --------- |
-| `{{.Title}}` | Event title | "Proxy Host Created" |
-| `{{.Message}}` | Event message and details | "A new proxy host was successfully created." |
-| `{{.EventType}}` | Type of event | `proxy_host`, `remote_server`, `domain`, `cert`, `cert_expiry`, `uptime` |
-| `{{.Time}}` | When the notification was sent | "2025-12-24T10:30:00Z" |
+| `{{toJSON .Title}}` | Event title | "Proxy Host Created" |
+| `{{toJSON .Message}}` | Event message and details | "A new proxy host was successfully created." |
+| `{{toJSON .EventType}}` | Type of event | `proxy_host`, `remote_server`, `domain`, `cert`, `cert_expiry`, `uptime` |
+| `{{toJSON .Time}}` | When the notification was sent | "2025-12-24T10:30:00Z" |
 
 Wrap a value in `toJSON`, as in `{{toJSON .Message}}`, and leave out the surrounding quotes. `toJSON` adds them and keeps the result valid when a message contains quotes or several lines.
 
-A variable that is not listed here shows up as `<no value>`.
+Use only the names listed on this page. Charon checks a custom template against sample alerts when you save it or test it, so a template that would break is refused.
 
 ### Uptime "Down" Details
 
@@ -487,13 +893,17 @@ Uptime alerts about services going down also carry these details. Other events l
 | `{{toJSON (index .Data "ServiceCount")}}` | Number of services that are down |
 | `{{toJSON (index .Data "Services")}}` | List of the services that are down |
 
-> **Note:** The **Preview** button cannot yet show templates that use these details ([#2143](https://github.com/StyxWorks/charon/issues/2143)). Use **Send Test Notification** to check them.
+Each entry in the list of services has a `Name`, `URL`, `Message`, `PreviousUptime` and `ID`.
+
+Pinglet templates cannot loop over the list. Pinglet gets the service names as one comma-separated text value instead, so use `{{toJSON (index .Data "ServiceNames")}}`, for example `{"message": {{toJSON .Message}}, "data": {"services": {{toJSON (index .Data "ServiceNames")}}}}`.
+
+> **Note:** **Preview** fills these details with sample values, such as an example host name, so you can see how they will look before you save. **Send Test Notification** sends a real test message to your provider.
 
 ### Security Events
 
-- `{{.Title}}` and `{{.Message}}` - A short title, and a sentence naming the client address and the site it tried to reach
-- `{{.EventType}}` - `security_waf`, `security_acl`, `security_rate_limit` or `security_crowdsec`
-- `{{.Time}}` - When the notification was sent, for example `2025-12-24T10:30:00Z`
+- `{{toJSON .Title}}` and `{{toJSON .Message}}` - A short title, and a sentence naming the client address and the site it tried to reach
+- `{{toJSON .EventType}}` - `security_waf`, `security_acl`, `security_rate_limit` or `security_crowdsec`
+- `{{toJSON .Time}}` - When the notification was sent, for example `2025-12-24T10:30:00Z`
 
 ## Webhook and Service Providers
 
@@ -525,7 +935,7 @@ formatting and delivery problems across provider types before release.
 
 ### Testing Your Template
 
-Before saving, always test your template:
+Save the provider first, then test your template. Send Test Notification is greyed out for a new provider until you save it (Email is the exception):
 
 1. Click **"Send Test Notification"** in the provider form
 2. Check your Discord channel
@@ -533,21 +943,60 @@ Before saving, always test your template:
 4. Adjust template if needed
 5. Test again until satisfied
 
+Send Test Notification also tries your template with tricky sample text, such as quotes, a backslash and line breaks, and with and without event details. If the template would break on a real alert, the test stops with a message and sends nothing.
+
 ## Troubleshooting
 
 ### Template Validation Errors
 
-**Error:** `Invalid JSON template`
+**Message:** `The template does not produce valid JSON. Check the commas, braces and quotes, and wrap each inserted value in toJSON`
 
-**Solution:** Validate your JSON using a tool like [jsonlint.com](https://jsonlint.com). Common issues:
+**Meaning:** The text of your template is not valid JSON even before a real message is added. Common causes:
 
-- Missing closing braces `}`
-- Trailing commas
-- Unescaped quotes in strings
+- A trailing comma, such as a `,` right before a `}`
+- A missing `{` or `}`
+- A missing or extra quote mark
 
-**Symptom:** A message shows `<no value>`, or Charon reports invalid JSON
+**Solution:** Fix the commas, braces and quotes. Then check that every value uses `toJSON`, as in [Wrapping Values in toJSON](#wrapping-values-in-tojson). Save again.
 
-**Solution:** Use only the [template variables](#template-variables) listed above.
+**Message:** `The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value`
+
+**Meaning:** The template looks right with simple text, but breaks when a message has quotes, a backslash or a line break. A value that is not wrapped in `toJSON` is the usual cause. For example, `"message": "{{.Message}}"` gets this message.
+
+**Solution:** Find each `{{.Something}}` or `"{{...}}"` in your template, change it to `{{toJSON .Something}}` with no quotes around it. Save again. See [Wrapping Values in toJSON](#wrapping-values-in-tojson).
+
+**Message:** `Notification provider validation failed`
+
+**Meaning:** Charon could not read the `{{ }}` parts of your template at all.
+
+**Solution:** Look for a `{{` with no matching `}}`, or a misspelled word inside `{{ }}`, such as `toJSN` instead of `toJSON`. Use only the [template variables](#template-variables) listed above. Save again.
+
+**Symptom:** A message shows `<no value>`
+
+**Solution:** A variable name is wrong. Use only the [template variables](#template-variables) listed above.
+
+**Message:** `The custom template is over a rendering limit. Templates may be up to 10 KB, render to at most 1 MB, run at most 100,000 loop steps, nest at most 100 levels and build at most 8 MB of text from function results. One render may take at most 5 seconds, and checking a template takes at most 10 seconds in total. Shorten the template or its loops, then try again`
+
+**Meaning:** The template is too long, makes too much text, repeats too many times, nests too deeply, or takes too long to render or check.
+
+**Solution:** Remove parts you do not need, or shorten any `{{range}}` loop. The limits are listed in [Custom Template](#3-custom-template). Save, preview or test again.
+
+### Template Warnings at Start-Up
+
+Shortly after Charon starts, it checks the template of every provider that is turned on. The check runs in the background, so Charon is ready to use straight away. If a provider's template would not be sent, Charon writes a warning to its log and does not change the provider. The warning names the provider and gives the reason in a few words:
+
+- `custom template cannot be sent`
+- `saved template cannot be sent`
+- `saved template no longer exists`
+- `ntfy server URL has no usable topic`
+
+To find the warnings, run this command and look at the lines it prints:
+
+```bash
+docker logs charon 2>&1 | grep -i template
+```
+
+**Solution:** Open the provider in **Settings** → **Notifications**. For a custom template, fix it as described in [Template Validation Errors](#template-validation-errors). For a saved template that no longer exists, choose another template. For `ntfy server URL has no usable topic`, edit the Topic URL so it ends in your topic name (see [Ntfy](#ntfy)). Save, then click **Send Test Notification**. Send Test runs the same template check, so it shows the problem for Web Push too. Start-up warnings only appear after a restart.
 
 ### Notification Not Received
 
@@ -576,6 +1025,34 @@ Before saving, always test your template:
   ]
 }
 ```
+
+### Private Network Server Refused
+
+**Message:** `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+
+**Symptom:** The **Send Test** button shows this message and nothing is delivered.
+
+**Solution:** An admin must turn on the **Private network servers** switch on the Notifications page. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network). If the switch is already on, check that the address is on your own network and not `localhost`.
+
+### Server Answered With a Redirect
+
+**Message:** `The server answered with a redirect (HTTP 302), which Charon did not follow. Enter the address that answers directly, not a sign-in page, then test again`
+
+The number in brackets is the code the server sent, such as 301, 302, 307 or 308.
+
+**Symptom:** The **Send Test** button shows this message and nothing is delivered.
+
+**Why:** The address you entered points somewhere that forwards to another address. For example, `http://` may forward to `https://`, or an old name may forward to a new one. Charon does not follow forwarding, for safety. Earlier versions of Charon marked these alerts as sent even though they usually never arrived.
+
+**Fix, if the server moved:** Enter the address the server really uses, such as the `https://` form or the new name. Check the server's own settings or documentation for it.
+
+**Fix, if the server is behind a login page:** A single sign-on or login page in front of the server redirects Charon to sign in. **Do not enter the sign-in page's address.** Use the server's direct address on your own network instead, or tell your login tool to let the notification path through without a sign-in. The direct address may need the **Private network servers** switch. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
+**Do not paste a webhook address into a browser to test it.** Many webhook addresses contain a secret, which would stay in the browser's history.
+
+**Apprise and Pinglet:** Changing the server address, even from `http://` to `https://`, counts as a new address. The saved credential must be entered again when the form asks for it: the Basic Auth username and password for Apprise, or the API key for Pinglet.
+
+**Exception:** A few custom webhook services accept the alert and then redirect. If alerts arrive but Charon reports a failure, use an address that answers directly.
 
 ## Best Practices
 

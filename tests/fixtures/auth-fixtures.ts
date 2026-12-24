@@ -28,6 +28,7 @@ import { request as playwrightRequest, expect, type APIRequestContext, type Page
 import { existsSync, readFileSync } from 'fs';
 import { TestDataManager, type UserRole } from '../utils/TestDataManager';
 import { sendLoginHonoringThrottle } from '../utils/login-throttle';
+import { guardWebkitGoto } from './webkit-goto-guard';
 import { STORAGE_STATE } from '../constants';
 
 /**
@@ -296,6 +297,15 @@ export async function refreshTokenIfNeeded(
  * Extended Playwright test with authentication fixtures
  */
 export const test = base.extend<AuthFixtures>({
+  /**
+   * Page fixture with the WebKit-only page.goto guard (see webkit-goto-guard.ts, #2414).
+   * loginUser() uses this same page instance, so its navigations are covered too.
+   */
+  page: async ({ page }, use, testInfo) => {
+    guardWebkitGoto(page, testInfo.title, testInfo.project.name);
+    await use(page);
+  },
+
   /**
    * TestDataManager fixture with automatic cleanup
    *

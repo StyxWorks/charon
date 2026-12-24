@@ -60,7 +60,7 @@ weaker, just slower and unpinned. See `docs/ci/toolchain-image.md`.
 
 ## Known Vulnerabilities
 
-Last reviewed: 2026-12-17
+Last reviewed: 2026-12-24
 
 ---
 
@@ -93,86 +93,28 @@ here, in `.trivyignore`, and in `.grype.yaml`.)*
 
 ---
 
-### [HIGH] CVE-2026-38755 · BusyBox ash DoS
+### [HIGH] CVE-2026-154739 / CVE-2026-154740 · SQLite FTS5 memory corruption
 
 | Field | Value |
 | --- | --- |
-| **ID** | CVE-2026-38755 |
+| **ID** | CVE-2026-154739 / CVE-2026-154740 |
 | **Severity** | High |
-| **Status** | Awaiting Upstream (suppressed in `.trivyignore` + `.grype.yaml`) |
+| **Status** | Awaiting Upstream (suppressed in `.grype.yaml`) |
 
 **What**
-A heap overflow in the BusyBox `ash` shell (`evalcommand()`, `shell/ash.c`) allows a denial of
-service via crafted shell input. Grype still reports it against busybox 1.38.0-r10 (2026-12-17);
-Trivy no longer does.
-
-**Who**
-
-- Discovered by: Automated scan (Grype) on the Alpine 3.25 toolchain-image rebuild
-- Reported: 2026-12-04
-- Affects: Container runtime environment; Charon does not pass untrusted input to busybox ash/awk
+Heap buffer overflows in SQLite's FTS5 full-text search, affecting every release up to 3.55.0. Alpine
+publishes no fixed `sqlite` / `sqlite-libs` package yet (3.54.1-r1 is the newest in v3.25).
 
 **Where**
 
-- Component: Alpine 3.25 base image (`busybox` / `busybox-binsh` / `busybox-extras` 1.38.0-r10)
-- Versions affected: Busybox 1.38.0-r10 (Grype match)
-
-**When**
-
-- Discovered: 2026-12-04
-- Disclosed (if public): Public (NVD)
-- Target fix: When Alpine Security publishes a patched busybox APK
+- Component: the `sqlite3` command-line tool and `sqlite-libs` in the image, used by operators and
+  `scripts/db-recovery.sh`
+- Target fix: an Alpine package, and a `modernc.org/sqlite` release, that include the upstream fixes
 
 **How**
-The flaw requires feeding a crafted shell command to busybox's `ash`. `/bin/sh` (ash) is used at
-runtime only to run the static `.docker/docker-entrypoint.sh` (container `ENTRYPOINT`), whose
-content and arguments are not attacker-controlled. No runtime code path hands untrusted shell
-source to busybox.
-
-**Planned Remediation**
-Monitor Alpine for a patched busybox APK. No immediate action required — the vulnerable code
-paths are not exercised. Suppressed in `.trivyignore` and `.grype.yaml`; review 2027-01-01,
-remove once a patched APK ships and a rebuild scans clean.
-
----
-
-### [HIGH] CVE-2026-119586 · SQLite (arm64 only)
-
-| Field | Value |
-| --- | --- |
-| **ID** | CVE-2026-119586 |
-| **Severity** | High |
-| **Status** | Open on arm64 only (amd64 images ship the fixed build, enforced by a floor) |
-
-**What**
-SQLite (`sqlite-libs` / `sqlite` 3.54.1-r0) in the Alpine v3.25 aarch64 base layer. The fixed build
-is 3.54.1-r1, which Alpine has not published for aarch64 yet.
-
-**How**
-Not yet assessed for reachability in Charon. Review 2027-01-01.
-
-**Planned Remediation**
-Remove this entry once Alpine publishes `sqlite` 3.54.1-r1 for aarch64 and an arm64 rebuild scans clean.
-
----
-
-### [HIGH] CVE-2026-38753 · BusyBox (arm64 only)
-
-| Field | Value |
-| --- | --- |
-| **ID** | CVE-2026-38753 |
-| **Severity** | High |
-| **Status** | Open on arm64 only (amd64 images ship the fixed build, enforced by a floor) |
-
-**What**
-BusyBox (`busybox` / `busybox-binsh` / `busybox-extras` 1.38.0-r9) in the Alpine v3.25 aarch64 base
-layer. The fixed build is 1.38.0-r10, which Alpine has not published for aarch64 yet.
-
-**How**
-Not yet assessed for reachability in Charon. Review 2027-01-01.
-
-**Planned Remediation**
-Remove this entry once Alpine publishes `busybox` 1.38.0-r10 for aarch64 and an arm64 rebuild scans clean.
+Charon does not run these packages itself. Its database engine is a separate pure-Go build of SQLite
+3.54.1, made from the same upstream source, and Charon creates and queries no FTS5 tables. Do not run
+`sqlite3` against a database file you do not trust. Review 2027-01-23.
 
 ---
 
@@ -204,6 +146,7 @@ attackers from using the application to access internal resources or cloud metad
 
 - Security notification webhooks
 - Custom webhook notifications
+- Notification servers on private networks: allowed only for self-hosted provider types, and only after an admin turns on the audited "Private network servers" setting. Loopback, link-local and metadata addresses stay blocked.
 - CrowdSec hub synchronization
 - External URL connectivity testing (admin-only)
 

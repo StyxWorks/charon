@@ -416,7 +416,7 @@ test.describe('Notifications Payload Matrix', () => {
           name: 'ssrf-test',
           url: 'https://127.0.0.1/internal',
           template: 'custom',
-          config: '{"message":"{{.Message}}"}',
+          config: '{"message": {{toJSON .Message}}}',
         },
       });
 
@@ -436,7 +436,7 @@ test.describe('Notifications Payload Matrix', () => {
           name: 'query-token-test',
           url: `https://gotify.example.com/message?token=${queryToken}`,
           template: 'custom',
-          config: '{"message":"{{.Message}}"}',
+          config: '{"message": {{toJSON .Message}}}',
         },
       });
 
@@ -484,7 +484,7 @@ test.describe('Notifications Payload Matrix', () => {
           name: 'dns-rebinding-observable',
           url: `https://${blockedHostname}/notify`,
           template: 'custom',
-          config: '{"message":"{{.Message}}"}',
+          config: '{"message": {{toJSON .Message}}}',
         },
       });
 
@@ -653,9 +653,9 @@ test.describe('Notifications Payload Matrix', () => {
         data: {
           ...buildDiscordProviderPayload(name),
           type: 'gotify',
-          url: 'https://gotify.example.com/message',
+          url: 'https://example.com/message',
           token: 'write-only-secret-token',
-          config: '{"message":"{{.Message}}"}',
+          config: '{"message": {{toJSON .Message}}}',
         },
       });
 
@@ -753,6 +753,63 @@ test.describe('Notifications Payload Matrix', () => {
       expect(pinglet?.gotify_token).toBeUndefined();
       expect(pinglet?.pinglet).toMatchObject({ namespace: 'acme', topic: 'charon-alerts', priority: 'urgent' });
       expect(JSON.stringify(pinglet)).not.toContain(apiKey);
+    });
+
+    await test.step('Cleanup created provider', async () => {
+      const deleteResponse = await page.request.delete(`${PROVIDERS_ENDPOINT}/${providerID}`, {
+        headers: { Authorization: `Bearer ${adminUser.token}` },
+      });
+
+      expect(deleteResponse.ok()).toBeTruthy();
+    });
+  });
+
+  // The backend resolves an Apprise base URL's host at save time, so the host must be a real public name
+  // (apprise.example.com does not resolve in the E2E container; example.com does).
+  test('apprise payload flows keep typed settings, pack basic auth into token, and never expose the password', async ({ page, adminUser }) => {
+    const name = `apprise-matrix-${Date.now()}`;
+    const password = 'apprise-matrixsecret';
+    let providerID = '';
+
+    await test.step('Create apprise provider with typed settings and basic auth on write path', async () => {
+      const createResponse = await page.request.post(PROVIDERS_ENDPOINT, {
+        headers: { Authorization: `Bearer ${adminUser.token}` },
+        data: {
+          ...buildDiscordProviderPayload(name),
+          type: 'apprise',
+          token: `charon:${password}`,
+          apprise: {
+            base_url: 'https://example.com',
+            config_key: 'charon',
+            tag: 'ops',
+            notify_type: 'warning',
+            format: '',
+          },
+          url: 'https://ignored.example.com/client-url',
+        },
+      });
+
+      expect(createResponse.status()).toBe(201);
+      const created = (await createResponse.json()) as Record<string, unknown>;
+      providerID = String(created.id ?? '');
+      expect(providerID.length).toBeGreaterThan(0);
+      expect(created.url).toBe('https://example.com/notify/charon');
+      expect(created.has_token).toBe(true);
+      expect(JSON.stringify(created)).not.toContain(password);
+    });
+
+    await test.step('List providers returns typed settings without the password', async () => {
+      const listResponse = await page.request.get(PROVIDERS_ENDPOINT, {
+        headers: { Authorization: `Bearer ${adminUser.token}` },
+      });
+      expect(listResponse.ok()).toBeTruthy();
+
+      const providers = (await listResponse.json()) as Array<Record<string, unknown>>;
+      const apprise = providers.find((provider) => provider.id === providerID);
+      expect(apprise).toBeTruthy();
+      expect(apprise?.token).toBeUndefined();
+      expect(apprise?.apprise).toMatchObject({ base_url: 'https://example.com', config_key: 'charon', tag: 'ops' });
+      expect(JSON.stringify(apprise)).not.toContain(password);
     });
 
     await test.step('Cleanup created provider', async () => {

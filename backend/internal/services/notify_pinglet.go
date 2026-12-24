@@ -9,7 +9,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	notify "github.com/styxworks/hermes"
 	"github.com/styxworks/hermes/providers/webhook"
 
 	"github.com/styxworks/charon/backend/internal/models"
@@ -42,10 +41,10 @@ var (
 )
 
 // validatePingletBaseURLFunc is a test hook for the network part of base URL validation (DNS resolution
-// and private or loopback blocking). Production uses notifyURLValidator, the same check the transport
-// wrapper applies at dispatch. Unit tests replace it so that they never touch DNS.
-var validatePingletBaseURLFunc = func(rawURL string, allowHTTP bool) error {
-	_, err := notifyURLValidator(rawURL, allowHTTP)
+// and private or loopback blocking). Production uses validateNotifyDestination, the same check the
+// transport wrapper applies at dispatch. Unit tests replace it so that they never touch DNS.
+var validatePingletBaseURLFunc = func(rawURL string, policy notifyAddressPolicy) error {
+	_, err := validateNotifyDestination(rawURL, policy)
 	return err
 }
 
@@ -61,7 +60,7 @@ type pingletServiceConfig struct {
 
 // normalizePingletSettings validates the typed settings from a request and returns the form to store.
 // Each returned error is a *ProviderValidationError naming the offending pinglet field.
-func normalizePingletSettings(settings *models.PingletSettings, allowHTTP bool) (pingletServiceConfig, error) {
+func normalizePingletSettings(settings *models.PingletSettings, policy notifyAddressPolicy) (pingletServiceConfig, error) {
 	if settings == nil {
 		return pingletServiceConfig{}, &ProviderValidationError{Field: "pinglet", Message: "Pinglet settings are required"}
 	}
@@ -82,17 +81,18 @@ func normalizePingletSettings(settings *models.PingletSettings, allowHTTP bool) 
 		}
 	}
 
-	priority, ok := normalizePingletEnum(settings.Priority, pingletPriorities)
+	priority, ok := normalizeConfiguredEnum(settings.Priority, pingletPriorities)
 	if !ok {
 		return pingletServiceConfig{}, &ProviderValidationError{Field: "pinglet.priority", Message: "Priority must be silent, normal or urgent"}
 	}
 
-	level, ok := normalizePingletEnum(settings.Level, pingletLevels)
+	level, ok := normalizeConfiguredEnum(settings.Level, pingletLevels)
 	if !ok {
 		return pingletServiceConfig{}, &ProviderValidationError{Field: "pinglet.level", Message: "Level must be info, success, warning or error"}
 	}
 
-	baseURL, err := normalizePingletBaseURL(settings.BaseURL, allowHTTP)
+	// A blank base URL is valid: pingletBaseURL falls back to the default server.
+	baseURL, err := normalizeProviderBaseURL(settings.BaseURL, policy, "pinglet.base_url", validatePingletBaseURLFunc)
 	if err != nil {
 		return pingletServiceConfig{}, err
 	}
@@ -110,52 +110,6 @@ func validPingletNamespace(namespace string) bool {
 	return len(namespace) <= pingletNamespaceMaxLength &&
 		namespace != "." && namespace != ".." &&
 		pingletNamespacePattern.MatchString(namespace)
-}
-
-// normalizePingletEnum lower-cases and trims a configured value. An empty value means "not set" and is valid.
-func normalizePingletEnum(value string, allowed map[string]bool) (string, bool) {
-	normalized := strings.ToLower(strings.TrimSpace(value))
-	if normalized == "" || allowed[normalized] {
-		return normalized, true
-	}
-	return "", false
-}
-
-// normalizePingletBaseURL runs the structural checks first and the network check second. It returns
-// the base URL without a trailing slash, or "" when the default server applies.
-func normalizePingletBaseURL(raw string, allowHTTP bool) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-
-	parsed, err := url.Parse(trimmed)
-	scheme := ""
-	if err == nil {
-		scheme = strings.ToLower(parsed.Scheme)
-	}
-	structurallyValid := err == nil &&
-		parsed.Host != "" &&
-		parsed.User == nil &&
-		parsed.RawQuery == "" && !parsed.ForceQuery &&
-		parsed.Fragment == "" && !strings.Contains(trimmed, "#") &&
-		(scheme == "https" || (scheme == "http" && allowHTTP))
-	if !structurallyValid {
-		return "", &ProviderValidationError{
-			Field:   "pinglet.base_url",
-			Message: "Server URL must be an HTTPS address with a host and no username, query or fragment",
-		}
-	}
-
-	normalized := strings.TrimRight(trimmed, "/")
-	if err := validatePingletBaseURLFunc(normalized, allowHTTP); err != nil {
-		return "", &ProviderValidationError{
-			Field:   "pinglet.base_url",
-			Message: "Server URL could not be resolved or is not allowed",
-			Err:     err,
-		}
-	}
-	return normalized, nil
 }
 
 // pingletBaseURL returns the server a stored config sends to.
@@ -183,14 +137,7 @@ func pingletEffectiveHost(cfg pingletServiceConfig) string {
 
 // parsePingletServiceConfig decodes a stored config. It fails closed on empty or invalid JSON.
 func parsePingletServiceConfig(raw string) (pingletServiceConfig, error) {
-	if strings.TrimSpace(raw) == "" {
-		return pingletServiceConfig{}, fmt.Errorf("pinglet service config is empty")
-	}
-	var cfg pingletServiceConfig
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		return pingletServiceConfig{}, fmt.Errorf("parse pinglet service config: %w", err)
-	}
-	return cfg, nil
+	return parseTypedServiceConfig[pingletServiceConfig](raw, pingletProviderType)
 }
 
 // PingletSettingsView returns the client view of a stored Pinglet service config, or nil when it cannot be read.
@@ -242,22 +189,33 @@ func parsePingletPayload(rendered string) (map[string]any, error) {
 	if !hasNonEmptyStringField(payload, "message") && !hasNonEmptyStringField(payload, "body") {
 		return nil, &ProviderValidationError{Field: "config", Message: "Custom template must render a non-empty message field"}
 	}
-	if !pingletPayloadEnumValid(payload, "priority", pingletPriorities) {
+	if !payloadEnumValid(payload, "priority", pingletPriorities) {
 		return nil, &ProviderValidationError{Field: "config", Message: "Custom template priority must be silent, normal or urgent"}
 	}
-	if !pingletPayloadEnumValid(payload, "level", pingletLevels) {
+	if !payloadEnumValid(payload, "level", pingletLevels) {
 		return nil, &ProviderValidationError{Field: "config", Message: "Custom template level must be info, success, warning or error"}
 	}
 	return payload, nil
 }
 
+// pingletServiceNamesKey is the flat data key that carries the names of the services in a service-down alert.
+// Pinglet's data has no lists, so a template reads the names as one text value.
+const pingletServiceNamesKey = "ServiceNames"
+
 // pingletMessageData turns the legacy host extras into the flat data Pinglet's "data" accepts. Only
-// scalar values are kept, and Services is joined into one ", "-separated string. It returns nil when
-// nothing is left, so Hermes omits "data".
+// scalar values are kept. A service-down list ([]monitorDownInfo) is joined into ServiceNames and Services is
+// left out, so a template that ranges over Services renders nothing instead of failing. Other service lists are
+// joined into Services. It returns nil when nothing is left, so Hermes omits "data".
 func pingletMessageData(data map[string]any) map[string]any {
 	out := make(map[string]any)
 	for key, value := range data {
 		if key == "Services" {
+			if monitors, ok := value.([]monitorDownInfo); ok {
+				if joined := joinMonitorServiceNames(monitors); joined != "" {
+					out[pingletServiceNamesKey] = joined
+				}
+				continue
+			}
 			if joined := joinPingletServices(value); joined != "" {
 				out[key] = joined
 			}
@@ -273,27 +231,39 @@ func pingletMessageData(data map[string]any) map[string]any {
 	return out
 }
 
-// joinPingletServices joins the scalar entries of a service list. Any other value yields "".
+// joinPingletServices joins a list of service names ([]string or []any of scalars). Any other value yields "".
 func joinPingletServices(value any) string {
-	var entries []any
+	var names []string
 	switch list := value.(type) {
 	case []string:
 		for _, s := range list {
-			entries = append(entries, s)
+			names = appendPingletServiceName(names, s)
 		}
 	case []any:
-		entries = list
-	}
-
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if isPingletScalar(entry) {
-			if name := fmt.Sprint(entry); name != "" {
-				names = append(names, name)
+		for _, entry := range list {
+			if isPingletScalar(entry) {
+				names = appendPingletServiceName(names, fmt.Sprint(entry))
 			}
 		}
 	}
 	return strings.Join(names, ", ")
+}
+
+// joinMonitorServiceNames joins the Name of each service-down entry. Blank names are skipped.
+func joinMonitorServiceNames(monitors []monitorDownInfo) string {
+	var names []string
+	for _, monitor := range monitors {
+		names = appendPingletServiceName(names, monitor.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// appendPingletServiceName appends name when it is not blank after trimming whitespace.
+func appendPingletServiceName(names []string, name string) []string {
+	if trimmed := strings.TrimSpace(name); trimmed != "" {
+		return append(names, trimmed)
+	}
+	return names
 }
 
 // isPingletScalar reports whether a value is one of the JSON scalar kinds Pinglet's data accepts.
@@ -330,13 +300,7 @@ func pingletPreviewTemplate(p models.NotificationProvider) string {
 // renderPingletPreview renders the payload the Hermes sender would POST for an unsaved form. The defaults
 // come from the request's pinglet settings (p.Pinglet), never from the stored ServiceConfig.
 func renderPingletPreview(p models.NotificationProvider, data map[string]any) (resp string, parsed any, err error) {
-	msg := notify.Message{
-		Title:     previewStringField(data, "Title"),
-		Body:      previewStringField(data, "Message"),
-		EventType: previewStringField(data, "EventType"),
-		Data:      notifyMessageDataFor(pingletProviderType, data),
-	}
-	rendered, _, err := webhook.RenderPreview(pingletPreviewTemplate(p), msg)
+	rendered, _, err := webhook.RenderPreview(pingletPreviewTemplate(p), previewMessageFor(pingletProviderType, data))
 	if err != nil {
 		return "", nil, fmt.Errorf("render pinglet preview: %w", err)
 	}
@@ -362,11 +326,11 @@ func applyPingletDefaults(payload map[string]any, settings *models.PingletSettin
 	if settings == nil {
 		return nil
 	}
-	priority, ok := normalizePingletEnum(settings.Priority, pingletPriorities)
+	priority, ok := normalizeConfiguredEnum(settings.Priority, pingletPriorities)
 	if !ok {
 		return &ProviderValidationError{Field: "pinglet.priority", Message: "Priority must be silent, normal or urgent"}
 	}
-	level, ok := normalizePingletEnum(settings.Level, pingletLevels)
+	level, ok := normalizeConfiguredEnum(settings.Level, pingletLevels)
 	if !ok {
 		return &ProviderValidationError{Field: "pinglet.level", Message: "Level must be info, success, warning or error"}
 	}
@@ -378,27 +342,6 @@ func applyPingletDefaults(payload map[string]any, settings *models.PingletSettin
 		payload["level"] = level
 	}
 	return nil
-}
-
-// previewStringField reads a string value from a preview payload, or "" when it is absent.
-func previewStringField(data map[string]any, key string) string {
-	s, _ := data[key].(string)
-	return s
-}
-
-func hasNonEmptyStringField(payload map[string]any, key string) bool {
-	s, ok := payload[key].(string)
-	return ok && s != ""
-}
-
-// pingletPayloadEnumValid reports whether key is absent, or is a string exactly equal to an allowed value.
-func pingletPayloadEnumValid(payload map[string]any, key string, allowed map[string]bool) bool {
-	raw, present := payload[key]
-	if !present {
-		return true
-	}
-	s, isString := raw.(string)
-	return isString && allowed[s]
 }
 
 // storePingletSettings writes the server-built config and the derived display URL onto provider.
@@ -415,8 +358,8 @@ func storePingletSettings(provider *models.NotificationProvider, cfg pingletServ
 // preparePingletUpdate validates Pinglet settings on update and stores the server-built config. A stored
 // key is never sent to a different server: changing the effective host, or having no readable stored
 // config to compare against, requires a replacement key.
-func preparePingletUpdate(provider *models.NotificationProvider, existing models.NotificationProvider, replaceCredential bool, credential string) error {
-	cfg, err := normalizePingletSettings(provider.Pinglet, resolveNotifyAllowHTTP())
+func preparePingletUpdate(provider *models.NotificationProvider, existing models.NotificationProvider, replaceCredential bool, credential string, policy notifyAddressPolicy) error {
+	cfg, err := normalizePingletSettings(provider.Pinglet, policy)
 	if err != nil {
 		return err
 	}

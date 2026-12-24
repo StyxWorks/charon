@@ -241,7 +241,9 @@ func (e *DefaultCrowdsecExecutor) isAlive(pid int) bool {
 	// #nosec G304 -- path constructed from trusted procPath and pid
 	stat, err := os.ReadFile(filepath.Join(e.procPath, strconv.Itoa(pid), "stat"))
 	if err != nil {
-		return true
+		// The process may have been reaped between the signal check and this read. Ask the kernel again so a
+		// process that has just gone is not reported as alive.
+		return syscall.Kill(pid, syscall.Signal(0)) == nil
 	}
 	// Format: "pid (comm) S ..."; comm may contain spaces and parentheses, so
 	// the state is the first field after the last ")".

@@ -2,7 +2,9 @@ import { test, expect } from './fixtures/test';
 import { waitForAPIHealth } from './utils/api-helpers';
 import { waitForLoadingComplete } from './utils/wait-helpers';
 
-const UPTIME_MONITORS_API = '**/api/v1/uptime/monitors';
+// The Uptime list page reads the batch summary (useUptimeSummary -> GET /uptime/monitors/summary?beats=30),
+// not GET /uptime/monitors. The glob must match the query string, so it ends in `*`.
+const UPTIME_SUMMARY_API = '**/api/v1/uptime/monitors/summary*';
 const UPTIME_MONITOR_HISTORY_API = '**/api/v1/uptime/monitors/*/history*';
 
 const MOCK_AGENT_UUID = 'aaaabbbb-cccc-dddd-eeee-ffffffffffff';
@@ -34,7 +36,31 @@ const MOCK_TCP_MONITOR_SAME_IP = {
   upstream_host: MOCK_TAILSCALE_IP,
 };
 
-function makeHeartbeat(monitorId: string, status: 'up' | 'down', message: string): object {
+interface MockMonitor {
+  id: string;
+  name: string;
+  type: string;
+  url: string;
+  enabled: boolean;
+  status: string;
+  interval: number;
+  latency: number;
+  max_retries: number;
+  last_check: string;
+  proxy_host_id?: number;
+  remote_server_id?: number;
+}
+
+interface MockHeartbeat {
+  id: number;
+  monitor_id: string;
+  status: string;
+  latency: number;
+  message: string;
+  created_at: string;
+}
+
+function makeHeartbeat(monitorId: string, status: 'up' | 'down', message: string): MockHeartbeat {
   return {
     id: 1,
     monitor_id: monitorId,
@@ -45,10 +71,32 @@ function makeHeartbeat(monitorId: string, status: 'up' | 'down', message: string
   };
 }
 
+// Builds one row of GET /uptime/monitors/summary (MonitorSummary in the frontend API client).
+// The card derives its status from the last entry of recent_beats, so the heartbeats are embedded here.
+function toSummaryRow(monitor: MockMonitor, history: MockHeartbeat[]) {
+  return {
+    id: monitor.id,
+    name: monitor.name,
+    type: monitor.type,
+    url: monitor.url,
+    enabled: monitor.enabled,
+    status: monitor.status,
+    latency: monitor.latency,
+    last_check: monitor.last_check,
+    interval: monitor.interval,
+    max_retries: monitor.max_retries,
+    proxy_host_id: monitor.proxy_host_id ?? null,
+    remote_server_id: monitor.remote_server_id ?? null,
+    uptime_24h: null,
+    recent_beats: history.map(({ status, latency, created_at }) => ({ status, latency, created_at })),
+    icon: null,
+  };
+}
+
 async function setupUptimePage(
   page: import('@playwright/test').Page,
-  monitors: object[],
-  historyByMonitorId: Record<string, object[]> = {},
+  monitors: MockMonitor[],
+  historyByMonitorId: Record<string, MockHeartbeat[]> = {},
 ) {
   await page.route(UPTIME_MONITOR_HISTORY_API, async (route) => {
     const url = route.request().url();
@@ -58,9 +106,10 @@ async function setupUptimePage(
     await route.fulfill({ json: history });
   });
 
-  await page.route(UPTIME_MONITORS_API, async (route) => {
+  await page.route(UPTIME_SUMMARY_API, async (route) => {
     if (route.request().method() === 'GET') {
-      await route.fulfill({ json: monitors });
+      const rows = monitors.map((monitor) => toSummaryRow(monitor, historyByMonitorId[monitor.id] ?? []));
+      await route.fulfill({ json: rows });
     } else {
       await route.continue();
     }

@@ -38,6 +38,7 @@ func TestCreateProvider_LegacyValidationSourcesAreWrapped(t *testing.T) {
 	tests := []struct {
 		name     string
 		provider models.NotificationProvider
+		field    string
 	}{
 		{
 			name: "custom template",
@@ -45,6 +46,7 @@ func TestCreateProvider_LegacyValidationSourcesAreWrapped(t *testing.T) {
 				Name: "bad", Type: "discord", URL: "https://discord.com/api/webhooks/1/a",
 				Template: "custom", Config: `{"broken": "{{.Title"}`,
 			},
+			field: "config",
 		},
 		{
 			name: "discord url",
@@ -69,7 +71,7 @@ func TestCreateProvider_LegacyValidationSourcesAreWrapped(t *testing.T) {
 			var validationErr *ProviderValidationError
 			require.True(t, errors.As(err, &validationErr), "error must be a ProviderValidationError: %v", err)
 			assert.Equal(t, legacyProviderValidationMessage, validationErr.Message)
-			assert.Empty(t, validationErr.Field)
+			assert.Equal(t, tt.field, validationErr.Field)
 		})
 	}
 }
@@ -93,7 +95,7 @@ func TestUpdateProvider_LegacyValidationSourcesAreWrapped(t *testing.T) {
 	var validationErr *ProviderValidationError
 	require.True(t, errors.As(err, &validationErr), "error must be a ProviderValidationError: %v", err)
 	assert.Equal(t, legacyProviderValidationMessage, validationErr.Message)
-	assert.Empty(t, validationErr.Field)
+	assert.Equal(t, "config", validationErr.Field)
 }
 
 // TestCreateProvider_UnwrappedErrorsStayPlain pins F9: a Slack create without a webhook URL is not a
@@ -103,9 +105,9 @@ func TestCreateProvider_UnwrappedErrorsStayPlain(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Setting{}))
 	svc := NewNotificationService(db, nil)
 
-	provider := models.NotificationProvider{Name: "no url", Type: "slack"}
+	provider := models.NotificationProvider{Name: "unsupported", Type: "unsupported-type"}
 	err := svc.CreateProvider(&provider)
-	require.EqualError(t, err, "slack webhook URL is required")
+	require.EqualError(t, err, "unsupported provider type")
 
 	var validationErr *ProviderValidationError
 	assert.False(t, errors.As(err, &validationErr))

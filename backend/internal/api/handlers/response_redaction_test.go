@@ -264,7 +264,9 @@ func setupCredentialRedactionRouter(t *testing.T, role string) (*gin.Engine, *go
 	encryptor, err := crypto.NewEncryptionService(redactionTestEncryptionKey)
 	require.NoError(t, err)
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(credService.Close)
 	dnsService := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(dnsService.Close)
 
 	provider := models.DNSProvider{
 		UUID:                 uuid.NewString(),

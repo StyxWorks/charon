@@ -20,10 +20,17 @@ import (
 
 func setupNotificationProviderTest(t *testing.T) (*gin.Engine, *gorm.DB) {
 	t.Helper()
-	db := handlers.OpenTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Notification{}))
+	return setupNotificationProviderTestWith(t)
+}
 
-	service := services.NewNotificationService(db, nil)
+// setupNotificationProviderTestWith is setupNotificationProviderTest with extra service options, such as a fake
+// transport, so a test can send without reaching a real destination.
+func setupNotificationProviderTestWith(t *testing.T, opts ...services.NotificationServiceOption) (*gin.Engine, *gorm.DB) {
+	t.Helper()
+	db := handlers.OpenTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Notification{}, &models.NotificationTemplate{}))
+
+	service := services.NewNotificationService(db, nil, opts...)
 	handler := handlers.NewNotificationProviderHandler(service)
 
 	r := gin.Default()
@@ -421,7 +428,7 @@ func TestNotificationProviderHandler_List_ReturnsHasTokenTrue(t *testing.T) {
 		ID:          "tok-true",
 		Name:        "Gotify With Token",
 		Type:        "gotify",
-		URL:         "https://gotify.example.com",
+		URL:         "https://203.0.113.10",
 		LegacyToken: "secret-app-token",
 	}
 	require.NoError(t, db.Create(&p).Error)
@@ -468,7 +475,7 @@ func TestNotificationProviderHandler_List_NeverExposesRawToken(t *testing.T) {
 		ID:          "tok-hidden",
 		Name:        "Secret Gotify",
 		Type:        "gotify",
-		URL:         "https://gotify.example.com",
+		URL:         "https://203.0.113.10",
 		LegacyToken: "super-secret-value",
 	}
 	require.NoError(t, db.Create(&p).Error)
@@ -493,7 +500,7 @@ func TestNotificationProviderHandler_Create_ResponseHasHasToken(t *testing.T) {
 	payload := map[string]interface{}{
 		"name":     "New Gotify",
 		"type":     "gotify",
-		"url":      "https://gotify.example.com",
+		"url":      "https://203.0.113.10",
 		"token":    "app-token-123",
 		"template": "minimal",
 	}
@@ -850,4 +857,32 @@ func TestNotificationProviderHandler_TokenWriteOnly_BlankTokenPassesThrough(t *t
 			assert.NotContains(t, w.Body.String(), "TOKEN_WRITE_ONLY")
 		})
 	}
+}
+
+// A test request cannot steer the failure message by claiming another provider type: classification uses the
+// stored row's type. The stored webhook template inserts the message without toJSON, so the realistic check refuses
+// it before any send, with the config field. Only the row type decides the message, so the Pinglet one never applies.
+func TestNotificationProviderHandler_Test_ClassifiesByStoredRowTypeNotRequestType(t *testing.T) {
+	r, db := setupNotificationProviderTest(t)
+
+	stored := models.NotificationProvider{
+		ID:       "stored-webhook-id",
+		Name:     "Stored Webhook",
+		Type:     "webhook",
+		URL:      "https://example.com/hook",
+		Template: "custom",
+		Config:   `{"text": {{.Title}}}`,
+		Enabled:  true,
+	}
+	require.NoError(t, db.Create(&stored).Error)
+
+	body, _ := json.Marshal(map[string]any{"id": stored.ID, "type": "pinglet"})
+	req, _ := http.NewRequest("POST", "/api/v1/notifications/providers/test", bytes.NewBuffer(body))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "PROVIDER_TEST_VALIDATION_FAILED")
+	assert.Contains(t, w.Body.String(), `"field":"config"`)
+	assert.NotContains(t, w.Body.String(), "Pinglet settings are invalid")
 }

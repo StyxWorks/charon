@@ -2,11 +2,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Bell, BellRing, Plus, Trash2, Edit2, Send, Check, X, Loader2 } from 'lucide-react';
 import { useEffect, useState, type FC, type FormEvent } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
 import {
   isSupportedNotificationProviderType,
+  providerCanRemoveToken,
+  providerHasDedicatedFields,
   providerSupportsJSONTemplates,
   providerTokenLabelKey,
   providerTokenPlaceholderKey,
@@ -15,8 +17,13 @@ import {
   type SupportedNotificationProviderType,
 } from '../api/notificationProviderMeta';
 import { getProviders, createProvider, updateProvider, deleteProvider, testProvider, getTemplates, previewProvider, type NotificationProvider, getExternalTemplates, previewExternalTemplate, type ExternalTemplate, createExternalTemplate, updateExternalTemplate, deleteExternalTemplate, type NotificationTemplate, provisionWebPush, getWebPushVapidPublicKey, subscribeWebPush, listWebPushSubscriptions, unsubscribeWebPush, type WebPushSubscription } from '../api/notifications';
+import { AppriseProviderFields, type AppriseProviderFormValues } from '../components/notifications/AppriseProviderFields';
+import { APPRISE_TEMPLATE_PRESETS, BLANK_APPRISE_AUTH, EMPTY_APPRISE_SETTINGS, packAppriseBasicAuth } from '../components/notifications/appriseSettings';
+import { ClearSavedTokenCheckbox } from '../components/notifications/ClearSavedTokenCheckbox';
+import { GENERIC_TEMPLATE_PRESETS } from '../components/notifications/genericTemplates';
 import { PingletProviderFields } from '../components/notifications/PingletProviderFields';
 import { EMPTY_PINGLET_SETTINGS, PINGLET_TEMPLATE_PRESETS } from '../components/notifications/pingletSettings';
+import { PrivateNetworkCard } from '../components/notifications/PrivateNetworkCard';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { useAuth } from '../hooks/useAuth';
@@ -32,14 +39,27 @@ const normalizeProviderType = (providerType: string | undefined): SupportedNotif
   return isSupportedNotificationProviderType(normalized) ? normalized : DISCORD_PROVIDER_TYPE;
 };
 
-const normalizeProviderPayloadForSubmit = (data: Partial<NotificationProvider>): Partial<NotificationProvider> => {
+/**
+ * Builds the request body for save, test and preview from the form values. Apprise Basic Auth is
+ * form-only: it is packed into the token field here, and `apprise_auth` is never sent as its own key.
+ */
+const buildProviderRequest = (data: AppriseProviderFormValues): Partial<NotificationProvider> => {
   const type = normalizeProviderType(data.type);
+  const { apprise_auth: appriseAuth, clear_token: clearToken, ...formValues } = data;
   const payload: Partial<NotificationProvider> = {
-    ...data,
+    ...formValues,
     type,
   };
 
-  if (providerUserEntersToken(type)) {
+  // clear_token only applies to a stored provider of a type that can drop its token. It is never sent with a token.
+  const removesToken = clearToken === true && Boolean(formValues.id) && providerCanRemoveToken(type);
+
+  if (type === 'apprise') {
+    // An empty Basic Auth pair sends no token, which keeps the stored one.
+    payload.gotify_token = packAppriseBasicAuth(appriseAuth?.username ?? '', appriseAuth?.password ?? '');
+  }
+
+  if (providerUserEntersToken(type) && !removesToken) {
     const normalizedToken = typeof payload.gotify_token === 'string' ? payload.gotify_token.trim() : '';
 
     if (normalizedToken.length > 0) {
@@ -52,21 +72,25 @@ const normalizeProviderPayloadForSubmit = (data: Partial<NotificationProvider>):
   }
 
   delete payload.gotify_token;
+  if (removesToken) {
+    payload.clear_token = true;
+  }
+
+  // Each typed settings object is sent only with its own provider type.
+  if (type !== 'pinglet') delete payload.pinglet;
+  if (type !== 'apprise') delete payload.apprise;
   return payload;
 };
 
-/** Built-in JSON payload templates for the generic providers. Pinglet has its own presets. */
-const GENERIC_TEMPLATE_PRESETS = {
-  minimal: '{"message": "{{.Message}}", "title": "{{.Title}}", "time": "{{.Time}}", "event": "{{.EventType}}"}',
-  detailed: `{"title": "{{.Title}}", "message": "{{.Message}}", "time": "{{.Time}}", "event": "{{.EventType}}", "host": "{{.HostName}}", "host_ip": "{{.HostIP}}", "service_count": {{.ServiceCount}}, "services": {{.Services}}}`,
-} as const;
-
-const defaultProviderValues: Partial<NotificationProvider> = {
+const defaultProviderValues: AppriseProviderFormValues = {
   type: DISCORD_PROVIDER_TYPE,
   enabled: true,
   config: '',
   gotify_token: '',
+  clear_token: false,
   pinglet: EMPTY_PINGLET_SETTINGS,
+  apprise: EMPTY_APPRISE_SETTINGS,
+  apprise_auth: BLANK_APPRISE_AUTH,
   template: 'minimal',
   notify_proxy_hosts: true,
   notify_remote_servers: true,
@@ -86,7 +110,8 @@ const ProviderForm: FC<{
   onSubmit: (data: Partial<NotificationProvider>) => void;
 }> = ({ initialData, isAdmin, onClose, onSubmit }) => {
   const { t } = useTranslation();
-  const { register, handleSubmit, control, getValues, setValue, reset, formState: { errors } } = useForm({
+  const queryClient = useQueryClient();
+  const { register, handleSubmit, control, getValues, setValue, reset, formState: { errors } } = useForm<AppriseProviderFormValues>({
     defaultValues: defaultProviderValues,
   });
 
@@ -112,7 +137,10 @@ const ProviderForm: FC<{
         ...initialData,
         type: normalizeProviderType(initialData.type),
         gotify_token: '',
+        clear_token: false,
         pinglet: { ...EMPTY_PINGLET_SETTINGS, ...initialData.pinglet },
+        apprise: { ...EMPTY_APPRISE_SETTINGS, ...initialData.apprise },
+        apprise_auth: BLANK_APPRISE_AUTH,
       }
       : defaultProviderValues;
 
@@ -129,17 +157,20 @@ const ProviderForm: FC<{
       setTestStatus('error');
       toast.error(err.message || t('notificationProviders.testFailed'));
       setTimeout(() => setTestStatus('idle'), 3000);
+    },
+    // The server may prune an expired Web Push subscription during a test, so refresh that list whatever the outcome.
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['webpushSubscriptions'] });
     }
   });
 
   const handleTest = () => {
     const formData = getValues();
-    const currentType = normalizeProviderType(formData.type);
-    if (!formData.id && currentType !== 'email') {
+    if (!formData.id && normalizeProviderType(formData.type) !== 'email') {
       toast.error(t('notificationProviders.saveBeforeTesting'));
       return;
     }
-    testMutation.mutate({ ...formData, type: currentType } as Partial<NotificationProvider>);
+    testMutation.mutate(buildProviderRequest(formData));
   };
 
   const handlePreview = async () => {
@@ -147,14 +178,9 @@ const ProviderForm: FC<{
     setPreviewContent(null);
     setPreviewError(null);
     try {
-      // If using an external saved template (id), call previewExternalTemplate with template_id
-      if (formData.template && typeof formData.template === 'string' && formData.template.length === 36) {
-        const res = await previewExternalTemplate(formData.template);
-        setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
-      } else {
-        const res = await previewProvider({ ...formData, type: normalizeProviderType(formData.type) } as Partial<NotificationProvider>);
-        setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
-      }
+      // The provider's own type renders the preview, with a saved template's text when one is selected.
+      const res = await previewProvider(buildProviderRequest(formData));
+      setPreviewContent(res.parsed ? JSON.stringify(res.parsed, null, 2) : res.rendered);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setPreviewError(msg || 'Failed to generate preview');
@@ -172,10 +198,15 @@ const ProviderForm: FC<{
   const isNtfy = type === 'ntfy';
   const isWebPush = type === 'webpush';
   const isPinglet = type === 'pinglet';
-  const templatePresets = isPinglet ? PINGLET_TEMPLATE_PRESETS : GENERIC_TEMPLATE_PRESETS;
+  const isApprise = type === 'apprise';
+  const templatePresets = isApprise ? APPRISE_TEMPLATE_PRESETS : isPinglet ? PINGLET_TEMPLATE_PRESETS : GENERIC_TEMPLATE_PRESETS;
   const isNew = !watchedId;
   const showsTokenField = providerUserEntersToken(type);
+  const clearTokenChecked = useWatch({ control, name: 'clear_token' }) === true;
+  const showsClearTokenCheckbox = Boolean(initialData?.has_token) && providerCanRemoveToken(type);
   useEffect(() => {
+    // A ticked removal never carries over to another type or another provider.
+    setValue('clear_token', false, { shouldDirty: false, shouldTouch: false });
     if (!providerUserEntersToken(type)) {
       setValue('gotify_token', '', { shouldDirty: false, shouldTouch: false });
     }
@@ -183,6 +214,14 @@ const ProviderForm: FC<{
 
   const { data: builtins } = useQuery({ queryKey: ['notificationTemplates'], queryFn: getTemplates });
   const { data: externalTemplates } = useQuery({ queryKey: ['externalTemplates'], queryFn: getExternalTemplates });
+  const selectedSavedTemplate = externalTemplates?.find((t: ExternalTemplate) => t.id === template);
+
+  // Switching the provider type resets the Apprise form state to the stored settings (or blank) and
+  // blanks the form-only Basic Auth fields, so nothing typed for one type reaches another.
+  const resetAppriseFormState = () => {
+    setValue('apprise', { ...EMPTY_APPRISE_SETTINGS, ...initialData?.apprise }, { shouldDirty: false, shouldTouch: false });
+    setValue('apprise_auth', BLANK_APPRISE_AUTH, { shouldDirty: false, shouldTouch: false });
+  };
 
   const setTemplate = (templateStr: string, templateName?: string) => {
     // If templateName is provided, set template selection as well
@@ -202,7 +241,7 @@ const ProviderForm: FC<{
   };
 
   return (
-    <form onSubmit={handleSubmit((data) => onSubmit(normalizeProviderPayloadForSubmit(data as Partial<NotificationProvider>)))} className="space-y-4" data-testid="provider-form">
+    <form onSubmit={handleSubmit((data) => onSubmit(buildProviderRequest(data)))} className="space-y-4" data-testid="provider-form">
       <div>
         <label htmlFor="provider-name" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.providerName')} <span aria-hidden="true">*</span></label>
         <input
@@ -219,7 +258,7 @@ const ProviderForm: FC<{
         <label htmlFor="provider-type" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('common.type')}</label>
         <select
           id="provider-type"
-          {...register('type')}
+          {...register('type', { onChange: resetAppriseFormState })}
           data-testid="provider-type"
           disabled={isWebPush}
           className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm"
@@ -233,6 +272,7 @@ const ProviderForm: FC<{
           <option value="pushover">Pushover</option>
           <option value="ntfy">{t('notificationProviders.ntfy')}</option>
           <option value="pinglet">{t('notificationProviders.pinglet')}</option>
+          <option value="apprise">{t('notificationProviders.apprise')}</option>
           {/* Web Push provisioning is a dedicated singleton flow (see the Web
               Push panel below); this option only ever appears when editing
               an already-provisioned row, never as a choice for a new one. */}
@@ -240,7 +280,7 @@ const ProviderForm: FC<{
         </select>
       </div>
 
-      {!isWebPush && !isPinglet && (
+      {!isWebPush && !providerHasDedicatedFields(type) && (
         <div>
           <label htmlFor="provider-url" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
             {isEmail
@@ -303,7 +343,16 @@ const ProviderForm: FC<{
         />
       )}
 
-      {showsTokenField && !isPinglet && (
+      {isApprise && (
+        <AppriseProviderFields
+          register={register}
+          control={control}
+          errors={errors}
+          initialData={initialData}
+        />
+      )}
+
+      {showsTokenField && !providerHasDedicatedFields(type) && (
         <div>
           <label htmlFor="provider-gotify-token" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
             {t(providerTokenLabelKey(type))}
@@ -313,11 +362,22 @@ const ProviderForm: FC<{
             type="password"
             autoComplete="new-password"
             {...register('gotify_token')}
+            disabled={clearTokenChecked}
             data-testid="provider-gotify-token"
             placeholder={initialData?.has_token ? t('notificationProviders.gotifyTokenKeepPlaceholder') : t(providerTokenPlaceholderKey(type))}
             className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm"
             aria-describedby={initialData?.has_token ? 'gotify-token-stored-hint' : undefined}
           />
+          {showsClearTokenCheckbox && (
+            <div className="mt-2">
+              <ClearSavedTokenCheckbox
+                id="provider-token-clear"
+                testId="provider-token-clear"
+                label={t('notificationProviders.clearSavedToken')}
+                register={register}
+              />
+            </div>
+          )}
           {initialData?.has_token && (
             <p id="gotify-token-stored-hint" data-testid="gotify-token-stored-indicator" className="text-xs text-green-600 dark:text-green-400 mt-1">
               {t('notificationProviders.gotifyTokenStored')}
@@ -342,31 +402,65 @@ const ProviderForm: FC<{
             </Button>
           </div>
           <div className="mt-2">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.template')}</label>
-            <select {...register('template')} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm">
-              {/* Built-in template options */}
-              {builtins?.map((t: NotificationTemplate) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-              {/* External saved templates (id values are UUIDs) */}
-              {externalTemplates?.map((t: ExternalTemplate) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
+            <label htmlFor="provider-template" className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('notificationProviders.template')}</label>
+            {/* Controlled so the selection stays on the saved value when the template options load after the form is filled. */}
+            <Controller
+              name="template"
+              control={control}
+              render={({ field }) => (
+                <select
+                  id="provider-template"
+                  name={field.name}
+                  ref={field.ref}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white sm:text-sm"
+                >
+                  {/* Built-in template options */}
+                  {builtins?.map((t: NotificationTemplate) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                  {/* External saved templates (id values are UUIDs) */}
+                  {externalTemplates?.map((t: ExternalTemplate) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              )}
+            />
           </div>
-          <textarea
-            {...register('config')}
-            data-testid="provider-config"
-            rows={8}
-            className="mt-1 block w-full font-mono text-xs rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-            placeholder='{"text": "{{.Message}}"}'
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            {t('notificationProviders.availableVariables')}
-          </p>
-          {isPinglet && (
-            <p className="text-xs text-gray-500 mt-1" data-testid="provider-pinglet-template-help">
-              {t('notificationProviders.pingletTemplateHelp')}
+          {selectedSavedTemplate ? (
+            // A saved template's text is edited on its own, so the custom text box is not shown for it.
+            <p className="text-xs text-gray-500 mt-1" data-testid="provider-saved-template-source">
+              {t('notificationProviders.savedTemplateTextSource', { name: selectedSavedTemplate.name })}
+            </p>
+          ) : (
+            <>
+              <textarea
+                {...register('config')}
+                data-testid="provider-config"
+                rows={8}
+                className="mt-1 block w-full font-mono text-xs rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                placeholder='{"text": {{toJSON .Message}}}'
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                {t('notificationProviders.availableVariables')}
+              </p>
+              {isPinglet && (
+                <p className="text-xs text-gray-500 mt-1" data-testid="provider-pinglet-template-help">
+                  {t('notificationProviders.pingletTemplateHelp')}
+                </p>
+              )}
+              {isApprise && (
+                <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-template-help">
+                  {t('notificationProviders.appriseTemplateHelp')}
+                </p>
+              )}
+            </>
+          )}
+          {isApprise && template === 'detailed' && (
+            <p className="text-xs text-gray-500 mt-1" data-testid="provider-apprise-detailed-note">
+              {t('notificationProviders.appriseDetailedSameAsMinimal')}
             </p>
           )}
           {isPinglet && template === 'detailed' && (
@@ -438,7 +532,7 @@ const ProviderForm: FC<{
 
       <div className="flex justify-end gap-2 pt-4">
         <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-        {isAdmin && (
+        {isAdmin && !isEmail && (
           <Button
             type="button"
             variant="secondary"
@@ -765,6 +859,8 @@ const Notifications: FC = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [managingTemplates, setManagingTemplates] = useState(false);
+  // The create form has its own flag, so saving a new template closes only the form and keeps the list in view.
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [updateIndicatorId, setUpdateIndicatorId] = useState<string | null>(null);
 
@@ -810,19 +906,29 @@ const Notifications: FC = () => {
     },
   });
 
+  // Template failures show the server's message (for example a refused template or an unknown ID) as a toast (N8).
   const createTemplateMutation = useMutation({
     mutationFn: (data: Partial<ExternalTemplate>) => createExternalTemplate(data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['externalTemplates'] });
+      setCreatingTemplate(false);
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const updateTemplateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<ExternalTemplate> }) => updateExternalTemplate(id, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['externalTemplates'] });
+      setEditingTemplateId(null);
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const deleteTemplateMutation = useMutation({
     mutationFn: (id: string) => deleteExternalTemplate(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['externalTemplates'] }),
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const testMutation = useMutation({
@@ -855,12 +961,12 @@ const Notifications: FC = () => {
         <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{t('notificationProviders.externalTemplates')}</h2>
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <Button onClick={() => setManagingTemplates(!managingTemplates)} variant="secondary" size="sm">
+            <Button onClick={() => { setManagingTemplates(!managingTemplates); setCreatingTemplate(!managingTemplates); }} variant="secondary" size="sm">
               {managingTemplates ? t('notificationProviders.hideTemplates') : t('notificationProviders.manageTemplates')}
             </Button>
           )}
           {isAdmin && (
-            <Button onClick={() => { setEditingTemplateId(null); setManagingTemplates(true); }}>
+            <Button onClick={() => { setEditingTemplateId(null); setManagingTemplates(true); setCreatingTemplate(true); }}>
               <Plus className="w-4 h-4 mr-2" />{t('notificationProviders.newTemplate')}
             </Button>
           )}
@@ -873,7 +979,9 @@ const Notifications: FC = () => {
           {/* Template Form area */}
           {editingTemplateId !== null && (
             <Card className="p-4">
+              {/* Keyed by template ID so switching templates remounts the form and loads the new defaults. */}
               <TemplateForm
+                key={editingTemplateId}
                 initialData={externalTemplates?.find((t: ExternalTemplate) => t.id === editingTemplateId) as Partial<ExternalTemplate>}
                 onClose={() => setEditingTemplateId(null)}
                 onSubmit={(data) => {
@@ -885,10 +993,11 @@ const Notifications: FC = () => {
           )}
 
           {/* Create new when editingTemplateId is null and Manage Templates open -> show form */}
-          {isAdmin && editingTemplateId === null && (
+          {isAdmin && editingTemplateId === null && creatingTemplate && (
             <Card className="p-4">
               <h3 className="font-medium mb-2">{t('notificationProviders.createTemplate')}</h3>
               <TemplateForm
+                key="new-template"
                 onClose={() => setManagingTemplates(false)}
                 onSubmit={(data) => createTemplateMutation.mutate(data as Partial<ExternalTemplate>)}
               />
@@ -911,11 +1020,13 @@ const Notifications: FC = () => {
                 <div>
                   <h4 className="font-medium text-gray-900 dark:text-white">{t_template.name}</h4>
                   <p className="text-sm text-gray-500 mt-1">{t_template.description}</p>
-                  <pre className="mt-2 text-xs font-mono bg-gray-50 dark:bg-gray-800 p-2 rounded max-h-44 overflow-auto">{t_template.config}</pre>
+                  {t_template.config && (
+                    <pre className="mt-2 text-xs font-mono bg-gray-50 dark:bg-gray-800 p-2 rounded max-h-44 overflow-auto">{t_template.config}</pre>
+                  )}
                 </div>
                 {isAdmin && (
                   <div className="flex flex-col gap-2 ml-4">
-                    <Button size="sm" variant="secondary" onClick={() => setEditingTemplateId(t_template.id)} data-testid={`external-template-edit-${t_template.id}`}>
+                    <Button size="sm" variant="secondary" onClick={() => { setCreatingTemplate(false); setEditingTemplateId(t_template.id); }} data-testid={`external-template-edit-${t_template.id}`}>
                       <Edit2 className="w-4 h-4" />
                     </Button>
                     {/* Stable test hook for async template list rendering. */}
@@ -1047,6 +1158,8 @@ const Notifications: FC = () => {
           </div>
         )}
       </div>
+
+      <PrivateNetworkCard isAdmin={isAdmin} />
     </div>
   );
 };

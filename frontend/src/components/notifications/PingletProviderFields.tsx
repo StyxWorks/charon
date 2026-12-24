@@ -2,7 +2,9 @@ import { useWatch, type Control, type FieldErrors, type UseFormRegister } from '
 import { useTranslation } from 'react-i18next';
 
 import { providerTokenLabelKey, providerTokenPlaceholderKey } from '../../api/notificationProviderMeta';
+import { useNotificationNetworkSettings } from '../../hooks/useNotificationNetworkSettings';
 import {
+  isPlainHttpPingletBaseUrl,
   isValidPingletApiKey,
   isValidPingletBaseUrl,
   isValidPingletNamespace,
@@ -42,6 +44,8 @@ export const PingletProviderFields: FC<PingletProviderFieldsProps> = ({
   const { t } = useTranslation();
   const baseUrl = useWatch({ control, name: 'pinglet.base_url' });
   const apiKey = useWatch({ control, name: 'gotify_token' });
+  const { data: networkSettings } = useNotificationNetworkSettings();
+  const allowPrivateHttp = networkSettings?.allow_private_destinations ?? false;
 
   const storedHost = pingletEffectiveHost(initialData?.pinglet?.base_url);
   const currentHost = pingletEffectiveHost(baseUrl);
@@ -205,7 +209,14 @@ export const PingletProviderFields: FC<PingletProviderFieldsProps> = ({
               inputMode="url"
               autoComplete="off"
               {...register('pinglet.base_url', {
-                validate: (value) => isValidPingletBaseUrl(value) || (t('notificationProviders.pingletBaseUrlInvalid') as string),
+                validate: (value) => {
+                  if (isValidPingletBaseUrl(value, allowPrivateHttp)) return true;
+                  // Plain http is refused only while the private-network setting is off, so point at that setting.
+                  const messageKey = isPlainHttpPingletBaseUrl(value)
+                    ? 'notificationProviders.providerBaseUrlPrivateNetworkOff'
+                    : 'notificationProviders.pingletBaseUrlInvalid';
+                  return t(messageKey) as string;
+                },
               })}
               data-testid="provider-pinglet-base-url"
               className={inputClassName}

@@ -17,6 +17,8 @@ vi.mock('react-i18next', () => ({
 vi.mock('../../api/notifications', () => ({
   SUPPORTED_NOTIFICATION_PROVIDER_TYPES: ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'webpush'],
   getProviders: vi.fn(),
+  getNotificationNetworkSettings: vi.fn(),
+  updateNotificationNetworkSettings: vi.fn(),
   createProvider: vi.fn(),
   updateProvider: vi.fn(),
   deleteProvider: vi.fn(),
@@ -101,6 +103,15 @@ describe('Notifications page roles', () => {
       expect(within(row).queryByText(/acme/)).not.toBeInTheDocument()
     })
 
+    it('shows the hidden-for-role note on an Apprise row and no Apprise settings', async () => {
+      setupProviders([{ ...redactedProvider, id: 'provider-apprise', name: 'Apprise Alerts', type: 'apprise' }])
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId('provider-row-provider-apprise')
+      expect(within(row).getByText('Hidden for your role.')).toBeInTheDocument()
+      expect(within(row).queryByText(/apprise\.example/)).not.toBeInTheDocument()
+    })
+
     it('hides the send-test button on provider rows', async () => {
       setupProviders([redactedProvider])
       renderWithQueryClient(<Notifications />)
@@ -133,6 +144,18 @@ describe('Notifications page roles', () => {
       expect(screen.queryByTestId('external-template-edit-tpl-1')).not.toBeInTheDocument()
       expect(screen.queryByTestId('external-template-delete-tpl-1')).not.toBeInTheDocument()
       expect(screen.queryByText('notificationProviders.createTemplate')).not.toBeInTheDocument()
+    })
+
+    it('omits the config block for a template that has no config text', async () => {
+      setupProviders([redactedProvider])
+      vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([
+        { id: 'tpl-2', name: 'Redacted Template', description: 'Config withheld' },
+      ])
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId('external-template-row-tpl-2')
+      expect(within(row).getByText('Redacted Template')).toBeInTheDocument()
+      expect(row).toHaveTextContent(/^Redacted TemplateConfig withheld$/)
     })
   })
 

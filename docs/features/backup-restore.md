@@ -68,6 +68,21 @@ Charon validates the archive, takes a safety backup of your current state, resto
 
 Restore checks stop when an archive unpacks to more than 4 GiB or holds more than 10,000 files, so an oversized archive is refused before anything is changed. Restored data is copied by column name, not by column position.
 
+A restore brings back your configuration, but it does not undo changes to who has access:
+
+- **Accounts that still exist** stay as they are now: enabled or disabled, their role, the proxy hosts they are allowed to use, their API keys and their pending invitations. Make those changes under **Users**.
+- **Passwords** come from the backup. The exception is an account that had no password in the backup and has set one since; it keeps the password it set.
+- **Accounts removed since the backup** come back with the values the backup holds.
+- **Emergency access token:** you keep the one you have now. A token you revoked or replaced does not come back.
+- **Remote agents** you still have keep their current keys and reconnect by themselves. An agent you deleted since the backup comes back in the list, offline and without a working key. Rotate a new key for it if you want to use it again.
+- **Remote agent access:** whether an agent may make full changes to Docker, and its external proxy port, stay as they are now. An agent you deleted since the backup comes back with both turned off.
+
+If this would leave no enabled admin, the admins from the backup are enabled again.
+
+**Rebuilding on a fresh server** is different, because none of the current accounts match the backup: your agents keep the keys and access settings the backup holds, so they reconnect, and the backup's emergency token is restored unless you have already created a new one.
+
+After updating to this version of Charon, everyone signs in once.
+
 In the rare case where Charon can't complete the restore at all — for example, disk space or file-permission problems that stop it from even queuing the finish-on-restart step — you'll see a clear error message instead of a false "success." Nothing was restored in that case. See [Disaster Recovery: If a Restore Fails Completely](disaster-recovery.md#if-a-restore-fails-completely) for what to do next.
 
 Have a backup file that isn't in the list — downloaded from remote storage, or from another machine? Use **Upload Backup** on the same page instead of steps 1–2; see [Disaster Recovery](disaster-recovery.md) for the full off-host and legacy-file walkthroughs.

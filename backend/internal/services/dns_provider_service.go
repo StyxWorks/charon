@@ -148,6 +148,8 @@ type DNSProviderService interface {
 	GetDecryptedCredentials(ctx context.Context, id uint) (map[string]string, error)
 	GetSupportedProviderTypes() []string
 	GetProviderCredentialFields(providerType string) ([]dnsprovider.CredentialFieldSpec, error)
+	// Close stops the background audit worker this service owns. Call it once the service is no longer used.
+	Close()
 }
 
 // dnsProviderService implements the DNSProviderService interface.
@@ -165,6 +167,11 @@ func NewDNSProviderService(db *gorm.DB, secrets crypto.VersionedCipher) DNSProvi
 		secrets:         secrets,
 		securityService: NewSecurityService(db),
 	}
+}
+
+// Close stops the audit worker owned by this service and waits for queued audits to persist.
+func (s *dnsProviderService) Close() {
+	s.securityService.Close()
 }
 
 // List retrieves all DNS providers.

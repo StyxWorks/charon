@@ -69,3 +69,33 @@ func TestNotificationProvider_PingletOmittedWhenAbsent(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(body), `"pinglet"`)
 }
+
+func TestNotificationProvider_AppriseIsComputedAndNotPersisted(t *testing.T) {
+	db := testutil.OpenMemoryDB(t)
+	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}))
+
+	assert.False(t, db.Migrator().HasColumn(&models.NotificationProvider{}, "Apprise"),
+		"apprise is a computed view of service_config and must not be a column")
+}
+
+func TestNotificationProvider_AppriseJSONUsesSnakeCaseTags(t *testing.T) {
+	provider := models.NotificationProvider{
+		Type:    "apprise",
+		Apprise: &models.AppriseSettings{BaseURL: "http://apprise:8000", ConfigKey: "charon", Tag: "ops", NotifyType: "warning", Format: "markdown"},
+	}
+
+	body, err := json.Marshal(provider)
+	require.NoError(t, err)
+
+	var decoded struct {
+		Apprise map[string]any `json:"apprise"`
+	}
+	require.NoError(t, json.Unmarshal(body, &decoded))
+	assert.Equal(t, map[string]any{
+		"base_url":    "http://apprise:8000",
+		"config_key":  "charon",
+		"tag":         "ops",
+		"notify_type": "warning",
+		"format":      "markdown",
+	}, decoded.Apprise)
+}

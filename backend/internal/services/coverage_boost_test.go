@@ -303,6 +303,7 @@ func TestCoverageBoost_DNSProviderService_SupportedTypes(t *testing.T) {
 	require.NoError(t, err)
 
 	svc := NewDNSProviderService(db, nil)
+	t.Cleanup(svc.Close)
 
 	t.Run("GetSupportedProviderTypes", func(t *testing.T) {
 		types := svc.GetSupportedProviderTypes()
@@ -456,11 +457,11 @@ func TestCoverageBoost_NotificationService_Providers(t *testing.T) {
 
 	t.Run("CreateProvider", func(t *testing.T) {
 		provider := &models.NotificationProvider{
-			Name:    "test-provider",
-			Type:    "discord",
-			URL:     "https://discord.com/api/webhooks/123/abc",
-			Enabled: true,
-			Config:  `{"url": "https://discord.com/api/webhooks/123/abc"}`,
+			Name:     "test-provider",
+			Type:     "discord",
+			URL:      "https://discord.com/api/webhooks/123/abc",
+			Enabled:  true,
+			Template: "minimal",
 		}
 		err := svc.CreateProvider(provider)
 		assert.NoError(t, err)
@@ -470,11 +471,11 @@ func TestCoverageBoost_NotificationService_Providers(t *testing.T) {
 	t.Run("UpdateProvider", func(t *testing.T) {
 		// Create a provider first
 		provider := &models.NotificationProvider{
-			Name:    "update-test",
-			Type:    "discord",
-			URL:     "https://discord.com/api/webhooks/123/abc",
-			Enabled: true,
-			Config:  `{"url": "https://discord.com/api/webhooks/123/abc"}`,
+			Name:     "update-test",
+			Type:     "discord",
+			URL:      "https://discord.com/api/webhooks/123/abc",
+			Enabled:  true,
+			Template: "minimal",
 		}
 		err := svc.CreateProvider(provider)
 		require.NoError(t, err)
@@ -488,11 +489,11 @@ func TestCoverageBoost_NotificationService_Providers(t *testing.T) {
 	t.Run("DeleteProvider", func(t *testing.T) {
 		// Create a provider first
 		provider := &models.NotificationProvider{
-			Name:    "delete-test",
-			Type:    "discord",
-			URL:     "https://discord.com/api/webhooks/123/abc",
-			Enabled: true,
-			Config:  `{"url": "https://discord.com/api/webhooks/123/abc"}`,
+			Name:     "delete-test",
+			Type:     "discord",
+			URL:      "https://discord.com/api/webhooks/123/abc",
+			Enabled:  true,
+			Template: "minimal",
 		}
 		err := svc.CreateProvider(provider)
 		require.NoError(t, err)

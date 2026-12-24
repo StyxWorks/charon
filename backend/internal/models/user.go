@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 // UserRole represents an authenticated user's privilege tier.
@@ -84,6 +86,15 @@ type User struct {
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// BeforeCreate gives an account a UUID when the caller supplied none. Session tokens name the account by UUID, so every
+// stored account must have one, whichever path created it.
+func (u *User) BeforeCreate(_ *gorm.DB) error {
+	if u.UUID == "" {
+		u.UUID = uuid.NewString()
+	}
+	return nil
 }
 
 // Invite status values stored in User.InviteStatus.

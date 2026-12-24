@@ -39,6 +39,7 @@ func TestCredentialService_CreateWithoutCipherStoresNothing(t *testing.T) {
 	provider := createTestProvider(t, db, encryptor, true)
 
 	svc := services.NewCredentialService(db, nil)
+	t.Cleanup(svc.Close)
 	_, err := svc.Create(ctx, provider.ID, services.CreateCredentialRequest{
 		Label:       "No key",
 		Credentials: map[string]string{"api_token": "token"},
@@ -54,10 +55,13 @@ func TestCredentialService_UpdateCredentialsWithoutCipherKeepsStoredSecret(t *te
 	db, encryptor := setupCredentialTestDB(t)
 	ctx := context.Background()
 	provider := createTestProvider(t, db, encryptor, true)
-	cred := createCredentialWithKey(t, ctx, services.NewCredentialService(db, cryptotest.SingleKey(encryptor)), provider.ID)
+	credSvc := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(credSvc.Close)
+	cred := createCredentialWithKey(t, ctx, credSvc, provider.ID)
 
 	label := "Renamed"
 	svc := services.NewCredentialService(db, nil)
+	t.Cleanup(svc.Close)
 	_, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
 		Label:       &label,
 		Credentials: map[string]string{"api_token": "new-token"},
@@ -76,6 +80,7 @@ func TestCredentialService_UpdateCredentialsStoresNewSecret(t *testing.T) {
 	ctx := context.Background()
 	provider := createTestProvider(t, db, encryptor, true)
 	svc := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(svc.Close)
 	cred := createCredentialWithKey(t, ctx, svc, provider.ID)
 
 	_, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
@@ -96,7 +101,9 @@ func TestCredentialService_TestReportsUnreadableCredentials(t *testing.T) {
 	db, encryptor := setupCredentialTestDB(t)
 	ctx := context.Background()
 	provider := createTestProvider(t, db, encryptor, true)
-	cred := createCredentialWithKey(t, ctx, services.NewCredentialService(db, cryptotest.SingleKey(encryptor)), provider.ID)
+	credSvc := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(credSvc.Close)
+	cred := createCredentialWithKey(t, ctx, credSvc, provider.ID)
 
 	result, err := services.NewCredentialService(db, otherKeyCipher(t)).Test(ctx, provider.ID, cred.ID)
 	require.NoError(t, err)

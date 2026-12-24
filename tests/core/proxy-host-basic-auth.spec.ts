@@ -30,6 +30,7 @@ import {
   createUserViaApi,
   getAuthTokenFromPage,
 } from "../utils/api-helpers";
+import { getAddProxyHostButton } from "../utils/ui-helpers";
 import { dismissNewDomainPromptIfPresent, waitForLoadingComplete } from "../utils/wait-helpers";
 
 import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
@@ -261,7 +262,7 @@ test.describe("Per-host basic auth gate (#2247)", () => {
     await test.step("Create the host with Require a password ticked", async () => {
       await page.goto("/proxy-hosts");
       await waitForLoadingComplete(page);
-      await page.getByRole("button", { name: /add proxy host/i }).click();
+      await getAddProxyHostButton(page).click();
       // Name is required, and a blank required field makes Save a silent no-op.
       await page.getByLabel(/^Name/).fill(`Basic auth ${fixtures.run}`);
       await page.getByLabel(/domain names/i).fill(fixtures.domain);

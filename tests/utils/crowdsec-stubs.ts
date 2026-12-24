@@ -464,6 +464,17 @@ export function jobStatus(options: JobStatusOptions): Record<string, unknown> {
   };
 }
 
+/**
+ * Stubs an empty preset list. The CrowdSec page fetches the first preset as soon as the list arrives, and covers the
+ * page with the config-reload overlay while it does. An overlay that mounts in the middle of a click swallows it, so
+ * specs that click elsewhere on the page and do not use presets install this stub.
+ */
+export async function stubNoPresets(page: Page): Promise<void> {
+  await page.route(PRESETS_ROUTE, (route) =>
+    route.request().method() === 'GET' ? fulfillJson(route, { presets: [] }) : route.fallback(),
+  );
+}
+
 /** Stubs the preset list with one hub preset and a successful pull so Apply is reachable. */
 export async function stubHubPreset(page: Page): Promise<void> {
   await page.route(PRESETS_ROUTE, async (route) => {

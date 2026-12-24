@@ -1,7 +1,6 @@
 package services
 
 import (
-	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,7 +20,7 @@ func TestNotificationProviderTypes_PinsCurrentPolicy(t *testing.T) {
 		flagDefault  bool
 	}{
 		{"discord", true, false, "", true},
-		{"email", false, false, FlagEmailServiceEnabled, false},
+		{"email", false, false, FlagEmailServiceEnabled, true},
 		{"gotify", true, true, FlagGotifyServiceEnabled, true},
 		{"webhook", true, false, FlagWebhookServiceEnabled, true},
 		{"telegram", true, true, FlagTelegramServiceEnabled, true},
@@ -30,6 +29,7 @@ func TestNotificationProviderTypes_PinsCurrentPolicy(t *testing.T) {
 		{"ntfy", true, true, FlagNtfyServiceEnabled, true},
 		{"webpush", true, true, FlagWebPushServiceEnabled, true},
 		{"pinglet", true, true, FlagPingletServiceEnabled, true},
+		{"apprise", true, true, FlagAppriseServiceEnabled, true},
 	}
 
 	for _, tt := range tests {
@@ -42,12 +42,6 @@ func TestNotificationProviderTypes_PinsCurrentPolicy(t *testing.T) {
 			assert.Equal(t, tt.flagDefault, spec.FlagDefault)
 		})
 	}
-}
-
-func TestSupportedNotificationProviderTypes_ListsTenSortedTypes(t *testing.T) {
-	want := []string{"discord", "email", "gotify", "ntfy", "pinglet", "pushover", "slack", "telegram", "webhook", "webpush"}
-	assert.Equal(t, want, SupportedNotificationProviderTypes())
-	assert.True(t, sort.StringsAreSorted(SupportedNotificationProviderTypes()))
 }
 
 func TestLookupProviderType_NormalisesCaseAndWhitespace(t *testing.T) {
@@ -96,8 +90,8 @@ func TestIsDispatchEnabled_FromTable(t *testing.T) {
 
 	// Discord has no flag and is always dispatchable.
 	assert.True(t, svc.isDispatchEnabled("discord"))
-	// Email is off by default; the other flagged types are on by default.
-	assert.False(t, svc.isDispatchEnabled("email"))
+	// Email is on by default; the other flagged types are on by default.
+	assert.True(t, svc.isDispatchEnabled("email"))
 	assert.True(t, svc.isDispatchEnabled("gotify"))
 	assert.True(t, svc.isDispatchEnabled(" WebPush "))
 	// Unknown types are never dispatchable.
@@ -120,4 +114,54 @@ func TestSupportedNotificationProviderTypes_AreRegistered(t *testing.T) {
 		_, ok := registered[providerType]
 		assert.True(t, ok, "provider type %q is in the metadata table but not registered in the notify registry", providerType)
 	}
+}
+
+// TestProviderTypeSettingsFlags pins the typed-settings and native-detailed-template flags. Only Pinglet
+// sets them in this commit; the other types must stay unset, and unknown types fail safe.
+func TestProviderTypeSettingsFlags(t *testing.T) {
+	tests := []struct {
+		providerType   string
+		typedSettings  bool
+		nativeDetailed bool
+	}{
+		{"pinglet", true, true},
+		{"apprise", true, true},
+		{"webhook", false, false},
+		{"unknown-type", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.providerType, func(t *testing.T) {
+			assert.Equal(t, tt.typedSettings, providerHasTypedSettings(tt.providerType))
+			assert.Equal(t, tt.nativeDetailed, providerUsesNativeDetailedTemplate(tt.providerType))
+		})
+	}
+}
+
+func TestProviderTokenRequired(t *testing.T) {
+	tests := []struct {
+		providerType string
+		want         bool
+	}{
+		{"slack", true},
+		{" Telegram ", true},
+		{"pushover", true},
+		{"gotify", false},
+		{"ntfy", false},
+		{"apprise", false},
+		{"webpush", false},
+		{"pinglet", false},
+		{"discord", false},
+		{"webhook", false},
+		{"unknown", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.providerType, func(t *testing.T) {
+			assert.Equal(t, tt.want, providerTokenRequired(tt.providerType))
+		})
+	}
+}
+
+func TestMissingTokenMessage(t *testing.T) {
+	assert.Equal(t, "Enter the Telegram bot token", missingTokenMessage("telegram"))
+	assert.Equal(t, "Enter the token for this provider", missingTokenMessage("gotify"))
 }

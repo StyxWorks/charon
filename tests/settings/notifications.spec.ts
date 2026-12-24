@@ -294,8 +294,8 @@ test.describe('Notification Providers', () => {
 
       await test.step('Verify provider type select contains supported options', async () => {
         const providerTypeSelect = page.getByTestId('provider-type');
-        await expect(providerTypeSelect.locator('option')).toHaveCount(9);
-        await expect(providerTypeSelect.locator('option')).toHaveText(['Discord', 'Gotify', 'Generic Webhook', 'Email', 'Telegram', 'Slack', 'Pushover', 'Ntfy', 'Pinglet']);
+        await expect(providerTypeSelect.locator('option')).toHaveCount(10);
+        await expect(providerTypeSelect.locator('option')).toHaveText(['Discord', 'Gotify', 'Generic Webhook', 'Email', 'Telegram', 'Slack', 'Pushover', 'Ntfy', 'Pinglet', 'Apprise']);
         await expect(providerTypeSelect).toBeEnabled();
       });
     });
@@ -804,7 +804,7 @@ test.describe('Notification Providers', () => {
         await page.getByTestId('template-name').fill(templateName);
         await page.getByTestId('template-description').fill('Test template');
         await page.getByTestId('template-type').selectOption('custom');
-        await page.getByTestId('template-config').fill('{"custom": "{{.Message}}", "source": "charon"}');
+        await page.getByTestId('template-config').fill('{"custom": {{toJSON .Message}}, "source": "charon"}');
       });
 
       await test.step('Save template by clicking Submit/Save button', async () => {
@@ -1904,7 +1904,7 @@ test.describe('Notification Providers', () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await page.getByTestId('provider-name').fill(name);
         await page.getByTestId('provider-type').selectOption('gotify');
-        await page.getByTestId('provider-url').fill('https://gotify.test.local/message');
+        await page.getByTestId('provider-url').fill('https://example.com/message');
         await page.getByTestId('provider-gotify-token').fill(GOTIFY_FIXTURE_TOKEN);
         await page.getByTestId('provider-save-btn').click();
       });
