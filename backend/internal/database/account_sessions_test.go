@@ -68,10 +68,10 @@ func TestSnapshotAccountStates_ReturnsOnlyAccountsWithAUUID(t *testing.T) {
 
 	got, err := SnapshotAccountStates(db)
 	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Equal(t, "uuid-a", got[0].UUID)
-	assert.True(t, got[0].Enabled)
-	assert.Equal(t, uint(4), got[0].SessionVersion)
+	require.Len(t, got.Accounts, 1)
+	assert.Equal(t, "uuid-a", got.Accounts[0].UUID)
+	assert.True(t, got.Accounts[0].Enabled)
+	assert.Equal(t, uint(4), got.Accounts[0].SessionVersion)
 }
 
 func TestBackfillAccountUUIDs_AssignsUUIDsToNullAndEmptyRows(t *testing.T) {
@@ -105,7 +105,7 @@ func TestReconcileRestoredAccounts_EnabledAccountKeepsCurrentVersion(t *testing.
 	db := openAccountSessionTestDB(t, filepath.Join(t.TempDir(), "keep.db"))
 	insertAccount(t, db, 1, "uuid-a", "a@example.com", true, 2) // restored from an older backup
 
-	previous := []AccountState{{UUID: "uuid-a", Enabled: true, SessionVersion: 5}}
+	previous := AccountSnapshot{Accounts: []AccountState{{UUID: "uuid-a", Enabled: true, SessionVersion: 5}}}
 	require.NoError(t, ReconcileRestoredAccounts(db, previous, restoreTestNow))
 
 	assert.Equal(t, uint(5), versionOf(t, db, "uuid-a"))
@@ -119,7 +119,7 @@ func TestReconcileRestoredAccounts_AbsentOrDisabledGetsFreshVersion(t *testing.T
 	insertAccount(t, db, 2, "absent-now", "x@example.com", true, 3)
 
 	const hugeCurrent = uint(2_000_000_000_000) // larger than the clock, so the floor must follow the maximum
-	previous := []AccountState{{UUID: "disabled-now", Enabled: false, SessionVersion: hugeCurrent}}
+	previous := AccountSnapshot{Accounts: []AccountState{{UUID: "disabled-now", Enabled: false, SessionVersion: hugeCurrent}}}
 	require.NoError(t, ReconcileRestoredAccounts(db, previous, restoreTestNow))
 
 	disabled := versionOf(t, db, "disabled-now")
@@ -136,7 +136,7 @@ func TestReconcileRestoredAccounts_BackfillsRestoredRowsWithoutUUID(t *testing.T
 	insertAccount(t, db, 1, "tmp", "old@example.com", true, 0)
 	require.NoError(t, db.Model(&models.User{}).Where("id = ?", 1).Update("uuid", nil).Error)
 
-	previous := []AccountState{{UUID: "tmp-live", Enabled: true, SessionVersion: 9}}
+	previous := AccountSnapshot{Accounts: []AccountState{{UUID: "tmp-live", Enabled: true, SessionVersion: 9}}}
 	require.NoError(t, ReconcileRestoredAccounts(db, previous, restoreTestNow))
 
 	var row models.User
@@ -149,7 +149,7 @@ func TestReconcileRestoredAccounts_NoUsersTableIsNoOp(t *testing.T) {
 	db := testutil.OpenMemoryDB(t)
 	require.NoError(t, db.Exec("CREATE TABLE marker (id INTEGER)").Error)
 
-	require.NoError(t, ReconcileRestoredAccounts(db, nil, restoreTestNow))
+	require.NoError(t, ReconcileRestoredAccounts(db, AccountSnapshot{}, restoreTestNow))
 }
 
 // TestReconcileRestoredAccounts_SchemaCheckFailureIsReturned proves a failed schema read is an error, not a silent
@@ -158,7 +158,7 @@ func TestReconcileRestoredAccounts_SchemaCheckFailureIsReturned(t *testing.T) {
 	db := openAccountSessionTestDB(t, filepath.Join(t.TempDir(), "closed.db"))
 	closeTestDB(t, db)
 
-	assert.Error(t, ReconcileRestoredAccounts(db, nil, restoreTestNow))
+	assert.Error(t, ReconcileRestoredAccounts(db, AccountSnapshot{}, restoreTestNow))
 }
 
 // TestReconcileRestoredAccounts_KeepsCurrentAPIKeyAndInviteState proves an account present in the current database keeps
@@ -384,7 +384,7 @@ func TestReconcileRestoredAccounts_BackfillFailureIsReturned(t *testing.T) {
 	openAccountWithoutUUID(t, restored)
 	rejectUUIDWrites(t, restored)
 
-	err := ReconcileRestoredAccounts(restored, nil, restoreTestNow)
+	err := ReconcileRestoredAccounts(restored, AccountSnapshot{}, restoreTestNow)
 	assert.ErrorContains(t, err, "backfill restored account UUIDs")
 }
 
@@ -397,7 +397,7 @@ func TestReconcileRestoredAccounts_RefusedAPIKeyClearIsReturned(t *testing.T) {
 	require.NoError(t, restored.Exec(`CREATE TRIGGER refuse_key_writes BEFORE UPDATE OF api_key_hash ON users
 		BEGIN SELECT RAISE(ABORT, 'key writes refused'); END`).Error)
 
-	err := ReconcileRestoredAccounts(restored, nil, restoreTestNow)
+	err := ReconcileRestoredAccounts(restored, AccountSnapshot{}, restoreTestNow)
 	assert.ErrorContains(t, err, "clear restored API key hashes")
 	var hash string
 	require.NoError(t, restored.Raw("SELECT api_key_hash FROM users WHERE id = 1").Scan(&hash).Error)
@@ -411,7 +411,7 @@ func TestReconcileRestoredAccounts_UnreadableRestoredRowIsReturned(t *testing.T)
 	insertAccount(t, restored, 1, "uuid-bad", "bad@example.com", true, 1)
 	require.NoError(t, restored.Exec("UPDATE users SET session_version = 'not-a-number' WHERE id = 1").Error)
 
-	err := ReconcileRestoredAccounts(restored, nil, restoreTestNow)
+	err := ReconcileRestoredAccounts(restored, AccountSnapshot{}, restoreTestNow)
 	assert.ErrorContains(t, err, "read restored accounts")
 }
 
@@ -422,7 +422,7 @@ func TestReconcileRestoredAccounts_ColumnThatCannotBeAddedIsReturned(t *testing.
 	restored := testutil.OpenFileDBAt(t, filepath.Join(t.TempDir(), "restored.db"))
 	require.NoError(t, restored.Exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, uuid TEXT, email TEXT, enabled NUMERIC, SESSION_VERSION INTEGER)`).Error)
 
-	err := ReconcileRestoredAccounts(restored, nil, restoreTestNow)
+	err := ReconcileRestoredAccounts(restored, AccountSnapshot{}, restoreTestNow)
 	assert.ErrorContains(t, err, "add users column session_version")
 }
 
@@ -434,7 +434,7 @@ func TestSnapshotAccountStates_WithoutUUIDColumnIsEmpty(t *testing.T) {
 
 	states, err := SnapshotAccountStates(db)
 	require.NoError(t, err)
-	assert.Empty(t, states)
+	assert.Empty(t, states.Accounts)
 }
 
 // TestSnapshotAccountStates_ClosedDatabaseIsAnError proves a snapshot taken from a closed handle is an error, so a

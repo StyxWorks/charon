@@ -408,3 +408,32 @@ func TestHandleWebSocket_DisplacesExistingSession(t *testing.T) {
 	// The old session must have been closed by the displacement block (lines 98-100).
 	assert.False(t, oldSess.IsAlive(), "old session must be closed by displacement")
 }
+
+// TestOrthrusServer_RestoreFixup_DisconnectsEverySession proves a restore drops every live agent session, so a session
+// authenticated with a credential the restore replaced cannot keep running.
+func TestOrthrusServer_RestoreFixup_DisconnectsEverySession(t *testing.T) {
+	db := setupServerTestDB(t)
+	srv, err := NewOrthrusServer(db, setupTestCA(t))
+	require.NoError(t, err)
+
+	for _, agentUUID := range []string{"restore-one", "restore-two"} {
+		serverConn, done := testWSPair(t)
+		t.Cleanup(done)
+		sess, err := NewAgentSession(agentUUID, agentUUID, false, nil, serverConn)
+		require.NoError(t, err)
+		srv.sessions.Store(agentUUID, sess)
+	}
+
+	require.NoError(t, srv.RestoreFixup(context.Background(), db))
+
+	_, one := srv.GetSession("restore-one")
+	_, two := srv.GetSession("restore-two")
+	assert.False(t, one)
+	assert.False(t, two)
+}
+
+// TestOrthrusServer_RestoreFixup_NilServerIsNoop proves a restore on a deployment without an agent server does nothing.
+func TestOrthrusServer_RestoreFixup_NilServerIsNoop(t *testing.T) {
+	var srv *OrthrusServer
+	assert.NoError(t, srv.RestoreFixup(context.Background(), nil))
+}
