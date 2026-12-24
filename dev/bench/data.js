@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798144501230,
+  "lastUpdate": 1798147106612,
   "repoUrl": "https://github.com/StyxWorks/charon",
   "entries": {
     "Go Benchmark": [
@@ -32640,6 +32640,702 @@ window.BENCHMARK_DATA = {
             "value": 0,
             "unit": "allocs/op",
             "extra": "18478665 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "jhatfield82@gmail.com",
+            "name": "Jeremy",
+            "username": "Wikid82"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d6c1f87e1accac25f941258d0d62fbb0e4b44beb",
+          "message": "chore(main): release 0.56.0 (#2429)\n\nHere's what's new in Charon\n---\n\n\n##\n[0.56.0](https://github.com/StyxWorks/charon/compare/v0.55.0...v0.56.0)\n(2026-12-24)\n\n\n### Features\n\n* **notifications:** add an admin setting for private network\nnotification servers\n([84e03d9](https://github.com/StyxWorks/charon/commit/84e03d93da46ddddc8ef4df40ce0efcca159c4b9))\n* **notifications:** add an Apprise notification provider\n([#2374](https://github.com/StyxWorks/charon/issues/2374))\n([fd920bb](https://github.com/StyxWorks/charon/commit/fd920bb3f70fb9c94b93c630290314d6c41f5bc2))\n* **notifications:** add Apprise provider form\n([a830d30](https://github.com/StyxWorks/charon/commit/a830d30caa5954f30dc0e1842aa59d8b2b089304))\n* **notifications:** add the private network switch to the notifications\npage\n([1c52cc9](https://github.com/StyxWorks/charon/commit/1c52cc92249722c79fedcb0703d1e2e80ffd37f7))\n* **notifications:** allow notification servers on private networks when\nopted in\n([3865813](https://github.com/StyxWorks/charon/commit/3865813980383a591ec056e222c6322896ef1382))\n* **notifications:** allow private-network notification servers as an\nopt-in ([#2366](https://github.com/StyxWorks/charon/issues/2366))\n([0de4b38](https://github.com/StyxWorks/charon/commit/0de4b38fdbde845a96a53cb843f12ea2fb0319dc))\n* **notifications:** dispatch Apprise notifications through Hermes\n([15f47ec](https://github.com/StyxWorks/charon/commit/15f47ecf52de9de09f0767ce49bfd5978e3800a2))\n* **notifications:** store and validate Apprise provider settings\n([276467a](https://github.com/StyxWorks/charon/commit/276467a106cea2e5332e016ed01615516352ee86))\n\n\n### Bug Fixes\n\n* **backend:** stop DNSProviderService and CredentialService leaking\ntheir audit worker\n([fc7b840](https://github.com/StyxWorks/charon/commit/fc7b8401e5e4163c1d1d8c120a2d821be0afce9c))\n* **deps:** update codecov/codecov-action action to v7.2.0\n([37be4bf](https://github.com/StyxWorks/charon/commit/37be4bf19da61400e84af85630e08809d429b575))\n* **deps:** update codecov/codecov-action action to v7.2.0\n([#2403](https://github.com/StyxWorks/charon/issues/2403))\n([2dcf987](https://github.com/StyxWorks/charon/commit/2dcf9871f24d46aaf62d18474a2695ac5ff66acd))\n* **deps:** update dependency @vitejs/plugin-react to ^6.4.0\n([9460dee](https://github.com/StyxWorks/charon/commit/9460dee6c71ef383d8d0cb01f755c9969d935170))\n* **deps:** update dependency @vitejs/plugin-react to ^6.4.0\n([#2380](https://github.com/StyxWorks/charon/issues/2380))\n([f935970](https://github.com/StyxWorks/charon/commit/f935970e9c849100a99371bd0636e4afac069d18))\n* **deps:** update dependency axios to ^1.23.0\n([0b7103c](https://github.com/StyxWorks/charon/commit/0b7103c928733686d5e32469864f431b7d84c9b0))\n* **deps:** update dependency axios to ^1.23.0\n([#2388](https://github.com/StyxWorks/charon/issues/2388))\n([958bcb3](https://github.com/StyxWorks/charon/commit/958bcb373f2f84d5759676280cca081ece39012f))\n* **deps:** update dependency knip to ^6.58.0\n([553d853](https://github.com/StyxWorks/charon/commit/553d8532ee7050eb09217bd76002563ddfca08e7))\n* **deps:** update dependency knip to ^6.58.0\n([#2406](https://github.com/StyxWorks/charon/issues/2406))\n([e93c17d](https://github.com/StyxWorks/charon/commit/e93c17db0c4d1e26bded932f250e097bf05fa006))\n* **deps:** update dependency lucide-react to ^1.95.0\n([2bac93d](https://github.com/StyxWorks/charon/commit/2bac93dc521c1764d08adba04aedd52bab76a0ac))\n* **deps:** update dependency lucide-react to ^1.95.0\n([#2381](https://github.com/StyxWorks/charon/issues/2381))\n([b971edb](https://github.com/StyxWorks/charon/commit/b971edbbc7c6bdcd673e8251be87be4de9828119))\n* **deps:** update dependency lucide-react to ^1.96.0\n([b1553eb](https://github.com/StyxWorks/charon/commit/b1553eb3f28bc8c7079d58046edeebe1bdaf44f2))\n* **deps:** update dependency lucide-react to ^1.96.0\n([#2397](https://github.com/StyxWorks/charon/issues/2397))\n([5204efc](https://github.com/StyxWorks/charon/commit/5204efcedb735a523b0b2fce26ab0624445f222a))\n* **deps:** update dependency markdown-it to ^15.2.1\n([a956187](https://github.com/StyxWorks/charon/commit/a956187f3d23ca4b78594b6584d76b93bb4bfcc8))\n* **deps:** update dependency markdown-it to ^15.2.1\n([#2393](https://github.com/StyxWorks/charon/issues/2393))\n([06fd11c](https://github.com/StyxWorks/charon/commit/06fd11cbd08faaa0340d4814a14798570924f450))\n* **deps:** update dependency react-easy-crop to ^6.3.0\n([1db271c](https://github.com/StyxWorks/charon/commit/1db271cb6185819231cd6bdc97315b5e72afea64))\n* **deps:** update dependency react-easy-crop to ^6.3.0\n([#2404](https://github.com/StyxWorks/charon/issues/2404))\n([f5ad0a8](https://github.com/StyxWorks/charon/commit/f5ad0a8bfca3e98f4a0309e3088603ef7b72b530))\n* **deps:** update dependency tar to ^8.2.0\n([b6ae869](https://github.com/StyxWorks/charon/commit/b6ae8695e84d00e3849c5eb3d648153197ecde72))\n* **deps:** update dependency tar to ^8.2.0\n([#2407](https://github.com/StyxWorks/charon/issues/2407))\n([181ec89](https://github.com/StyxWorks/charon/commit/181ec8954b938c8fd3fc90f83a1842efd9e0548a))\n* **deps:** update dependency vite to ^8.4.6\n([ae1e711](https://github.com/StyxWorks/charon/commit/ae1e7116c244e0c7ac554c989661a82b80cc3dca))\n* **deps:** update dependency vite to ^8.4.6\n([#2416](https://github.com/StyxWorks/charon/issues/2416))\n([cd994d1](https://github.com/StyxWorks/charon/commit/cd994d1cb84026a09b98fe87500befb004de8a5b))\n* **deps:** update dependency zensical to v0.1.8\n([63eb1c3](https://github.com/StyxWorks/charon/commit/63eb1c3e492ae77e722f74872e06968a9ad46fc6))\n* **deps:** update dependency zensical to v0.1.8\n([#2421](https://github.com/StyxWorks/charon/issues/2421))\n([4a05ed4](https://github.com/StyxWorks/charon/commit/4a05ed4e8f256f6930e9eeabc1a446982036dc27))\n* **deps:** update github.com/oschwald/geoip2-golang/v2 to v2.6.0 and\nadd update script\n([026106d](https://github.com/StyxWorks/charon/commit/026106daa6c385eb5b37a344b5ea9f035c6fc92e))\n* **deps:** update module github.com/crewjam/saml to v0.6.4\n([7ac40ca](https://github.com/StyxWorks/charon/commit/7ac40ca8b092f7731bd75b941a777c09e3538460))\n* **deps:** update module github.com/crewjam/saml to v0.6.4\n([#2399](https://github.com/StyxWorks/charon/issues/2399))\n([a589031](https://github.com/StyxWorks/charon/commit/a589031d3d3d6b00d90321ecc65bd6d009eb6e66))\n* **deps:** update module github.com/crewjam/saml to v0.6.5\n([af8415e](https://github.com/StyxWorks/charon/commit/af8415e1b2cb81cf4b2f0eec64ed776743b7db2c))\n* **deps:** update module github.com/crewjam/saml to v0.6.5\n([#2402](https://github.com/StyxWorks/charon/issues/2402))\n([1972f95](https://github.com/StyxWorks/charon/commit/1972f9528f30e8990c62a9b09a92abdeb09d91f6))\n* **deps:** update module github.com/hslatman/ipstore to v0.6.0\n([c1c9f93](https://github.com/StyxWorks/charon/commit/c1c9f93bece551f183351948162d98698522d3c7))\n* **deps:** update module github.com/hslatman/ipstore to v0.6.0\n([#2378](https://github.com/StyxWorks/charon/issues/2378))\n([fc3cb45](https://github.com/StyxWorks/charon/commit/fc3cb4551abd944024656ce270a347272fc709da))\n* **deps:** update module github.com/oschwald/geoip2-golang/v2 to v2.6.1\n([6258bfe](https://github.com/StyxWorks/charon/commit/6258bfecbe0c1d1ac545f3a2340da45babb3930d))\n* **deps:** update module github.com/oschwald/geoip2-golang/v2 to v2.6.1\n([#2394](https://github.com/StyxWorks/charon/issues/2394))\n([23e05f6](https://github.com/StyxWorks/charon/commit/23e05f6694e0c5fd45dcb6d50d00963c4c5abfdf))\n* **deps:** update module github.com/oschwald/maxminddb-golang/v2 to\nv2.10.1\n([5f0e7d9](https://github.com/StyxWorks/charon/commit/5f0e7d9d05a8bd6cc063e5d5175f4b3a8e474f1c))\n* **deps:** update module github.com/oschwald/maxminddb-golang/v2 to\nv2.10.1 ([#2386](https://github.com/StyxWorks/charon/issues/2386))\n([bd79147](https://github.com/StyxWorks/charon/commit/bd79147d2b67b4581562271da20be3bf25673af3))\n* **deps:** update module github.com/pandatix/go-abnf to v0.6.0\n([695efce](https://github.com/StyxWorks/charon/commit/695efce874f2f442df4e814dc4d2100eccecc3dc))\n* **deps:** update module github.com/pandatix/go-abnf to v0.6.0\n([#2398](https://github.com/StyxWorks/charon/issues/2398))\n([e71bb8d](https://github.com/StyxWorks/charon/commit/e71bb8dc5423f4b2c778a3585e63f460ab57c2cf))\n* **deps:** update module github.com/prometheus/common to v0.75.0\n([4ccd846](https://github.com/StyxWorks/charon/commit/4ccd84669b8c5d105b70abfe459bb8663ec6a7d5))\n* **deps:** update module github.com/prometheus/common to v0.75.0\n([#2405](https://github.com/StyxWorks/charon/issues/2405))\n([e09af1f](https://github.com/StyxWorks/charon/commit/e09af1f5d0e02cddf7c331782969997b654d5f7f))\n* **deps:** update module github.com/styxworks/hermes to v0.6.0\n([a099824](https://github.com/StyxWorks/charon/commit/a099824aaabf1c143a686bd16a1942cbbcc9367c))\n* **deps:** update module github.com/styxworks/hermes to v0.6.0\n([#2367](https://github.com/StyxWorks/charon/issues/2367))\n([79100d6](https://github.com/StyxWorks/charon/commit/79100d669c06c4e73146a150948caa5e237ece41))\n* **deps:** update module github.com/styxworks/hermes to v0.6.2\n([d15c5cd](https://github.com/StyxWorks/charon/commit/d15c5cd06a4e7fe431462dbbfdf04f1f2cd5f7da))\n* **deps:** update module github.com/styxworks/hermes to v0.6.3\n([d99e78d](https://github.com/StyxWorks/charon/commit/d99e78d00042ee083de204180d557532d04914d1))\n* **deps:** update module github.com/styxworks/hermes to v0.6.3\n([#2387](https://github.com/StyxWorks/charon/issues/2387))\n([7c5a2bf](https://github.com/StyxWorks/charon/commit/7c5a2bf3eee86cf670bceb0f155e9851f86910f3))\n* **deps:** update module modernc.org/libc to v1.83.4\n([cb422a7](https://github.com/StyxWorks/charon/commit/cb422a79f5e7b15469e18490a42448ab7ca3c3fe))\n* **deps:** update module modernc.org/libc to v1.83.4\n([#2396](https://github.com/StyxWorks/charon/issues/2396))\n([bf0a884](https://github.com/StyxWorks/charon/commit/bf0a884799fbfbb1898829ccbd0ae4e27902fb1f))\n* **deps:** update npm-non-major\n([f53a39e](https://github.com/StyxWorks/charon/commit/f53a39e7d0316d9cf93cfbf64a16268923ebd772))\n* **deps:** update npm-non-major\n([#2359](https://github.com/StyxWorks/charon/issues/2359))\n([6791caf](https://github.com/StyxWorks/charon/commit/6791caf2a2a23b7a9a82fcb9e2a1773b03b1f0ba))\n* **deps:** update toolchain\n([dda7149](https://github.com/StyxWorks/charon/commit/dda71498e3e360312495c1528698ea9bf77f1f3c))\n* **deps:** update toolchain\n([#2389](https://github.com/StyxWorks/charon/issues/2389))\n([67c26eb](https://github.com/StyxWorks/charon/commit/67c26eba1f57c823c1eebb00fc651068f9ebbc2e))\n* **notifications:** allow removing a saved gotify or ntfy token\n([b04271b](https://github.com/StyxWorks/charon/commit/b04271ba9cc6837362b7b6361669996cd128dfbb))\n* **notifications:** allow the template field in custom Apprise\ntemplates\n([f09e4b8](https://github.com/StyxWorks/charon/commit/f09e4b85bc2a10319603aba2b8bbf4f86eff1002))\n* **notifications:** check gotify, ntfy and webhook addresses on save\n([b3ec287](https://github.com/StyxWorks/charon/commit/b3ec287293dc0f6e0231be4244de6368243b9d09))\n* **notifications:** check pinglet templates before every send\n([945e2a2](https://github.com/StyxWorks/charon/commit/945e2a25d271f787c9b1d36a842651f07744baa8))\n* **notifications:** check saved templates when they are stored\n([3ca1ac2](https://github.com/StyxWorks/charon/commit/3ca1ac2ed6f5f9aaa86fda0133509dcf20d2d69c))\n* **notifications:** check the ntfy topic when saving\n([c7ee3a3](https://github.com/StyxWorks/charon/commit/c7ee3a3f29a1e263717de54f8492f264bd0898a4))\n* **notifications:** clarify the Pinglet private-network message, fix a\nflaky e2e case\n([775edcf](https://github.com/StyxWorks/charon/commit/775edcf7755da82f97451ce02827a0962e707eff))\n* **notifications:** classify provider test failures by provider type\n([dd2cfb8](https://github.com/StyxWorks/charon/commit/dd2cfb8d599c7cbdeb0f1b5e8e8d174fa40d32b9))\n* **notifications:** close an audit nil-service gap and backfill test\ncoverage\n([8e226db](https://github.com/StyxWorks/charon/commit/8e226dbf6ccea7ddc1ce741938189b3cff8b3cda))\n* **notifications:** correct template starter text and variable help\n([3dcdf5e](https://github.com/StyxWorks/charon/commit/3dcdf5e74d8e77c2c8aee353ad02179217fca179))\n* **notifications:** hide the empty box on saved templates without text\n([dfea128](https://github.com/StyxWorks/charon/commit/dfea12887877ddbb66f4d2676f11c3bc142f03c4))\n* **notifications:** keep custom Pinglet templates sending service\nalerts\n([6d34324](https://github.com/StyxWorks/charon/commit/6d3432461269132ab2119c9ffd04b648a0be1e66))\n* **notifications:** keep unticked event boxes when adding a provider\n([4d7292b](https://github.com/StyxWorks/charon/commit/4d7292b0fae6d2368c6b78c32813c6aaf825eac9))\n* **notifications:** keep web push test sends quick and accurate\n([e87645a](https://github.com/StyxWorks/charon/commit/e87645a783c021cd1f80cafc222da52562c81e9c))\n* **notifications:** limit the size of notification write requests\n([6a9b2eb](https://github.com/StyxWorks/charon/commit/6a9b2eb704ae3abe40bf504d9da31ab05219460d))\n* **notifications:** list the affected services in Pinglet alerts\n([c2feab8](https://github.com/StyxWorks/charon/commit/c2feab867764c4764132e6eff64d8556c5b23d45))\n* **notifications:** load the right text when editing a saved template\n([d46a6e0](https://github.com/StyxWorks/charon/commit/d46a6e082fdc16176e6ac1b71c26370aa2133e0f))\n* **notifications:** make Send Test work for web push\n([f34a6c5](https://github.com/StyxWorks/charon/commit/f34a6c5c19848ffe5df58a298d4b071acaebe9d6))\n* **notifications:** make template checks match real alerts\n([36f1a2b](https://github.com/StyxWorks/charon/commit/36f1a2b1e9a3ae94a04d4909c2dfebec59b6e752))\n* **notifications:** preview the message each provider really receives\n([a2c31e2](https://github.com/StyxWorks/charon/commit/a2c31e21e878596891c3027153a1a834aa5d91f8))\n* **notifications:** protect saved templates that providers use\n([82adfa0](https://github.com/StyxWorks/charon/commit/82adfa0f8de66ef288e500c274da4b1043f889fa))\n* **notifications:** provider type switches and Send Test\n([#2409](https://github.com/StyxWorks/charon/issues/2409))\n([32600fb](https://github.com/StyxWorks/charon/commit/32600fb84901c11006d83f60572fc5118333a78a))\n* **notifications:** refine the ntfy topic checks and messages\n([039e59d](https://github.com/StyxWorks/charon/commit/039e59de68ce49aeeea14a83d9b1f53ed6b26b34))\n* **notifications:** refresh the device list after a test send\n([41f795a](https://github.com/StyxWorks/charon/commit/41f795a78abe9ba32d9c63196386bbe6246eb77d))\n* **notifications:** refuse a provider update when the provider changed\nmeanwhile\n([b0a6a24](https://github.com/StyxWorks/charon/commit/b0a6a24e31bc9a6df535bea14410151354edc2e2))\n* **notifications:** repair the saved template note in all languages\n([05c66e9](https://github.com/StyxWorks/charon/commit/05c66e941eab31a65054936eaf5a7873e7b06970))\n* **notifications:** report a missing provider token as a form error\n([b936892](https://github.com/StyxWorks/charon/commit/b936892f680727b912cef1e08ceb6414d9ad5af7))\n* **notifications:** report redirected notifications as failed and\nexplain why\n([7de7053](https://github.com/StyxWorks/charon/commit/7de70535a5f39a4332ce05be93703a941701a23a))\n* **notifications:** report the provider switches that sending uses\n([de03912](https://github.com/StyxWorks/charon/commit/de03912db402f70c780dddbe2dfa9004afbcd852))\n* **notifications:** retry Apprise sends that could not reach the server\n([e53425e](https://github.com/StyxWorks/charon/commit/e53425ea3f79aa6f7022f1e79e63766504833583))\n* **notifications:** send event alerts to email providers by default\n([b584056](https://github.com/StyxWorks/charon/commit/b5840560147b6ce775e1e9936f2c97458ab43cd8))\n* **notifications:** send event alerts to email providers by default\n([#2391](https://github.com/StyxWorks/charon/issues/2391))\n([2ae7c0f](https://github.com/StyxWorks/charon/commit/2ae7c0f9deac1d797be4e957de1967601b819378))\n* **notifications:** send what you preview and save for templates\n([#2395](https://github.com/StyxWorks/charon/issues/2395))\n([ef3ea4f](https://github.com/StyxWorks/charon/commit/ef3ea4f90797eec151de03dc7ba0efb4c8457562))\n* **notifications:** show ntfy alerts with their title and message\n([32b4349](https://github.com/StyxWorks/charon/commit/32b43491488db70a3c85b686ecfff0b01261cb24))\n* **notifications:** show ntfy alerts with their title and message\n([#2401](https://github.com/StyxWorks/charon/issues/2401))\n([40122eb](https://github.com/StyxWorks/charon/commit/40122eb67a36574f618f1be53b08e755418c8401))\n* **notifications:** show the saved template choice when editing a\nprovider\n([01186a1](https://github.com/StyxWorks/charon/commit/01186a183e0f3f3727c9f79c673d3fb0ff260c77))\n* **notifications:** show the tag Apprise will really use in the preview\n([aaea0f7](https://github.com/StyxWorks/charon/commit/aaea0f711ee1c7cf10ebb5290962eda038ee0082))\n* **notifications:** stop test sends for a switched-off provider type\n([9437057](https://github.com/StyxWorks/charon/commit/94370573786190224c13a756192bf8b8433896ce))\n* **notifications:** test custom templates with quotes and line breaks\n([7f3bd66](https://github.com/StyxWorks/charon/commit/7f3bd6692d4693100d5ebffae23b3f48d7385cac))\n* **notifications:** tidy template IDs and the start-up template check\n([5865511](https://github.com/StyxWorks/charon/commit/58655116851fb3f9887a8cf8291b2c95962406a2))\n* **notifications:** tighten the checks made when a provider is saved\n([#2392](https://github.com/StyxWorks/charon/issues/2392))\n([0a24b58](https://github.com/StyxWorks/charon/commit/0a24b58297ebf8e84dc4575afeeaa2fc7f7d799f))\n* **notifications:** use the selected saved template when sending\n([0b466f8](https://github.com/StyxWorks/charon/commit/0b466f8e7c58489b26aa77f735e8ee74c54f6ad8))\n* **notifications:** warn at start-up about templates that cannot be\nsent\n([17431a3](https://github.com/StyxWorks/charon/commit/17431a38476475d7a9bca15ad11117bc7449a519))\n* report an exited CrowdSec process as stopped\n([57b97ad](https://github.com/StyxWorks/charon/commit/57b97add668948a5274becfc89fa15ca88fe96f1))\n* **security:** harden backup restore handling\n([8ad326f](https://github.com/StyxWorks/charon/commit/8ad326fb93791eb2abe48c4f4c0c7b986fd386d9))\n* **security:** harden backup restore handling\n([#2427](https://github.com/StyxWorks/charon/issues/2427))\n([b78e470](https://github.com/StyxWorks/charon/commit/b78e470e6f48a68852c2a3a3d34286c20cb3415d))\n* **security:** harden notification delivery\n([2b2e510](https://github.com/StyxWorks/charon/commit/2b2e510c394f321dadf34e2959f858b614219251))\n* **security:** harden notification delivery\n([#2413](https://github.com/StyxWorks/charon/issues/2413))\n([46829be](https://github.com/StyxWorks/charon/commit/46829bef0e71a58a657a10378389ac8ac2acf275))\n* **security:** harden outbound notification destination checks\n([2b7a15c](https://github.com/StyxWorks/charon/commit/2b7a15ceb4196083791e0d21b3d546e1c336cbc6))\n* **security:** harden session handling\n([9ee89e8](https://github.com/StyxWorks/charon/commit/9ee89e84d7960e1c2c41b6d2a083d457ba7fe7e3))\n* **security:** harden session handling\n([#2420](https://github.com/StyxWorks/charon/issues/2420))\n([a67ae8f](https://github.com/StyxWorks/charon/commit/a67ae8fc3007ccc50923010ee6f26e4f8b882bbb))\n* **security:** harden validation when saving notification providers\n([f898e63](https://github.com/StyxWorks/charon/commit/f898e63befceef50b763ac64e50cfbe3330aafba))\n* **security:** tighten access to notification settings\n([924e2da](https://github.com/StyxWorks/charon/commit/924e2da26191bcac996f997e77edf21f98a25ca3))\n* **security:** update the notification engine\n([ef73258](https://github.com/StyxWorks/charon/commit/ef732586a7b00ecbe338a435dbfcfa65ea4aae6f))\n* **security:** update the notification engine\n([#2415](https://github.com/StyxWorks/charon/issues/2415))\n([8a7d1bf](https://github.com/StyxWorks/charon/commit/8a7d1bf80a3ca78ba7f5883033bbe287bc6ee05f))\n* update Hermes to v0.6.2 (redirect handling, Apprise retries)\n([#2384](https://github.com/StyxWorks/charon/issues/2384))\n([ebc2238](https://github.com/StyxWorks/charon/commit/ebc2238f4ac394abb85b62b0a51aa8544e3daca8))\n\n---\nMerge this PR to cut the release.",
+          "timestamp": "2026-12-24T16:14:39-05:00",
+          "tree_id": "b561eb1421ed06d46aa121c43e04414203b320c4",
+          "url": "https://github.com/StyxWorks/charon/commit/d6c1f87e1accac25f941258d0d62fbb0e4b44beb"
+        },
+        "date": 1798147105436,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkVerify/cached (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 16476,
+            "unit": "ns/op\t   11988 B/op\t     108 allocs/op",
+            "extra": "73180 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/cached (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 16476,
+            "unit": "ns/op",
+            "extra": "73180 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/cached (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 11988,
+            "unit": "B/op",
+            "extra": "73180 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/cached (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 108,
+            "unit": "allocs/op",
+            "extra": "73180 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/uncached (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 235526,
+            "unit": "ns/op\t   77788 B/op\t     843 allocs/op",
+            "extra": "4983 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/uncached (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 235526,
+            "unit": "ns/op",
+            "extra": "4983 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/uncached (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 77788,
+            "unit": "B/op",
+            "extra": "4983 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/uncached (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 843,
+            "unit": "allocs/op",
+            "extra": "4983 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 178158,
+            "unit": "ns/op\t   45702 B/op\t     664 allocs/op",
+            "extra": "6720 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 178158,
+            "unit": "ns/op",
+            "extra": "6720 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 45702,
+            "unit": "B/op",
+            "extra": "6720 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 664,
+            "unit": "allocs/op",
+            "extra": "6720 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_NoSettings (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 124387,
+            "unit": "ns/op\t   40980 B/op\t     516 allocs/op",
+            "extra": "8844 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_NoSettings (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 124387,
+            "unit": "ns/op",
+            "extra": "8844 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_NoSettings (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 40980,
+            "unit": "B/op",
+            "extra": "8844 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_NoSettings (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 516,
+            "unit": "allocs/op",
+            "extra": "8844 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 275791,
+            "unit": "ns/op\t   99018 B/op\t    2037 allocs/op",
+            "extra": "3723 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 275791,
+            "unit": "ns/op",
+            "extra": "3723 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 99018,
+            "unit": "B/op",
+            "extra": "3723 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 2037,
+            "unit": "allocs/op",
+            "extra": "3723 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListRuleSets (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 114561,
+            "unit": "ns/op\t   49617 B/op\t     894 allocs/op",
+            "extra": "9777 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListRuleSets (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 114561,
+            "unit": "ns/op",
+            "extra": "9777 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListRuleSets (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 49617,
+            "unit": "B/op",
+            "extra": "9777 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListRuleSets (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 894,
+            "unit": "allocs/op",
+            "extra": "9777 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetConfig (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 57615,
+            "unit": "ns/op\t   20254 B/op\t     223 allocs/op",
+            "extra": "20782 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetConfig (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 57615,
+            "unit": "ns/op",
+            "extra": "20782 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetConfig (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 20254,
+            "unit": "B/op",
+            "extra": "20782 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetConfig (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 223,
+            "unit": "allocs/op",
+            "extra": "20782 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_Parallel (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 89074,
+            "unit": "ns/op\t   39079 B/op\t     524 allocs/op",
+            "extra": "13334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 89074,
+            "unit": "ns/op",
+            "extra": "13334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 39079,
+            "unit": "B/op",
+            "extra": "13334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 524,
+            "unit": "allocs/op",
+            "extra": "13334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions_Parallel (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 145528,
+            "unit": "ns/op\t   98451 B/op\t    2039 allocs/op",
+            "extra": "7423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 145528,
+            "unit": "ns/op",
+            "extra": "7423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 98451,
+            "unit": "B/op",
+            "extra": "7423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 2039,
+            "unit": "allocs/op",
+            "extra": "7423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ManySettingsLookups (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 176209,
+            "unit": "ns/op\t   45784 B/op\t     669 allocs/op",
+            "extra": "6595 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ManySettingsLookups (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 176209,
+            "unit": "ns/op",
+            "extra": "6595 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ManySettingsLookups (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 45784,
+            "unit": "B/op",
+            "extra": "6595 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ManySettingsLookups (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 669,
+            "unit": "allocs/op",
+            "extra": "6595 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/asset (github.com/styxworks/charon/backend/internal/caddy)",
+            "value": 16148,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "72502 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/asset (github.com/styxworks/charon/backend/internal/caddy) - ns/op",
+            "value": 16148,
+            "unit": "ns/op",
+            "extra": "72502 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/asset (github.com/styxworks/charon/backend/internal/caddy) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "72502 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/asset (github.com/styxworks/charon/backend/internal/caddy) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "72502 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/query (github.com/styxworks/charon/backend/internal/caddy)",
+            "value": 129100,
+            "unit": "ns/op\t       3 B/op\t       0 allocs/op",
+            "extra": "9434 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/query (github.com/styxworks/charon/backend/internal/caddy) - ns/op",
+            "value": 129100,
+            "unit": "ns/op",
+            "extra": "9434 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/query (github.com/styxworks/charon/backend/internal/caddy) - B/op",
+            "value": 3,
+            "unit": "B/op",
+            "extra": "9434 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/query (github.com/styxworks/charon/backend/internal/caddy) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "9434 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkEncrypt (github.com/styxworks/charon/backend/internal/crypto)",
+            "value": 753.2,
+            "unit": "ns/op\t    1696 B/op\t       6 allocs/op",
+            "extra": "1593298 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkEncrypt (github.com/styxworks/charon/backend/internal/crypto) - ns/op",
+            "value": 753.2,
+            "unit": "ns/op",
+            "extra": "1593298 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkEncrypt (github.com/styxworks/charon/backend/internal/crypto) - B/op",
+            "value": 1696,
+            "unit": "B/op",
+            "extra": "1593298 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkEncrypt (github.com/styxworks/charon/backend/internal/crypto) - allocs/op",
+            "value": 6,
+            "unit": "allocs/op",
+            "extra": "1593298 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDecrypt (github.com/styxworks/charon/backend/internal/crypto)",
+            "value": 653.7,
+            "unit": "ns/op\t    1472 B/op\t       4 allocs/op",
+            "extra": "1877541 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDecrypt (github.com/styxworks/charon/backend/internal/crypto) - ns/op",
+            "value": 653.7,
+            "unit": "ns/op",
+            "extra": "1877541 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDecrypt (github.com/styxworks/charon/backend/internal/crypto) - B/op",
+            "value": 1472,
+            "unit": "B/op",
+            "extra": "1877541 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDecrypt (github.com/styxworks/charon/backend/internal/crypto) - allocs/op",
+            "value": 4,
+            "unit": "allocs/op",
+            "extra": "1877541 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient (github.com/styxworks/charon/backend/internal/network)",
+            "value": 8.008,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "149620425 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 8.008,
+            "unit": "ns/op",
+            "extra": "149620425 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "149620425 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "149620425 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient_Request (github.com/styxworks/charon/backend/internal/network)",
+            "value": 179728,
+            "unit": "ns/op\t   17899 B/op\t     126 allocs/op",
+            "extra": "5966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient_Request (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 179728,
+            "unit": "ns/op",
+            "extra": "5966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient_Request (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 17899,
+            "unit": "B/op",
+            "extra": "5966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient_Request (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 126,
+            "unit": "allocs/op",
+            "extra": "5966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Private (github.com/styxworks/charon/backend/internal/network)",
+            "value": 66.57,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "18464935 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Private (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 66.57,
+            "unit": "ns/op",
+            "extra": "18464935 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Private (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "18464935 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Private (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "18464935 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Public (github.com/styxworks/charon/backend/internal/network)",
+            "value": 107.4,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "11320060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Public (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 107.4,
+            "unit": "ns/op",
+            "extra": "11320060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Public (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "11320060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Public (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "11320060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv6 (github.com/styxworks/charon/backend/internal/network)",
+            "value": 105.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "11429403 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv6 (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 105.3,
+            "unit": "ns/op",
+            "extra": "11429403 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv6 (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "11429403 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv6 (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "11429403 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewSafeHTTPClient (github.com/styxworks/charon/backend/internal/network)",
+            "value": 226.4,
+            "unit": "ns/op\t     856 B/op\t       8 allocs/op",
+            "extra": "5413944 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewSafeHTTPClient (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 226.4,
+            "unit": "ns/op",
+            "extra": "5413944 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewSafeHTTPClient (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 856,
+            "unit": "B/op",
+            "extra": "5413944 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewSafeHTTPClient (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 8,
+            "unit": "allocs/op",
+            "extra": "5413944 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFormatDuration (github.com/styxworks/charon/backend/internal/services)",
+            "value": 95.4,
+            "unit": "ns/op\t       8 B/op\t       1 allocs/op",
+            "extra": "12426885 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFormatDuration (github.com/styxworks/charon/backend/internal/services) - ns/op",
+            "value": 95.4,
+            "unit": "ns/op",
+            "extra": "12426885 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFormatDuration (github.com/styxworks/charon/backend/internal/services) - B/op",
+            "value": 8,
+            "unit": "B/op",
+            "extra": "12426885 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFormatDuration (github.com/styxworks/charon/backend/internal/services) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "12426885 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractPort (github.com/styxworks/charon/backend/internal/services)",
+            "value": 364.8,
+            "unit": "ns/op\t     204 B/op\t       9 allocs/op",
+            "extra": "3302154 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractPort (github.com/styxworks/charon/backend/internal/services) - ns/op",
+            "value": 364.8,
+            "unit": "ns/op",
+            "extra": "3302154 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractPort (github.com/styxworks/charon/backend/internal/services) - B/op",
+            "value": 204,
+            "unit": "B/op",
+            "extra": "3302154 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractPort (github.com/styxworks/charon/backend/internal/services) - allocs/op",
+            "value": 9,
+            "unit": "allocs/op",
+            "extra": "3302154 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_IsConfigured (github.com/styxworks/charon/backend/internal/services)",
+            "value": 33914,
+            "unit": "ns/op\t    9202 B/op\t     218 allocs/op",
+            "extra": "35310 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_IsConfigured (github.com/styxworks/charon/backend/internal/services) - ns/op",
+            "value": 33914,
+            "unit": "ns/op",
+            "extra": "35310 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_IsConfigured (github.com/styxworks/charon/backend/internal/services) - B/op",
+            "value": 9202,
+            "unit": "B/op",
+            "extra": "35310 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_IsConfigured (github.com/styxworks/charon/backend/internal/services) - allocs/op",
+            "value": 218,
+            "unit": "allocs/op",
+            "extra": "35310 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_BuildEmail (github.com/styxworks/charon/backend/internal/services)",
+            "value": 418.7,
+            "unit": "ns/op\t     488 B/op\t       5 allocs/op",
+            "extra": "2803798 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_BuildEmail (github.com/styxworks/charon/backend/internal/services) - ns/op",
+            "value": 418.7,
+            "unit": "ns/op",
+            "extra": "2803798 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_BuildEmail (github.com/styxworks/charon/backend/internal/services) - B/op",
+            "value": 488,
+            "unit": "B/op",
+            "extra": "2803798 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_BuildEmail (github.com/styxworks/charon/backend/internal/services) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "2803798 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/equal (github.com/styxworks/charon/backend/internal/util)",
+            "value": 10.79,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/equal (github.com/styxworks/charon/backend/internal/util) - ns/op",
+            "value": 10.79,
+            "unit": "ns/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/equal (github.com/styxworks/charon/backend/internal/util) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/equal (github.com/styxworks/charon/backend/internal/util) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_first_char (github.com/styxworks/charon/backend/internal/util)",
+            "value": 11.11,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_first_char (github.com/styxworks/charon/backend/internal/util) - ns/op",
+            "value": 11.11,
+            "unit": "ns/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_first_char (github.com/styxworks/charon/backend/internal/util) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_first_char (github.com/styxworks/charon/backend/internal/util) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_last_char (github.com/styxworks/charon/backend/internal/util)",
+            "value": 11.32,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_last_char (github.com/styxworks/charon/backend/internal/util) - ns/op",
+            "value": 11.32,
+            "unit": "ns/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_last_char (github.com/styxworks/charon/backend/internal/util) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_last_char (github.com/styxworks/charon/backend/internal/util) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "100000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP (github.com/styxworks/charon/backend/internal/utils)",
+            "value": 66.22,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "18542947 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP (github.com/styxworks/charon/backend/internal/utils) - ns/op",
+            "value": 66.22,
+            "unit": "ns/op",
+            "extra": "18542947 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP (github.com/styxworks/charon/backend/internal/utils) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "18542947 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP (github.com/styxworks/charon/backend/internal/utils) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "18542947 times\n4 procs"
           }
         ]
       }
