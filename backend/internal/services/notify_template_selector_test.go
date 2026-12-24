@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -122,7 +123,7 @@ func TestTemplateSelector_OtherTypesCanonicaliseAndRefuseUnknownOnCreate(t *test
 // ID can be looked up.
 func validateProviderTemplateForTest(t *testing.T, provider *models.NotificationProvider) error {
 	t.Helper()
-	return NewNotificationService(setupNotificationTestDB(t), nil).validateCustomProviderTemplate(provider, nil)
+	return NewNotificationService(setupNotificationTestDB(t), nil).validateCustomProviderTemplate(context.Background(), provider, nil)
 }
 
 func TestTemplateSelector_UnparseableCustomTextIsRefused(t *testing.T) {

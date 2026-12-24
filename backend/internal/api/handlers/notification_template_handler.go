@@ -48,7 +48,7 @@ func (h *NotificationTemplateHandler) Create(c *gin.Context) {
 	if !bindJSON(c, &t) {
 		return
 	}
-	if err := h.service.CreateTemplate(&t); err != nil {
+	if err := h.service.CreateTemplateContext(c.Request.Context(), &t); err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondTemplateCheckFailure(c, "TEMPLATE_CHECK_FAILED", validationErr)
@@ -74,7 +74,7 @@ func (h *NotificationTemplateHandler) Update(c *gin.Context) {
 		return
 	}
 	t.ID = id
-	if err := h.service.UpdateTemplate(&t); err != nil {
+	if err := h.service.UpdateTemplateContext(c.Request.Context(), &t); err != nil {
 		if errors.Is(err, services.ErrTemplateNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "template not found"})
 			return
@@ -149,7 +149,7 @@ func (h *NotificationTemplateHandler) Preview(c *gin.Context) {
 	provider := models.NotificationProvider{Template: "custom", Config: tmplStr}
 	// The same realistic check Save runs (E3.14), so a template that Save would refuse is not previewed. Only the fixed
 	// message of a refusal is returned: the underlying error can quote the template.
-	if err := h.service.CheckProviderTemplate(provider); err != nil {
+	if err := h.service.CheckProviderTemplateContext(c.Request.Context(), provider); err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": validationErr.Message, "field": validationErr.Field})

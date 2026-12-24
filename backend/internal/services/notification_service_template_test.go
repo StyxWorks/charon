@@ -324,7 +324,7 @@ func TestNotificationService_CheckSavedTemplateText_DatabaseErrorIsNotAValidatio
 	svc, db := savedTemplateTestService(t)
 	require.NoError(t, db.Migrator().DropTable(&models.NotificationProvider{}))
 
-	err := svc.checkSavedTemplateText("shared", `{"a": 1}`)
+	err := svc.checkSavedTemplateText(context.Background(), "shared", `{"a": 1}`)
 	require.Error(t, err)
 	var validation *ProviderValidationError
 	assert.False(t, errors.As(err, &validation))

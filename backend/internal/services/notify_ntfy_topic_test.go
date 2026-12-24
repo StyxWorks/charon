@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -167,11 +168,11 @@ func TestTestProvider_NtfyStoredBadURLRefused(t *testing.T) {
 // E8.4: the start-up check names a stored provider whose URL has no usable topic, with the fixed reason.
 func TestStartupTemplateFailure_NtfyTopicReason(t *testing.T) {
 	svc := NewNotificationService(setupNotificationTestDB(t), nil)
-	reason, failed := svc.startupTemplateFailure(models.NotificationProvider{Name: "n", Type: "ntfy", URL: ntfySaveHost, Template: "minimal"}, map[string]error{})
+	reason, failed := svc.startupTemplateFailure(context.Background(), models.NotificationProvider{Name: "n", Type: "ntfy", URL: ntfySaveHost, Template: "minimal"}, map[string]error{})
 	assert.True(t, failed)
 	assert.Equal(t, startupReasonNtfyTopic, reason)
 
-	reason, failed = svc.startupTemplateFailure(models.NotificationProvider{Name: "n", Type: "ntfy", URL: ntfySaveHost + "/my-topic", Template: "minimal"}, map[string]error{})
+	reason, failed = svc.startupTemplateFailure(context.Background(), models.NotificationProvider{Name: "n", Type: "ntfy", URL: ntfySaveHost + "/my-topic", Template: "minimal"}, map[string]error{})
 	assert.False(t, failed, "a usable topic is not reported, got %q", reason)
 }
 

@@ -131,7 +131,11 @@ func (s *NotificationService) dispatchWebPushViaNotify(ctx context.Context, prov
 	// The payload and the VAPID settings are checked once, before any subscription is reached. A failure here is about
 	// the provider, not a device, so it returns without touching any subscription's failure count.
 	if err := checkWebPushPayload(cfg, vapidPrivateKey, tmpl, customTemplate, msg); err != nil {
-		logger.Log().WithField("provider", util.SanitizeForLog(provider.Name)).WithField("reason", webPushPayloadRefusedReason).
+		reason := webPushPayloadRefusedReason
+		if IsTemplateLimitError(err) {
+			reason = templateLimitSendFailedReason
+		}
+		logger.Log().WithField("provider", util.SanitizeForLog(provider.Name)).WithField("reason", reason).
 			Error("Web Push notification was not sent")
 		return
 	}
@@ -191,7 +195,7 @@ func (s *NotificationService) TestWebPushProvider(ctx context.Context, provider 
 	if err := s.CheckProviderTypeSwitch(provider.Type); err != nil {
 		return err
 	}
-	if err := s.CheckProviderTemplate(provider); err != nil {
+	if err := s.CheckProviderTemplateContext(ctx, provider); err != nil {
 		return err
 	}
 	provider, err := s.providerWithCredential(provider)
@@ -357,6 +361,13 @@ func (s *NotificationService) sendToWebPushDevice(fanCtx context.Context, limits
 	deviceCtx, cancelDevice := context.WithTimeout(fanCtx, limits.perDevice)
 	defer cancelDevice()
 	sendErr := client.Send(deviceCtx, msg)
+	return webPushOutcomeFor(sub, sendErr, fanCtx, deviceCtx, limits.countTimeouts)
+}
+
+// webPushOutcomeFor decides what one device's send outcome counts for. A template over a rendering limit is about the
+// provider, not the device: it is logged with a fixed reason and nothing is recorded, so the device is neither counted
+// nor pruned. The up-front check can pass a template whose render on this device still runs over the limit.
+func webPushOutcomeFor(sub models.WebPushSubscription, sendErr error, fanCtx, deviceCtx context.Context, countTimeouts bool) webPushDeviceOutcome {
 	switch {
 	case sendErr == nil:
 		return webPushDeviceOutcome{sub: sub, record: true}
@@ -364,7 +375,10 @@ func (s *NotificationService) sendToWebPushDevice(fanCtx context.Context, limits
 		// The request was cancelled by the client or by shutdown. The device is not at fault, so nothing is counted.
 		logger.Log().WithField("subscription_id", sub.ID).Info("Web Push send stopped before it finished")
 		return webPushDeviceOutcome{sub: sub, err: sendErr}
-	case !limits.countTimeouts && errors.Is(deviceCtx.Err(), context.DeadlineExceeded):
+	case IsTemplateLimitError(sendErr):
+		logger.Log().WithField("subscription_id", sub.ID).WithField("reason", templateLimitSendFailedReason).Error("Web Push notification was not sent")
+		return webPushDeviceOutcome{sub: sub, err: sendErr}
+	case !countTimeouts && errors.Is(deviceCtx.Err(), context.DeadlineExceeded):
 		return webPushDeviceOutcome{sub: sub, err: sendErr, timedOut: true}
 	default:
 		return webPushDeviceOutcome{sub: sub, record: true, err: sendErr}

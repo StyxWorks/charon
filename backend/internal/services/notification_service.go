@@ -607,6 +607,11 @@ func emailTemplateForEventType(eventType string) string {
 var validateDiscordProviderURLFunc = validateDiscordProviderURL
 
 func (s *NotificationService) TestProvider(provider models.NotificationProvider) error {
+	return s.TestProviderContext(context.Background(), provider)
+}
+
+// TestProviderContext is TestProvider for a caller with a request context; the template check stops when ctx ends.
+func (s *NotificationService) TestProviderContext(ctx context.Context, provider models.NotificationProvider) error {
 	providerType := strings.ToLower(strings.TrimSpace(provider.Type))
 	if !isSupportedNotificationProviderType(providerType) {
 		return fmt.Errorf("unsupported provider type: %s", providerType)
@@ -624,7 +629,7 @@ func (s *NotificationService) TestProvider(provider models.NotificationProvider)
 	}
 
 	// Refused before any destination is checked or request is made, so a broken stored template sends nothing.
-	if err := s.CheckProviderTemplate(provider); err != nil {
+	if err := s.CheckProviderTemplateContext(ctx, provider); err != nil {
 		return err
 	}
 	if normalizeProviderType(provider.Type) == "ntfy" {
@@ -744,8 +749,14 @@ const unknownTemplateMessage = "Choose minimal, detailed, custom or a saved temp
 // providers, so only the JSON-only check can apply to it. The ID is always generated here: a client-sent ID is
 // replaced, because clients never choose record IDs.
 func (s *NotificationService) CreateTemplate(t *models.NotificationTemplate) error {
+	return s.CreateTemplateContext(context.Background(), t)
+}
+
+// CreateTemplateContext is CreateTemplate for a caller with a request context. The whole check shares one budget,
+// and a context that ends before the check finishes saves nothing.
+func (s *NotificationService) CreateTemplateContext(ctx context.Context, t *models.NotificationTemplate) error {
 	t.ID = uuid.New().String()
-	if err := s.checkSavedTemplateText("", t.Config); err != nil {
+	if err := s.checkSavedTemplateText(ctx, "", t.Config); err != nil {
 		return err
 	}
 	return s.DB.Create(t).Error
@@ -754,6 +765,11 @@ func (s *NotificationService) CreateTemplate(t *models.NotificationTemplate) err
 // UpdateTemplate saves updates to an existing notification template. The text is checked only when it changes,
 // so a rename or a new description always saves (E3.7). An unknown ID is ErrTemplateNotFound, never a new row.
 func (s *NotificationService) UpdateTemplate(t *models.NotificationTemplate) error {
+	return s.UpdateTemplateContext(context.Background(), t)
+}
+
+// UpdateTemplateContext is UpdateTemplate for a caller with a request context. See CreateTemplateContext.
+func (s *NotificationService) UpdateTemplateContext(ctx context.Context, t *models.NotificationTemplate) error {
 	existing, err := s.GetTemplate(t.ID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrTemplateNotFound
@@ -762,7 +778,7 @@ func (s *NotificationService) UpdateTemplate(t *models.NotificationTemplate) err
 		return fmt.Errorf("load notification template: %w", err)
 	}
 	if t.Config != existing.Config {
-		if err := s.checkSavedTemplateText(t.ID, t.Config); err != nil {
+		if err := s.checkSavedTemplateText(ctx, t.ID, t.Config); err != nil {
 			return err
 		}
 	}
@@ -774,7 +790,13 @@ func (s *NotificationService) UpdateTemplate(t *models.NotificationTemplate) err
 // template (its selector is the template ID) gets the realistic check for its own type, with the template text as
 // its custom text. A template that no provider uses gets the JSON-only check for every real event type. Failures
 // name the template field, so the client can tell them from a provider's config error.
-func (s *NotificationService) checkSavedTemplateText(templateID, text string) error {
+func (s *NotificationService) checkSavedTemplateText(ctx context.Context, templateID, text string) error {
+	// One budget covers the whole save. Every per-type check below derives from it, so the budget is never restarted.
+	ctx, cancel := context.WithTimeout(ctx, templateCheckBudget)
+	defer cancel()
+	if err := templateCheckStopped(ctx); err != nil {
+		return asSavedTemplateError(err)
+	}
 	var linked []models.NotificationProvider
 	if templateID != "" {
 		all, err := linkedProviders(s.DB, templateID)
@@ -785,7 +807,7 @@ func (s *NotificationService) checkSavedTemplateText(templateID, text string) er
 		linked, _ = splitJSONProviders(all)
 	}
 	if len(linked) == 0 {
-		return asSavedTemplateError(checkCustomTemplateText(models.NotificationProvider{}, text, validateTemplatePayloadJSON))
+		return asSavedTemplateError(checkCustomTemplateText(ctx, models.NotificationProvider{}, text, validateTemplatePayloadJSON))
 	}
 
 	// One check per provider type (E3.10). A refusal names every linked provider of the refused type. The names
@@ -807,7 +829,12 @@ func (s *NotificationService) checkSavedTemplateText(templateID, text string) er
 		probe := byType[typ][0]
 		probe.Template = "custom"
 		probe.Config = text
-		err := s.validateCustomProviderTemplate(&probe, nil)
+		err := s.validateCustomProviderTemplate(ctx, &probe, nil)
+		if stopped := templateCheckStopped(ctx); stopped != nil {
+			// The shared budget or the request ended during this check. The run is over: no later type is checked and
+			// nothing is saved, so the template is never stored unchecked.
+			return asSavedTemplateError(stopped)
+		}
 		if err == nil {
 			continue
 		}
@@ -848,6 +875,9 @@ func (s *NotificationService) checkSavedTemplateText(templateID, text string) er
 			first = &ProviderValidationError{Field: "template", Message: ntfyTemplateTopicMessage, Err: errNtfyTopicUnusable}
 		}
 		refused = append(refused, p.Name)
+	}
+	if stopped := templateCheckStopped(ctx); stopped != nil {
+		return asSavedTemplateError(stopped)
 	}
 	if first == nil {
 		return nil
@@ -990,6 +1020,12 @@ func (s *NotificationService) ListProviders() ([]models.NotificationProvider, er
 // CreateKeepingSent). Callers that send no columns get the plain create. ClearToken is ignored: there is no
 // stored credential to remove yet.
 func (s *NotificationService) CreateProvider(provider *models.NotificationProvider, sentColumns ...string) error {
+	return s.CreateProviderContext(context.Background(), provider, sentColumns...)
+}
+
+// CreateProviderContext is CreateProvider for a caller with a request context. The template check shares one budget
+// and stops when ctx ends, so a cancelled save stores nothing.
+func (s *NotificationService) CreateProviderContext(ctx context.Context, provider *models.NotificationProvider, sentColumns ...string) error {
 	provider.Type = strings.ToLower(strings.TrimSpace(provider.Type))
 	if !isSupportedNotificationProviderType(provider.Type) {
 		return fmt.Errorf("unsupported provider type")
@@ -1045,7 +1081,7 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 		}
 	}
 
-	if err := s.validateCustomProviderTemplate(provider, nil); err != nil {
+	if err := s.validateCustomProviderTemplate(ctx, provider, nil); err != nil {
 		return err
 	}
 	if err := s.checkNtfyTopicOnSave(provider, nil); err != nil {
@@ -1060,6 +1096,11 @@ func (s *NotificationService) CreateProvider(provider *models.NotificationProvid
 }
 
 func (s *NotificationService) UpdateProvider(provider *models.NotificationProvider) error {
+	return s.UpdateProviderContext(context.Background(), provider)
+}
+
+// UpdateProviderContext is UpdateProvider for a caller with a request context. See CreateProviderContext.
+func (s *NotificationService) UpdateProviderContext(ctx context.Context, provider *models.NotificationProvider) error {
 	// Fetch existing provider to check type
 	var existing models.NotificationProvider
 	if err := s.DB.Where("id = ?", provider.ID).First(&existing).Error; err != nil {
@@ -1132,7 +1173,7 @@ func (s *NotificationService) UpdateProvider(provider *models.NotificationProvid
 		}
 	}
 
-	if err := s.validateCustomProviderTemplate(provider, &existing); err != nil {
+	if err := s.validateCustomProviderTemplate(ctx, provider, &existing); err != nil {
 		return err
 	}
 	if err := s.checkNtfyTopicOnSave(provider, &existing); err != nil {
@@ -1228,6 +1269,11 @@ func tokenClearRequested(providerType string, clearToken, sentToken bool) (bool,
 // text or the rendered payload. The wording matches the send-time refusal in the handlers.
 const CustomTemplateRefusalMessage = "The custom template produced a payload that is not allowed for this message. Use toJSON for every inserted value"
 
+// CustomTemplateLimitMessage answers a custom template that goes over a rendering limit: its text, its output, its loop
+// steps or its render time. It states the limits so the user knows what to shorten. It never quotes the template or
+// the output. The numbers follow the Hermes render limits pinned in go.mod.
+const CustomTemplateLimitMessage = "The custom template is over a rendering limit. Templates may be up to 10 KB, render to at most 1 MB, run at most 100,000 loop steps, nest at most 100 levels and build at most 8 MB of text from function results. One render may take at most 5 seconds, and checking a template takes at most 10 seconds in total. Shorten the template or its loops, then try again"
+
 // realisticProbeText holds an apostrophe, quotes, a backslash, a tab and line breaks: the characters that break a
 // template which inserts a value without toJSON (N12, E3.13).
 const realisticProbeText = "It's \"quoted\" with a \\ backslash,\na tab\there and a line break"
@@ -1286,16 +1332,27 @@ func sendTestMessage(providerType string) notify.Message {
 // rendered payload. For every other JSON type, the real sender of that type builds the body with a capturing
 // transport, so the provider's own payload rules (for example discord content or embeds) run on each probe. Nothing
 // here quotes the template, the probe text or the rendered payload.
-func checkCustomTemplateText(p models.NotificationProvider, template string, validate func(rendered string) error) error {
+func checkCustomTemplateText(ctx context.Context, p models.NotificationProvider, template string, validate func(rendered string) error) error {
+	ctx, cancel := context.WithTimeout(ctx, templateCheckBudget)
+	defer cancel()
+	if err := templateCheckStopped(ctx); err != nil {
+		return err
+	}
 	plain := notify.Message{Title: "Preview", Body: "Preview", EventType: "preview"}
 	if rendered, _, err := webhook.RenderPreview(template, plain); err != nil {
 		// RenderPreview returns the rendered text only when the text is not JSON. That is a refusal, not a syntax error.
 		if rendered == "" {
+			if IsTemplateLimitError(err) {
+				return templateLimitError()
+			}
 			return templateSyntaxError(fmt.Errorf("invalid custom template: %w", err))
 		}
 		return templateInvalidJSONError()
 	}
 	for _, msg := range realisticProbeMessages(p.Type) {
+		if err := templateCheckStopped(ctx); err != nil {
+			return err
+		}
 		if err := checkCustomTemplateProbe(p, template, msg, validate); err != nil {
 			return err
 		}
@@ -1303,12 +1360,30 @@ func checkCustomTemplateText(p models.NotificationProvider, template string, val
 	return nil
 }
 
+// templateCheckBudget bounds the whole check of one save or one preview: the plain render and every probe, across
+// every provider type it covers, share it. A render that starts just inside the budget can run a little past it, because
+// Hermes renders take no context and are bounded by their own limits. It is a variable so tests can shrink it.
+var templateCheckBudget = 10 * time.Second
+
+// templateCheckStopped reports why a template check must stop before its next render. A spent budget is refused with
+// the limit message. A request that ended is reported as its context error.
+func templateCheckStopped(ctx context.Context) error {
+	switch err := ctx.Err(); {
+	case err == nil:
+		return nil
+	case errors.Is(err, context.DeadlineExceeded):
+		return templateLimitError()
+	default:
+		return err
+	}
+}
+
 // checkCustomTemplateProbe renders template with one probe message and checks the payload it gives.
 func checkCustomTemplateProbe(p models.NotificationProvider, template string, msg notify.Message, validate func(string) error) error {
 	if validate != nil {
 		rendered, _, err := webhook.RenderPreview(template, msg)
 		if err != nil {
-			return templateRefusedError()
+			return templateProbeRenderError(err)
 		}
 		if err := validate(rendered); err != nil {
 			var validationErr *ProviderValidationError
@@ -1325,10 +1400,27 @@ func checkCustomTemplateProbe(p models.NotificationProvider, template string, ms
 	withTemplate := p
 	withTemplate.Config = template
 	body, err := renderPreviewBody(previewProviderFor(withTemplate), msg)
-	if err != nil || !json.Valid([]byte(body)) {
+	if err != nil {
+		return templateProbeRenderError(err)
+	}
+	if !json.Valid([]byte(body)) {
 		return templateRefusedError()
 	}
 	return nil
+}
+
+// templateProbeRenderError is the failure for a probe whose template does not render: a template over a rendering
+// limit gets the limit message, and any other render failure is refused as a payload the provider does not allow.
+func templateProbeRenderError(err error) error {
+	if IsTemplateLimitError(err) {
+		return templateLimitError()
+	}
+	return templateRefusedError()
+}
+
+// templateLimitError is the failure for a custom template that goes over a rendering limit.
+func templateLimitError() error {
+	return &ProviderValidationError{Field: "config", Message: CustomTemplateLimitMessage}
 }
 
 // templateSyntaxError is the failure for a custom template that does not render at all. It answers the legacy
@@ -1375,7 +1467,7 @@ func templateSelectionUnchanged(provider, existing *models.NotificationProvider)
 // for the realistic check (E3.3, E3.10). The required custom text of Pinglet and Apprise is always checked. An unknown
 // ID is refused only when the selection changed, and the realistic payload check runs only then too, so a stored value
 // sent back unchanged never locks a provider out (E3.9, E3.15).
-func (s *NotificationService) validateCustomProviderTemplate(provider, existing *models.NotificationProvider) error {
+func (s *NotificationService) validateCustomProviderTemplate(ctx context.Context, provider, existing *models.NotificationProvider) error {
 	// A known type with no JSON body (email) has no payload to template, so it keeps no custom text: its selector is
 	// normalised to minimal and its config is cleared. Nothing is checked for it. A blank or unknown type is not one of
 	// them: the template manager previews a blank type as a webhook, and that check must still run.
@@ -1405,7 +1497,7 @@ func (s *NotificationService) validateCustomProviderTemplate(provider, existing 
 	if !hermesUsesCustomTemplate(resolved.Template, resolved.Config) {
 		return nil
 	}
-	err = checkCustomTemplateText(resolved, resolved.Config, sendTimeTemplateValidators[normalizeProviderType(provider.Type)])
+	err = checkCustomTemplateText(ctx, resolved, resolved.Config, sendTimeTemplateValidators[normalizeProviderType(provider.Type)])
 	if isSavedTemplateSelector(provider.Template) {
 		// A refused saved template is answered on the template field, as its own save is (E3.14).
 		return asSavedTemplateError(err)
@@ -1446,10 +1538,16 @@ func canonicalizeProviderTemplate(provider *models.NotificationProvider) {
 // resolved to its current text (E3.14). Send Test and Preview call it before they send or render anything, so a
 // refused template is never posted. Email has no JSON body, so it is not checked.
 func (s *NotificationService) CheckProviderTemplate(provider models.NotificationProvider) error {
+	return s.CheckProviderTemplateContext(context.Background(), provider)
+}
+
+// CheckProviderTemplateContext is CheckProviderTemplate for a caller with a request or start-up context. The check
+// stops between renders when ctx ends, and its shared budget is never longer than templateCheckBudget.
+func (s *NotificationService) CheckProviderTemplateContext(ctx context.Context, provider models.NotificationProvider) error {
 	if normalizeProviderType(provider.Type) == "email" {
 		return nil
 	}
-	return s.validateCustomProviderTemplate(&provider, nil)
+	return s.validateCustomProviderTemplate(ctx, &provider, nil)
 }
 
 // resolveSavedTemplate returns a copy of p whose selector names a saved template replaced by that template's current

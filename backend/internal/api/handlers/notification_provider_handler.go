@@ -234,6 +234,11 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", message
 	}
 
+	// A template over a rendering limit is refused before any payload is built, so it gets its own message.
+	if services.IsTemplateLimitError(err) {
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", services.CustomTemplateLimitMessage
+	}
+
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
 
 	if strings.Contains(errText, "destination url validation failed") ||
@@ -387,7 +392,7 @@ func (h *NotificationProviderHandler) Create(c *gin.Context) {
 		respondSanitizedProviderError(c, http.StatusInternalServerError, "PROVIDER_CREATE_FAILED", "internal", "Failed to create provider")
 		return
 	}
-	if err := h.service.CreateProvider(&provider, sentColumns...); err != nil {
+	if err := h.service.CreateProviderContext(c.Request.Context(), &provider, sentColumns...); err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondProviderValidationError(c, validationErr)
@@ -447,7 +452,7 @@ func (h *NotificationProviderHandler) Update(c *gin.Context) {
 	provider.LastMigratedAt = nil
 	provider.LegacyURL = ""
 
-	if err := h.service.UpdateProvider(&provider); err != nil {
+	if err := h.service.UpdateProviderContext(c.Request.Context(), &provider); err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondProviderValidationError(c, validationErr)
@@ -569,7 +574,7 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 		}
 		err = h.service.TestWebPushProvider(c.Request.Context(), provider, userID)
 	} else {
-		err = h.service.TestProvider(provider)
+		err = h.service.TestProviderContext(c.Request.Context(), provider)
 	}
 	if err != nil {
 		// Nothing was sent when the caller has no device, so no failure is recorded for it.
@@ -627,7 +632,7 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 		payload = d
 	}
 	// A custom template or an ntfy topic that is refused is not previewed, so the answer matches what a send would do.
-	err := h.service.CheckProviderTemplate(provider)
+	err := h.service.CheckProviderTemplateContext(c.Request.Context(), provider)
 	if err == nil {
 		err = h.service.CheckProviderTopic(provider)
 	}

@@ -179,11 +179,11 @@ func TestSavedTemplate_SaveRefusesAnUnknownSelectorOnCreateOrWhenItChanges(t *te
 	svc, _, _ := savedTemplateSendService(t, "")
 
 	create := savedTemplateWebhook("gone")
-	requireValidationField(t, svc.validateCustomProviderTemplate(&create, nil), "template")
+	requireValidationField(t, svc.validateCustomProviderTemplate(context.Background(), &create, nil), "template")
 
 	stored := savedTemplateWebhook("gone")
 	changed := savedTemplateWebhook("other-gone")
-	requireValidationField(t, svc.validateCustomProviderTemplate(&changed, &stored), "template")
+	requireValidationField(t, svc.validateCustomProviderTemplate(context.Background(), &changed, &stored), "template")
 }
 
 func TestSavedTemplate_SaveKeepsAProviderWhoseTemplateWasDeleted(t *testing.T) {
@@ -191,7 +191,7 @@ func TestSavedTemplate_SaveKeepsAProviderWhoseTemplateWasDeleted(t *testing.T) {
 
 	stored := savedTemplateWebhook("gone")
 	unchanged := savedTemplateWebhook("gone")
-	require.NoError(t, svc.validateCustomProviderTemplate(&unchanged, &stored), "renaming or disabling is not locked out")
+	require.NoError(t, svc.validateCustomProviderTemplate(context.Background(), &unchanged, &stored), "renaming or disabling is not locked out")
 	assert.Equal(t, "gone", unchanged.Template, "the stored ID is kept")
 }
 
@@ -200,11 +200,11 @@ func TestSavedTemplate_SaveChecksALinkedSelectionAgainstItsType(t *testing.T) {
 	require.NoError(t, db.Create(&models.NotificationTemplate{ID: savedTemplateID, Name: "Shared", Config: `{"content": {{toJSON .Message}}}`}).Error)
 
 	ok := models.NotificationProvider{Type: "discord", Template: savedTemplateID}
-	require.NoError(t, svc.validateCustomProviderTemplate(&ok, nil))
+	require.NoError(t, svc.validateCustomProviderTemplate(context.Background(), &ok, nil))
 
 	require.NoError(t, db.Model(&models.NotificationTemplate{}).Where("id = ?", savedTemplateID).Update("config", `{"content": {{.Message}}}`).Error)
 	bad := models.NotificationProvider{Type: "discord", Template: savedTemplateID}
-	err := svc.validateCustomProviderTemplate(&bad, nil)
+	err := svc.validateCustomProviderTemplate(context.Background(), &bad, nil)
 	var validation *ProviderValidationError
 	require.ErrorAs(t, err, &validation)
 	assert.Equal(t, "template", validation.Field)
@@ -215,7 +215,7 @@ func TestSavedTemplate_ApprisePicksTheSavedTextForItsCheck(t *testing.T) {
 	require.NoError(t, db.Create(&models.NotificationTemplate{ID: savedTemplateID, Name: "Body", Config: `{"body": {{toJSON .Message}}}`}).Error)
 
 	provider := models.NotificationProvider{Type: appriseProviderType, Template: savedTemplateID}
-	require.NoError(t, svc.validateCustomProviderTemplate(&provider, nil))
+	require.NoError(t, svc.validateCustomProviderTemplate(context.Background(), &provider, nil))
 	assert.Equal(t, savedTemplateID, provider.Template, "the stored selector is the ID, not the text")
 }
 
