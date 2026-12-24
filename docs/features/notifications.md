@@ -132,7 +132,7 @@ Renaming a provider or turning it off does not check the address again, so you c
 
 **Addresses are used exactly as you type them**
 
-Charon does not change the address you enter for a webhook, Gotify, ntfy, Apprise or Pinglet provider. Some addresses have special characters in them, such as a space. Those are written with a code that starts with `%`, such as `%20` for a space. Type that code **once**.
+Charon does not change the address you enter for a webhook, Gotify, ntfy, Apprise or Pinglet provider. Gotify is the one exception when an alert is sent: if the address does not end in `/message`, Charon adds it, so `https://gotify.example.com` and `https://gotify.example.com/message` both work. The saved address stays as you typed it. Some addresses have special characters in them, such as a space. Those are written with a code that starts with `%`, such as `%20` for a space. Type that code **once**.
 
 If you typed `%2520` instead, the code is wrong: it means a `%` sign followed by `20`, so the other server receives the text `%20` rather than a space. If you added an extra `%25` to fix a failed alert, change it back to the single code, for example from `%2520` to `%20`, then click **Send Test Notification**.
 
@@ -189,6 +189,8 @@ Discord, Slack, Telegram, Pushover and Web Push are not affected by this switch.
 ### JSON Template Support
 
 For JSON-based services (Discord, Slack, Gotify, and Custom Webhook), you can choose from three template options. Email uses its own built-in HTML templates and does not use JSON templates.
+
+Discord, Slack and Telegram do not have a title field of their own, so Charon shows the title on the first line, with the message below it. A custom template that writes its own message text is sent exactly as written.
 
 #### 1. Minimal Template (Default)
 

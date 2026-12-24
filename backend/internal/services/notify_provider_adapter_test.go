@@ -120,8 +120,8 @@ func TestBuildNotifySenderDiscord(t *testing.T) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("invalid JSON payload: %v", err)
 	}
-	if payload["content"] != "hello" {
-		t.Fatalf("expected content fallback from message, got %v", payload)
+	if payload["content"] != "t\nhello" {
+		t.Fatalf("expected content to be the title and message, got %v", payload)
 	}
 }
 
@@ -152,8 +152,8 @@ func TestBuildNotifySenderSlackUsesTokenAsWebhookURL(t *testing.T) {
 	}
 	var payload map[string]any
 	_ = json.Unmarshal(body, &payload)
-	if payload["text"] != "hello" {
-		t.Fatalf("expected text fallback from message, got %v", payload)
+	if payload["text"] != "t\nhello" {
+		t.Fatalf("expected text to be the title and message, got %v", payload)
 	}
 }
 
@@ -284,8 +284,8 @@ func TestBuildNotifySenderTelegramBuildsProductionURLAndChatID(t *testing.T) {
 	if payload["chat_id"] != provider.URL {
 		t.Fatalf("payload chat_id = %v, want %q", payload["chat_id"], provider.URL)
 	}
-	if payload["text"] != "hello" {
-		t.Fatalf("expected text fallback from message, got %v", payload)
+	if payload["text"] != "t\nhello" {
+		t.Fatalf("expected text to be the title and message, got %v", payload)
 	}
 }
 
@@ -464,5 +464,76 @@ func TestDetailedTemplateBackwardCompatMatchesOldFlatJSONShape(t *testing.T) {
 	}
 	if dataField["HostName"] != "example.com" {
 		t.Fatalf("expected data.HostName to be preserved, got %v", dataField["HostName"])
+	}
+}
+
+// TestBuildNotifySenderGotifyBaseURLReachesMessageEndpoint covers the stored address forms Charon has
+// always accepted. The Gotify endpoint is /message under the base URL, so every form must dispatch there,
+// and a stored address that already ends in /message must not gain a second one.
+func TestBuildNotifySenderGotifyBaseURLReachesMessageEndpoint(t *testing.T) {
+	cases := []struct {
+		name   string
+		stored string
+		want   string
+	}{
+		{"endpoint kept as stored", "https://gotify.example.com/message", "https://gotify.example.com/message"},
+		{"bare host gains /message", "https://gotify.example.com", "https://gotify.example.com/message"},
+		{"trailing slash on host", "https://gotify.example.com/", "https://gotify.example.com/message"},
+		{"trailing slash on endpoint", "https://gotify.example.com/message/", "https://gotify.example.com/message"},
+		{"sub-path gains /message", "https://example.com/gotify", "https://example.com/gotify/message"},
+		{"sub-path endpoint kept", "https://example.com/gotify/message", "https://example.com/gotify/message"},
+		{"query kept on endpoint", "https://gotify.example.com/message?app=charon", "https://gotify.example.com/message?app=charon"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, rt := newCapturingWrapper()
+			provider := models.NotificationProvider{Type: "gotify", URL: tc.stored, Template: "minimal"}
+
+			sender, err := buildNotifySender(provider, w)
+			if err != nil {
+				t.Fatalf("buildNotifySender returned error: %v", err)
+			}
+			if err := sender.Send(context.Background(), notify.Message{Title: "t", Body: "hello", EventType: "test"}); err != nil {
+				t.Fatalf("Send failed: %v", err)
+			}
+
+			req, _ := rt.last()
+			if req == nil {
+				t.Fatal("expected a request to be captured")
+			}
+			if got := req.URL.String(); got != tc.want {
+				t.Fatalf("dispatch URL = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestBuildNotifySenderGotifyRejectedBaseURLNamesGotify pins the Hermes error text the send-test classifier
+// matches for a stored Gotify address that the module refuses before any request is sent.
+func TestBuildNotifySenderGotifyRejectedBaseURLNamesGotify(t *testing.T) {
+	for _, stored := range []string{
+		"gotify.example.com/message",
+		"https://user:pass@gotify.example.com/message",
+		"https://gotify.example.com/message#frag",
+	} {
+		t.Run(stored, func(t *testing.T) {
+			w, rt := newCapturingWrapper()
+			sender, err := buildNotifySender(models.NotificationProvider{Type: "gotify", URL: stored, Template: "minimal"}, w)
+			if err != nil {
+				t.Fatalf("buildNotifySender returned error: %v", err)
+			}
+
+			err = sender.Send(context.Background(), notify.Message{Title: "t", Body: "hello", EventType: "test"})
+			if err == nil {
+				t.Fatal("expected Send to refuse the stored address")
+			}
+			if !strings.Contains(strings.ToLower(err.Error()), "gotify base url") {
+				t.Fatalf("error %q does not name the Gotify base URL", err)
+			}
+			if req, _ := rt.last(); req != nil {
+				t.Fatalf("a request was sent to %q for a refused address", req.URL)
+			}
+		})
 	}
 }

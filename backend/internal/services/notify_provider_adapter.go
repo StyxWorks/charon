@@ -86,8 +86,10 @@ func resolveTemplateFields(provider models.NotificationProvider) (template, cust
 //   - discord: webhook_url <- provider.URL
 //   - slack: webhook_url <- provider.Token, the Slack webhook URL (provider.URL
 //     is an unused placeholder for Slack)
-//   - gotify: url <- provider.URL, token <- provider.Token (sent as the
-//     X-Gotify-Key header when non-empty)
+//   - gotify: base_url <- provider.URL, token <- provider.Token (sent as the
+//     X-Gotify-Key header when non-empty). base_url is the server address,
+//     sub-path allowed; the module appends /message unless the path already
+//     ends in it, so a stored endpoint ending in /message is not doubled.
 //   - pushover: user_key <- provider.URL, api_token <- provider.Token;
 //     base_url left unset, so providers/pushover defaults to the production API
 //   - ntfy: url <- provider.URL, token <- provider.Token (sent as an
@@ -124,7 +126,7 @@ func providerConfigMap(provider models.NotificationProvider, w *transport.Wrappe
 	case "slack":
 		config["webhook_url"] = provider.Token
 	case "gotify":
-		config["url"] = provider.URL
+		config["base_url"] = provider.URL
 		config["token"] = provider.Token
 	case "pushover":
 		config["user_key"] = provider.URL

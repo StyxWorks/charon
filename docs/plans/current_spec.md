@@ -265,6 +265,12 @@ Change `>=` to `>` in `NewSafeHTTPClient` and drop the `+1` in `newGitHubAPIClie
 
 Add the existing benchmarking options to **both** `validationOptions` and `clientOptions`; one alone leaves the send blocked. It applies to public services too, because a fake-IP resolver answers with this range for `discord.com` as well. Update the assertions in `notify_address_policy_test.go`, `outbound_policy_wiring_test.go` and `outbound_policy_refusals_test.go`. The last one checks both schemes at dial: with the private-network setting on, plain HTTP is still refused at dial; with it off, the URL check refuses plain HTTP before any dial, so assert it there. See R5.
 
+**Email line length (#2432)**
+
+- **E5.3** WHEN Charon sends email, no line of the message on the wire SHALL exceed 998 characters.
+
+`sanitizeEmailContent` removes every newline from the finished HTML, so an alert body is one long line. Send the body with a `Content-Transfer-Encoding` of quoted-printable. Test all three send paths (none, STARTTLS, SSL), including a long message and lines that start with a dot. The line breaks added for #2423 must still show.
+
 ### PR 6: Notifications page polish
 
 - **Labels (#2140):** render the event checkboxes from one list through a small `EventCheckbox` component with `id` and `htmlFor`. Do the same for Enabled, the template selector and the editor. Keep every `data-testid`.
@@ -435,6 +441,7 @@ Order matters: the starter texts (5) must be right before the stricter check (6)
 1. `fix(notifications): explain a refused redirect in Send Test` (N7)
 2. `fix: follow the configured number of redirects` (#2310, #2332)
 3. `fix(notifications): support fake-IP DNS resolvers` (#2362, with docs)
+4. `fix(notifications): keep email lines within the mail limit` (#2432)
 
 **PR 6** `fix/notifications-page-polish`
 
@@ -499,6 +506,8 @@ PR 1 S, PR 2 L, PR 3 XL, PR 4 M, PR 5 S to M, PR 6 M (translations), PR 7 M (mec
 6. **PR 7** last of the ungated PRs.
 7. **PR 8** has no fixed place. Once the Hermes release is out **and** PR 3 is merged, it takes the next free slot, ahead of PRs 4 to 7 that have not started, because it is medium (every ntfy alert is hard to read today) and they are mostly low. It never interrupts a PR in progress. It edits `notification_service.go`, so it does not run beside PR 4. If PR 7 has merged first, its new Playwright case uses the shared mock.
 8. **PR 9** waits for Hermes **v0.7.2**, and the user says when it is out. v0.7.1 is a transport patch that needs no Charon change (checked 2026-12-23: the error texts Charon matches are unchanged), and it brings the path escaping fix (N18). v0.7.0 adds Notifiarr, which is skipped for now. PR 8 stays on v0.6.4 (user, 2026-12-23), and so does anything before PR 9. New provider types in later Hermes releases, such as Notifiarr, are not part of this plan: fixes come first.
+
+**2026-12-24:** the Hermes v0.11.0 upgrade (PR #2431) goes ahead of PR 5. #2432, found while testing it, joins PR 5.
 
 ### 8.2 Decisions settled by the user (2026-12-22)
 
