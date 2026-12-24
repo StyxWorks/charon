@@ -241,9 +241,13 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
 
+	// Gotify's base URL is checked by Hermes before the transport validator runs, so its rejections of a
+	// missing scheme, userinfo or fragment name the Gotify base URL rather than the destination.
 	if strings.Contains(errText, "destination url validation failed") ||
 		strings.Contains(errText, "invalid webhook url") ||
-		strings.Contains(errText, "invalid discord webhook url") {
+		strings.Contains(errText, "invalid discord webhook url") ||
+		strings.Contains(errText, "gotify base url is invalid") ||
+		strings.Contains(errText, "gotify base url must not contain") {
 		return "PROVIDER_TEST_URL_INVALID", "validation", "Provider URL is invalid or blocked. Verify the URL and try again"
 	}
 
