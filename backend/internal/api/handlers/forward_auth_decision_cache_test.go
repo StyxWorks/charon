@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -28,7 +30,7 @@ func newTestDecisionCache(t *testing.T) (*forwardAuthDecisionCache, *gatewayTest
 func TestForwardAuthDecisionCache_HitsUntilTTL(t *testing.T) {
 	t.Parallel()
 	c, clock := newTestDecisionCache(t)
-	key := forwardAuthDecisionKey{userID: 1, sessionVersion: 0, host: "app.example.com"}
+	key := forwardAuthDecisionKey{userUUID: "uuid-1", sessionVersion: 0, host: "app.example.com"}
 
 	c.put(key, forwardAuthDecision{email: "a@example.com", name: "A", role: "user"}, c.generation())
 	got, ok := c.get(key)
@@ -48,18 +50,18 @@ func TestForwardAuthDecisionCache_HitsUntilTTL(t *testing.T) {
 func TestForwardAuthDecisionCache_KeyIncludesSessionVersionAndHost(t *testing.T) {
 	t.Parallel()
 	c, _ := newTestDecisionCache(t)
-	c.put(forwardAuthDecisionKey{userID: 1, sessionVersion: 1, host: "app.example.com"}, forwardAuthDecision{email: "a"}, c.generation())
+	c.put(forwardAuthDecisionKey{userUUID: "uuid-1", sessionVersion: 1, host: "app.example.com"}, forwardAuthDecision{email: "a"}, c.generation())
 
-	_, ok := c.get(forwardAuthDecisionKey{userID: 1, sessionVersion: 2, host: "app.example.com"})
+	_, ok := c.get(forwardAuthDecisionKey{userUUID: "uuid-1", sessionVersion: 2, host: "app.example.com"})
 	assert.False(t, ok, "a bumped session version is a different key")
-	_, ok = c.get(forwardAuthDecisionKey{userID: 1, sessionVersion: 1, host: "app.example.com:8443"})
+	_, ok = c.get(forwardAuthDecisionKey{userUUID: "uuid-1", sessionVersion: 1, host: "app.example.com:8443"})
 	assert.False(t, ok, "a different host (with port) is a different key")
 }
 
 func TestForwardAuthDecisionCache_InvalidateDropsEntries(t *testing.T) {
 	t.Parallel()
 	c, _ := newTestDecisionCache(t)
-	key := forwardAuthDecisionKey{userID: 1, host: "app.example.com"}
+	key := forwardAuthDecisionKey{userUUID: "uuid-1", host: "app.example.com"}
 	c.put(key, forwardAuthDecision{email: "a"}, c.generation())
 
 	c.invalidate()
@@ -70,7 +72,7 @@ func TestForwardAuthDecisionCache_InvalidateDropsEntries(t *testing.T) {
 func TestForwardAuthDecisionCache_RejectsDecisionsFromBeforeInvalidation(t *testing.T) {
 	t.Parallel()
 	c, _ := newTestDecisionCache(t)
-	key := forwardAuthDecisionKey{userID: 1, host: "app.example.com"}
+	key := forwardAuthDecisionKey{userUUID: "uuid-1", host: "app.example.com"}
 
 	// The decision was read before the write that invalidates it; storing it must not resurrect it.
 	stale := c.generation()
@@ -85,17 +87,17 @@ func TestForwardAuthDecisionCache_BoundedAtMaxEntries(t *testing.T) {
 	t.Parallel()
 	c, _ := newTestDecisionCache(t)
 	for i := 0; i <= forwardAuthDecisionMaxEntries; i++ {
-		c.put(forwardAuthDecisionKey{userID: uint(i + 1), host: "app.example.com"}, forwardAuthDecision{}, c.generation())
+		c.put(forwardAuthDecisionKey{userUUID: fmt.Sprint(i + 1), host: "app.example.com"}, forwardAuthDecision{}, c.generation())
 	}
 	assert.Equal(t, forwardAuthDecisionMaxEntries, c.size())
-	_, ok := c.get(forwardAuthDecisionKey{userID: 1, host: "app.example.com"})
+	_, ok := c.get(forwardAuthDecisionKey{userUUID: fmt.Sprint(1), host: "app.example.com"})
 	assert.False(t, ok, "the least recently used entry is evicted")
 }
 
 func TestForwardAuthDecisionCache_NilCacheIsInert(t *testing.T) {
 	t.Parallel()
 	var c *forwardAuthDecisionCache
-	key := forwardAuthDecisionKey{userID: 1, host: "app.example.com"}
+	key := forwardAuthDecisionKey{userUUID: "uuid-1", host: "app.example.com"}
 	c.put(key, forwardAuthDecision{}, c.generation())
 	c.invalidate()
 	_, ok := c.get(key)
@@ -106,7 +108,7 @@ func TestForwardAuthDecisionCache_NilCacheIsInert(t *testing.T) {
 func TestForwardAuthDecisionCache_WriteHooksInvalidateOnlyGatewayTables(t *testing.T) {
 	t.Parallel()
 	g := newGatewayFixture(t)
-	key := forwardAuthDecisionKey{userID: 1, host: "app.example.com"}
+	key := forwardAuthDecisionKey{userUUID: "uuid-1", host: "app.example.com"}
 
 	g.handler.decisions.put(key, forwardAuthDecision{email: "a"}, g.handler.decisions.generation())
 	require.NoError(t, g.db.Exec("CREATE TABLE unrelated_rows (id INTEGER PRIMARY KEY)").Error)
@@ -206,4 +208,29 @@ func TestForwardAuth_DisabledUserLeavesCacheImmediately(t *testing.T) {
 	require.Equal(t, http.StatusOK, g.hop(http.MethodGet, host, cookie).Code)
 	require.NoError(t, g.db.Model(&models.User{}).Where("id = ?", user.ID).Update("enabled", false).Error)
 	assert.Equal(t, http.StatusUnauthorized, g.hop(http.MethodGet, host, cookie).Code)
+}
+
+// TestForwardAuthDecisionCache_KeyIsTheAccountUUID proves a decision is looked up by the account UUID, not by the
+// session version and host alone.
+func TestForwardAuthDecisionCache_KeyIsTheAccountUUID(t *testing.T) {
+	t.Parallel()
+	c, _ := newTestDecisionCache(t)
+	c.put(forwardAuthDecisionKey{userUUID: "uuid-a", sessionVersion: 1, host: "app.example.com"}, forwardAuthDecision{email: "a"}, c.generation())
+
+	_, ok := c.get(forwardAuthDecisionKey{userUUID: "uuid-b", sessionVersion: 1, host: "app.example.com"})
+	assert.False(t, ok)
+}
+
+// TestForwardAuthDecisionCache_ForgetDropsEveryDecision proves the restore fix-up drops every cached decision.
+func TestForwardAuthDecisionCache_ForgetDropsEveryDecision(t *testing.T) {
+	t.Parallel()
+	h := NewAuthHandlerWithDB(nil, nil, nil)
+	key := forwardAuthDecisionKey{userUUID: "uuid-a", sessionVersion: 0, host: "app.example.com"}
+	h.decisions.put(key, forwardAuthDecision{email: "a"}, h.decisions.generation())
+	require.Equal(t, 1, h.decisions.size())
+
+	require.NoError(t, h.ForgetForwardAuthDecisions(context.Background(), nil))
+
+	_, ok := h.decisions.get(key)
+	assert.False(t, ok)
 }

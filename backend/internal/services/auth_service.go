@@ -31,6 +31,7 @@ func NewAuthService(db *gorm.DB, cfg config.Config) *AuthService {
 
 type Claims struct {
 	UserID         uint   `json:"user_id"`
+	UserUUID       string `json:"user_uuid,omitempty"`
 	Role           string `json:"role"`
 	SessionVersion uint   `json:"session_version"`
 	// CookieDomain is set on forward-auth tokens only: the sign-in gateway cookie domain the token was issued under.
@@ -176,6 +177,7 @@ func (s *AuthService) GenerateToken(user *models.User) (string, error) {
 	expirationTime := time.Now().Add(24 * time.Hour)
 	claims := &Claims{
 		UserID:         user.ID,
+		UserUUID:       user.UUID,
 		Role:           string(user.Role),
 		SessionVersion: user.SessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -283,11 +285,18 @@ func (s *AuthService) AuthenticateToken(tokenString string) (*models.User, *Clai
 		return nil, nil, errors.New("invalid token")
 	}
 
-	if claims.SessionVersion != user.SessionVersion {
+	if !tokenBelongsToAccount(claims, user) || claims.SessionVersion != user.SessionVersion {
 		return nil, nil, errors.New("invalid token")
 	}
 
 	return user, claims, nil
+}
+
+// tokenBelongsToAccount reports whether a token is bound to the account it is checked against. Session and forward-auth
+// tokens are bound by the account UUID they carry, which must be set and equal the account's UUID. A token that names no
+// UUID is not bound to any account.
+func tokenBelongsToAccount(claims *Claims, user *models.User) bool {
+	return claims.UserUUID != "" && claims.UserUUID == user.UUID
 }
 
 func (s *AuthService) InvalidateSessions(userID uint) error {
@@ -347,6 +356,7 @@ func (s *AuthService) GenerateForwardAuthToken(user *models.User, cookieDomain s
 	}
 	claims := &Claims{
 		UserID:         user.ID,
+		UserUUID:       user.UUID,
 		Role:           string(user.Role),
 		SessionVersion: user.SessionVersion,
 		CookieDomain:   cookieDomain,
@@ -397,7 +407,7 @@ func (s *AuthService) AuthenticateForwardAuthToken(tokenString string) (*models.
 	if err != nil || !user.Enabled {
 		return nil, nil, errors.New("invalid token")
 	}
-	if claims.SessionVersion != user.SessionVersion {
+	if !tokenBelongsToAccount(claims, user) || claims.SessionVersion != user.SessionVersion {
 		return nil, nil, errors.New("invalid token")
 	}
 	return user, claims, nil

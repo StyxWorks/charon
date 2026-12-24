@@ -343,6 +343,15 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 	result.LiveRehydrateApplied = rehydrated
 	result.RestartRequired = !rehydrated
 
+	// A database staged by an earlier restore would be installed at the next boot over the state this live restore
+	// applied, so it is removed. A failure is reported as a warning; the restore stands.
+	if rehydrated {
+		if removeErr := s.removeStagedDatabase(); removeErr != nil {
+			logger.Log().WithError(removeErr).Warn("A database staged by an earlier restore could not be removed")
+			result.Warnings = append(result.Warnings, "a database staged by an earlier restore could not be removed; it would be applied at the next start")
+		}
+	}
+
 	// unrecoverableErr tracks the C1 double-failure condition (rehydrate
 	// failed AND the pending-restore fallback also failed) without
 	// discarding the existing single-failure (F3-succeeds) behavior.
@@ -572,6 +581,18 @@ func (s *BackupService) writePendingRestoreFile(sourcePath string) error {
 	}
 
 	return dst.Sync()
+}
+
+// removeStagedDatabase deletes the staged database at DataDir/<DatabaseName>.pending-restore, with its sidecars, if one
+// exists. A missing file is not an error.
+func (s *BackupService) removeStagedDatabase() error {
+	pendingPath := filepath.Join(s.DataDir, s.DatabaseName+".pending-restore")
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(pendingPath + suffix); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove staged database %s: %w", pendingPath+suffix, err)
+		}
+	}
+	return nil
 }
 
 // readBackupManifest looks for manifest.json inside the zip at archivePath.

@@ -25,6 +25,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/config"
 	"github.com/styxworks/charon/backend/internal/crowdsec"
 	"github.com/styxworks/charon/backend/internal/crypto"
+	"github.com/styxworks/charon/backend/internal/database"
 	"github.com/styxworks/charon/backend/internal/dbmaint"
 	"github.com/styxworks/charon/backend/internal/geoip"
 	"github.com/styxworks/charon/backend/internal/hecate"
@@ -268,6 +269,8 @@ type Registered struct {
 	// BrowserOrigin is the cross-origin guard shared by the protected, session and import routes and the WebSocket
 	// handlers. The settings API refreshes it when the public address changes.
 	BrowserOrigin *middleware.BrowserOriginGuard
+	// BackupService is the backup service registration wired, with its restore fix-ups. Tests read its registrations.
+	BackupService *services.BackupService
 
 	// background counts the goroutines RegisterWithDeps started; uptime is the service whose checks they may spawn.
 	// Both are nil when registration failed before anything started.
@@ -331,6 +334,13 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	// Create or update the schema first (shared with the server boot and the migrate command).
 	if err := MigrateSchema(db); err != nil {
 		return Registered{UptimeShutdown: uptimeShutdown}, err
+	}
+	// Every account gets a UUID before any session token is checked. Accounts stored without one, from before the
+	// column was written or from an older backup, are given one here. A failure is logged and retried on the next start.
+	if assigned, err := database.BackfillAccountUUIDs(db); err != nil {
+		logger.Log().WithError(err).Warn("Failed to assign UUIDs to accounts; retrying on next start")
+	} else if assigned > 0 {
+		logger.Log().WithField("count", assigned).Info("Assigned UUIDs to accounts that had none")
 	}
 	// Invite tokens stored before hashing move to the hashed column so their links keep working. A failure is logged;
 	// those invites answer 404 until they are sent again.
@@ -541,6 +551,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	backupService.AddRestoreFixup("notification_provider_states", services.ReconcileNotificationProviderStates) // a restored backup keeps providers enabled as its start-up check would
 	backupService.AddRestoreFixup("forward_auth_legacy_reset", services.ForwardAuthLegacyResetFixup)            // a backup taken before the reset holds gateway flags that it turns off (#1395)
 	backupService.AddRestoreFixup("legacy_api_keys", services.DiscardLegacyAPIKeysFixup)                        // a backup taken before the discard holds plaintext keys that it clears again
+	backupService.AddRestoreFixup("forward_auth_decisions", authHandler.ForgetForwardAuthDecisions)             // a restore drops the gateway decisions cached before it
 	for _, fixup := range credentialRestoreFixups(secrets) {
 		backupService.AddRestoreFixup(fixup.name, fixup.run)
 	}
@@ -1460,6 +1471,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		UptimeShutdown: uptimeShutdown,
 		CrowdSec:       handlers.LifecycleOrNil(crowdsecHandler),
 		BrowserOrigin:  browserOrigin,
+		BackupService:  backupService,
 		background:     background,
 		uptime:         uptimeService,
 	}, nil
