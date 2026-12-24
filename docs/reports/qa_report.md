@@ -1,102 +1,84 @@
-# QA Report: Notification Engine Update (`fix/notification-engine-update`)
+# QA Report: Session Handling and Backup Restore (`fix/session-hardening`)
 
 - **Date:** 2026-12-24
-- **Branch:** `fix/notification-engine-update`
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for the update of the notification library to v0.7.2, the template limits that come with it, and the matching docs
+- **Branch:** `fix/session-hardening`
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for session handling and what a backup restore keeps
 
 ## Verdict: PASS
 
-Nothing that worked before was found to be broken, and every gate passes. The first run found a test gap (F1) and three low items (F2 to F4). All four are fixed. After the fixes, the Go tests of the two changed packages, patch coverage (**100%**, 88 of 88 lines), `make lint-backend` (**0 issues**) and the provider and template browser tests in Firefox (**42 passed**) were run again. The tables below show the first run.
+The behaviour is correct on a running server, for both kinds of restore, and every gate passes. The first run found two test problems that would have blocked CI (F1, F2). Both are fixed. The fix also simplified one file, `backend/internal/database/account_sessions.go`, so the backend tests, coverage, patch coverage, GORM scan, full lint and the restart-time restore on a running server were run again on the fixed code.
 
 | ID | Severity | Status | Summary |
 | --- | --- | --- | --- |
-| F1 | Medium (tests) | Fixed | No test fails when the shared time limit of the template check is removed |
-| F2 | Low | Fixed | Editing a saved template can take longer than the page waits, if the template is very slow and several services use it |
-| F3 | Low (wording) | Fixed | The limit message does not mention the shared time limit of the check |
-| F4 | Low (docs) | Fixed | The new address section does not list Gotify, which behaves the same way |
+| F1 | High (blocked CI) | Fixed | Four new test files broke the rules for opening a test database, so two guard tests failed |
+| F2 | High (blocked CI) | Fixed | Patch coverage was 80.2%. It is now 95.6% |
+| F3 | Low | Tracked in #2418, not from this branch | The success message always asks for a restart, also when none is needed |
+| F4 | Low (tests) | Tracked in #2419, not from this branch | No browser test runs a real restore |
 
-### F1: The shared time limit has no test that protects it
+### F1: Test database guards
 
-- **What:** A template check renders the template 34 times and stops after 10 seconds in total. The limit works on a running server. When it is taken out of the code, all tests still pass.
-- **Where:** `backend/internal/services/notification_service.go`, `checkCustomTemplateText`. The same area holds the only changed lines without a test: 1318-1319 (stop between renders) and 1379-1380 (the limit message for a sample event).
-- **Fix:** Make the limit adjustable in tests and check that a slow template stops at a short limit. Add a template that goes over a limit for one event type only.
-- **Status:** Fixed. The budget is a variable that tests shrink. Tests now fail when the budget is removed, when the stop between renders is removed, and when the limit message is removed for a sample event. A template that goes over the limit for one event type only is covered.
+- **What:** `TestGuard_ModuleTestsFollowTheOpener` (rule G5) and `TestGuard_DriverImportsFollowTheOpener` (rule G9) failed for four new test files in `backend/internal/database` and `backend/internal/services`.
+- **Status:** Fixed. The files open their databases with the shared test helpers. No exception was added to the guards, and both pass.
 
-### F2: Editing a saved template that several services use
+### F2: Patch coverage
 
-- **What:** The 10 second limit applies to each type of service, not to the whole edit. A very slow template linked to four types took 43 seconds to be refused. The page stops waiting after 30 seconds.
-- **Fix:** Share one time limit across all types, or stop at the first type that is over it.
-- **Status:** Fixed. One 10 second budget covers the whole save, and every type of service is checked inside it. A save whose time runs out or whose request ends stores nothing. With four linked types, the slow template is now refused after about 11 seconds, not 43.
+- **What:** 52 changed lines had no test. Most were error paths.
+- **Status:** Fixed. 238 of 249 changed lines are covered. The 11 lines left are error paths: `pending_restore.go` 175-176, 195-196 and 199-203, and `account_sessions.go` 193-194, both in `backend/internal/database/`.
 
-### F3: The limit message
+### F3: Restore message (#2418)
 
-- **What:** A template that needs more than about 0.3 seconds for each render is refused, although the message says that 5 seconds are allowed.
-- **Fix:** Mention the 10 second limit of the whole check in the message and in the docs.
-- **Status:** Fixed. The limit message now names the 5 second limit for one render and the 10 second limit for the whole check. The docs list both.
+- **What:** After a restore that is complete at once, the page still says "Please restart the container." The server reports that no restart is needed.
+- **Where:** `frontend/src/locales/en/translation.json:1531` (`backups.restoreSuccess`), shown by `RestoreDialog.tsx`.
+- **Fix:** Remove the restart sentence from this message in every language.
+
+### F4: Browser tests for a real restore (#2419)
+
+- **What:** The restore browser tests do not run a real restore. One was run on a running server for this report (section 2).
+- **Fix:** Add one test that takes a backup, restores it and checks that the administrator is still signed in.
 
 ## 1. Definition of Done
 
-| Step | Command | Result | Numbers / notes |
+| Step | Run on | Result | Numbers / notes |
 | --- | --- | --- | --- |
-| 0 | `skill-runner.sh docker-rebuild-e2e` | PASS | Built from the branch and healthy. Removed afterwards |
-| 1 | Playwright, 14 spec files, Firefox, 1 worker | PASS | **165 passed**, 0 failed, 0 skipped, 0 flaky |
-| 1.5 | GORM scan | Not needed | No model, query or migration changed |
-| 2 | `scripts/local-patch-report.sh` | PASS | **95.5%** (85 of 89 lines). The 4 other lines are in F1 |
-| 3 | CodeQL and Trivy | Deferred to CI | Not run locally. This is a fix, and no suppression file changed |
-| 4 | `lefthook run pre-commit --force` on the changed files | PASS | 22 hooks passed. `shellcheck` stopped only because the branch has no `.sh` file to give it |
-| 5 | `make lint-backend` (full config with gosec) | PASS | **0 issues.** Run last. QA changed no code or tests |
-| 6 | `scripts/go-test-coverage.sh` (`-race`) | PASS | 0 failures, 0 data races. Lines **93.7%**, statements 94.6% (gate 87%) |
-| 6 | `scripts/frontend-test-coverage.sh` | PASS | Lines **93.58%**, statements 92.44%, branches 87.81%, functions 89.68%. 447 files, 5621 tests passed, 2 todo |
-| 7 | `npm run type-check` | PASS | |
-| 8 | `go build ./...`, `npm run build` | PASS | |
+| Playwright, targeted (Firefox and `security-tests`, one worker) | First run | PASS | 373 passed, 17 skipped, 0 failed. The skips are in specs this branch does not change |
+| GORM scan | Fixed code | PASS | 0 critical, 0 high, 0 medium |
+| Backend tests with `-race` | Fixed code | PASS | 0 failed, no data race reported |
+| Backend coverage | Fixed code | PASS | 94.6% statements, 93.7% lines (minimum 87%) |
+| Patch coverage | Fixed code | PASS | 95.6%, 238 of 249 lines (minimum 87%) |
+| Frontend tests, types and build | Not run | Not needed | No frontend file changed |
+| Lefthook pre-commit on the changed files | Fixed code | PASS | 10 passed, 13 had no matching files |
+| `go build ./...` | Fixed code | PASS | |
+| `make lint-backend` (run last) | Fixed code | PASS | 0 issues |
+| CodeQL and Trivy | CI | Left to CI | Fix with no new feature |
 
-The browser tests cover all notification specs: providers, templates, Web Push, private servers and accessibility. The full suite and the other browsers are left to CI.
+Playwright specs: `core/authentication`, `core/auth-rate-limit`, `core/account-credentials`, `core/proxy-host-forward-auth`, `core/passthrough-launcher`, `fixtures/api-helper-auth`, `settings/api-key`, `settings/user-management`, `settings/user-lifecycle`, `settings/account-settings`, the six `tasks/backups-*` specs, `integration/backup-restore-e2e`, and with `security-tests`: `auth-api-enforcement`, `auth-middleware-cascade`, `authorization-rbac`, `public-registration-removed`, `security-state-restore`.
 
-## 2. Comparison with the previous version
+The first Playwright run is not counted, because two groups overlapped on one server. All groups were run again one after the other, and only that run is reported.
 
-The same 2400 messages were built with the previous version and with this branch, and the requests were compared. They cover ten provider types, 20 templates (built-in, starter and custom), four messages and three sets of event data, up to 1500 services.
+## 2. Checks on a running server
+
+The previous version was started with several accounts, API keys, two pending invitations and a host behind the sign-in gateway. The branch then ran on the same data.
 
 | Check | Result |
 | --- | --- |
-| Messages, headers and error texts | Identical in all 2400 cases |
-| Addresses without special characters | Identical |
-| Addresses with `%` codes | Sent exactly as typed, as the docs now say |
+| Upgrade | Everyone signs in once. API keys and pending invitations keep working |
+| Restore through the page, of a backup made by the previous version | Finishes. The administrator stays signed in and can go on working |
+| Accounts that exist and are enabled | Current sessions and gateway access keep working. Ended sessions stay ended |
+| Other accounts in the backup | Present again, and sign in once |
+| API keys and invitations of accounts that exist now | Stay as they are now |
+| Passwords | Come from the backup. An account without a password in the backup keeps its current one |
+| Restore that finishes at the next start (backup with an older layout) | Same results, also for a change made between the restore and the restart |
+| Live restore after a restore that was waiting for a restart | The waiting file is removed, and the next start changes nothing |
+| Accounts without a UUID | Get one at the start, once, and can sign in |
 
-Webhook, ntfy and Apprise addresses with `%` codes were also saved and tested on a running server, and the receiver got the address as typed. For Pinglet and Gotify this was checked in tests only.
+The restart-time restore was run again on the fixed code, with new data and a backup with an older layout. All 28 checks passed. They cover sessions, API keys, invitations, passwords, the missing columns, leftover files and a second restart. The sign-in gateway was not part of the second run.
 
-## 3. Template limits
+## 3. Do the new tests protect the change?
 
-| Case | Result |
-| --- | --- |
-| Save, preview, saved template and its preview, for seven kinds of over-limit template | All refused with the limit message. Nothing was sent |
-| Send Test and a real alert with a stored over-limit template | Refused, nothing sent, a fixed reason in the log |
-| Renaming a provider with such a template | Still works |
-| Start-up check | Names each affected provider and does not warn about a good one |
+In the first run, twelve parts of the change were taken out one at a time, without changing the repository. At least one test failed each time, including for the restart-time restore and the UUID step at start-up. This was not repeated after the fixes.
 
-Time for a full check on the test machine:
+## 4. Not tested
 
-| Template | Time |
-| --- | --- |
-| Built-in, or a list of services | Under 5 ms |
-| 10 KB of text with many conditions or values | 0.03 to 0.4 s |
-| A loop of 1,000 steps | 0.1 s |
-| A loop of 10,000 steps | 0.8 s |
-| A loop of 99,000 steps with little work in it | 5 to 6 s |
-
-No realistic template comes close to the 10 second limit, even on a machine ten times slower. Only loops of many thousands of steps can reach it.
-
-## 4. Do the new tests protect the fixes?
-
-Each fix was taken out in a temporary copy, and the tests were run again.
-
-| Fix | Tests fail without it |
-| --- | --- |
-| A reply from another server is never taken for a template limit | Yes |
-| A template limit is not counted against a Web Push device | Yes |
-| A check that was ended is not reported as a broken template | Yes |
-| An ended send does not start a render | Yes |
-| Shared time limit of the check | **No** in the first run. Yes since F1 was fixed |
-
-## 5. Files changed by QA
-
-- `docs/reports/qa_report.md`: this report
+- Other browsers and the full Playwright suite (CI).
+- A current database that cannot be read at restart, on a running server (unit test only).
+- An encrypted backup and a remote backup in the real restore check.

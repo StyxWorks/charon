@@ -68,6 +68,8 @@ Charon validates the archive, takes a safety backup of your current state, resto
 
 Restore checks stop when an archive unpacks to more than 4 GiB or holds more than 10,000 files, so an oversized archive is refused before anything is changed. Restored data is copied by column name, not by column position.
 
+Account passwords come from the backup you restore, except for an account that had no password in that backup and has set one since; it keeps the password it set. For accounts that still exist, API keys and pending invitations stay as they are now, and accounts removed since the backup keep the values the backup holds. After this update, everyone signs in once.
+
 In the rare case where Charon can't complete the restore at all — for example, disk space or file-permission problems that stop it from even queuing the finish-on-restart step — you'll see a clear error message instead of a false "success." Nothing was restored in that case. See [Disaster Recovery: If a Restore Fails Completely](disaster-recovery.md#if-a-restore-fails-completely) for what to do next.
 
 Have a backup file that isn't in the list — downloaded from remote storage, or from another machine? Use **Upload Backup** on the same page instead of steps 1–2; see [Disaster Recovery](disaster-recovery.md) for the full off-host and legacy-file walkthroughs.

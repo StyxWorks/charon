@@ -1743,6 +1743,14 @@ func (s *BackupService) rehydrateOnConnection(conn *gorm.DB, tempRestorePath str
 	// open transaction.
 	var repairs []database.RepairResult
 	if txErr := conn.Transaction(func(tx *gorm.DB) error {
+		// The accounts keep the session and credential state the live database holds now (session versions, API keys and
+		// invitations). It is read before the copy replaces their rows, and applied after the copy, in this same
+		// transaction, so no window exists where the backup's values are live.
+		previousAccounts, accountErr := database.SnapshotAccountStates(tx)
+		if accountErr != nil {
+			return fmt.Errorf("read current account state: %w", accountErr)
+		}
+
 		for _, tableName := range currentTables {
 			quotedTable, err := quoteSQLiteIdentifier(tableName)
 			if err != nil {
@@ -1765,6 +1773,10 @@ func (s *BackupService) rehydrateOnConnection(conn *gorm.DB, tempRestorePath str
 			if err = tx.Exec("INSERT INTO " + quotedTable + " (" + columnList + ") SELECT " + columnList + " FROM restore_src." + quotedTable).Error; err != nil {
 				return fmt.Errorf("copy table %s: %w", tableName, err)
 			}
+		}
+
+		if err := database.ReconcileRestoredAccounts(tx, previousAccounts, time.Now()); err != nil {
+			return fmt.Errorf("carry account session state into the restored database: %w", err)
 		}
 
 		hasSQLiteSequence := false
@@ -2094,6 +2106,15 @@ func (s *BackupService) GetAvailableSpace() (int64, error) {
 type restoreFixup struct {
 	name string
 	run  func(ctx context.Context, db *gorm.DB) error
+}
+
+// RestoreFixupNames lists the registered restore fix-ups in the order they run.
+func (s *BackupService) RestoreFixupNames() []string {
+	names := make([]string, 0, len(s.restoreFixups))
+	for _, fixup := range s.restoreFixups {
+		names = append(names, fixup.name)
+	}
+	return names
 }
 
 // AddRestoreFixup registers a data fix-up for the restored tables. It runs after a live rehydrate, in registration

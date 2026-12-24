@@ -69,7 +69,7 @@ func (h *AuthHandler) Verify(c *gin.Context) {
 		h.refuseInvalidCookie(c, origin)
 		return
 	}
-	key := forwardAuthDecisionKey{userID: claims.UserID, sessionVersion: claims.SessionVersion, host: strings.ToLower(origin.Host)}
+	key := forwardAuthDecisionKey{userUUID: claims.UserUUID, sessionVersion: claims.SessionVersion, host: strings.ToLower(origin.Host)}
 	if decision, ok := h.decisions.get(key); ok {
 		setGatewayIdentity(c, decision)
 		c.Status(http.StatusOK)

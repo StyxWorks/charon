@@ -60,7 +60,7 @@ weaker, just slower and unpinned. See `docs/ci/toolchain-image.md`.
 
 ## Known Vulnerabilities
 
-Last reviewed: 2026-12-17
+Last reviewed: 2026-12-24
 
 ---
 
@@ -93,43 +93,28 @@ here, in `.trivyignore`, and in `.grype.yaml`.)*
 
 ---
 
-### [HIGH] CVE-2026-119586 · SQLite (arm64 only)
+### [HIGH] CVE-2026-154739 / CVE-2026-154740 · SQLite FTS5 memory corruption
 
 | Field | Value |
 | --- | --- |
-| **ID** | CVE-2026-119586 |
+| **ID** | CVE-2026-154739 / CVE-2026-154740 |
 | **Severity** | High |
-| **Status** | Open on arm64 only (amd64 images ship the fixed build, enforced by a floor) |
+| **Status** | Awaiting Upstream (suppressed in `.grype.yaml`) |
 
 **What**
-SQLite (`sqlite-libs` / `sqlite` 3.54.1-r0) in the Alpine v3.25 aarch64 base layer. The fixed build
-is 3.54.1-r1, which Alpine has not published for aarch64 yet.
+Heap buffer overflows in SQLite's FTS5 full-text search, affecting every release up to 3.55.0. Alpine
+publishes no fixed `sqlite` / `sqlite-libs` package yet (3.54.1-r1 is the newest in v3.25).
+
+**Where**
+
+- Component: the `sqlite3` command-line tool and `sqlite-libs` in the image, used by operators and
+  `scripts/db-recovery.sh`
+- Target fix: an Alpine package, and a `modernc.org/sqlite` release, that include the upstream fixes
 
 **How**
-Not yet assessed for reachability in Charon. Review 2027-01-01.
-
-**Planned Remediation**
-Remove this entry once Alpine publishes `sqlite` 3.54.1-r1 for aarch64 and an arm64 rebuild scans clean.
-
----
-
-### [HIGH] CVE-2026-38753 · BusyBox (arm64 only)
-
-| Field | Value |
-| --- | --- |
-| **ID** | CVE-2026-38753 |
-| **Severity** | High |
-| **Status** | Open on arm64 only (amd64 images ship the fixed build, enforced by a floor) |
-
-**What**
-BusyBox (`busybox` / `busybox-binsh` / `busybox-extras` 1.38.0-r9) in the Alpine v3.25 aarch64 base
-layer. The fixed build is 1.38.0-r10, which Alpine has not published for aarch64 yet.
-
-**How**
-Not yet assessed for reachability in Charon. Review 2027-01-01.
-
-**Planned Remediation**
-Remove this entry once Alpine publishes `busybox` 1.38.0-r10 for aarch64 and an arm64 rebuild scans clean.
+Charon does not run these packages itself. Its database engine is a separate pure-Go build of SQLite
+3.54.1, made from the same upstream source, and Charon creates and queries no FTS5 tables. Do not run
+`sqlite3` against a database file you do not trust. Review 2027-01-23.
 
 ---
 

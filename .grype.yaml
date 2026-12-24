@@ -61,6 +61,42 @@ ignore:
       GHSA-mgcc-cww5-fp2q entry above.
     expiry: "2027-01-01"
 
+  # CVE-2026-154739 / CVE-2026-154740: SQLite FTS5 heap buffer overflows
+  # Severity: HIGH — Packages: sqlite and sqlite-libs 3.54.1-r1 (Alpine v3.25)
+  # Status: No fixed Alpine package; upstream lists every release up to 3.55.0 as affected.
+  # Note: Trivy does not report these (Alpine's advisory feed has no entry), so .trivyignore has none.
+  #
+  # Review: Revisit once Alpine publishes a fixed build; then raise SQLITE_VERSION in the Dockerfile
+  # and remove these entries and the SECURITY.md entry.
+  - vulnerability: CVE-2026-154739
+    package:
+      name: sqlite
+      type: apk
+    reason: |
+      No fixed package. Charon does not run the Alpine SQLite tools itself and creates no FTS5 tables.
+    expiry: "2027-01-23"
+  - vulnerability: CVE-2026-154739
+    package:
+      name: sqlite-libs
+      type: apk
+    reason: |
+      No fixed package. No Charon binary links this library.
+    expiry: "2027-01-23"
+  - vulnerability: CVE-2026-154740
+    package:
+      name: sqlite
+      type: apk
+    reason: |
+      No fixed package. Charon does not run the Alpine SQLite tools itself and creates no FTS5 tables.
+    expiry: "2027-01-23"
+  - vulnerability: CVE-2026-154740
+    package:
+      name: sqlite-libs
+      type: apk
+    reason: |
+      No fixed package. No Charon binary links this library.
+    expiry: "2027-01-23"
+
 # Match exclusions (patterns to ignore during scanning)
 # Use sparingly - prefer specific CVE suppressions above
 match:

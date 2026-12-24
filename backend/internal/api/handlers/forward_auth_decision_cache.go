@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"sync/atomic"
 	"time"
 
@@ -27,10 +28,11 @@ var forwardAuthWriteTables = map[string]bool{
 	"proxy_hosts":          true,
 }
 
-// forwardAuthDecisionKey identifies one gateway decision. The session version makes a bumped session miss, and the
-// host includes any port, so an allow for one stored entry never answers for another.
+// forwardAuthDecisionKey identifies one gateway decision by the account UUID it was read for.
+// The session version makes a bumped session miss, and the host includes any port, so an allow for one
+// stored entry never answers for another.
 type forwardAuthDecisionKey struct {
-	userID         uint
+	userUUID       string
 	sessionVersion uint
 	host           string
 }
@@ -135,6 +137,13 @@ func (c *forwardAuthDecisionCache) invalidate() {
 		return
 	}
 	c.gen.Add(1)
+}
+
+// ForgetForwardAuthDecisions drops every cached gateway decision. It is the restore fix-up for this cache: a restore
+// writes the gateway tables without the write hooks, so the cache is cleared explicitly. It has the fix-up signature.
+func (h *AuthHandler) ForgetForwardAuthDecisions(_ context.Context, _ *gorm.DB) error {
+	h.decisions.invalidate()
+	return nil
 }
 
 // size returns the number of stored entries, including expired ones not yet evicted.
