@@ -20,7 +20,10 @@ const matter = require('gray-matter');
 
 const ISSUE_DIR = 'docs/issues/';
 const BOT_LOGIN = 'github-actions[bot]';
-const MARKER_RE = /<!-- docs-to-issues:source=(\S+?) -->/;
+// Matches the key of the source marker only. The marker's HTML-comment wrapper is left out on
+// purpose: a regex that spells out a tag-shaped comment trips CodeQL js/bad-tag-filter. Paths
+// cannot contain whitespace, so \S+ stops before the closing " -->" of the marker.
+const MARKER_RE = /docs-to-issues:source=(\S+)/;
 const FOOTER_RE = /\*Auto-created from \[[^\]]*\]\(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/blob\/[0-9a-f]+\/(docs\/issues\/[^)\s]+\.md)\)\*/;
 
 const LABEL_COLORS = {
@@ -72,8 +75,10 @@ function rejectIssueFile(filePath) {
   if (filePath.startsWith('docs/issues/created/') || filePath.includes('_TEMPLATE') || filePath.includes('README')) {
     return 'path is excluded (created/, template or README)';
   }
-  if (/\s|-->/.test(filePath)) {
-    return 'path contains whitespace or characters that break the source marker';
+  // Whitespace would end the marker key early, and < or > could close or open the marker's
+  // HTML comment, so such a path could not be matched back to its issue.
+  if (/[\s<>]/.test(filePath)) {
+    return 'path contains whitespace, < or > which would break the source marker';
   }
   // The file must be a regular file whose real location is its own literal path under the
   // real docs/issues directory, so no symbolic link on the way can redirect the read.
@@ -162,7 +167,8 @@ function indexExistingIssues(issues) {
   };
 
   for (const issue of issues) {
-    if (issue.pull_request) continue;
+    // Only bot-authored issues count, so a human who quotes a marker or footer cannot block a file.
+    if (issue.pull_request || issue.user?.login !== BOT_LOGIN) continue;
     const body = issue.body || '';
 
     const marker = body.match(MARKER_RE);
@@ -170,10 +176,7 @@ function indexExistingIssues(issues) {
       remember(index.byMarker, marker[1], issue.number);
       continue;
     }
-    // Only the earlier workflow, which wrote this footer, is matched without a marker. Only
-    // bot-authored issues count, so a human-written footer cannot block a file.
-    if (issue.user?.login !== BOT_LOGIN) continue;
-
+    // Issues filed before markers existed have only the footer.
     const footer = body.match(FOOTER_RE);
     if (footer) remember(index.byFooter, footer[1], issue.number);
   }
