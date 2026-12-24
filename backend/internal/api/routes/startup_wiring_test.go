@@ -73,3 +73,21 @@ func TestRegisterWithDeps_UUIDBackfillFailureDoesNotStopStartup(t *testing.T) {
 	require.NoError(t, db.Where("email = ?", "stuck@example.com").First(&row).Error)
 	assert.Empty(t, row.UUID)
 }
+
+// TestRegisterWithDeps_RegistersAgentSessionReset proves a live restore closes the agent sessions connected before it. The
+// fix-up is registered whenever the encryption key is configured, which is when the agent server is built.
+func TestRegisterWithDeps_RegistersAgentSessionReset(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Cleanup(func() { logger.Init(false, io.Discard) })
+	db := testutil.OpenMemoryDB(t)
+	require.NoError(t, db.AutoMigrate(&models.User{}))
+
+	cfg := testConfig(t, config.Config{JWTSecret: "test-secret", EncryptionKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
+	ctx, cancel := context.WithCancel(context.Background())
+	reg, err := Register(ctx, gin.New(), db, cfg)
+	require.NoError(t, err)
+	cancelAndWaitOnCleanup(t, cancel, reg)
+
+	require.NotNil(t, reg.BackupService)
+	assert.Contains(t, reg.BackupService.RestoreFixupNames(), "orthrus_agent_sessions")
+}

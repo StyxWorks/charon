@@ -2,10 +2,13 @@ package database
 
 import (
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 
 	"github.com/styxworks/charon/backend/internal/models"
 )
@@ -30,6 +33,11 @@ type AccountState struct {
 	InvitedAt         *time.Time
 	InvitedBy         *uint
 	InviteStatus      string
+	// Role and PermissionMode are nil when the database lacks the column or holds no value, so nothing is carried for them.
+	Role           *string `gorm:"column:role"`
+	PermissionMode *string `gorm:"column:permission_mode"`
+	// enabledKnown reports whether the database has an enabled column. Without one, Enabled is not a real state.
+	enabledKnown bool
 }
 
 // accountStateColumns are the users columns AccountState reads. A database written by an older schema may lack some of
@@ -38,12 +46,7 @@ var accountStateColumns = []string{
 	"id", "uuid", "enabled", "session_version", "password_hash",
 	"api_key_hash", "api_key_prefix", "api_key_created_at", "api_key_last_used_at",
 	"invite_token_hash", "invite_token", "invite_expires", "invited_at", "invited_by", "invite_status",
-}
-
-// SnapshotAccountStates reads the state of every account that has a UUID. Rows without one cannot be matched across a
-// restore, so they are left out.
-func SnapshotAccountStates(db *gorm.DB) ([]AccountState, error) {
-	return loadAccountStates(db, true)
+	"role", "permission_mode",
 }
 
 // BackfillAccountUUIDs gives every account without a UUID a new one and returns how many it changed. Accounts created
@@ -83,7 +86,8 @@ func BackfillAccountUUIDs(db *gorm.DB) (int, error) {
 // previous keeps what the backup holds.
 //
 // Rows without a UUID get one first, and an older schema gets the missing columns before anything is written.
-func ReconcileRestoredAccounts(tx *gorm.DB, previous []AccountState, now time.Time) error {
+func ReconcileRestoredAccounts(tx *gorm.DB, previous AccountSnapshot, now time.Time) error {
+	tx = freshStatements(tx)
 	existing, err := userColumnNames(tx)
 	if err != nil {
 		return err
@@ -91,7 +95,7 @@ func ReconcileRestoredAccounts(tx *gorm.DB, previous []AccountState, now time.Ti
 	if len(existing) == 0 {
 		return nil
 	}
-	if schemaErr := ensureUserColumns(tx, existing); schemaErr != nil {
+	if schemaErr := ensureRestoreSchema(tx); schemaErr != nil {
 		return schemaErr
 	}
 	if _, backfillErr := BackfillAccountUUIDs(tx); backfillErr != nil {
@@ -102,12 +106,20 @@ func ReconcileRestoredAccounts(tx *gorm.DB, previous []AccountState, now time.Ti
 	if err != nil {
 		return fmt.Errorf("read restored accounts: %w", err)
 	}
+	// The restored proxy hosts and permitted lists are read after every table has been copied, so they match the restore.
+	hosts, backupLists, listsKnown, err := readRestoredPermittedLists(tx)
+	if err != nil {
+		return err
+	}
+	listsApply := previous.MembershipKnown && listsKnown
 
-	floor := freshSessionFloor(previous, restored, now)
-	currentByUUID := make(map[string]AccountState, len(previous))
-	for _, p := range previous {
+	floor := freshSessionFloor(previous.Accounts, restored, now)
+	currentByUUID := make(map[string]AccountState, len(previous.Accounts))
+	for _, p := range previous.Accounts {
 		currentByUUID[p.UUID] = p
 	}
+	settings := resolveAccountSettings(restored, currentByUUID)
+	keepBackupAdminsWhenNoneEnabled(restored, settings)
 
 	// Clear every restored API key first, then write each account's key. Writing in one pass could briefly give two rows
 	// the same key hash, which the unique index on that column refuses.
@@ -116,25 +128,32 @@ func ReconcileRestoredAccounts(tx *gorm.DB, previous []AccountState, now time.Ti
 	}
 	for _, row := range restored {
 		current, present := currentByUUID[row.UUID]
-		updates := accountUpdates(row, current, present, floor)
+		updates := accountUpdates(row, current, present, floor, settings[row.ID])
 		if err := tx.Table("users").Where("id = ?", row.ID).UpdateColumns(updates).Error; err != nil {
 			return fmt.Errorf("apply restored state to account %d: %w", row.ID, err)
 		}
+		if listsApply && present {
+			listed := permittedHostIDs(row, current, previous, hosts, backupLists)
+			if err := replacePermittedList(tx, row.ID, listed); err != nil {
+				return fmt.Errorf("apply permitted hosts to account %d: %w", row.ID, err)
+			}
+		}
 	}
-	return nil
+	return reconcileCredentials(tx, previous, restored)
 }
 
 // accountUpdates returns the column values a restored account row takes. current is the account's state in the database
-// being replaced, and present reports whether that database holds the account at all.
-func accountUpdates(row, current AccountState, present bool, floor uint) map[string]any {
+// being replaced, and present reports whether that database holds the account at all. settings is the enabled state,
+// role and permission mode the row takes, as resolved by resolveAccountSettings.
+func accountUpdates(row, current AccountState, present bool, floor uint, settings accountSettings) map[string]any {
 	version := floor
-	if present && current.Enabled {
+	if present && current.Enabled && settings.enabled {
 		version = current.SessionVersion
 	}
 	updates := map[string]any{
 		"session_version":      version,
 		"password_hash":        row.PasswordHash,
-		"enabled":              row.Enabled,
+		"enabled":              settings.enabled,
 		"api_key_hash":         row.APIKeyHash,
 		"api_key_prefix":       row.APIKeyPrefix,
 		"api_key_created_at":   row.APIKeyCreatedAt,
@@ -144,6 +163,12 @@ func accountUpdates(row, current AccountState, present bool, floor uint) map[str
 		"invited_at":           row.InvitedAt,
 		"invited_by":           row.InvitedBy,
 		"invite_status":        row.InviteStatus,
+	}
+	if settings.role != nil {
+		updates["role"] = *settings.role
+	}
+	if settings.mode != nil {
+		updates["permission_mode"] = *settings.mode
 	}
 	if !present {
 		return updates
@@ -164,7 +189,6 @@ func accountUpdates(row, current AccountState, present bool, floor uint) map[str
 
 	if row.PasswordHash == "" && current.PasswordHash != "" {
 		updates["password_hash"] = current.PasswordHash
-		updates["enabled"] = current.Enabled
 	}
 	return updates
 }
@@ -172,11 +196,16 @@ func accountUpdates(row, current AccountState, present bool, floor uint) map[str
 // userColumnNames returns the names of the users table's columns. A database without a users table returns an empty
 // set, because PRAGMA table_info has no rows for a missing table. The read is checked, so a failed read is an error.
 func userColumnNames(db *gorm.DB) (map[string]bool, error) {
+	return tableColumnNames(db, "users")
+}
+
+// tableColumnNames returns the names of a table's columns. A missing table returns an empty set. The read is checked.
+func tableColumnNames(db *gorm.DB, table string) (map[string]bool, error) {
 	var infos []struct {
 		Name string
 	}
-	if err := db.Raw("PRAGMA table_info(users)").Scan(&infos).Error; err != nil {
-		return nil, fmt.Errorf("read users table columns: %w", err)
+	if err := db.Raw("SELECT name FROM pragma_table_info(?)", table).Scan(&infos).Error; err != nil {
+		return nil, fmt.Errorf("read %s table columns: %w", table, err)
 	}
 	names := make(map[string]bool, len(infos))
 	for _, info := range infos {
@@ -185,22 +214,71 @@ func userColumnNames(db *gorm.DB) (map[string]bool, error) {
 	return names, nil
 }
 
-// ensureUserColumns adds to the users table every column the current model declares and the table lacks. A database
-// written by an older schema is brought up to date this way before its rows are written.
-func ensureUserColumns(db *gorm.DB, existing map[string]bool) error {
+// ensureRestoreSchema brings the tables the restore reconciles up to the current models, so a restored database written by
+// an older schema gets the same tables and columns as one written by this version. Missing tables are created empty and
+// missing columns are added before any row is written. The result is the same whether the restore runs live or at boot.
+func ensureRestoreSchema(db *gorm.DB) error {
+	if err := ensureModelSchema(db, &models.User{}); err != nil {
+		return err
+	}
+	if err := ensureModelSchema(db, &models.EmergencyToken{}); err != nil {
+		return err
+	}
+	if err := ensureModelSchema(db, &models.OrthrusAgent{}); err != nil {
+		return err
+	}
+	// The permitted-host join table is created by GORM with the users table it belongs to.
+	if !db.Migrator().HasTable(permittedHostsTable) {
+		if err := db.Migrator().AutoMigrate(&models.User{}); err != nil {
+			return fmt.Errorf("create %s table: %w", permittedHostsTable, err)
+		}
+	}
+	return nil
+}
+
+// ensureModelSchema creates the table of model when it is missing, and otherwise adds every column the model declares
+// that the table lacks.
+func ensureModelSchema(db *gorm.DB, model any) error {
 	stmt := &gorm.Statement{DB: db}
-	if err := stmt.Parse(&models.User{}); err != nil {
-		return fmt.Errorf("parse user schema: %w", err)
+	if err := stmt.Parse(model); err != nil {
+		return fmt.Errorf("parse schema: %w", err)
+	}
+	table := stmt.Schema.Table
+	if !db.Migrator().HasTable(model) {
+		if err := db.Migrator().CreateTable(model); err != nil {
+			return fmt.Errorf("create %s table: %w", table, err)
+		}
+		return nil
+	}
+	existing, err := tableColumnNames(db, table)
+	if err != nil {
+		return err
 	}
 	for _, field := range stmt.Schema.Fields {
 		if field.DBName == "" || existing[field.DBName] {
 			continue
 		}
-		if err := db.Migrator().AddColumn(&models.User{}, field.Name); err != nil {
-			return fmt.Errorf("add users column %s: %w", field.DBName, err)
+		if err := addModelColumn(db, model, table, field); err != nil {
+			return fmt.Errorf("add %s column %s: %w", table, field.DBName, err)
 		}
 	}
 	return nil
+}
+
+// addModelColumn adds one column to an existing table. SQLite refuses a NOT NULL column without a default on a table that
+// has rows, so such a column is added with a zero value for the rows already there. The restore then writes the rows it
+// decides, so the zero value is only what an older backup holds for a column it did not have.
+func addModelColumn(db *gorm.DB, model any, table string, field *schema.Field) error {
+	if !field.NotNull || field.HasDefaultValue {
+		return db.Migrator().AddColumn(model, field.Name)
+	}
+	zeroDefault := clause.Expr{SQL: "DEFAULT 0"}
+	if field.FieldType.Kind() == reflect.String {
+		zeroDefault = clause.Expr{SQL: "DEFAULT ''"}
+	}
+	columnType := db.Migrator().FullDataTypeOf(field)
+	return db.Exec("ALTER TABLE ? ADD COLUMN ? ? ?",
+		clause.Table{Name: table}, clause.Column{Name: field.DBName}, columnType, zeroDefault).Error
 }
 
 // loadAccountStates reads AccountState for every account, or only for accounts with a UUID. It returns nothing when the
@@ -226,6 +304,9 @@ func loadAccountStates(db *gorm.DB, withUUIDOnly bool) ([]AccountState, error) {
 	var rows []AccountState
 	if err := query.Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("read account state: %w", err)
+	}
+	for i := range rows {
+		rows[i].enabledKnown = existing["enabled"]
 	}
 	return rows, nil
 }

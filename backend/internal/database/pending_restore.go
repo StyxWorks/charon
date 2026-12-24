@@ -144,11 +144,11 @@ func quarantinePendingRestore(dbPath, pendingPath string, cause error) error {
 
 // readCurrentAccountStates reads the account state of the database at dbPath. A missing or unreadable file is an error,
 // and the caller then treats the database as having no accounts.
-func readCurrentAccountStates(dbPath string) ([]AccountState, error) {
+func readCurrentAccountStates(dbPath string) (AccountSnapshot, error) {
 	if _, err := os.Stat(dbPath); err != nil {
-		return nil, fmt.Errorf("stat current database: %w", err)
+		return AccountSnapshot{}, fmt.Errorf("stat current database: %w", err)
 	}
-	var states []AccountState
+	var states AccountSnapshot
 	err := withSQLiteGorm(dbPath, func(db *gorm.DB) error {
 		var readErr error
 		states, readErr = SnapshotAccountStates(db)
@@ -160,7 +160,7 @@ func readCurrentAccountStates(dbPath string) ([]AccountState, error) {
 // carryAccountStatesIntoPending applies the account state of previous to the accounts in the pending database. The write
 // is one transaction. The database then leaves WAL mode, so the single file that replaces the current database holds
 // every change and no sidecar is left behind. A failure at any step, including the close, is returned.
-func carryAccountStatesIntoPending(pendingPath string, previous []AccountState, now time.Time) error {
+func carryAccountStatesIntoPending(pendingPath string, previous AccountSnapshot, now time.Time) error {
 	return withSQLiteGorm(pendingPath, func(db *gorm.DB) error {
 		if err := db.Transaction(func(tx *gorm.DB) error {
 			return ReconcileRestoredAccounts(tx, previous, now)

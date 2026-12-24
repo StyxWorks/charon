@@ -175,29 +175,31 @@ func (s *OrthrusService) Rename(uuid, newName string) (*models.OrthrusAgent, err
 	return s.Patch(uuid, AgentPatch{Name: &newName})
 }
 
-// Delete removes an agent from the database (does not revoke/disconnect first).
+// Delete removes an agent from the database and then disconnects any active
+// session for it. The agent cannot reconnect once its row is gone.
 func (s *OrthrusService) Delete(uuid string) error {
 	if err := s.db.Where("uuid = ?", uuid).Delete(&models.OrthrusAgent{}).Error; err != nil {
 		return fmt.Errorf("orthrus: delete agent %s: %w", uuid, err)
 	}
+
+	s.disconnect(uuid)
 	return nil
 }
+
+// unusableAuthKeyHash makes the placeholder hash that revoking an agent stores. It is a variable so a test can make it fail.
+var unusableAuthKeyHash = orthrus.UnusableAuthKeyHash
 
 // Revoke invalidates an agent's auth key by replacing the hash with an
 // unguessable value, then disconnects any active session.
 func (s *OrthrusService) Revoke(uuid string) error {
-	invalidBytes := make([]byte, 32)
-	if _, err := rand.Read(invalidBytes); err != nil {
-		return fmt.Errorf("orthrus: generate revoke token: %w", err)
-	}
-	invalidHash, err := bcrypt.GenerateFromPassword(invalidBytes[:32], orthrus.BcryptCost)
+	invalidHash, err := unusableAuthKeyHash()
 	if err != nil {
-		return fmt.Errorf("orthrus: hash revoke token: %w", err)
+		return fmt.Errorf("orthrus: revoke agent %s: %w", uuid, err)
 	}
 
 	if err := s.db.Model(&models.OrthrusAgent{}).
 		Where("uuid = ?", uuid).
-		Update("auth_key_hash", string(invalidHash)).Error; err != nil {
+		Update("auth_key_hash", invalidHash).Error; err != nil {
 		return fmt.Errorf("orthrus: revoke agent %s: %w", uuid, err)
 	}
 

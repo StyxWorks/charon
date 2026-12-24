@@ -204,6 +204,6 @@ func TestCarryAccountStates_ReaderBlocksModeSwitchIsReturned(t *testing.T) {
 	require.NoError(t, readTx.Raw("SELECT COUNT(*) FROM users").Scan(&count).Error)
 	defer readTx.Rollback()
 
-	err := carryAccountStatesIntoPending(pendingPath, nil, restoreTestNow)
+	err := carryAccountStatesIntoPending(pendingPath, AccountSnapshot{}, restoreTestNow)
 	assert.ErrorContains(t, err, "switch pending database out of WAL mode")
 }

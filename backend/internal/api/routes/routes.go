@@ -958,6 +958,8 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 			} else {
 				logger.Log().WithError(caErr).Warn("Orthrus CA initialization failed — agent tunnel feature unavailable")
 			}
+			// A live restore replaces agent keys: the sessions connected before it end, and agents reconnect with the key they hold.
+			backupService.AddRestoreFixup("orthrus_agent_sessions", orthrusServer.RestoreFixup)
 
 			hecateSvc := services.NewHecateService(db, secrets, tunnelMgr)
 			orthrsuSvc := services.NewOrthrusService(db, orthrusServer)
