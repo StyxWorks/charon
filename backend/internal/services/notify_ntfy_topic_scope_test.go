@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestCreateProvider_NtfyTopicForSomeEventsAccepted(t *testing.T) {
 // E8.3 and E8.4: the start-up check accepts the same provider, so it is not warned about.
 func TestStartupTemplateFailure_NtfyTopicForSomeEventsAccepted(t *testing.T) {
 	svc := NewNotificationService(setupNotificationTestDB(t), nil)
-	reason, failed := svc.startupTemplateFailure(models.NotificationProvider{Name: "n", Type: "ntfy", URL: ntfySaveHost, Template: "custom", Config: ntfyTopicOnUptimeTemplate}, map[string]error{})
+	reason, failed := svc.startupTemplateFailure(context.Background(), models.NotificationProvider{Name: "n", Type: "ntfy", URL: ntfySaveHost, Template: "custom", Config: ntfyTopicOnUptimeTemplate}, map[string]error{})
 	assert.False(t, failed, "a topic for one event is usable, got %q", reason)
 }
 

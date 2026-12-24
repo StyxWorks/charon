@@ -162,7 +162,9 @@ services:
     networks:
       - playwright-network
     # Persistent listener: busybox nc forks one handler per connection, so concurrent requests are served.
-    command: ["nc", "-lk", "-p", "8080", "-e", "sh", "-c", "printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\nContent-Length: 13\\r\\nConnection: close\\r\\n\\r\\nupstream-main'"]
+    volumes:
+      - ./e2e/upstream-stub.sh:/upstream-stub.sh:ro
+    command: ["nc", "-lk", "-p", "8080", "-e", "sh", "/upstream-stub.sh", "upstream-main"]
 
   upstream-deploy:
     image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
@@ -171,7 +173,9 @@ services:
     networks:
       - playwright-network
     # Persistent listener: busybox nc forks one handler per connection, so concurrent requests are served.
-    command: ["nc", "-lk", "-p", "8080", "-e", "sh", "-c", "printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\nContent-Length: 15\\r\\nConnection: close\\r\\n\\r\\nupstream-deploy'"]
+    volumes:
+      - ./e2e/upstream-stub.sh:/upstream-stub.sh:ro
+    command: ["nc", "-lk", "-p", "8080", "-e", "sh", "/upstream-stub.sh", "upstream-deploy"]
 
   upstream-oauth:
     image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
@@ -180,7 +184,9 @@ services:
     networks:
       - playwright-network
     # Persistent listener: busybox nc forks one handler per connection, so concurrent requests are served.
-    command: ["nc", "-lk", "-p", "8080", "-e", "sh", "-c", "printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\nContent-Length: 14\\r\\nConnection: close\\r\\n\\r\\nupstream-oauth'"]
+    volumes:
+      - ./e2e/upstream-stub.sh:/upstream-stub.sh:ro
+    command: ["nc", "-lk", "-p", "8080", "-e", "sh", "/upstream-stub.sh", "upstream-oauth"]
 
   # =============================================================================
   # CrowdSec - Security Testing Service (Optional Profile)

@@ -1,72 +1,102 @@
-# QA Report: Notification Delivery Hardening (`fix/notification-delivery-hardening`)
+# QA Report: Notification Engine Update (`fix/notification-engine-update`)
 
 - **Date:** 2026-12-24
-- **Branch / HEAD:** `fix/notification-delivery-hardening` @ `dd4bf4aad` (3 commits on top of `development`)
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for keeping Web Push delivery in step with user accounts, and the matching docs
+- **Branch:** `fix/notification-engine-update`
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for the update of the notification library to v0.7.2, the template limits that come with it, and the matching docs
 
 ## Verdict: PASS
 
-No blocking findings. The first QA pass found changed lines without a test. Tests were added, and every changed line is now covered.
+Nothing that worked before was found to be broken, and every gate passes. The first run found a test gap (F1) and three low items (F2 to F4). All four are fixed. After the fixes, the Go tests of the two changed packages, patch coverage (**100%**, 88 of 88 lines), `make lint-backend` (**0 issues**) and the provider and template browser tests in Firefox (**42 passed**) were run again. The tables below show the first run.
 
 | ID | Severity | Status | Summary |
 | --- | --- | --- | --- |
-| F1 | Blocking (gate) | Fixed | Patch coverage was 73.9% in the first pass. It is now 100% |
-| F2 | Low (test isolation) | Open, not from this branch | A browser test that restores a backup can break a test that runs beside it. This affects local runs only, because CI uses one worker |
+| F1 | Medium (tests) | Fixed | No test fails when the shared time limit of the template check is removed |
+| F2 | Low | Fixed | Editing a saved template can take longer than the page waits, if the template is very slow and several services use it |
+| F3 | Low (wording) | Fixed | The limit message does not mention the shared time limit of the check |
+| F4 | Low (docs) | Fixed | The new address section does not list Gotify, which behaves the same way |
 
-### F1: Changed lines without a test
+### F1: The shared time limit has no test that protects it
 
-- **What was missing:** 12 of 46 changed lines were not covered. Most were paths where the database refuses a change.
-- **Fix:** Six new tests in three files. They check that a failed user deletion changes nothing, that a failed start-up cleanup is logged and does not stop Charon, and that a removal affects only the right user.
+- **What:** A template check renders the template 34 times and stops after 10 seconds in total. The limit works on a running server. When it is taken out of the code, all tests still pass.
+- **Where:** `backend/internal/services/notification_service.go`, `checkCustomTemplateText`. The same area holds the only changed lines without a test: 1318-1319 (stop between renders) and 1379-1380 (the limit message for a sample event).
+- **Fix:** Make the limit adjustable in tests and check that a slow template stops at a short limit. Add a template that goes over a limit for one event type only.
+- **Status:** Fixed. The budget is a variable that tests shrink. Tests now fail when the budget is removed, when the stop between renders is removed, and when the limit message is removed for a sample event. A template that goes over the limit for one event type only is covered.
 
-### F2: A backup restore during another test
+### F2: Editing a saved template that several services use
 
-- **What happened:** In the first run, with two workers, one test in `notifications-webpush` failed. The server log shows that a backup was restored in the other worker at that moment. This replaced the database, so the user that the failing test had just created was gone and its sign-in was refused.
-- **Check:** The same five files passed with one worker. The Web Push file alone passed 8 times in a row with two workers.
-- **Next step:** Tests that restore a backup should not run beside others. This needs a change to the Playwright configuration, which is waiting for a decision.
+- **What:** The 10 second limit applies to each type of service, not to the whole edit. A very slow template linked to four types took 43 seconds to be refused. The page stops waiting after 30 seconds.
+- **Fix:** Share one time limit across all types, or stop at the first type that is over it.
+- **Status:** Fixed. One 10 second budget covers the whole save, and every type of service is checked inside it. A save whose time runs out or whose request ends stores nothing. With four linked types, the slow template is now refused after about 11 seconds, not 43.
+
+### F3: The limit message
+
+- **What:** A template that needs more than about 0.3 seconds for each render is refused, although the message says that 5 seconds are allowed.
+- **Fix:** Mention the 10 second limit of the whole check in the message and in the docs.
+- **Status:** Fixed. The limit message now names the 5 second limit for one render and the 10 second limit for the whole check. The docs list both.
 
 ## 1. Definition of Done
-
-Steps 2, 4, 5 and the backend part of step 6 were run again on `dd4bf4aad`. The other results are from the first pass. Only test files were added since then.
 
 | Step | Command | Result | Numbers / notes |
 | --- | --- | --- | --- |
 | 0 | `skill-runner.sh docker-rebuild-e2e` | PASS | Built from the branch and healthy. Removed afterwards |
-| 1 | Playwright, 10 spec files, Firefox | PASS with one worker for the first group | **128 passed**, 1 skipped, 0 failed. The first run with two workers had 1 failure, see F2 |
-| 1.5 | `scan-gorm-security.sh --check` | PASS | 0 critical, high or medium. 3 informational suggestions |
-| 2 | `scripts/local-patch-report.sh` | PASS | **100%** (46 of 46 lines). Both artifacts written |
+| 1 | Playwright, 14 spec files, Firefox, 1 worker | PASS | **165 passed**, 0 failed, 0 skipped, 0 flaky |
+| 1.5 | GORM scan | Not needed | No model, query or migration changed |
+| 2 | `scripts/local-patch-report.sh` | PASS | **95.5%** (85 of 89 lines). The 4 other lines are in F1 |
 | 3 | CodeQL and Trivy | Deferred to CI | Not run locally. This is a fix, and no suppression file changed |
-| 4 | `lefthook run pre-commit` | PASS | Run with `--force` on every changed file, and again on the new test files. 22 hooks passed. `shellcheck` stopped only because the branch has no `.sh` file to give it |
-| 5 | `make lint-backend` (full config with gosec) | PASS | **0 issues.** Run last, after the new tests |
+| 4 | `lefthook run pre-commit --force` on the changed files | PASS | 22 hooks passed. `shellcheck` stopped only because the branch has no `.sh` file to give it |
+| 5 | `make lint-backend` (full config with gosec) | PASS | **0 issues.** Run last. QA changed no code or tests |
 | 6 | `scripts/go-test-coverage.sh` (`-race`) | PASS | 0 failures, 0 data races. Lines **93.7%**, statements 94.6% (gate 87%) |
-| 6 | `scripts/frontend-test-coverage.sh` | PASS | Lines **93.58%**, statements 92.44%, branches 87.81%, functions 89.68%. 446 files, 5618 tests passed, 2 todo |
+| 6 | `scripts/frontend-test-coverage.sh` | PASS | Lines **93.58%**, statements 92.44%, branches 87.81%, functions 89.68%. 447 files, 5621 tests passed, 2 todo |
 | 7 | `npm run type-check` | PASS | |
 | 8 | `go build ./...`, `npm run build` | PASS | |
 
-## 2. Playwright
+The browser tests cover all notification specs: providers, templates, Web Push, private servers and accessibility. The full suite and the other browsers are left to CI.
 
-Counts include the setup tests that each run starts with.
+## 2. Comparison with the previous version
 
-| Specs | Workers | Result |
-| --- | --- | --- |
-| `user-management`, `user-lifecycle`, `notifications-webpush`, `data-consistency`, `multi-component-workflows` | 1 | 62 passed, 1 skipped |
-| `notifications`, `notifications-payload`, `notifications-provider-save`, `notifications-private-destinations`, `notification-templates` | 2 | 66 passed |
+The same 2400 messages were built with the previous version and with this branch, and the requests were compared. They cover ten provider types, 20 templates (built-in, starter and custom), four messages and three sets of event data, up to 1500 services.
 
-The skipped test, keyboard navigation in `user-management`, was already marked as skipped before this branch. The full suite and the other browsers are left to CI. No security specs were run, because none of them covers the changed code.
+| Check | Result |
+| --- | --- |
+| Messages, headers and error texts | Identical in all 2400 cases |
+| Addresses without special characters | Identical |
+| Addresses with `%` codes | Sent exactly as typed, as the docs now say |
 
-## 3. Checks with a running server
+Webhook, ntfy and Apprise addresses with `%` codes were also saved and tested on a running server, and the receiver got the address as typed. For Pinglet and Gotify this was checked in tests only.
 
-The previous version created an account for each case and registered its devices. This branch then opened the same database.
+## 3. Template limits
 
 | Case | Result |
 | --- | --- |
-| Upgrade | Devices of every current account are kept |
-| Second start | Changes nothing |
-| An alert is sent | It goes only to active accounts that can manage Charon. A temporary sign-in lockout does not stop it |
-| An account is turned off and on again | Its devices are kept |
-| A user is deleted | The user's devices are removed, and other users keep theirs |
+| Save, preview, saved template and its preview, for seven kinds of over-limit template | All refused with the limit message. Nothing was sent |
+| Send Test and a real alert with a stored over-limit template | Refused, nothing sent, a fixed reason in the log |
+| Renaming a provider with such a template | Still works |
+| Start-up check | Names each affected provider and does not warn about a good one |
 
-The test addresses were invalid on purpose, so an attempted delivery shows up as a counted failure. A real browser receiving a message was not checked.
+Time for a full check on the test machine:
 
-## 4. Files changed by QA
+| Template | Time |
+| --- | --- |
+| Built-in, or a list of services | Under 5 ms |
+| 10 KB of text with many conditions or values | 0.03 to 0.4 s |
+| A loop of 1,000 steps | 0.1 s |
+| A loop of 10,000 steps | 0.8 s |
+| A loop of 99,000 steps with little work in it | 5 to 6 s |
+
+No realistic template comes close to the 10 second limit, even on a machine ten times slower. Only loops of many thousands of steps can reach it.
+
+## 4. Do the new tests protect the fixes?
+
+Each fix was taken out in a temporary copy, and the tests were run again.
+
+| Fix | Tests fail without it |
+| --- | --- |
+| A reply from another server is never taken for a template limit | Yes |
+| A template limit is not counted against a Web Push device | Yes |
+| A check that was ended is not reported as a broken template | Yes |
+| An ended send does not start a render | Yes |
+| Shared time limit of the check | **No** in the first run. Yes since F1 was fixed |
+
+## 5. Files changed by QA
 
 - `docs/reports/qa_report.md`: this report

@@ -130,6 +130,14 @@ Charon checks the server address of Gotify, ntfy and custom webhook providers wh
 
 Renaming a provider or turning it off does not check the address again, so you can still do those things on a provider that was saved earlier.
 
+**Addresses are used exactly as you type them**
+
+Charon does not change the address you enter for a webhook, Gotify, ntfy, Apprise or Pinglet provider. Some addresses have special characters in them, such as a space. Those are written with a code that starts with `%`, such as `%20` for a space. Type that code **once**.
+
+If you typed `%2520` instead, the code is wrong: it means a `%` sign followed by `20`, so the other server receives the text `%20` rather than a space. If you added an extra `%25` to fix a failed alert, change it back to the single code, for example from `%2520` to `%20`, then click **Send Test Notification**.
+
+One exception: when an address also has a raw space or a non-ASCII character, a `%2F` code in it is sent as `/`. Write spaces and special characters in their encoded form too, such as `%20` for a space and `%C3%A9` for `é`.
+
 **Changing the server address of a Gotify or ntfy provider**
 
 - To keep the saved token, leave the **Token** box empty. Changing only the part after the server address, such as `/alerts`, keeps the token.
@@ -236,6 +244,16 @@ Create your own template with complete control over structure and formatting.
 - Integrating with custom systems
 
 Write your template in the box, then click **Preview** to see a sample, and **Send Test Notification** to check it. Charon checks the template when you save it, so a template that would break is refused with a message that explains the fix.
+
+**Size and time limits for custom templates:**
+
+- The template text may be up to **10 KB** (about 10,000 letters).
+- The finished message may be up to **1 MB**.
+- The template may run up to **100,000 loop steps** (repeats inside `{{range}}`).
+- Each render must finish within **5 seconds**.
+- Checking a template, which renders it for several sample events, must finish within **10 seconds** in total.
+
+A template over one of these limits is refused when you save it, preview it or send a test. Charon shows this message: "The custom template is over a rendering limit. Templates may be up to 10 KB, render to at most 1 MB, run at most 100,000 loop steps, nest at most 100 levels and build at most 8 MB of text from function results. One render may take at most 5 seconds, and checking a template takes at most 10 seconds in total. Shorten the template or its loops, then try again". Most home setups never come close to these limits. If you hit one, shorten the text or remove the loop that repeats the most.
 
 ### Wrapping Values in toJSON
 
@@ -956,6 +974,12 @@ Send Test Notification also tries your template with tricky sample text, such as
 **Symptom:** A message shows `<no value>`
 
 **Solution:** A variable name is wrong. Use only the [template variables](#template-variables) listed above.
+
+**Message:** `The custom template is over a rendering limit. Templates may be up to 10 KB, render to at most 1 MB, run at most 100,000 loop steps, nest at most 100 levels and build at most 8 MB of text from function results. One render may take at most 5 seconds, and checking a template takes at most 10 seconds in total. Shorten the template or its loops, then try again`
+
+**Meaning:** The template is too long, makes too much text, repeats too many times, nests too deeply, or takes too long to render or check.
+
+**Solution:** Remove parts you do not need, or shorten any `{{range}}` loop. The limits are listed in [Custom Template](#3-custom-template). Save, preview or test again.
 
 ### Template Warnings at Start-Up
 

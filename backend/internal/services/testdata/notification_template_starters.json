@@ -1,0 +1,14 @@
+{
+  "generic": {
+    "minimal": "{\"message\": {{toJSON .Message}}, \"title\": {{toJSON .Title}}, \"time\": {{toJSON .Time}}, \"event\": {{toJSON .EventType}}}",
+    "detailed": "{\"title\": {{toJSON .Title}}, \"message\": {{toJSON .Message}}, \"time\": {{toJSON .Time}}, \"event\": {{toJSON .EventType}}, \"host\": {{toJSON (index .Data \"HostName\")}}, \"host_ip\": {{toJSON (index .Data \"HostIP\")}}, \"service_count\": {{toJSON (index .Data \"ServiceCount\")}}, \"services\": {{toJSON (index .Data \"Services\")}}, \"data\": {{toJSON .Data}}}"
+  },
+  "pinglet": {
+    "minimal": "{\"message\": {{toJSON .Message}}, \"title\": {{toJSON .Title}}}",
+    "detailed": "{\"title\": {{toJSON .Title}}, \"message\": {{toJSON .Message}}, \"data\": {\"host\": {{toJSON (index .Data \"HostName\")}}, \"host_ip\": {{toJSON (index .Data \"HostIP\")}}, \"service_count\": {{toJSON (index .Data \"ServiceCount\")}}}}"
+  },
+  "apprise": {
+    "minimal": "{\"body\": {{toJSON .Message}}, \"title\": {{toJSON .Title}}}",
+    "detailed": "{\"body\": {{toJSON .Message}}, \"title\": {{toJSON .Title}}}"
+  }
+}

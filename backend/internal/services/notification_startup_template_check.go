@@ -50,7 +50,7 @@ func (s *NotificationService) WarnUnsendableProviderTemplates(ctx context.Contex
 			logger.Log().Warn(startupCheckStoppedMessage)
 			return
 		}
-		reason, failed := s.startupTemplateFailure(p, checked)
+		reason, failed := s.startupTemplateFailure(ctx, p, checked)
 		if !failed {
 			continue
 		}
@@ -70,7 +70,7 @@ func startupCheckKey(p models.NotificationProvider) string {
 // startupTemplateFailure returns the fixed reason the provider's template cannot be sent. It reports false when the
 // template is fine, and also when it could not be read, which is logged here and otherwise ignored. checked holds the
 // result of each (type, text) check already run in this pass.
-func (s *NotificationService) startupTemplateFailure(p models.NotificationProvider, checked map[string]error) (string, bool) {
+func (s *NotificationService) startupTemplateFailure(ctx context.Context, p models.NotificationProvider, checked map[string]error) (string, bool) {
 	resolved, err := s.resolveSavedTemplate(p)
 	if err != nil {
 		return startupFailureReason(p, err)
@@ -78,7 +78,11 @@ func (s *NotificationService) startupTemplateFailure(p models.NotificationProvid
 	key := startupCheckKey(resolved)
 	checkErr, done := checked[key]
 	if !done {
-		checkErr = s.CheckProviderTemplate(resolved)
+		checkErr = s.CheckProviderTemplateContext(ctx, resolved)
+		if ctx.Err() != nil {
+			// The start-up run ended during this check, so the template is not known to be broken. Nothing is cached.
+			return "", false
+		}
 		checked[key] = checkErr
 	}
 	if checkErr == nil && normalizeProviderType(resolved.Type) == "ntfy" {
