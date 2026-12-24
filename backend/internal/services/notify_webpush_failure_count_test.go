@@ -17,7 +17,7 @@ func TestRecordWebPushSendResult_StaleSnapshotAfterResetCountsOneFailure(t *test
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/interleave-reset", P256dh: "x", LegacyAuth: "y", FailureCount: webpushMaxConsecutiveFailures - 1}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/interleave-reset", P256dh: "x", LegacyAuth: "y", FailureCount: webpushMaxConsecutiveFailures - 1}
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
@@ -37,7 +37,7 @@ func TestRecordWebPushSendResult_StoredCountAtLimitPrunesEvenWhenSnapshotIsLow(t
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/interleave-up", P256dh: "x", LegacyAuth: "y", FailureCount: webpushMaxConsecutiveFailures - 1}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/interleave-up", P256dh: "x", LegacyAuth: "y", FailureCount: webpushMaxConsecutiveFailures - 1}
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)

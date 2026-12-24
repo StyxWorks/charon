@@ -219,8 +219,8 @@ func TestSendExternal_WebPushSendsFinishAfterCallerContextEnds(t *testing.T) {
 
 	p256dhA, authA := validSubscriberKeys(t)
 	p256dhB, authB := validSubscriberKeys(t)
-	subA := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/a", P256dh: p256dhA, LegacyAuth: authA}
-	subB := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u2", Endpoint: "https://push.example.net/b", P256dh: p256dhB, LegacyAuth: authB}
+	subA := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/a", P256dh: p256dhA, LegacyAuth: authA}
+	subB := models.WebPushSubscription{ProviderID: provider.ID, UserID: "2", Endpoint: "https://push.example.net/b", P256dh: p256dhB, LegacyAuth: authB}
 	require.NoError(t, db.Create(&subA).Error)
 	require.NoError(t, db.Create(&subB).Error)
 
@@ -343,7 +343,7 @@ func TestDispatchWebPushViaNotify_FanOutStopsAtTotalLimit(t *testing.T) {
 	var subs []models.WebPushSubscription
 	for _, name := range []string{"a", "b", "c"} {
 		p256dh, auth := validSubscriberKeys(t)
-		sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u-" + name, Endpoint: "https://push.example.net/" + name, P256dh: p256dh, LegacyAuth: auth}
+		sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/" + name, P256dh: p256dh, LegacyAuth: auth}
 		require.NoError(t, db.Create(&sub).Error)
 		subs = append(subs, sub)
 	}

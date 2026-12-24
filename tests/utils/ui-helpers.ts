@@ -420,3 +420,23 @@ export function getFormFieldByLabel(
 
   return locator;
 }
+
+/**
+ * Get the "Add Proxy Host" button on the Proxy Hosts page.
+ *
+ * ProxyHosts.tsx renders two buttons with this accessible name while the list is empty: the page
+ * header action and the empty-state action. Both call the same handler, and the header button is
+ * first in DOM order. Resolving to the header button keeps the locator unambiguous (no strict-mode
+ * violation) whether or not other tests left hosts behind.
+ *
+ * @param page - Playwright Page instance (must be on /proxy-hosts)
+ * @returns Locator for the first matching "Add Proxy Host" button
+ *
+ * @example
+ * ```typescript
+ * await getAddProxyHostButton(page).click();
+ * ```
+ */
+export function getAddProxyHostButton(page: Page): Locator {
+  return page.getByRole('button', { name: /^add proxy host$/i }).first();
+}

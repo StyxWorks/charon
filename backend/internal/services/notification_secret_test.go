@@ -254,7 +254,7 @@ func TestDispatchWebPush_UnreadableSubscriptionIsSkippedWithoutPruning(t *testin
 	provider.Token, provider.LegacyToken = provider.LegacyToken, "" // the service seals the key it is given
 	require.NoError(t, sealing.CreateProvider(&provider))
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/c", P256dh: p256dh}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/c", P256dh: p256dh}
 	require.NoError(t, db.Create(&sub).Error)
 	require.NoError(t, sealing.sealSubscriptionAuth(&sub, auth))
 	require.NoError(t, db.Save(&sub).Error)
@@ -282,7 +282,7 @@ func TestDispatchWebPush_SealedVAPIDKeyStillSends(t *testing.T) {
 	provider.Token, provider.LegacyToken = provider.LegacyToken, "" // the service seals the key it is given
 	require.NoError(t, sealing.CreateProvider(&provider))
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/d", P256dh: p256dh}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/d", P256dh: p256dh}
 	require.NoError(t, db.Create(&sub).Error)
 	require.NoError(t, sealing.sealSubscriptionAuth(&sub, auth))
 	require.NoError(t, db.Save(&sub).Error)

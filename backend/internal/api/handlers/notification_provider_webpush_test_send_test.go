@@ -53,7 +53,9 @@ func setupWebPushTestHandler(t *testing.T) (http.Handler, *gorm.DB, *countingWeb
 		transport.WithRetryPolicy(transport.RetryPolicy{MaxAttempts: 1}),
 	)
 	r, db := setupNotificationProviderTestWith(t, services.WithNotifyTransportWrapper(wrapper))
-	require.NoError(t, db.AutoMigrate(&models.WebPushSubscription{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.WebPushSubscription{}))
+	// The caller of the Send Test requests is user 1, an enabled admin.
+	require.NoError(t, db.Create(&models.User{ID: 1, UUID: "webpush-caller", Email: "webpush-caller@example.com", Role: models.RoleAdmin, Enabled: true}).Error)
 	return r, db, rt
 }
 

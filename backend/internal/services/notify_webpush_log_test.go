@@ -20,7 +20,7 @@ func TestRecordWebPushSendResult_FailureLogNamesTheProvider(t *testing.T) {
 	provider := models.NotificationProvider{ID: "p-push", Name: "Desk Push", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
 	const endpoint = "https://push.example.net/secret-endpoint-token"
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: endpoint, P256dh: "p256dh-key-value", LegacyAuth: "auth-key-value"}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: endpoint, P256dh: "p256dh-key-value", LegacyAuth: "auth-key-value"}
 	require.NoError(t, db.Create(&sub).Error)
 
 	var logs bytes.Buffer

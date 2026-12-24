@@ -704,18 +704,20 @@ Web Push has two steps: an administrator turns it on for the whole Charon instan
 4. Enter a **Contact URI** — this is just a contact address (an email like `mailto:admin@example.com`, or a webpage like `https://example.com`) that the browser's push service may use to reach you if something goes wrong. It's not shown to anyone else.
 5. Click **Provision Web Push**
 
-That's it — Web Push is now available for everyone with a Charon account to subscribe to.
+That's it — Web Push is now available for everyone who can manage Charon (administrators and regular users) to subscribe to.
 
 > **Note:** This only needs to happen once. There's currently no way to regenerate these keys later — doing so would silently disconnect every device that has already subscribed — so treat this as a one-time setup step rather than something to redo.
 
 #### Step 2: Subscribe your device (every user, on every device)
 
-Once Web Push is turned on, anyone with a Charon account — not just administrators — can subscribe their own browser:
+Once Web Push is turned on, anyone who can manage Charon — administrators and regular users, but not accounts that only get access to your sites through Charon — can subscribe their own browser:
 
 1. Go to **Settings** → **Notifications**
 2. In the **Web Push** card, click **Enable push notifications on this device**
 3. Your browser will show a permission prompt — click **Allow**
 4. Your device now appears in the **Subscribed devices** list, and you'll start receiving alerts there
+
+Alerts go only to accounts that are currently active and can manage Charon. If an account is turned off and later turned back on, it starts receiving alerts again on the devices it had saved.
 
 **What "per-device" means:** each browser you enable this on is its own independent subscription. If you enable it on your phone's browser and your laptop's browser, both receive alerts — turning one off doesn't affect the other. If you switch to a different browser, or clear your browser's site data, that subscription is gone and you'll need to click **Enable push notifications on this device** again from the new browser.
 

@@ -79,7 +79,7 @@ func TestSwitchedOffProviderTypesSendNothing(t *testing.T) {
 				provider := validWebPushProvider(t)
 				require.NoError(t, db.Create(&provider).Error)
 				p256dh, auth := validSubscriberKeys(t)
-				require.NoError(t, db.Create(&models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/off", P256dh: p256dh, LegacyAuth: auth}).Error)
+				require.NoError(t, db.Create(&models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/off", P256dh: p256dh, LegacyAuth: auth}).Error)
 				err = svc.TestWebPushProvider(context.Background(), provider, "u1")
 			default:
 				// The URL is a literal loopback address, so no DNS lookup can happen whichever way the test goes.

@@ -29,7 +29,11 @@ import (
 func setupWebPushAdapterTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := testutil.OpenMemoryDB(t)
-	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.WebPushSubscription{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.NotificationProvider{}, &models.WebPushSubscription{}))
+	// The owners of the fixture subscriptions. Dispatch only reaches owners that exist, are enabled and have management access.
+	for _, id := range []uint{1, 2, 7, 8} {
+		seedRecipientUser(t, db, id, models.RoleUser, true)
+	}
 	return db
 }
 
@@ -174,7 +178,7 @@ func TestDispatchWebPushViaNotify_MalformedServiceConfigLogsAndReturns(t *testin
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush", LegacyToken: "priv", ServiceConfig: "not-json"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/a", P256dh: "x", LegacyAuth: "y"}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/a", P256dh: "x", LegacyAuth: "y"}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -193,7 +197,7 @@ func TestDispatchWebPushViaNotify_MissingVAPIDFieldsLogsAndReturns(t *testing.T)
 		ServiceConfig: `{"vapid_public_key":"BN...","vapid_subject":"mailto:ops@example.com"}`,
 	}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/b", P256dh: "x", LegacyAuth: "y"}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/b", P256dh: "x", LegacyAuth: "y"}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -225,8 +229,8 @@ func TestDispatchWebPushViaNotify_FansOutToEverySubscription(t *testing.T) {
 
 	p256dhA, authA := validSubscriberKeys(t)
 	p256dhB, authB := validSubscriberKeys(t)
-	subA := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/subA", P256dh: p256dhA, LegacyAuth: authA, FailureCount: 3}
-	subB := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u2", Endpoint: "https://push.example.net/subB", P256dh: p256dhB, LegacyAuth: authB}
+	subA := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/subA", P256dh: p256dhA, LegacyAuth: authA, FailureCount: 3}
+	subB := models.WebPushSubscription{ProviderID: provider.ID, UserID: "2", Endpoint: "https://push.example.net/subB", P256dh: p256dhB, LegacyAuth: authB}
 	require.NoError(t, db.Create(&subA).Error)
 	require.NoError(t, db.Create(&subB).Error)
 
@@ -253,8 +257,8 @@ func TestDispatchWebPushViaNotify_Prunes404And410Immediately(t *testing.T) {
 
 	p256dh404, auth404 := validSubscriberKeys(t)
 	p256dh410, auth410 := validSubscriberKeys(t)
-	sub404 := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/gone404", P256dh: p256dh404, LegacyAuth: auth404}
-	sub410 := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u2", Endpoint: "https://push.example.net/gone410", P256dh: p256dh410, LegacyAuth: auth410}
+	sub404 := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/gone404", P256dh: p256dh404, LegacyAuth: auth404}
+	sub410 := models.WebPushSubscription{ProviderID: provider.ID, UserID: "2", Endpoint: "https://push.example.net/gone410", P256dh: p256dh410, LegacyAuth: auth410}
 	require.NoError(t, db.Create(&sub404).Error)
 	require.NoError(t, db.Create(&sub410).Error)
 
@@ -276,7 +280,7 @@ func TestDispatchWebPushViaNotify_NonGoneFailureIncrementsFailureCountBelowThres
 	require.NoError(t, db.Create(&provider).Error)
 
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/flaky", P256dh: p256dh, LegacyAuth: auth, FailureCount: 3}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/flaky", P256dh: p256dh, LegacyAuth: auth, FailureCount: 3}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -297,7 +301,7 @@ func TestDispatchWebPushViaNotify_PrunesAtMaxConsecutiveFailures(t *testing.T) {
 	require.NoError(t, db.Create(&provider).Error)
 
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/dying", P256dh: p256dh, LegacyAuth: auth, FailureCount: webpushMaxConsecutiveFailures - 1}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/dying", P256dh: p256dh, LegacyAuth: auth, FailureCount: webpushMaxConsecutiveFailures - 1}
 	require.NoError(t, db.Create(&sub).Error)
 
 	rt := newStatusByEndpointRoundTripper()
@@ -317,7 +321,7 @@ func TestRecordWebPushSendResult_SuccessResetsFailureCount(t *testing.T) {
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/ok", P256dh: "x", LegacyAuth: "y", FailureCount: 5}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/ok", P256dh: "x", LegacyAuth: "y", FailureCount: 5}
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
@@ -356,7 +360,7 @@ func TestRecordWebPushSendResult_DBErrorsAreLoggedNotPanicked(t *testing.T) {
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/closed", P256dh: "x", LegacyAuth: "y", FailureCount: webpushMaxConsecutiveFailures - 1}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/closed", P256dh: "x", LegacyAuth: "y", FailureCount: webpushMaxConsecutiveFailures - 1}
 	require.NoError(t, db.Create(&sub).Error)
 
 	sqlDB, err := db.DB()
@@ -385,7 +389,7 @@ func TestRecordWebPushSendResult_AmbiguousFailureNoStatusStillCountsAsFailure(t 
 	db := setupWebPushAdapterTestDB(t)
 	provider := models.NotificationProvider{ID: "p1", Type: "webpush"}
 	require.NoError(t, db.Create(&provider).Error)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/ambiguous", P256dh: "x", LegacyAuth: "y"}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/ambiguous", P256dh: "x", LegacyAuth: "y"}
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
@@ -408,7 +412,7 @@ func TestDispatchWebPushViaNotify_PrivateEndpointRefusedWithSettingOn(t *testing
 	require.NoError(t, db.Create(&provider).Error)
 
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://192.168.1.5/push/sub", P256dh: p256dh, LegacyAuth: auth}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://192.168.1.5/push/sub", P256dh: p256dh, LegacyAuth: auth}
 	require.NoError(t, db.Create(&sub).Error)
 
 	svc := NewNotificationService(db, nil)
@@ -460,7 +464,7 @@ func setupTemplateFailingWebPush(t *testing.T, template string) (*gorm.DB, model
 	require.NoError(t, db.Create(&provider).Error)
 
 	p256dh, auth := validSubscriberKeys(t)
-	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "u1", Endpoint: "https://push.example.net/device", P256dh: p256dh, LegacyAuth: auth, FailureCount: webpushMaxConsecutiveFailures - 1}
+	sub := models.WebPushSubscription{ProviderID: provider.ID, UserID: "1", Endpoint: "https://push.example.net/device", P256dh: p256dh, LegacyAuth: auth, FailureCount: webpushMaxConsecutiveFailures - 1}
 	require.NoError(t, db.Create(&sub).Error)
 	return db, provider, sub, newStatusByEndpointRoundTripper()
 }

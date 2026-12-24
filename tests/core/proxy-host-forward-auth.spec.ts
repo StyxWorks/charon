@@ -33,6 +33,7 @@ import {
   createUserViaApi,
   getAuthTokenFromPage,
 } from "../utils/api-helpers";
+import { getAddProxyHostButton } from "../utils/ui-helpers";
 import { waitForLoadingComplete } from "../utils/wait-helpers";
 
 import type { APIRequestContext, APIResponse } from "@playwright/test";
@@ -329,7 +330,7 @@ test.describe("Forward-auth sign-in gateway (#1395)", () => {
     await test.step("Proxy host form shows the toggle disabled with the reason", async () => {
       await page.goto("/proxy-hosts");
       await waitForLoadingComplete(page);
-      await page.getByRole("button", { name: /add proxy host/i }).click();
+      await getAddProxyHostButton(page).click();
       const toggle = page.getByRole("checkbox", {
         name: /require charon sign-in/i,
       });

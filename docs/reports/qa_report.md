@@ -1,44 +1,43 @@
-# QA Report: Notification Type Switches (`fix/notification-type-switches`)
+# QA Report: Notification Delivery Hardening (`fix/notification-delivery-hardening`)
 
-- **Date:** 2026-12-23
-- **Branch / HEAD:** `fix/notification-type-switches` @ `e87645a78` (14 commits on top of `development`), plus the QA changes listed in section 6
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for: one shared list of provider types, feature flags that report the switches sending uses, Send Test refusing switched-off types, Send Test for Web Push, the failure counting fix, docs, and test reliability fixes
+- **Date:** 2026-12-24
+- **Branch / HEAD:** `fix/notification-delivery-hardening` @ `dd4bf4aad` (3 commits on top of `development`)
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for keeping Web Push delivery in step with user accounts, and the matching docs
 
 ## Verdict: PASS
 
-No blocking findings. QA found one flaky browser test that this branch did not cause, and fixed it.
+No blocking findings. The first QA pass found changed lines without a test. Tests were added, and every changed line is now covered.
 
 | ID | Severity | Status | Summary |
 | --- | --- | --- | --- |
-| F1 | Medium (flaky test) | Fixed | `crowdsec-console-enrollment` failed in two of its first two runs, on different tests. It lost clicks to an overlay that opens by itself |
-| F2 | Low (UX) | Open, not from this branch | The overlay behind F1 also affects users. Filed as GitHub #2408 |
-| F3 | Low (docs) | Fixed | The terminal steps for the switches fail with `Authorization header required` when Charon is opened by name over plain HTTP. The docs now say what to do |
-| F4 | Low (dead code) | Fixed | `NotificationService.DispatchEnabled` was used only by tests. It is removed, and the tests read the same switch through `CheckProviderTypeSwitch` |
+| F1 | Blocking (gate) | Fixed | Patch coverage was 73.9% in the first pass. It is now 100% |
+| F2 | Low (test isolation) | Open, not from this branch | A browser test that restores a backup can break a test that runs beside it. This affects local runs only, because CI uses one worker |
 
-### F1 and F2: The CrowdSec page covers itself on load
+### F1: Changed lines without a test
 
-- **Cause:** The page fetches the first preset by itself, and shows the full-screen loading overlay while it does. In a recorded run the mouse went down on "Rotate Key" and came up on the overlay, so the button got no click.
-- **Fix in the test:** The spec does not use presets, so it now gives the page an empty preset list. No overlay opens. The full spec passed (37), and the tests that had failed passed again in a run of six repeats (32).
-- **Not checked:** Other CrowdSec specs that open the same page have the same risk. They were not changed.
-- **Fix in the product:** Show the loading state in the preset panel. This is tracked in #2408.
+- **What was missing:** 12 of 46 changed lines were not covered. Most were paths where the database refuses a change.
+- **Fix:** Six new tests in three files. They check that a failed user deletion changes nothing, that a failed start-up cleanup is logged and does not stop Charon, and that a removal affects only the right user.
 
-### F3: Signing in from a terminal by name
+### F2: A backup restore during another test
 
-- **Cause:** Over plain HTTP, Charon marks the sign-in cookie as secure unless the address is `localhost` or a private IP address. `curl` then does not send it back. This is the intended behaviour, but the docs told readers to use whatever address they open Charon with.
-- **Fix:** Both the Mac/Linux and the Windows steps now explain the message and say to use the HTTPS address or the private IP address.
+- **What happened:** In the first run, with two workers, one test in `notifications-webpush` failed. The server log shows that a backup was restored in the other worker at that moment. This replaced the database, so the user that the failing test had just created was gone and its sign-in was refused.
+- **Check:** The same five files passed with one worker. The Web Push file alone passed 8 times in a row with two workers.
+- **Next step:** Tests that restore a backup should not run beside others. This needs a change to the Playwright configuration, which is waiting for a decision.
 
 ## 1. Definition of Done
 
+Steps 2, 4, 5 and the backend part of step 6 were run again on `dd4bf4aad`. The other results are from the first pass. Only test files were added since then.
+
 | Step | Command | Result | Numbers / notes |
 | --- | --- | --- | --- |
-| 0 | `skill-runner.sh docker-rebuild-e2e` | PASS | Built from the branch and healthy. Stopped and removed afterwards |
-| 1 | Playwright, 24 spec files | PASS | **461 passed**, 1 skipped, 0 failed after the F1 fix. See section 2 |
+| 0 | `skill-runner.sh docker-rebuild-e2e` | PASS | Built from the branch and healthy. Removed afterwards |
+| 1 | Playwright, 10 spec files, Firefox | PASS with one worker for the first group | **128 passed**, 1 skipped, 0 failed. The first run with two workers had 1 failure, see F2 |
 | 1.5 | `scan-gorm-security.sh --check` | PASS | 0 critical, high or medium. 3 informational suggestions |
-| 2 | `scripts/local-patch-report.sh` | PASS | **97.3%** (218 of 224 lines): backend 97.3%, frontend 100%. First run: 92.3%. Both artifacts written |
-| 3 | CodeQL and Trivy | Deferred to CI | Not run locally. The branch has only fix, refactor, test and docs commits, and no suppression file changed |
-| 4 | `lefthook run pre-commit` | PASS | Run with `--force` on every changed file, because the plain command skips the hooks when nothing is staged. 22 hooks passed. `shellcheck` stopped only because the branch has no `.sh` file to give it |
-| 5 | `make lint-backend` (full config with gosec) | PASS | **0 issues.** Run last, after every code and test edit |
-| 6 | `scripts/go-test-coverage.sh` (`-race`) | PASS | 0 failures, 0 data races. Lines **93.7%**, statements 94.6% (gate 87%). Run again in full after the QA tests were added |
+| 2 | `scripts/local-patch-report.sh` | PASS | **100%** (46 of 46 lines). Both artifacts written |
+| 3 | CodeQL and Trivy | Deferred to CI | Not run locally. This is a fix, and no suppression file changed |
+| 4 | `lefthook run pre-commit` | PASS | Run with `--force` on every changed file, and again on the new test files. 22 hooks passed. `shellcheck` stopped only because the branch has no `.sh` file to give it |
+| 5 | `make lint-backend` (full config with gosec) | PASS | **0 issues.** Run last, after the new tests |
+| 6 | `scripts/go-test-coverage.sh` (`-race`) | PASS | 0 failures, 0 data races. Lines **93.7%**, statements 94.6% (gate 87%) |
 | 6 | `scripts/frontend-test-coverage.sh` | PASS | Lines **93.58%**, statements 92.44%, branches 87.81%, functions 89.68%. 446 files, 5618 tests passed, 2 todo |
 | 7 | `npm run type-check` | PASS | |
 | 8 | `go build ./...`, `npm run build` | PASS | |
@@ -47,81 +46,27 @@ No blocking findings. QA found one flaky browser test that this branch did not c
 
 Counts include the setup tests that each run starts with.
 
-| Spec | Project | Passed |
+| Specs | Workers | Result |
 | --- | --- | --- |
-| `notifications-webpush` | firefox | 9 |
-| `notifications` | firefox | 32 |
-| `notifications-payload` | firefox | 12 |
-| `notifications-provider-save` | firefox | 5 |
-| `notifications-private-destinations` | firefox | 14 |
-| `notification-templates` | firefox | 7 |
-| `ntfy-notification-provider` | firefox | 13 |
-| `apprise-notification-provider` | firefox | 24 |
-| `pinglet-notification-provider` | firefox | 17 |
-| `email-notification-provider` | firefox | 12 |
-| `pushover-notification-provider` | firefox | 11 |
-| `slack-notification-provider` | firefox | 10 |
-| `telegram-notification-provider` | firefox | 9 |
-| `notifications.a11y` | firefox | 3 |
-| `cerberus-navigation` | firefox | 4 |
-| `proxy-host-uptime-option` | firefox | 5 |
-| `database-maintenance` | firefox | 26 |
-| `uptime-monitoring` | firefox | 24 |
-| `uptime-monitoring-scale` | firefox | 9 |
-| `system-settings-feature-toggles` | security-tests | 10, 1 skipped |
-| `system-security-settings` | security-tests | 20 |
-| `security-dashboard` | security-tests | 10 |
-| `authorization-rbac` | security-tests | 138 |
-| `crowdsec-console-enrollment` | security-tests | 37, see F1 |
+| `user-management`, `user-lifecycle`, `notifications-webpush`, `data-consistency`, `multi-component-workflows` | 1 | 62 passed, 1 skipped |
+| `notifications`, `notifications-payload`, `notifications-provider-save`, `notifications-private-destinations`, `notification-templates` | 2 | 66 passed |
 
-The skipped test was already marked as skipped before this branch. It looks for an overlay that is on screen too briefly to check.
+The skipped test, keyboard navigation in `user-management`, was already marked as skipped before this branch. The full suite and the other browsers are left to CI. No security specs were run, because none of them covers the changed code.
 
-The full suite and the other browsers are left to CI.
+## 3. Checks with a running server
 
-## 3. Patch coverage
-
-These changed lines in `notify_webpush_adapter.go` are still uncovered:
-
-| Lines | Path |
-| --- | --- |
-| 190-191 | The saved template disappears between two checks in the same request |
-| 324-325 | The time limit ends between starting a device's send and its first step |
-| 417-418 | The first of the two failure-count writes fails. The second one failing is tested |
-
-## 4. Parallel sends and failure counting
-
-New tests, all under the race detector. The Web Push service tests passed 20 times in a row on one core and on four cores. After the last tests in section 6 were added, they passed 15 more times.
+The previous version created an account for each case and registered its devices. This branch then opened the same database.
 
 | Case | Result |
 | --- | --- |
-| 30 devices with mixed answers, on a real database file | Each device is sent to once. Four sends run at the same time, never more. Passes reset the count, failures add one, and devices reported gone are removed |
-| The caller goes away in the middle of a test | The test stops. The answer that had arrived is stored, no new device is started, and no other device is blamed |
-| Failures recorded in parallel through two database connections | None is lost, and the device that reaches the limit is removed |
-| The database is locked by another writer | The count waits for the lock and is then stored |
-| The removal step fails | The count is not changed either, so the two are stored together or not at all |
-| Provider key cannot be opened, signing keys do not match, or device list cannot be read | Nothing is sent, and the answer is not "no device" |
+| Upgrade | Devices of every current account are kept |
+| Second start | Changes nothing |
+| An alert is sent | It goes only to active accounts that can manage Charon. A temporary sign-in lockout does not stop it |
+| An account is turned off and on again | Its devices are kept |
+| A user is deleted | The user's devices are removed, and other users keep theirs |
 
-## 5. Checks against the running container
+The test addresses were invalid on purpose, so an attempted delivery shows up as a counted failure. A real browser receiving a message was not checked.
 
-| Area | Result | Evidence |
-| --- | --- | --- |
-| Mac/Linux steps in `docs/features/notifications.md` | PASS on `localhost` | The switch turns off and on. A misspelt name answers `ok` and changes nothing, as the docs say. See F3 for other addresses |
-| Windows steps | PASS in PowerShell 7 | Same result. Windows PowerShell 5.1 was not available to test |
-| Switch list | PASS | The 10 names in the docs are the 10 provider switches the endpoint returns |
-| Send Test on a switched-off type | PASS | Email and Web Push answer `PROVIDER_TYPE_DISABLED` and say how to switch the type on |
-| Web Push test with no device | PASS | `WEBPUSH_NO_DEVICE`, also when the request claims another type |
-| Web Push test through a real push service | PASS | A made-up subscription was refused by the push service. Charon removed it and said so, in 0.2 seconds |
-| No live DNS in tests | PASS | The notification, credential, DNS provider, whitelist and ruleset tests in `services` and `handlers` pass in a container with no network. |
+## 4. Files changed by QA
 
-A real browser subscription receiving a test message was not checked.
-
-## 6. Files changed by QA
-
-- `backend/internal/services/notification_service.go`: removes the unused method (F4)
-- `backend/internal/api/handlers/feature_flags_notifications_test.go`: uses `CheckProviderTypeSwitch` instead (F4)
-- `backend/internal/services/notify_webpush_concurrency_test.go` (new): five tests, see section 4
-- `backend/internal/services/notify_webpush_test_send_test.go`: one test with three cases, for provider and database problems
-- `backend/internal/api/handlers/notification_provider_webpush_test_send_test.go`: one test, for a request with no signed-in user
-- `tests/utils/crowdsec-stubs.ts`, `tests/security/crowdsec-console-enrollment.spec.ts`: empty preset list (F1)
-- `docs/features/notifications.md`: two notes about the sign-in address (F3)
 - `docs/reports/qa_report.md`: this report
