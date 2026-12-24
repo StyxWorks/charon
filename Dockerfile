@@ -1058,21 +1058,14 @@ ARG SQLITE_VERSION
 
 # sqlite-libs / sqlite and busybox / busybox-extras are installed in the --upgrade step below, so a
 # stale cached base layer cannot satisfy them (the --upgrade step always runs in this layer).
-# The fixed builds (busybox 1.38.0-r10, sqlite 3.54.1-r1) are floors on amd64 only. Alpine v3.25
-# aarch64 has no fixed build yet (see SECURITY.md, Known Vulnerabilities), so arm64 takes the newest
-# package Alpine publishes. The amd64 floors also cover CVE-2026-119586 (SQLite) and CVE-2026-38753 (BusyBox).
-ARG TARGETARCH
+# The floors on busybox and sqlite apply to every architecture. They also cover CVE-2026-119586
+# (SQLite, fixed in 3.54.1-r1) and CVE-2026-38753 (BusyBox, fixed in 1.38.0-r10).
 RUN apk add --no-cache --no-logfile \
     bash "ca-certificates-bundle>=${CA_CERTIFICATES_VERSION}" tzdata gettext libcap libcap-utils \
     c-ares "libxml2>=${LIBXML2_VERSION}" "zlib=${ZLIB_VERSION}" \
-    && if [ "${TARGETARCH}" = "amd64" ]; then \
-         BUSYBOX_FLOOR=">=${BUSYBOX_RUNTIME_VERSION}"; SQLITE_FLOOR=">=${SQLITE_VERSION}"; \
-       else \
-         BUSYBOX_FLOOR=""; SQLITE_FLOOR=""; \
-       fi \
     && apk add --no-cache --no-logfile --upgrade "musl>=${MUSL_VERSION}" "musl-utils>=${MUSL_VERSION}" \
-    "busybox${BUSYBOX_FLOOR}" "busybox-extras${BUSYBOX_FLOOR}" \
-    "sqlite-libs${SQLITE_FLOOR}" "sqlite${SQLITE_FLOOR}" \
+    "busybox>=${BUSYBOX_RUNTIME_VERSION}" "busybox-extras>=${BUSYBOX_RUNTIME_VERSION}" \
+    "sqlite-libs>=${SQLITE_VERSION}" "sqlite>=${SQLITE_VERSION}" \
     # CVE-2026-34743: xz-libs DoS via buffer overflow in index decoding (fixed in 5.8.3-r0)
     xz-libs
 
