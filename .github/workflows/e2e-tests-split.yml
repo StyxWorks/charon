@@ -1398,7 +1398,8 @@ jobs:
             tests/manual-dns-provider.spec.ts \
             tests/monitoring \
             tests/settings \
-            tests/tasks || STATUS=$?
+            tests/tasks \
+            tests/uptime-orthrus.spec.ts || STATUS=$?
 
           SHARD_END=$(date +%s)
           echo "SHARD_END=$SHARD_END" >> "$GITHUB_ENV"
@@ -1687,7 +1688,8 @@ jobs:
             tests/manual-dns-provider.spec.ts \
             tests/monitoring \
             tests/settings \
-            tests/tasks || STATUS=$?
+            tests/tasks \
+            tests/uptime-orthrus.spec.ts || STATUS=$?
 
           SHARD_END=$(date +%s)
           echo "SHARD_END=$SHARD_END" >> "$GITHUB_ENV"
@@ -1977,7 +1979,8 @@ jobs:
             tests/manual-dns-provider.spec.ts \
             tests/monitoring \
             tests/settings \
-            tests/tasks || STATUS=$?
+            tests/tasks \
+            tests/uptime-orthrus.spec.ts || STATUS=$?
 
           SHARD_END=$(date +%s)
           echo "SHARD_END=$SHARD_END" >> "$GITHUB_ENV"
