@@ -308,10 +308,7 @@ test.describe('Orthrus Write Mode', () => {
     },
   );
 
-  // The write-rate-limit cases below are test.fixme until the backend and
-  // dialog land. Remove the .fixme wrapper once they pass.
-
-  test.fixme(
+  test(
     'changing the write-rate burst and per-minute limits PATCHes both new fields',
     async ({ page }) => {
       const patchBodies: Record<string, unknown>[] = [];
@@ -360,7 +357,7 @@ test.describe('Orthrus Write Mode', () => {
     },
   );
 
-  test.fixme(
+  test(
     'out-of-range write-rate limits block Save with an inline error and send no request',
     async ({ page }) => {
       const patchBodies: Record<string, unknown>[] = [];
@@ -422,7 +419,7 @@ test.describe('Orthrus Write Mode', () => {
     },
   );
 
-  test.fixme(
+  test(
     'write-rate limit fields are hidden while write access is off and shown once it is on',
     async ({ page }) => {
       await setupAgentPage(page, [MOCK_AGENT_BASE], MOCK_PROXY_STATUS_WRITE_OFF);
@@ -445,7 +442,7 @@ test.describe('Orthrus Write Mode', () => {
     },
   );
 
-  test.fixme(
+  test(
     'reconnect notice shown when the live session uses different write-rate limits than the saved ones',
     async ({ page }) => {
       await setupAgentPage(page, [MOCK_AGENT_CUSTOM_LIMITS], MOCK_PROXY_STATUS_LIMITS_PENDING_RECONNECT);
