@@ -111,17 +111,13 @@ func TestNtfySend_URLTopicWinsOverTemplateTopic(t *testing.T) {
 // E8.1: a URL with no topic and a template with none is never sent.
 func TestNtfySend_NoTopicIsNeverSent(t *testing.T) {
 	provider := models.NotificationProvider{Type: "ntfy", URL: ntfyTestHost + "/", Template: "minimal"}
-	rt, _, err := sendNtfyProvider(t, provider, notify.Message{Title: "Alert", Body: "Body text", EventType: "test"})
-	require.Error(t, err)
-	assert.Empty(t, rt.requests)
+	requireBuildSettingError(t, provider, "ntfy", "url")
 }
 
 // E8.1: a topic that is not a valid ntfy topic name is never sent.
 func TestNtfySend_InvalidTopicIsNeverSent(t *testing.T) {
 	provider := models.NotificationProvider{Type: "ntfy", URL: ntfyTestHost + "/bad.topic", Template: "minimal"}
-	rt, _, err := sendNtfyProvider(t, provider, notify.Message{Title: "Alert", Body: "Body text", EventType: "test"})
-	require.Error(t, err)
-	assert.Empty(t, rt.requests)
+	requireBuildSettingError(t, provider, "ntfy", "url")
 }
 
 // E8.1: a message over ntfy's JSON limit is posted as plain text to the topic URL, with the other fields as query

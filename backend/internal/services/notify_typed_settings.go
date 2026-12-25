@@ -323,6 +323,9 @@ func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvide
 	w, _ := newPreviewCaptureWrapper()
 	sender, err := buildNotifySender(resolved, w)
 	if err != nil {
+		if isNtfyURLSettingError(err) {
+			return ntfyTopicRefusal()
+		}
 		return nil
 	}
 	for _, msg := range messages {
@@ -330,7 +333,19 @@ func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvide
 			return nil
 		}
 	}
+	return ntfyTopicRefusal()
+}
+
+// ntfyTopicRefusal is the save, preview and send refusal for an ntfy URL with no usable topic.
+func ntfyTopicRefusal() error {
 	return &ProviderValidationError{Field: providerURLField, Message: ntfyTopicMessage, Err: errNtfyTopicUnusable}
+}
+
+// isNtfyURLSettingError reports whether building the sender refused the ntfy URL. Hermes refuses the URL when the topic
+// is missing under a built-in template, or when the URL is not a usable topic address at all, so both are the topic refusal.
+func isNtfyURLSettingError(err error) bool {
+	var settingErr *notify.SettingError
+	return errors.As(err, &settingErr) && settingErr.Provider == "ntfy" && settingErr.Key == "url"
 }
 
 // CheckProviderTopic checks the topic of an ntfy form before Preview renders it, with every real event type (E8.2,
