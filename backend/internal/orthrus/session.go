@@ -64,8 +64,12 @@ type ExternalProxyStatus struct {
 	BindMode       BindMode `json:"bind_mode"`       // how ActiveBind was interpreted; "" if unresolved
 	BindFallback   bool     `json:"bind_fallback"`   // automatic mode fell back to loopback
 	Active         bool     `json:"active"`
-	WriteEnabled   bool     `json:"write_enabled"`   // negotiated value for this live session
-	Error          string   `json:"error,omitempty"` // last start error, if any
+	WriteEnabled   bool     `json:"write_enabled"` // negotiated value for this live session
+	// WriteRateBurst and WriteRatePerMinute are the normalized limits enforced on
+	// this session. Both are 0 when the session is read-only.
+	WriteRateBurst     int    `json:"write_rate_burst"`
+	WriteRatePerMinute int    `json:"write_rate_per_minute"`
+	Error              string `json:"error,omitempty"` // last start error, if any
 }
 
 // AgentSession represents a single connected Orthrus agent's active WebSocket
@@ -389,16 +393,23 @@ func (s *AgentSession) GetExternalProxyStatus() ExternalProxyStatus {
 		errStr = s.extErr.Error()
 	}
 
+	var burst, perMinute int
+	if s.write.Enabled {
+		burst, perMinute = s.write.Burst, s.write.PerMinute
+	}
+
 	return ExternalProxyStatus{
-		ConfiguredPort: s.extProxyPort,
-		ActivePort:     activePort,
-		BoundAddress:   boundAddr,
-		ActiveBind:     s.extBind,
-		BindMode:       s.extBindMode,
-		BindFallback:   s.extBindFallback,
-		Active:         active,
-		WriteEnabled:   s.write.Enabled,
-		Error:          errStr,
+		ConfiguredPort:     s.extProxyPort,
+		ActivePort:         activePort,
+		BoundAddress:       boundAddr,
+		WriteRateBurst:     burst,
+		WriteRatePerMinute: perMinute,
+		ActiveBind:         s.extBind,
+		BindMode:           s.extBindMode,
+		BindFallback:       s.extBindFallback,
+		Active:             active,
+		WriteEnabled:       s.write.Enabled,
+		Error:              errStr,
 	}
 }
 

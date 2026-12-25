@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -24,10 +25,27 @@ type orthrusProxyStatusResolver interface {
 	GetExternalProxyStatus(agentUUID string) (orthrus.ExternalProxyStatus, bool)
 }
 
-// OrthrusHandler handles REST requests for Orthrus agent management.
 // invalidExternalProxyBindMessage is the operator-facing text for a rejected
 // listen setting.
 const invalidExternalProxyBindMessage = "Listen address must be automatic, all interfaces, an address or a subnet"
+
+// invalidWriteRateMessage is the operator-facing text for a rejected write rate.
+// It is built from the orthrus bounds so it cannot drift from the real limits.
+var invalidWriteRateMessage = fmt.Sprintf(
+	"Write limits must be whole numbers: burst %d to %d, and %d to %d requests per minute",
+	orthrus.MinWriteBurst, orthrus.MaxWriteBurst, orthrus.MinWritePerMinute, orthrus.MaxWritePerMinute,
+)
+
+// writeRateAuditDetails is the JSON detail payload of an orthrus_write_rate_changed entry.
+type writeRateAuditDetails struct {
+	AgentName    string `json:"agent_name"`
+	OldBurst     int    `json:"old_burst"`
+	NewBurst     int    `json:"new_burst"`
+	OldPerMinute int    `json:"old_per_minute"`
+	NewPerMinute int    `json:"new_per_minute"`
+}
+
+// OrthrusHandler handles REST requests for Orthrus agent management.
 
 // proxyConfigApplier re-applies the proxy config. The caddy manager satisfies it.
 type proxyConfigApplier interface {
@@ -146,13 +164,15 @@ func (h *OrthrusHandler) Get(c *gin.Context) {
 
 // patchAgentRequest is the payload for partially updating an agent.
 type patchAgentRequest struct {
-	Name              *string `json:"name"`
-	HecateTunnelUUID  *string `json:"hecate_tunnel_uuid"`
-	DeviceID          *string `json:"device_id"`
-	ResolvedAddress   *string `json:"resolved_address"`
-	ExternalProxyPort *int    `json:"external_proxy_port"`
-	ExternalProxyBind *string `json:"external_proxy_bind"`
-	WriteEnabled      *bool   `json:"write_enabled"`
+	Name               *string `json:"name"`
+	HecateTunnelUUID   *string `json:"hecate_tunnel_uuid"`
+	DeviceID           *string `json:"device_id"`
+	ResolvedAddress    *string `json:"resolved_address"`
+	ExternalProxyPort  *int    `json:"external_proxy_port"`
+	ExternalProxyBind  *string `json:"external_proxy_bind"`
+	WriteEnabled       *bool   `json:"write_enabled"`
+	WriteRateBurst     *int    `json:"write_rate_burst"`
+	WriteRatePerMinute *int    `json:"write_rate_per_minute"`
 }
 
 // Patch applies a partial update to an Orthrus agent. If WriteEnabled is
@@ -166,24 +186,42 @@ func (h *OrthrusHandler) Patch(c *gin.Context) {
 	if !bindJSON(c, &req) {
 		return
 	}
+	var before *models.OrthrusAgent
+	if req.WriteRateBurst != nil || req.WriteRatePerMinute != nil {
+		// Read the stored limits first so the audit entry can record old and new values.
+		prior, err := h.svc.Get(uuid)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "agent not found"})
+			return
+		}
+		before = prior
+	}
 	agent, err := h.svc.Patch(uuid, services.AgentPatch{
-		Name:              req.Name,
-		HecateTunnelUUID:  req.HecateTunnelUUID,
-		DeviceID:          req.DeviceID,
-		ResolvedAddress:   req.ResolvedAddress,
-		ExternalProxyPort: req.ExternalProxyPort,
-		ExternalProxyBind: req.ExternalProxyBind,
-		WriteEnabled:      req.WriteEnabled,
+		Name:               req.Name,
+		HecateTunnelUUID:   req.HecateTunnelUUID,
+		DeviceID:           req.DeviceID,
+		ResolvedAddress:    req.ResolvedAddress,
+		ExternalProxyPort:  req.ExternalProxyPort,
+		ExternalProxyBind:  req.ExternalProxyBind,
+		WriteEnabled:       req.WriteEnabled,
+		WriteRateBurst:     req.WriteRateBurst,
+		WriteRatePerMinute: req.WriteRatePerMinute,
 	})
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": "agent not found"})
-		} else if errors.Is(err, services.ErrInvalidExternalProxyBind) {
+		case errors.Is(err, services.ErrInvalidExternalProxyBind):
 			c.JSON(http.StatusBadRequest, gin.H{
 				"error":      invalidExternalProxyBindMessage,
 				"error_code": "external_proxy_bind_invalid",
 			})
-		} else {
+		case errors.Is(err, services.ErrInvalidWriteRate):
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error":      invalidWriteRateMessage,
+				"error_code": "orthrus_write_rate_invalid",
+			})
+		default:
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		}
 		return
@@ -208,8 +246,40 @@ func (h *OrthrusHandler) Patch(c *gin.Context) {
 			Details:       fmt.Sprintf(`{"agent_name":%q}`, agent.Name),
 		})
 	}
+	if before != nil {
+		h.auditWriteRateChange(c, before, agent)
+	}
 
 	c.JSON(http.StatusOK, agent)
+}
+
+// auditWriteRateChange writes one orthrus_write_rate_changed entry when either
+// stored write rate value differs between before and after.
+func (h *OrthrusHandler) auditWriteRateChange(c *gin.Context, before, after *models.OrthrusAgent) {
+	if h.securityService == nil {
+		return
+	}
+	if before.WriteRateBurst == after.WriteRateBurst && before.WriteRatePerMinute == after.WriteRatePerMinute {
+		return
+	}
+	details, err := json.Marshal(writeRateAuditDetails{
+		AgentName:    after.Name,
+		OldBurst:     before.WriteRateBurst,
+		NewBurst:     after.WriteRateBurst,
+		OldPerMinute: before.WriteRatePerMinute,
+		NewPerMinute: after.WriteRatePerMinute,
+	})
+	if err != nil {
+		logger.Log().WithError(err).Warn("orthrus: marshal write rate audit details failed")
+		return
+	}
+	_ = h.securityService.LogAudit(&models.SecurityAudit{
+		Actor:         auditActor(c),
+		Action:        "orthrus_write_rate_changed",
+		EventCategory: "orthrus_write",
+		ResourceUUID:  after.UUID,
+		Details:       string(details),
+	})
 }
 
 // Delete removes an Orthrus agent from the database.
@@ -322,20 +392,24 @@ func (h *OrthrusHandler) GetProxyStatus(c *gin.Context) {
 		return
 	}
 	resp := gin.H{
-		"agent_uuid":               agent.UUID,
-		"agent_online":             false,
-		"configured_port":          agent.ExternalProxyPort,
-		"configured_bind":          agent.ExternalProxyBind,
-		"configured_write_enabled": agent.WriteEnabled,
-		"active_write_enabled":     false,
-		"active":                   false,
-		"active_port":              0,
-		"active_bind":              "",
-		"bind_mode":                "",
-		"bind_fallback":            false,
-		"bind_address":             "",
-		"connection_string":        "",
-		"error":                    "",
+		"agent_uuid":                       agent.UUID,
+		"agent_online":                     false,
+		"configured_port":                  agent.ExternalProxyPort,
+		"configured_bind":                  agent.ExternalProxyBind,
+		"configured_write_enabled":         agent.WriteEnabled,
+		"configured_write_rate_burst":      agent.WriteRateBurst,
+		"configured_write_rate_per_minute": agent.WriteRatePerMinute,
+		"active_write_enabled":             false,
+		"active_write_rate_burst":          0,
+		"active_write_rate_per_minute":     0,
+		"active":                           false,
+		"active_port":                      0,
+		"active_bind":                      "",
+		"bind_mode":                        "",
+		"bind_fallback":                    false,
+		"bind_address":                     "",
+		"connection_string":                "",
+		"error":                            "",
 	}
 	if h.proxyResolver != nil {
 		if status, ok := h.proxyResolver.GetExternalProxyStatus(uuid); ok {
@@ -347,6 +421,8 @@ func (h *OrthrusHandler) GetProxyStatus(c *gin.Context) {
 			resp["bind_mode"] = string(status.BindMode)
 			resp["bind_fallback"] = status.BindFallback
 			resp["active_write_enabled"] = status.WriteEnabled
+			resp["active_write_rate_burst"] = status.WriteRateBurst
+			resp["active_write_rate_per_minute"] = status.WriteRatePerMinute
 			if status.Active && status.ActivePort > 0 {
 				resp["connection_string"] = fmt.Sprintf("tcp://%s:%d", resolveExternalProxyHost(c), status.ActivePort)
 			}

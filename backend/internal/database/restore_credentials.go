@@ -32,14 +32,23 @@ var agentKeyColumns = []string{"uuid", "auth_key_hash"}
 // listener. They are carried like the key, and an agent in the current database without them is not granted access.
 var agentAccessColumns = []string{"write_enabled", "external_proxy_port", "external_proxy_bind"}
 
+// agentWriteRateColumns are the columns of the per-agent write request limit. They are kept apart from
+// agentAccessColumns on purpose: a database from before the limit existed must not lose write access because these are
+// missing. A missing pair gives the agent the default limit instead.
+var agentWriteRateColumns = []string{"write_rate_burst", "write_rate_per_minute"}
+
 // AgentState is what the database holds for one remote agent that a restore keeps. accessKnown reports whether the
-// access settings were read; without them the agent is treated as having no access.
+// access settings were read; without them the agent is treated as having no access. writeRateKnown reports the same for
+// the write request limit, checked on its own, so a missing limit never removes access.
 type AgentState struct {
-	KeyHash           string
-	WriteEnabled      bool
-	ExternalProxyPort int
-	ExternalProxyBind string
-	accessKnown       bool
+	KeyHash            string
+	WriteEnabled       bool
+	ExternalProxyPort  int
+	ExternalProxyBind  string
+	WriteRateBurst     int
+	WriteRatePerMinute int
+	accessKnown        bool
+	writeRateKnown     bool
 }
 
 // freshStatements returns db with a new GORM statement for each call made on it. A handle pinned to one connection, or a
@@ -73,16 +82,22 @@ func readCredentials(db *gorm.DB, snapshot *AccountSnapshot) error {
 		return nil
 	}
 	accessKnown := hasAllColumns(agentCols, agentAccessColumns)
-	columns := append([]string{"uuid", "auth_key_hash"}, agentAccessColumns...)
-	if !accessKnown {
-		columns = agentKeyColumns
+	writeRateKnown := hasAllColumns(agentCols, agentWriteRateColumns)
+	columns := append([]string{}, agentKeyColumns...)
+	if accessKnown {
+		columns = append(columns, agentAccessColumns...)
+	}
+	if writeRateKnown {
+		columns = append(columns, agentWriteRateColumns...)
 	}
 	var rows []struct {
-		UUID              string
-		AuthKeyHash       string
-		WriteEnabled      bool
-		ExternalProxyPort int
-		ExternalProxyBind string
+		UUID               string
+		AuthKeyHash        string
+		WriteEnabled       bool
+		ExternalProxyPort  int
+		ExternalProxyBind  string
+		WriteRateBurst     int
+		WriteRatePerMinute int
 	}
 	if err = db.Table("orthrus_agents").Select(strings.Join(columns, ", ")).Scan(&rows).Error; err != nil {
 		return fmt.Errorf("read agents: %w", err)
@@ -90,11 +105,14 @@ func readCredentials(db *gorm.DB, snapshot *AccountSnapshot) error {
 	snapshot.Agents = make(map[string]AgentState, len(rows))
 	for _, row := range rows {
 		snapshot.Agents[row.UUID] = AgentState{
-			KeyHash:           row.AuthKeyHash,
-			WriteEnabled:      row.WriteEnabled,
-			ExternalProxyPort: row.ExternalProxyPort,
-			ExternalProxyBind: row.ExternalProxyBind,
-			accessKnown:       accessKnown,
+			KeyHash:            row.AuthKeyHash,
+			WriteEnabled:       row.WriteEnabled,
+			ExternalProxyPort:  row.ExternalProxyPort,
+			ExternalProxyBind:  row.ExternalProxyBind,
+			WriteRateBurst:     row.WriteRateBurst,
+			WriteRatePerMinute: row.WriteRatePerMinute,
+			accessKnown:        accessKnown,
+			writeRateKnown:     writeRateKnown,
 		}
 	}
 	snapshot.AgentsKnown = true
@@ -186,6 +204,8 @@ func remapCreator(creator *uint, currentUUIDByID map[uint]string, restoredIDByUU
 // holds keeps its current key and access settings. An agent deleted since the backup gets the same unusable key that
 // revoking an agent sets, and no write or proxy access, so the row keeps its references and an admin can rotate a new
 // key to use it. In a rebuild the backup's values stay, so the agents reconnect with the keys they were given there.
+// The write request limit follows the same rules, except that a current database without the limit columns, or an
+// agent deleted since the backup, gets the default limit rather than nothing.
 func reconcileAgents(tx *gorm.DB, previous AccountSnapshot, sameInstall bool) error {
 	var agents []struct {
 		ID   uint
@@ -211,6 +231,12 @@ func reconcileAgents(tx *gorm.DB, previous AccountSnapshot, sameInstall bool) er
 				updates["write_enabled"] = false
 				updates["external_proxy_port"] = 0
 			}
+			if state.writeRateKnown {
+				updates["write_rate_burst"] = state.WriteRateBurst
+				updates["write_rate_per_minute"] = state.WriteRatePerMinute
+			} else {
+				setDefaultWriteRate(updates)
+			}
 		default:
 			if unusableKey == "" {
 				var err error
@@ -222,10 +248,17 @@ func reconcileAgents(tx *gorm.DB, previous AccountSnapshot, sameInstall bool) er
 			updates["auth_key_hash"] = unusableKey
 			updates["write_enabled"] = false
 			updates["external_proxy_port"] = 0
+			setDefaultWriteRate(updates)
 		}
 		if err := tx.Table("orthrus_agents").Where("id = ?", agent.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("apply state to agent %d: %w", agent.ID, err)
 		}
 	}
 	return nil
+}
+
+// setDefaultWriteRate sets the default write request limit in updates.
+func setDefaultWriteRate(updates map[string]any) {
+	updates["write_rate_burst"] = orthrus.DefaultWriteBurst
+	updates["write_rate_per_minute"] = orthrus.DefaultWritePerMinute
 }

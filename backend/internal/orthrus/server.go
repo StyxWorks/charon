@@ -119,8 +119,8 @@ func (s *OrthrusServer) HandleWebSocket(c *gin.Context) {
 
 	write := WriteAccess{
 		Enabled:   agent.WriteEnabled,
-		Burst:     DefaultWriteBurst,
-		PerMinute: DefaultWritePerMinute,
+		Burst:     agent.WriteRateBurst,
+		PerMinute: agent.WriteRatePerMinute,
 	}
 	session, err := NewAgentSession(agent.UUID, agent.Name, write, s.auditLogger, conn)
 	if err != nil {

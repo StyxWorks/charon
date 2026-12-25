@@ -3,9 +3,11 @@ package orthrus
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -463,21 +465,118 @@ func TestMuzzle_ContainersCreate_AnyHostConfigBodyAllowed(t *testing.T) {
 	}
 }
 
+// TestMuzzle_WriteEndpoints_RateLimited checks that a burst of N allows exactly N write requests and refuses the next one.
+// The refill is effectively never within the test's lifetime, so only the burst counts.
 func TestMuzzle_WriteEndpoints_RateLimited(t *testing.T) {
-	// Burst of 1, refill effectively never within the test's lifetime — the
-	// first write request consumes the only token; the second must 429.
-	writeLimiter := rate.NewLimiter(rate.Every(time.Hour), 1)
-	m := NewMuzzle(passthroughHandler(), true, writeLimiter, nil, "agent-uuid")
+	for _, burst := range []int{1, 5, 100} {
+		t.Run(fmt.Sprintf("burst_%d", burst), func(t *testing.T) {
+			writeLimiter := rate.NewLimiter(rate.Every(time.Hour), burst)
+			m := NewMuzzle(passthroughHandler(), true, writeLimiter, nil, "agent-uuid")
 
-	req1 := httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody)
-	rr1 := httptest.NewRecorder()
-	m.ServeHTTP(rr1, req1)
-	assert.Equal(t, http.StatusOK, rr1.Code)
+			for i := 1; i <= burst; i++ {
+				req := httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody)
+				rr := httptest.NewRecorder()
+				m.ServeHTTP(rr, req)
+				require.Equal(t, http.StatusOK, rr.Code, "write #%d within the burst must pass", i)
+			}
 
-	req2 := httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody)
-	rr2 := httptest.NewRecorder()
-	m.ServeHTTP(rr2, req2)
-	assert.Equal(t, http.StatusTooManyRequests, rr2.Code)
+			req := httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody)
+			rr := httptest.NewRecorder()
+			m.ServeHTTP(rr, req)
+			assert.Equal(t, http.StatusTooManyRequests, rr.Code, "the write after the burst must be refused")
+		})
+	}
+}
+
+// decodeRateLimitBody parses a refusal body and checks it has exactly one key, message, and returns that message.
+func decodeRateLimitBody(t *testing.T, rr *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body), "refusal body must be JSON")
+	require.Len(t, body, 1, "the body must carry exactly one key")
+	msg, ok := body["message"].(string)
+	require.True(t, ok, "the one key must be message")
+	return msg
+}
+
+// TestMuzzle_WriteRateRefusal_IsDockerShapedJSON checks the refusal is a 429 with a JSON content type and a message.
+func TestMuzzle_WriteRateRefusal_IsDockerShapedJSON(t *testing.T) {
+	m := NewMuzzle(passthroughHandler(), true, rate.NewLimiter(rate.Every(time.Hour), 1), nil, "agent-uuid")
+	m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+
+	rr := httptest.NewRecorder()
+	m.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+	require.Equal(t, http.StatusTooManyRequests, rr.Code)
+	assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+	assert.Empty(t, rr.Header().Get("Retry-After"), "no Retry-After is sent")
+	assert.Contains(t, decodeRateLimitBody(t, rr), "Charon write-rate limit reached for this agent")
+}
+
+// TestMuzzle_WriteRateRefusal_MessageReportsConfiguredValues checks the message names the limit actually enforced. It
+// uses non-default numbers so it cannot pass by matching the default 5 and 30.
+func TestMuzzle_WriteRateRefusal_MessageReportsConfiguredValues(t *testing.T) {
+	// 60 per minute is one token per second; a burst of 50 fills the bucket.
+	m := NewMuzzle(passthroughHandler(), true, rate.NewLimiter(rate.Limit(1), 50), nil, "agent-uuid")
+	for i := 0; i < 50; i++ {
+		m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+	}
+
+	rr := httptest.NewRecorder()
+	m.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+	require.Equal(t, http.StatusTooManyRequests, rr.Code)
+	msg := decodeRateLimitBody(t, rr)
+	assert.Contains(t, msg, "(burst 50, 60/min)")
+	assert.Contains(t, msg, "after the next agent reconnect")
+	assert.Contains(t, msg, "Hecate > Agent")
+}
+
+// TestMuzzle_WriteRateRefusal_NamesNoAgentOrPath checks the refusal reveals nothing proxy-specific to the client.
+func TestMuzzle_WriteRateRefusal_NamesNoAgentOrPath(t *testing.T) {
+	const agentUUID = "leak-probe-uuid-7f3"
+	const path = "/containers/leakprobe/start"
+	m := NewMuzzle(passthroughHandler(), true, rate.NewLimiter(rate.Every(time.Hour), 1), nil, agentUUID)
+	m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, http.NoBody))
+
+	rr := httptest.NewRecorder()
+	m.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, path, http.NoBody))
+	require.Equal(t, http.StatusTooManyRequests, rr.Code)
+	assert.NotContains(t, rr.Body.String(), agentUUID)
+	assert.NotContains(t, rr.Body.String(), "leakprobe")
+	assert.NotContains(t, rr.Body.String(), "/containers")
+}
+
+// TestMuzzle_WriteRateRefusal_StillAudited checks a refused write is still audited as orthrus_write_rate_limited.
+func TestMuzzle_WriteRateRefusal_StillAudited(t *testing.T) {
+	audit := &mockAuditLogger{}
+	m := NewMuzzle(passthroughHandler(), true, rate.NewLimiter(rate.Every(time.Hour), 1), audit, "agent-uuid")
+	m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+	m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+
+	var actions []string
+	for _, entry := range audit.entries {
+		actions = append(actions, entry.Action)
+	}
+	assert.Contains(t, actions, "orthrus_write_rate_limited")
+}
+
+// TestMuzzle_WriteRateRefusal_ShowsNormalizedValues checks that a stored out-of-range value is clamped before the
+// limiter is built, and the message reports the clamped numbers, not the stored ones. NewAgentSession builds the
+// limiter from the normalized WriteAccess the same way.
+func TestMuzzle_WriteRateRefusal_ShowsNormalizedValues(t *testing.T) {
+	normalized, changed := WriteAccess{Enabled: true, Burst: 500, PerMinute: -4}.normalized()
+	require.True(t, changed)
+	m := NewMuzzle(passthroughHandler(), true, normalized.limiter(), nil, "agent-uuid")
+	for i := 0; i < normalized.Burst; i++ {
+		m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+	}
+
+	rr := httptest.NewRecorder()
+	m.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+	require.Equal(t, http.StatusTooManyRequests, rr.Code)
+	msg := decodeRateLimitBody(t, rr)
+	assert.Contains(t, msg, fmt.Sprintf("(burst %d, %d/min)", MaxWriteBurst, DefaultWritePerMinute))
+	assert.NotContains(t, msg, "500")
+	assert.False(t, strings.Contains(msg, "-4"), "the raw out-of-range rate must not appear")
 }
 
 // TestMuzzle_WriteEnabled_GETNeverRateLimited is a regression test: an

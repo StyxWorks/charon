@@ -168,3 +168,64 @@ func TestRestoreBackupSafe_PendingRestoreAtBoot_KeepsAgentAccessOff(t *testing.T
 
 	assertAgentAccessAfterRestore(t, testutil.OpenFileDBAt(t, dbPath))
 }
+
+// writeRateRestoreScenario builds a backup in which the agent has a raised write request limit. After the backup, the
+// live database lowers it. It returns the backup's filename.
+func writeRateRestoreScenario(t *testing.T, svc *BackupService) string {
+	t.Helper()
+	require.NoError(t, svc.db.AutoMigrate(&models.OrthrusAgent{}))
+	require.NoError(t, svc.db.Create(&models.OrthrusAgent{
+		UUID: "agent-rate", Name: "agent-rate", AuthKeyHash: "rate-key-hash", Status: models.OrthrusStatusOnline,
+		WriteEnabled: true, WriteRateBurst: 90, WriteRatePerMinute: 110,
+	}).Error)
+
+	record, err := svc.CreateBackupWithOptions(BackupOptions{Type: "manual"})
+	require.NoError(t, err)
+
+	require.NoError(t, svc.db.Model(&models.OrthrusAgent{}).Where("uuid = ?", "agent-rate").Updates(map[string]any{
+		"write_rate_burst":      40,
+		"write_rate_per_minute": 70,
+	}).Error)
+	return record.Filename
+}
+
+// assertWriteRateAfterRestore checks that the agent keeps the write request limit the live database holds, not the backup's.
+func assertWriteRateAfterRestore(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	var agent models.OrthrusAgent
+	require.NoError(t, db.Where("uuid = ?", "agent-rate").First(&agent).Error)
+	assert.Equal(t, 40, agent.WriteRateBurst, "a limit lowered since the backup stays lowered")
+	assert.Equal(t, 70, agent.WriteRatePerMinute, "a limit lowered since the backup stays lowered")
+	assert.True(t, agent.WriteEnabled, "write access is carried as it is today")
+}
+
+// TestRestoreBackupSafe_LiveRestore_KeepsWriteRate proves a live restore keeps the current write request limit.
+func TestRestoreBackupSafe_LiveRestore_KeepsWriteRate(t *testing.T) {
+	svc := newLiveDBHardeningTestService(t)
+	filename := writeRateRestoreScenario(t, svc)
+
+	result, err := svc.RestoreBackupSafe(filename, "")
+	require.NoError(t, err)
+	require.True(t, result.LiveRehydrateApplied, "precondition: the live database was rehydrated in-process")
+
+	assertWriteRateAfterRestore(t, svc.db)
+}
+
+// TestRestoreBackupSafe_PendingRestoreAtBoot_KeepsWriteRate proves the boot-time path keeps the same write request limit.
+func TestRestoreBackupSafe_PendingRestoreAtBoot_KeepsWriteRate(t *testing.T) {
+	svc := newLiveDBHardeningTestService(t)
+	filename := writeRateRestoreScenario(t, svc)
+
+	sqlDB, err := svc.db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	result, err := svc.RestoreBackupSafe(filename, "")
+	require.NoError(t, err)
+	require.True(t, result.DatabaseSwapPending, "precondition: the restore was staged for the next boot")
+
+	dbPath := filepath.Join(svc.DataDir, svc.DatabaseName)
+	require.NoError(t, database.ApplyPendingRestore(dbPath))
+
+	assertWriteRateAfterRestore(t, testutil.OpenFileDBAt(t, dbPath))
+}

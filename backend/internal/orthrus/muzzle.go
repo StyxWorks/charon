@@ -3,6 +3,8 @@ package orthrus
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -405,9 +407,38 @@ func withEnvRedaction(r *http.Request) *http.Request {
 func (m *Muzzle) forwardWrite(w http.ResponseWriter, r *http.Request) {
 	if m.writeLimiter != nil && !m.writeLimiter.Allow() {
 		m.auditRateLimited(r)
-		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		m.writeRateLimitedResponse(w)
 		return
 	}
 	m.auditAllowed(r)
 	m.next.ServeHTTP(w, r)
+}
+
+// dockerAPIError is the error body shape of the Docker Engine API. The write
+// limit refusal uses it so Docker-speaking clients render it like any other
+// Engine error.
+type dockerAPIError struct {
+	Message string `json:"message"`
+}
+
+// writeRateLimitedResponse answers a refused write with 429 and a message that
+// names the limit in force. The numbers come from the live limiter, so they
+// always match what is enforced. The message names no agent and no request path,
+// because the client that receives it is not the admin.
+func (m *Muzzle) writeRateLimitedResponse(w http.ResponseWriter) {
+	burst := m.writeLimiter.Burst()
+	perMinute := int(math.Round(float64(m.writeLimiter.Limit()) * 60))
+	body, err := json.Marshal(dockerAPIError{Message: fmt.Sprintf(
+		"Charon write-rate limit reached for this agent (burst %d, %d/min). "+
+			"It applies again after the next agent reconnect if an admin changes it under Hecate > Agent > this agent's write access.",
+		burst, perMinute,
+	)})
+	if err != nil {
+		// Marshalling a struct with one string field cannot fail; keep the status either way.
+		logger.Log().WithError(err).Error("orthrus: marshal write rate limit response failed")
+		body = []byte(`{"message":"Too Many Requests"}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusTooManyRequests)
+	_, _ = w.Write(body)
 }

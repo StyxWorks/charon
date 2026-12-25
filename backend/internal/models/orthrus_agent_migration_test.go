@@ -51,3 +51,45 @@ func TestOrthrusAgent_AutoMigrateAddsExternalProxyBind(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&OrthrusAgent{}), "second AutoMigrate must be a no-op")
 	assert.Equal(t, schemaAfterFirst, orthrusTableInfo(t, db))
 }
+
+func TestOrthrusAgent_AutoMigrateAddsWriteRateColumns(t *testing.T) {
+	db, _ := testutil.OpenFileDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	// Build the table, then drop the rate columns to match an installation
+	// from before the per-agent write rate limit existed.
+	require.NoError(t, db.AutoMigrate(&OrthrusAgent{}))
+	require.NoError(t, db.Exec("ALTER TABLE orthrus_agents DROP COLUMN write_rate_burst").Error)
+	require.NoError(t, db.Exec("ALTER TABLE orthrus_agents DROP COLUMN write_rate_per_minute").Error)
+	require.False(t, db.Migrator().HasColumn(&OrthrusAgent{}, "write_rate_burst"))
+
+	require.NoError(t, db.Exec(
+		`INSERT INTO orthrus_agents (uuid, name, auth_key_hash, status, external_proxy_port, write_enabled, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+		"legacy-rate-uuid", "legacy-rate-agent", "legacy-rate-hash", "online", 23751, true,
+	).Error)
+
+	require.NoError(t, db.AutoMigrate(&OrthrusAgent{}))
+	require.True(t, db.Migrator().HasColumn(&OrthrusAgent{}, "write_rate_burst"))
+	require.True(t, db.Migrator().HasColumn(&OrthrusAgent{}, "write_rate_per_minute"))
+
+	var agent OrthrusAgent
+	require.NoError(t, db.Where("uuid = ?", "legacy-rate-uuid").First(&agent).Error)
+	assert.Equal(t, 5, agent.WriteRateBurst, "existing rows must back-fill to burst 5")
+	assert.Equal(t, 30, agent.WriteRatePerMinute, "existing rows must back-fill to 30 per minute")
+	assert.Equal(t, "legacy-rate-agent", agent.Name)
+	assert.Equal(t, "legacy-rate-hash", agent.AuthKeyHash)
+	assert.Equal(t, OrthrusStatusOnline, agent.Status)
+	assert.Equal(t, 23751, agent.ExternalProxyPort)
+	assert.True(t, agent.WriteEnabled)
+
+	schemaAfterFirst := orthrusTableInfo(t, db)
+	require.NoError(t, db.AutoMigrate(&OrthrusAgent{}), "second AutoMigrate must be a no-op")
+	assert.Equal(t, schemaAfterFirst, orthrusTableInfo(t, db))
+
+	require.NoError(t, db.Where("uuid = ?", "legacy-rate-uuid").First(&agent).Error)
+	assert.Equal(t, 5, agent.WriteRateBurst)
+	assert.Equal(t, 30, agent.WriteRatePerMinute)
+}
