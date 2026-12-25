@@ -29,6 +29,11 @@ const (
 // fixed operator-facing message and error code.
 var ErrInvalidExternalProxyBind = errors.New("external proxy bind is invalid")
 
+// ErrInvalidWriteRate is returned when a write rate burst or per-minute value is
+// outside orthrus.MinWriteBurst..MaxWriteBurst or MinWritePerMinute..MaxWritePerMinute.
+// The handler maps it to a fixed operator-facing message and error code.
+var ErrInvalidWriteRate = errors.New("write rate is out of bounds")
+
 // agentDisconnector closes a live agent session. *orthrus.OrthrusServer satisfies
 // it; tests substitute a recorder.
 type agentDisconnector interface {
@@ -85,9 +90,11 @@ func (s *OrthrusService) Provision(name string) (models.OrthrusAgent, string, er
 	}
 
 	agent := models.OrthrusAgent{
-		Name:        name,
-		AuthKeyHash: string(hash),
-		Status:      models.OrthrusStatusPending,
+		Name:               name,
+		AuthKeyHash:        string(hash),
+		Status:             models.OrthrusStatusPending,
+		WriteRateBurst:     orthrus.DefaultWriteBurst,
+		WriteRatePerMinute: orthrus.DefaultWritePerMinute,
 	}
 
 	if err := s.db.Create(&agent).Error; err != nil {
@@ -108,13 +115,15 @@ func (s *OrthrusService) Get(uuid string) (*models.OrthrusAgent, error) {
 
 // AgentPatch is a partial update to an agent. Only non-nil fields are written.
 type AgentPatch struct {
-	Name              *string
-	HecateTunnelUUID  *string
-	DeviceID          *string
-	ResolvedAddress   *string
-	ExternalProxyPort *int
-	ExternalProxyBind *string
-	WriteEnabled      *bool
+	Name               *string
+	HecateTunnelUUID   *string
+	DeviceID           *string
+	ResolvedAddress    *string
+	ExternalProxyPort  *int
+	ExternalProxyBind  *string
+	WriteEnabled       *bool
+	WriteRateBurst     *int
+	WriteRatePerMinute *int
 }
 
 // Patch applies a partial update to an agent.
@@ -127,6 +136,16 @@ type AgentPatch struct {
 // rather than growing OrthrusService's dependencies to include
 // *services.SecurityService and a *gin.Context-derived actor.
 func (s *OrthrusService) Patch(uuid string, p AgentPatch) (*models.OrthrusAgent, error) {
+	if p.WriteRateBurst != nil || p.WriteRatePerMinute != nil {
+		// The existence check runs first, so an unknown agent is reported as not found
+		// even when the rate values are also invalid.
+		if _, err := s.Get(uuid); err != nil {
+			return nil, err
+		}
+		if err := validateWriteRate(p.WriteRateBurst, p.WriteRatePerMinute); err != nil {
+			return nil, err
+		}
+	}
 	updates := map[string]interface{}{}
 	if p.Name != nil {
 		trimmed := strings.TrimSpace(*p.Name)
@@ -160,6 +179,12 @@ func (s *OrthrusService) Patch(uuid string, p AgentPatch) (*models.OrthrusAgent,
 	}
 	if p.WriteEnabled != nil {
 		updates["write_enabled"] = *p.WriteEnabled
+	}
+	if p.WriteRateBurst != nil {
+		updates["write_rate_burst"] = *p.WriteRateBurst
+	}
+	if p.WriteRatePerMinute != nil {
+		updates["write_rate_per_minute"] = *p.WriteRatePerMinute
 	}
 	if len(updates) == 0 {
 		return s.Get(uuid)
@@ -505,4 +530,16 @@ func normalizeExternalProxyBind(raw string) (string, error) {
 	default: // all interfaces or one address
 		return addr.String(), nil
 	}
+}
+
+// validateWriteRate checks each supplied write rate value (nil means unchanged)
+// against its bounds. Either failure wraps ErrInvalidWriteRate.
+func validateWriteRate(burst, perMinute *int) error {
+	if burst != nil && !orthrus.ValidWriteBurst(*burst) {
+		return fmt.Errorf("orthrus: write_rate_burst %d: %w", *burst, ErrInvalidWriteRate)
+	}
+	if perMinute != nil && !orthrus.ValidWritePerMinute(*perMinute) {
+		return fmt.Errorf("orthrus: write_rate_per_minute %d: %w", *perMinute, ErrInvalidWriteRate)
+	}
+	return nil
 }

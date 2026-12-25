@@ -66,7 +66,7 @@ func TestAgentSession_GetProxyAddr_WithPort(t *testing.T) {
 	serverConn, done := testWSPair(t)
 	defer done()
 
-	sess, err := NewAgentSession("port-uuid", "port-agent", false, nil, serverConn)
+	sess, err := NewAgentSession("port-uuid", "port-agent", WriteAccess{}, nil, serverConn)
 	require.NoError(t, err)
 	defer func() { _ = sess.Close() }()
 
@@ -84,7 +84,7 @@ func TestGetExternalProxyStatus_ErrorFieldPopulated(t *testing.T) {
 	serverConn, done := testWSPair(t)
 	defer done()
 
-	sess, err := NewAgentSession("ext-err-uuid", "ext-err-agent", false, nil, serverConn)
+	sess, err := NewAgentSession("ext-err-uuid", "ext-err-agent", WriteAccess{}, nil, serverConn)
 	require.NoError(t, err)
 	defer func() { _ = sess.Close() }()
 

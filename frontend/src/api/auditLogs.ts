@@ -29,6 +29,7 @@ export type AuditAction =
   | 'orthrus_write_rate_limited'
   | 'orthrus_write_enabled'
   | 'orthrus_write_disabled'
+  | 'orthrus_write_rate_changed'
 
 /** Represents a single audit log entry */
 export interface AuditLog {

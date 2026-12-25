@@ -30,7 +30,7 @@ func TestOrthrusServer_LiveListenerPorts_ReportsBoundPortsOnly(t *testing.T) {
 
 	serverConn, done := testWSPair(t)
 	defer done()
-	sess, err := NewAgentSession("ports-uuid", "agent", false, nil, serverConn)
+	sess, err := NewAgentSession("ports-uuid", "agent", WriteAccess{}, nil, serverConn)
 	require.NoError(t, err)
 	defer func() { _ = sess.Close() }()
 

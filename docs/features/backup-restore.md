@@ -75,7 +75,7 @@ A restore brings back your configuration, but it does not undo changes to who ha
 - **Accounts removed since the backup** come back with the values the backup holds.
 - **Emergency access token:** you keep the one you have now. A token you revoked or replaced does not come back.
 - **Remote agents** you still have keep their current keys and reconnect by themselves. An agent you deleted since the backup comes back in the list, offline and without a working key. Rotate a new key for it if you want to use it again.
-- **Remote agent access:** whether an agent may make full changes to Docker, and its external proxy port, stay as they are now. An agent you deleted since the backup comes back with both turned off.
+- **Remote agent access:** whether an agent may make full changes to Docker, its write request limit, and its external proxy port, all stay as they are now. An agent you deleted since the backup comes back with full access turned off and the write request limit back to its default.
 
 If this would leave no enabled admin, the admins from the backup are enabled again.
 

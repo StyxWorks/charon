@@ -201,6 +201,12 @@ attackers from using the application to access internal resources or cloud metad
   granted via a minimal supplemental group matching the host socket's GID — never by running as root. If the
   socket GID is `0` (root group), Charon requires explicit opt-in before granting access. Connecting Docker
   through Orthrus (recommended) avoids mounting the socket into Charon at all; the direct mount remains supported.
+- **Orthrus write access is full, not scoped**: write access is an explicit per-agent opt-in, gated by a
+  typed-confirmation UI step, but once on it grants the connected tool the entire Docker Engine API — every
+  endpoint and request body, with no allowlist — equivalent to full control of that Docker host. The optional
+  External Docker Proxy listener has no credential of its own; anyone who can reach that port and address has
+  whatever access the agent's write-access setting grants, so exposing it is a network-reachability decision,
+  not an authentication one. See `docs/features/orthrus.md`.
 - **Container isolation**: Docker-based deployment
 - **Minimal attack surface**: Alpine Linux base image
 - **Dependency scanning**: Regular Trivy and govulncheck scans
