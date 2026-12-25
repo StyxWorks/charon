@@ -683,7 +683,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         _retry go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp@v1.48.0; \
         # CVE-2026-41889: SQL Injection via placeholder confusion with dollar quoted string literals
         # renovate: datasource=go depName=github.com/jackc/pgx/v5
-        _retry go get github.com/jackc/pgx/v5@v5.13.0; \
+        _retry go get github.com/jackc/pgx/v5@v5.14.0; \
         # GO-2026-7029
         # renovate: datasource=go depName=github.com/emersion/go-smtp
         _retry go get github.com/emersion/go-smtp@v0.26.0; \
