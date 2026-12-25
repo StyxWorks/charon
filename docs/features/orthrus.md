@@ -364,7 +364,7 @@ Turning write access off does not erase the limit numbers. They appear again whe
 
 Some tools like to talk to Docker directly instead of going through Charon's screens — for example, an update-checker like **Dockhand** or **Diun** that watches your containers for new versions, or a monitoring dashboard. Normally you'd run a separate `docker-socket-proxy` container just to give those tools safe, read-only access. Orthrus can do that job for you.
 
-**What it is:** an optional door through the same secure tunnel your agent already uses. Turn it on, and a third-party tool on the network you choose can talk to that agent's Docker API — read-only, same as everything else in this guide.
+**What it is:** an optional door through the same secure tunnel your agent already uses. Turn it on, and a third-party tool on the network you choose can talk to that agent's Docker API — read-only, unless you've turned on write access for that agent (above).
 
 **How to turn it on:**
 
