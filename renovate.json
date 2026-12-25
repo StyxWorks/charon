@@ -2362,6 +2362,16 @@
         "@types/eslint-plugin-jsx-a11y"
       ],
       "enabled": false
+    },
+    {
+      "description": "Disable modernc.org/libc updates: the libc version must match the one required by modernc.org/sqlite's go.mod (see the 'Fragile modernc.org/libc dependency' note in its doc.go), so it moves only together with modernc.org/sqlite. Renovate bumping it alone leaves the driver on an unsupported version. This rule is last so no earlier rule re-enables it.",
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "modernc.org/libc"
+      ],
+      "enabled": false
     }
   ]
 }
