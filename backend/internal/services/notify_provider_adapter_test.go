@@ -509,31 +509,16 @@ func TestBuildNotifySenderGotifyBaseURLReachesMessageEndpoint(t *testing.T) {
 	}
 }
 
-// TestBuildNotifySenderGotifyRejectedBaseURLNamesGotify pins the Hermes error text the send-test classifier
-// matches for a stored Gotify address that the module refuses before any request is sent.
-func TestBuildNotifySenderGotifyRejectedBaseURLNamesGotify(t *testing.T) {
+// TestBuildNotifySenderGotifyRejectedBaseURLIsSettingError pins that Hermes refuses a stored Gotify address with a
+// *notify.SettingError on base_url when the sender is built, before any request is sent.
+func TestBuildNotifySenderGotifyRejectedBaseURLIsSettingError(t *testing.T) {
 	for _, stored := range []string{
 		"gotify.example.com/message",
 		"https://user:pass@gotify.example.com/message",
 		"https://gotify.example.com/message#frag",
 	} {
 		t.Run(stored, func(t *testing.T) {
-			w, rt := newCapturingWrapper()
-			sender, err := buildNotifySender(models.NotificationProvider{Type: "gotify", URL: stored, Template: "minimal"}, w)
-			if err != nil {
-				t.Fatalf("buildNotifySender returned error: %v", err)
-			}
-
-			err = sender.Send(context.Background(), notify.Message{Title: "t", Body: "hello", EventType: "test"})
-			if err == nil {
-				t.Fatal("expected Send to refuse the stored address")
-			}
-			if !strings.Contains(strings.ToLower(err.Error()), "gotify base url") {
-				t.Fatalf("error %q does not name the Gotify base URL", err)
-			}
-			if req, _ := rt.last(); req != nil {
-				t.Fatalf("a request was sent to %q for a refused address", req.URL)
-			}
+			requireBuildSettingError(t, models.NotificationProvider{Type: "gotify", URL: stored, Template: "minimal"}, "gotify", "base_url")
 		})
 	}
 }

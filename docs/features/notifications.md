@@ -576,7 +576,7 @@ Charon checks a custom Pinglet template before every alert. If the message would
 
 **Solution:** Your API key is wrong, or it was deleted in Pinglet. Create a new API key in your Pinglet account, then edit the provider in Charon and enter the new key.
 
-**Message:** `Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template`
+**Message:** `Pinglet settings are invalid. Edit the provider and check the namespace, topic, API key, server URL and template`
 
 **Solution:** Check each field against the rules in Step 1. A topic must follow the lower-case rule, and a namespace may not contain spaces. If you use a custom template, make sure it includes `"message"`.
 

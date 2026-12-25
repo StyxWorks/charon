@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	notify "github.com/styxworks/hermes"
+
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/services"
 	"github.com/styxworks/charon/backend/internal/trace"
@@ -157,7 +159,7 @@ type providerSettingsErrorRule struct{ prefix, message string }
 // providerSettingsErrorRules is keyed by provider type. Transport errors from a provider arrive wrapped as
 // "failed to send <type> notification: ...", so the prefix keeps them out of the settings branch.
 var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
-	"pinglet": {"pinglet ", "Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template"},
+	"pinglet": {"pinglet ", "Pinglet settings are invalid. Edit the provider and check the namespace, topic, API key, server URL and template"},
 	"apprise": {"apprise ", "Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template"},
 }
 
@@ -165,6 +167,41 @@ var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
 var templateRefusalMessages = map[string]string{
 	"apprise": services.CustomTemplateRefusalMessage + " and set only body, title, type, format, tag and template",
 	"pinglet": services.CustomTemplateRefusalMessage + ". Set a message, and a priority (silent, normal or urgent) and level (info, success, warning or error) only when you need them",
+}
+
+// genericSettingsMessage answers a refused setting that has no wording of its own. It never names the setting or its value.
+const genericSettingsMessage = "Provider settings are invalid. Edit the provider and check its values, then test again"
+
+// providerURLInvalidMessage answers a provider address that the module or the transport refuses.
+const providerURLInvalidMessage = "Provider URL is invalid or blocked. Verify the URL and try again"
+
+// ntfyTopicSettingMessage answers an ntfy URL the module refuses, which covers a URL with no usable topic.
+const ntfyTopicSettingMessage = "The ntfy server URL is invalid or gives no usable ntfy topic. Edit the provider and check the URL, then test again"
+
+// providerSettingMessages gives the fixed answer for a refused setting of a type that has its own wording. Pinglet and
+// Apprise are in providerSettingsErrorRules instead.
+var providerSettingMessages = map[string]string{
+	"ntfy":     ntfyTopicSettingMessage,
+	"telegram": "Telegram settings are invalid. Check the bot token and chat ID, then test again",
+	"pushover": "Pushover settings are invalid. Check the user key and API token, then test again",
+	"webpush":  "Web Push settings are invalid. Check the Web Push keys, or enable push on this device again, then test again",
+}
+
+// urlSettingKeys are the config keys that hold a provider address.
+var urlSettingKeys = map[string]bool{"url": true, "base_url": true, "webhook_url": true}
+
+// classifySettingError answers a *notify.SettingError. The message is fixed and never quotes the setting or its value.
+func classifySettingError(settingErr *notify.SettingError) (code, category, message string) {
+	if rule, ok := providerSettingsErrorRules[settingErr.Provider]; ok {
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", rule.message
+	}
+	if text, ok := providerSettingMessages[settingErr.Provider]; ok {
+		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", text
+	}
+	if urlSettingKeys[settingErr.Key] {
+		return "PROVIDER_TEST_URL_INVALID", "validation", providerURLInvalidMessage
+	}
+	return "PROVIDER_TEST_VALIDATION_FAILED", "validation", genericSettingsMessage
 }
 
 // providerStatusRule is the fixed answer for one HTTP status that a provider type's own server returns.
@@ -237,6 +274,12 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	// A template over a rendering limit is refused before any payload is built, so it gets its own message.
 	if services.IsTemplateLimitError(err) {
 		return "PROVIDER_TEST_VALIDATION_FAILED", "validation", services.CustomTemplateLimitMessage
+	}
+
+	// Settings refused when the sender is built come back wrapped, so the prefix rules below never see them.
+	var settingErr *notify.SettingError
+	if errors.As(err, &settingErr) {
+		return classifySettingError(settingErr)
 	}
 
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
