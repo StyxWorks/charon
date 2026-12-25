@@ -319,9 +319,9 @@ func normalizeDockerPath(rawPath string) string {
 // why) — but only mutating methods (POST/PUT/PATCH/DELETE) go through the
 // rate limiter and audit log (see forwardWrite). GET/HEAD are forwarded
 // directly, same as a read-only session, un-rate-limited and unaudited:
-// m.writeLimiter is sized for occasional mutation bursts (see
-// writeLimiterBurst's doc comment in session.go — "one full update cycle
-// is exactly 5 write calls"), not for a Docker client's routine container
+// m.writeLimiter is sized for occasional mutation bursts (see WriteAccess's
+// doc comment in write_limit.go — "one full update cycle is exactly 5
+// write calls"), not for a Docker client's routine container
 // list/inspect polling, which can easily run many times a minute. Routing
 // that read traffic through the same limiter starved it out entirely
 // once the burst was spent, intermittently 429ing GET /containers/json

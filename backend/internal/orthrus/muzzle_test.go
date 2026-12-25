@@ -484,8 +484,8 @@ func TestMuzzle_WriteEndpoints_RateLimited(t *testing.T) {
 // earlier revision of ServeHTTP routed every request through forwardWrite
 // once write mode was on, including GET, so a Docker client's routine
 // container-list/inspect polling (Dockhand-style tools call GET
-// /containers/json far more than once every writeLimiterBurst*writeLimiterEvery
-// window) burned through the mutation-sized rate limiter and started
+// /containers/json far more than once every DefaultWriteBurst*(60/DefaultWritePerMinute)
+// seconds) burned through the mutation-sized rate limiter and started
 // intermittently 429ing reads — making containers appear to vanish from
 // the polling tool's UI. GET/HEAD must always bypass the write limiter,
 // exactly like a read-only session, regardless of how many requests

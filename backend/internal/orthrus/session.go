@@ -20,20 +20,6 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// writeLimiterEvery and writeLimiterBurst configure the token-bucket rate
-// limiter applied to write-path traffic on any write-enabled session
-// (Section 3.3.6 of the write-mode spec). Steady-state 0.5 req/s (30/min),
-// burst of 5: a single compliant update cycle (pull → stop → remove →
-// create → start) is exactly 5 write calls, so the burst allows one full
-// update to proceed immediately, while the steady-state rate bounds
-// sustained container churn well below anything a legitimate periodic
-// update-checker would ever need. Fixed constants for v1 — no DB-backed
-// per-agent tuning (see Section 7, Explicit Out-of-Scope).
-const (
-	writeLimiterEvery = 2 * time.Second
-	writeLimiterBurst = 5
-)
-
 // streamTypeDocker identifies Docker socket proxy streams opened toward the agent.
 // Must match the constant in the Orthrus agent (agent/leash/leash.go).
 const streamTypeDocker = byte(0x01)
@@ -101,13 +87,13 @@ type AgentSession struct {
 	// and fell back to loopback.
 	extBindFallback bool
 	extErr          error // last error from StartExternalProxy
-	// writeEnabled is the write-mode value negotiated at connect time (from
-	// OrthrusAgent.WriteEnabled at the moment HandleWebSocket ran). Fixed for
-	// the life of this session, exactly like extProxyPort — a DB toggle only
+	// write is the normalized write mode negotiated at connect time (from the
+	// agent's stored settings at the moment HandleWebSocket ran). Fixed for
+	// the life of this session, exactly like extProxyPort — a DB change only
 	// takes effect on the agent's next reconnect.
-	writeEnabled bool
+	write WriteAccess
 	// writeLimiter bounds write-request throughput for this session; nil
-	// unless writeEnabled (lazily constructed in NewAgentSession).
+	// unless write.Enabled (built from write in NewAgentSession).
 	writeLimiter *rate.Limiter
 	// auditLogger records write-path audit entries; nil is a safe no-op
 	// (see Muzzle.logAudit), used by tests and read-only sessions.
@@ -126,8 +112,9 @@ func newYamuxServerConfig() *yamux.Config {
 }
 
 // NewAgentSession wraps the WebSocket connection in a Yamux server session.
-// The session owns conn: Close tears the WebSocket down.
-func NewAgentSession(agentUUID, agentName string, writeEnabled bool, auditLogger AuditLogger, conn *websocket.Conn) (*AgentSession, error) {
+// The session owns conn: Close tears the WebSocket down. write is normalized
+// before use; out-of-range stored values are replaced with safe ones and logged.
+func NewAgentSession(agentUUID, agentName string, write WriteAccess, auditLogger AuditLogger, conn *websocket.Conn) (*AgentSession, error) {
 	cfg := newYamuxServerConfig()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -137,9 +124,10 @@ func NewAgentSession(agentUUID, agentName string, writeEnabled bool, auditLogger
 		return nil, fmt.Errorf("orthrus: create yamux session: %w", err)
 	}
 
-	var writeLimiter *rate.Limiter
-	if writeEnabled {
-		writeLimiter = rate.NewLimiter(rate.Every(writeLimiterEvery), writeLimiterBurst)
+	write, changed := write.normalized()
+	if changed {
+		logger.Log().WithField("uuid", agentUUID).WithField("burst", write.Burst).WithField("per_minute", write.PerMinute).
+			Warn("orthrus: stored write rate limit out of bounds, using safe values")
 	}
 
 	return &AgentSession{
@@ -147,10 +135,10 @@ func NewAgentSession(agentUUID, agentName string, writeEnabled bool, auditLogger
 		agentName:    agentName,
 		session:      session,
 		env:          systemNetEnv(),
-		writeLimiter: writeLimiter,
+		writeLimiter: write.limiter(),
 		auditLogger:  auditLogger,
 		cancel:       cancel,
-		writeEnabled: writeEnabled,
+		write:        write,
 	}, nil
 }
 
@@ -336,7 +324,7 @@ func (s *AgentSession) StartExternalProxy(port int, bind string) error {
 	}
 
 	srv := &http.Server{
-		Handler:           NewMuzzle(rp, s.writeEnabled, s.writeLimiter, s.auditLogger, s.agentUUID),
+		Handler:           NewMuzzle(rp, s.write.Enabled, s.writeLimiter, s.auditLogger, s.agentUUID),
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      0,
 	}
@@ -409,7 +397,7 @@ func (s *AgentSession) GetExternalProxyStatus() ExternalProxyStatus {
 		BindMode:       s.extBindMode,
 		BindFallback:   s.extBindFallback,
 		Active:         active,
-		WriteEnabled:   s.writeEnabled,
+		WriteEnabled:   s.write.Enabled,
 		Error:          errStr,
 	}
 }
