@@ -32,6 +32,7 @@ func requireBuildSettingError(t *testing.T, provider models.NotificationProvider
 // A stored Telegram token with surrounding whitespace delivered before Hermes v0.12.0, and it must keep delivering: the
 // module trims the token and the chat ID before it builds the request.
 func TestBuildNotifySender_TelegramSurroundingWhitespaceStillDelivers(t *testing.T) {
+	// #nosec G101 -- test fixture: made-up Telegram token with whitespace, not a credential
 	provider := models.NotificationProvider{Type: "telegram", URL: " 42 ", Token: "  123:abc_DEF-x  ", Template: "minimal"}
 	w, rt := newCapturingWrapper()
 	sender, err := buildNotifySender(provider, w)

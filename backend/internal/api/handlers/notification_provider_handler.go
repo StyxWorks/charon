@@ -159,7 +159,7 @@ type providerSettingsErrorRule struct{ prefix, message string }
 // providerSettingsErrorRules is keyed by provider type. Transport errors from a provider arrive wrapped as
 // "failed to send <type> notification: ...", so the prefix keeps them out of the settings branch.
 var providerSettingsErrorRules = map[string]providerSettingsErrorRule{
-	"pinglet": {"pinglet ", "Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template"},
+	"pinglet": {"pinglet ", "Pinglet settings are invalid. Edit the provider and check the namespace, topic, API key, server URL and template"},
 	"apprise": {"apprise ", "Apprise settings are invalid. Edit the provider and check the server URL, config key, type, format and template"},
 }
 

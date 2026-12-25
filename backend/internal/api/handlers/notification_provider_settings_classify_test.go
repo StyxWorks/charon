@@ -40,7 +40,7 @@ func TestClassifyProviderTestFailure_BuildSettingErrorsAreValidation(t *testing.
 		{"ntfy without topic on built-in template", "ntfy", map[string]any{"url": "https://ntfy.example/", "template": "minimal"}, validation, "ntfy topic"},
 		{"ntfy invalid topic in URL", "ntfy", map[string]any{"url": "https://ntfy.example/bad.topic", "template": "minimal"}, validation, "ntfy topic"},
 		{"webhook non-http URL", "webhook", map[string]any{"url": "ftp://hooks.example/x"}, urlInvalid, "Provider URL is invalid or blocked"},
-		{"webhook URL with userinfo", "webhook", map[string]any{"url": "https://u:p@hooks.example/x"}, urlInvalid, "Provider URL is invalid or blocked"},
+		{"webhook URL with userinfo", "webhook", map[string]any{"url": "https://u:p@hooks.example/x"}, urlInvalid, "Provider URL is invalid or blocked"}, // #nosec G101 -- test fixture: URL with made-up userinfo, not a credential
 		{"gotify non-http base URL", "gotify", map[string]any{"base_url": "ftp://gotify.example", "token": "t"}, urlInvalid, "Provider URL is invalid or blocked"},
 		{"pinglet base URL with query", "pinglet", map[string]any{"namespace": "acme", "topic": "alerts", "api_key": "k", "base_url": "https://pinglet.example/?x=1"}, validation, "Pinglet settings are invalid"},
 		{"apprise base URL with query", "apprise", map[string]any{"base_url": "https://apprise.example/?x=1", "config_key": "charon"}, validation, "Apprise settings are invalid"},
