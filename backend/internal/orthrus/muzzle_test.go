@@ -512,6 +512,20 @@ func TestMuzzle_WriteRateRefusal_IsDockerShapedJSON(t *testing.T) {
 	assert.Contains(t, decodeRateLimitBody(t, rr), "Charon write-rate limit reached for this agent")
 }
 
+// TestMuzzle_WriteRateRefusal_RawBodyIsNotHTMLEscaped checks the raw wire bytes, not the decoded value: Go's default
+// json.Marshal escapes '>' to \u003e, which decodes back to '>' correctly but defeats the point of choosing ASCII '>'
+// in the message — staying readable in a third-party tool's raw request log, not just after JSON-decoding it.
+func TestMuzzle_WriteRateRefusal_RawBodyIsNotHTMLEscaped(t *testing.T) {
+	m := NewMuzzle(passthroughHandler(), true, rate.NewLimiter(rate.Every(time.Hour), 1), nil, "agent-uuid")
+	m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+
+	rr := httptest.NewRecorder()
+	m.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/containers/abc/start", http.NoBody))
+	raw := rr.Body.String()
+	assert.Contains(t, raw, "Hecate > Agent", "raw body must use a literal '>', not \\u003e")
+	assert.NotContains(t, raw, `\u003e`)
+}
+
 // TestMuzzle_WriteRateRefusal_MessageReportsConfiguredValues checks the message names the limit actually enforced. It
 // uses non-default numbers so it cannot pass by matching the default 5 and 30.
 func TestMuzzle_WriteRateRefusal_MessageReportsConfiguredValues(t *testing.T) {

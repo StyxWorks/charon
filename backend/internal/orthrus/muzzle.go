@@ -1,6 +1,7 @@
 package orthrus
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -430,13 +431,19 @@ type dockerAPIError struct {
 func (m *Muzzle) writeRateLimitedResponse(w http.ResponseWriter) {
 	burst := m.writeLimiter.Burst()
 	perMinute := int(math.Round(float64(m.writeLimiter.Limit()) * 60))
-	body, err := json.Marshal(dockerAPIError{Message: fmt.Sprintf(
+	// A plain json.Marshal would escape '>' to \u003e — valid JSON, but it defeats the point of
+	// choosing ASCII '>' in the message: staying readable in a third-party tool's raw request log.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(dockerAPIError{Message: fmt.Sprintf(
 		"Charon write-rate limit reached for this agent (burst %d, %d/min). "+
 			"An admin can change it under Hecate > Agent > this agent's write access; a change takes effect on the agent's next reconnect.",
 		burst, perMinute,
 	)})
+	body := bytes.TrimRight(buf.Bytes(), "\n")
 	if err != nil {
-		// Marshalling a struct with one string field cannot fail; keep the status either way.
+		// Encoding a struct with one string field cannot fail; keep the status either way.
 		logger.Log().WithError(err).Error("orthrus: marshal write rate limit response failed")
 		body = []byte(`{"message":"Too Many Requests"}`)
 	}

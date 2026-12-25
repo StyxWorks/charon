@@ -45,13 +45,12 @@ type writeRateAuditDetails struct {
 	NewPerMinute int    `json:"new_per_minute"`
 }
 
-// OrthrusHandler handles REST requests for Orthrus agent management.
-
 // proxyConfigApplier re-applies the proxy config. The caddy manager satisfies it.
 type proxyConfigApplier interface {
 	ApplyConfig(ctx context.Context) error
 }
 
+// OrthrusHandler handles REST requests for Orthrus agent management.
 type OrthrusHandler struct {
 	svc             *services.OrthrusService
 	proxyResolver   orthrusProxyStatusResolver

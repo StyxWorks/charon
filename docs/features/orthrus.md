@@ -352,7 +352,7 @@ Once write access is on, every agent also has a **speed limit** on changes. It c
 
 **When to raise it:** Deploying a whole stack at once, for example through a tool like **Dockhand**, can need many more requests in a row than updating one container. If a deploy stops partway through, raise **Requests at once** for a while so the whole stack can go through. As a rough guide, 10 containers need about 50. When the deploy is finished, click **Reset to defaults**. That way the agent does not stay at a loosened limit you no longer need for everyday updates.
 
-**When the limit is hit:** the tool shows a clear message that says Charon's write-rate limit was reached. The message also shows the current numbers and where to change them. Nothing fails silently.
+**When the limit is hit:** Charon sends the tool a clear message saying its write-rate limit was reached, with the current numbers and where to change them — whether the tool itself displays that message depends on the tool, but you can always find what happened under **Audit Logs**. Nothing fails silently on Charon's side.
 
 **What the limit is not:** It is a safety speed limit, not a content filter. It slows down how fast a tool (or anyone who got hold of the connection) can make changes, so you have time to notice a problem. It does not decide which changes are allowed. That is controlled by the write access switch described above.
 

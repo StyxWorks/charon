@@ -214,7 +214,7 @@ The user asked for this: the current `429` (`muzzle.go` `forwardWrite`, `http.Er
 
 ```json
 {
-  "message": "Charon write-rate limit reached for this agent (burst 5, 30/min). It applies again after the next agent reconnect if an admin changes it under Hecate > Agent > this agent's write access."
+  "message": "Charon write-rate limit reached for this agent (burst 5, 30/min). An admin can change it under Hecate > Agent > this agent's write access; a change takes effect on the agent's next reconnect."
 }
 ```
 
