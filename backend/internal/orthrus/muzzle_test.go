@@ -526,7 +526,7 @@ func TestMuzzle_WriteRateRefusal_MessageReportsConfiguredValues(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, rr.Code)
 	msg := decodeRateLimitBody(t, rr)
 	assert.Contains(t, msg, "(burst 50, 60/min)")
-	assert.Contains(t, msg, "after the next agent reconnect")
+	assert.Contains(t, msg, "next reconnect")
 	assert.Contains(t, msg, "Hecate > Agent")
 }
 

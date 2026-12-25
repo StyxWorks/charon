@@ -31,7 +31,7 @@ Charon normally needs to reach your server directly, so this is a problem.
 
 **Disconnections are handled automatically** — if the network hiccups, the agent reconnects on its own with no action required from you.
 
-> **Note:** Orthrus is **read-only by default**. It can list containers, images, and networks — but out of the box it cannot start, stop, delete, or modify anything on your remote machine. If you want a specific agent to be able to do more — for example, letting an update-checker tool apply an update it's found — you can explicitly opt that one agent into a narrow, audited set of write operations. See [What Orthrus Can (and Cannot) Do](#what-orthrus-can-and-cannot-do) below.
+> **Note:** Orthrus is **read-only by default**. It can list containers, images, and networks — but out of the box it cannot start, stop, delete, or modify anything on your remote machine. If you want a specific agent to be able to do more — for example, letting an update-checker tool apply an update it's found — you can explicitly turn on **write access** for that one agent. Be aware that this gives the tools connected through that agent **full control of Docker** on that machine, not just a short list of actions. See [What Orthrus Can (and Cannot) Do](#what-orthrus-can-and-cannot-do) below.
 
 ---
 
@@ -321,22 +321,11 @@ If no Docker socket is mounted into Charon, the **Local (Docker Socket)** choice
 
 ### Opting an agent into write access
 
-If you're using the [External Docker Proxy](#external-docker-proxy-advanced) to let a third-party tool (like an update-checker) talk to an agent's Docker API, you can optionally, explicitly grant that one agent a **narrow, fixed set** of write operations:
+If you're using the [External Docker Proxy](#external-docker-proxy-advanced) to let a third-party tool (like an update-checker) talk to an agent's Docker, you can turn on **write access** for that one agent.
 
-- Pull a new image
-- Start a container
-- Stop a container
-- Restart a container
-- Remove a container
-- Create (recreate) a container
+**What write access means:** Once it is on, the tools connected through that agent can do anything Docker itself can do on that machine. They are not limited to a short list of actions. For example, they can start, stop, and remove containers, create networks and volumes, run commands inside containers, build images, and start a container that can read your machine's files. Charon does not filter what they send.
 
-This is exactly enough for a tool to run a full "pull the new image, swap the container over" update cycle — nothing more. **Regardless of this setting, the following are never permitted, for any agent, under any configuration:**
-
-- Running commands inside a container (exec / shell access)
-- Creating or removing networks or volumes
-- Deleting images
-- Building images
-- Anything Docker Swarm or service-related
+This is a deliberate choice, not a mistake. That is why turning it on asks you to type the agent's name. **Only turn on write access for a tool you trust**, and only give that tool the proxy address.
 
 **Turning it on:**
 
@@ -348,11 +337,26 @@ This is exactly enough for a tool to run a full "pull the new image, swap the co
 
 The change takes effect the next time that agent reconnects (the same way changing the External Proxy port does) — if the agent is already connected, Charon will tell you a reconnect is needed.
 
-**Every write attempt is logged**, whether it succeeds or gets blocked, so you always have a record of what a connected tool actually did. Find this under **Audit Logs**, filtered to that agent.
+**Every write attempt is logged**, whether it succeeds or gets blocked, so you always have a record of what a connected tool actually did. Find this under **Audit Logs**, filtered to that agent. Changes to the request limit below are logged too.
 
-One limitation worth knowing: if a container is attached to **more than one** Docker network, this write-access flow can recreate it on its primary network but won't re-attach the extra ones automatically — you'd need to do that manually, or through Charon's own Docker management screens, after the recreate.
+Charon does not manage the extra networks on your containers. If a tool recreates a container that was attached to **more than one** Docker network, the tool is responsible for reattaching the others. Check the container afterward.
 
-These rules are checked twice, once by Charon and once by the agent itself, for every request. Write access is only available for the fixed list above, and only for an agent you have turned it on for.
+### The Write Request Limit
+
+Once write access is on, every agent also has a **speed limit** on changes. It counts how many change requests a tool sends. It does not decide what those changes are.
+
+- **Default:** up to **5 requests at once**, then **30 per minute** (one every 2 seconds). This fits a tool that swaps one container at a time. Replacing one container takes about 5 requests.
+- **Changing it:** an admin can raise or lower the limit for each agent. The allowed range is **1 to 100 requests at once** and **1 to 120 requests per minute**. Open the same dialog (the **shield icon** next to the agent, in **Hecate** → **Agent**) and edit **Write request limit**. Then click **Save**. Changing only the limit does not ask you to type the agent's name again.
+- **Going back to normal:** click **Reset to defaults** to return to 5 and 30.
+- **When it applies:** like write access itself, a new limit takes effect the next time the agent reconnects. If the agent is already connected, Charon tells you a reconnect is needed. Restart the agent to apply it right away (with Docker Compose, run `docker compose restart`).
+
+**When to raise it:** Deploying a whole stack at once, for example through a tool like **Dockhand**, can need many more requests in a row than updating one container. If a deploy stops partway through, raise **Requests at once** for a while so the whole stack can go through. As a rough guide, 10 containers need about 50. When the deploy is finished, click **Reset to defaults**. That way the agent does not stay at a loosened limit you no longer need for everyday updates.
+
+**When the limit is hit:** the tool shows a clear message that says Charon's write-rate limit was reached. The message also shows the current numbers and where to change them. Nothing fails silently.
+
+**What the limit is not:** It is a safety speed limit, not a content filter. It slows down how fast a tool (or anyone who got hold of the connection) can make changes, so you have time to notice a problem. It does not decide which changes are allowed. That is controlled by the write access switch described above.
+
+Turning write access off does not erase the limit numbers. They appear again when you turn it back on.
 
 ---
 
@@ -405,7 +409,7 @@ tcp://<host>:<port>
 
 The registry check needs a note. Read-only means the proxy can't change anything on your Docker host by itself — it can't start, stop, or modify a single thing unless you've explicitly turned on write access (below). The registry check does cause your agent's Docker to reach out to the image's registry (e.g. Docker Hub) to look for updates. That outbound check is expected and is what makes update-checker tools work. In read-only mode, the proxy refuses registry names that point at this machine or a local address, such as `127.0.0.1:5000` or `localhost`. Registries named by ordinary internet names are contacted as normal.
 
-**Want the tool to be able to apply an update it finds, not just detect one?** See [Opting an agent into write access](#opting-an-agent-into-write-access) above — it's the same idea, just for a fixed, audited set of write operations layered on top of this same proxy.
+**Want the tool to be able to apply an update it finds, not just detect one?** See [Opting an agent into write access](#opting-an-agent-into-write-access) above. Turning on write access gives the connected tools full control of Docker on that machine, so read that section first.
 
 ### Forward Targets
 

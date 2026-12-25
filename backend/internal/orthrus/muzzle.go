@@ -202,18 +202,20 @@ func writeAuditDetails(fields map[string]string) string {
 // Muzzle is an http.Handler wrapper around the Docker socket proxy.
 // Read-only sessions (writeEnabled false) are restricted to a curated
 // allowlist of read-only, non-destructive GET endpoints. Write-enabled
-// sessions get the full, unrestricted Docker Engine API: every request is
-// forwarded as-is (rate-limited and audited), with no per-endpoint or
-// per-field restriction.
+// sessions get the full, unrestricted Docker Engine API, with no
+// per-endpoint or per-field restriction: a mutating request (POST/PUT/
+// PATCH/DELETE) is rate-limited and audited before being forwarded as-is
+// (see forwardWrite); GET/HEAD are forwarded directly, same as a read-only
+// session — unlimited and unaudited, same as they always were.
 //
 // This is a deliberate operator trust model, not an oversight: write mode
 // is opt-in per agent (OrthrusAgent.WriteEnabled), gated behind an explicit
 // typed-confirmation UI step that documents this is equivalent to giving
 // the connected tool full control of the Docker host — see
-// AgentWriteModeDialog on the frontend. Every write-mode request is still
-// audited (auditAllowed/auditRateLimited), so an operator who enables write
-// mode retains a full trace of what was done, even though nothing about
-// the request content itself is inspected or restricted.
+// AgentWriteModeDialog on the frontend. Every mutating write-mode request
+// is still audited (auditAllowed/auditRateLimited), so an operator who
+// enables write mode retains a full trace of what was changed, even though
+// nothing about the request content itself is inspected or restricted.
 type Muzzle struct {
 	next http.Handler
 	// writeEnabled is fixed at construction time (one Muzzle per AgentSession,
@@ -430,7 +432,7 @@ func (m *Muzzle) writeRateLimitedResponse(w http.ResponseWriter) {
 	perMinute := int(math.Round(float64(m.writeLimiter.Limit()) * 60))
 	body, err := json.Marshal(dockerAPIError{Message: fmt.Sprintf(
 		"Charon write-rate limit reached for this agent (burst %d, %d/min). "+
-			"It applies again after the next agent reconnect if an admin changes it under Hecate > Agent > this agent's write access.",
+			"An admin can change it under Hecate > Agent > this agent's write access; a change takes effect on the agent's next reconnect.",
 		burst, perMinute,
 	)})
 	if err != nil {
