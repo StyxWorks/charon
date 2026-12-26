@@ -25,17 +25,18 @@ var placeholderToken = regexp.MustCompile(`\{[A-Za-z][A-Za-z0-9_.-]*\}`)
 // value Caddy fills per request or a variable a handler sets. Anything else fails TestGeneratedPlaceholdersAreKnown,
 // so a new placeholder is reviewed before it ships.
 var knownPlaceholders = map[string]bool{
-	"http.vars.client_ip":        true, // the visitor address Caddy decided on (every proxy check and forwarded client header)
-	"http.request.remote.host":   true, // the TCP peer, sent on the self-proxy hop only. clientAddressRoute matches it but never emits it as a value
-	"http.request.host":          true,
-	"http.request.scheme":        true,
-	"http.request.uri":           true,
-	"http.request.local.port":    true,
-	"geoip2.country_code":        true, // set by the geoip2 handler for country lists
-	"http.regexp.charon_chain.1": true, // the forwarded address clientAddressRoute picked, one group per address form
-	"http.regexp.charon_chain.2": true,
-	"http.regexp.charon_chain.3": true,
-	"http.regexp.charon_peer.1":  true, // the TCP peer without its zone, used when no forwarded address is usable
+	"http.vars.client_ip":         true, // the visitor address Caddy decided on (every proxy check and forwarded client header)
+	"http.request.remote.host":    true, // the TCP peer, sent on the self-proxy hop only. clientAddressRoute matches it but never emits it as a value
+	"http.request.host":           true,
+	"http.request.scheme":         true,
+	"http.request.uri":            true,
+	"http.request.local.port":     true,
+	"geoip2.country_code":         true, // set by the geoip2 handler for country lists
+	"http.regexp.charon_chain.1":  true, // the forwarded address clientAddressRoute picked, one group per address form
+	"http.regexp.charon_chain.2":  true,
+	"http.regexp.charon_chain.3":  true,
+	"http.regexp.charon_mapped.1": true, // the IPv4 address addressFormRoute read from an IPv4-mapped one
+	"http.regexp.charon_peer.1":   true, // the TCP peer without its zone, used when no forwarded address is usable
 }
 
 // knownPlaceholderPrefixes cover families of request values: headers the proxy forwards by name.
@@ -154,7 +155,7 @@ func TestGeneratedPlaceholdersAreKnown(t *testing.T) {
 	assert.Empty(t, unknownPlaceholders(t, raw), "unknown placeholders in the generated configuration")
 
 	for _, must := range []string{"{http.vars.client_ip}", "{http.request.remote.host}", "{http.request.header.X-Forwarded-For}", "{geoip2.country_code}",
-		"{http.regexp.charon_chain.1}{http.regexp.charon_chain.2}{http.regexp.charon_chain.3}", "{http.regexp.charon_peer.1}"} {
+		"{http.regexp.charon_chain.1}{http.regexp.charon_chain.2}{http.regexp.charon_chain.3}", "{http.regexp.charon_peer.1}", "{http.regexp.charon_mapped.1}"} {
 		assert.Contains(t, string(raw), must)
 	}
 	assert.NotContains(t, string(raw), "{http.request.client_ip}", "the placeholder for the client address is http.vars.client_ip")

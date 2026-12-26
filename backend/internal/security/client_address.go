@@ -10,7 +10,7 @@ import (
 
 // forwardedAddr matches one forwarded address. It has one group for each form: bracketed, IPv4 and plain IPv6. Ports and
 // IPv6 zones stay outside the groups. It checks the form only, so a match may still not be an address.
-const forwardedAddr = `(?:\[([0-9a-f:.]+)(?:%[^\]]*)?\](?::\d+)?|(\d+\.\d+\.\d+\.\d+)(?::\d+)?|([0-9a-f]*:[0-9a-f:.]*)(?:%[^,\s]*)?)`
+const forwardedAddr = `(?:\[([0-9a-f]*:[0-9a-f:.]*|\d+\.\d+\.\d+\.\d+)(?:%[^\]]*)?\](?::\d+)?|(\d+\.\d+\.\d+\.\d+)(?::\d+)?|([0-9a-f]*:[0-9a-f:.]*)(?:%[^,\s]*)?)`
 
 // LoopbackPrefixes returns every form of a loopback address. It returns a fresh slice.
 func LoopbackPrefixes() []netip.Prefix {
@@ -37,8 +37,8 @@ func WithoutLoopback(trusted []netip.Prefix) []netip.Prefix {
 
 // ForwardedChainPattern returns the pattern that picks the visitor from X-Forwarded-For when every forwarded address is
 // trusted: the rightmost entry that is not a proxy listed by its exact address, or the leftmost entry when all of them
-// are. The address is in the one group that is not empty. There is no match when the picked entry, or one to its right,
-// does not have the form of an address.
+// are. The address is in the one group that is not empty. There is no match when the last entry does not have the form
+// of an address. An unusable entry further left is ignored, as is everything before it.
 //
 // Exact proxies are compared by their canonical text, ignoring case. Caddy and ResolveClientAddr use the same pattern.
 func ForwardedChainPattern(trusted []netip.Prefix) string {
@@ -70,10 +70,10 @@ func ForwardedChainPattern(trusted []netip.Prefix) string {
 // result is loopback although the connection is not: a proxy that names its own loopback address names no visitor.
 //
 // The generated Caddy configuration applies the same rule (clientAddressRoute in the caddy package); change both
-// together. Requests that arrive before the TLS handshake finishes are the exception there. The result is not unmapped,
-// as Caddy does not unmap it either.
+// together. Requests that arrive before the TLS handshake finishes are the exception there. An IPv4-mapped
+// result is returned as plain IPv4.
 func ResolveClientAddr(peer netip.Addr, forwardedFor string, trusted []netip.Prefix) netip.Addr {
-	peer = peer.WithZone("")
+	peer = peer.WithZone("").Unmap()
 	if !prefixesContain(trusted, peer) {
 		// Caddy reads no forwarded entry from an untrusted peer.
 		return peer
@@ -86,7 +86,7 @@ func ResolveClientAddr(peer netip.Addr, forwardedFor string, trusted []netip.Pre
 	if !ok || (prefixesContain(loopback, visitor) && !prefixesContain(loopback, peer)) {
 		return peer
 	}
-	return visitor
+	return visitor.Unmap()
 }
 
 // rightmostUntrusted is Caddy's own strict walk: it reads the chain from the right and returns the first address outside

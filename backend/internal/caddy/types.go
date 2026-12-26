@@ -156,6 +156,8 @@ type Match struct {
 	Path []string `json:"path,omitempty"`
 	// Not holds matcher sets as Caddy reads them; the route matches when none of them does.
 	Not []map[string]any `json:"not,omitempty"`
+	// VarsRegexp matches variables or placeholders against patterns.
+	VarsRegexp map[string]any `json:"vars_regexp,omitempty"`
 }
 
 // Handler is the interface for all handler types.

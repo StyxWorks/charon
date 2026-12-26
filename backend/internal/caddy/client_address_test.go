@@ -3,6 +3,7 @@ package caddy
 import (
 	"encoding/json"
 	"net/netip"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -131,6 +132,8 @@ func generateWithTrust(t *testing.T, trusted []string) *Config {
 func TestGenerateConfig_ClientAddressRoute(t *testing.T) {
 	plain := generateWithTrust(t, security.AlwaysTrustedProxies())
 	plainRoutes := plain.Apps.HTTP.Servers["charon_server"].Routes
+	assert.Equal(t, addressFormRoute(), plainRoutes[0], "every configuration writes the address in one form first")
+	require.NoError(t, Validate(plain))
 
 	trusted := append(security.AlwaysTrustedProxies(), "10.77.0.0/16")
 	cfg := generateWithTrust(t, trusted)
@@ -139,7 +142,7 @@ func TestGenerateConfig_ClientAddressRoute(t *testing.T) {
 
 	require.Len(t, routes, len(plainRoutes)+1)
 	assert.Equal(t, clientAddressRoute(trusted), routes[0], "the address is decided before any other route")
-	assert.Equal(t, plainRoutes, routes[1:], "the other routes are unchanged, and loopback-only installs have no new route")
+	assert.Equal(t, plainRoutes, routes[1:], "the address form comes next, and the other routes are unchanged")
 
 	// A snapshot is read back into the same types on rollback, so the matcher must survive.
 	raw, err := json.Marshal(cfg)
@@ -149,4 +152,34 @@ func TestGenerateConfig_ClientAddressRoute(t *testing.T) {
 	again, err := json.Marshal(&decoded)
 	require.NoError(t, err)
 	assert.JSONEq(t, string(raw), string(again))
+}
+
+func TestAddressFormRoute_Shape(t *testing.T) {
+	pattern, err := json.Marshal(mappedIPv4Pattern)
+	require.NoError(t, err)
+	got, err := json.Marshal(addressFormRoute())
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"match": [{"vars_regexp": {"{http.vars.client_ip}": {"name": "charon_mapped", "pattern": `+string(pattern)+`}}}],
+		"handle": [{"handler": "vars", "client_ip": "{http.regexp.charon_mapped.1}"}]
+	}`, string(got), "no address matcher, so the route needs no finished TLS handshake, and the request continues")
+}
+
+// TestMappedIPv4Pattern_AgreesWithGo: for every address as Caddy writes it, the pattern gives what Unmap gives.
+func TestMappedIPv4Pattern_AgreesWithGo(t *testing.T) {
+	pattern := regexp.MustCompile(mappedIPv4Pattern)
+	for _, text := range []string{
+		"::ffff:198.51.100.7", "0:0:0:0:0:ffff:198.51.100.7", "0000:0000:0000:0000:0000:FFFF:198.51.100.7", "::ffff:c633:6407",
+		"198.51.100.7", "2001:db8::ffff:1", "::1", "::198.51.100.7", "64:ff9b::198.51.100.7", "1::ffff:198.51.100.7",
+	} {
+		addr := netip.MustParseAddr(text)
+		got := addr.String()
+		if groups := pattern.FindStringSubmatch(got); groups != nil {
+			got = groups[1]
+		}
+		assert.Equal(t, addr.Unmap().String(), got, text)
+	}
+	for _, text := range []string{"0:0:0:0:0:ffff:198.51.100.7", "0000:0000:0000:0000:0000:FFFF:198.51.100.7"} {
+		assert.Equal(t, "198.51.100.7", pattern.ReplaceAllString(text, "$1"), "the long form is read as it is written")
+	}
 }
