@@ -76,6 +76,13 @@ If you reach Charon through another proxy (nginx, Traefik, a load balancer, or a
 
 The Security page card shows a warning when it spots this. Follow [Trusted Proxies](../configuration/trusted-proxies.md).
 
+The card's advice depends on what the address is:
+
+- **A proxy:** the card suggests adding it, with the exact address and a note that the entry applies to Charon's own port (`CHARON_TRUSTED_PROXIES`).
+- **A network gateway, or an address Charon can't identify:** the card explains what it sees, but doesn't suggest adding it. Adding a gateway lets visitors who reach Charon through it choose the address Charon records, so only add one you have checked.
+
+The card never adds anything for you. See [When Charon Notices a Proxy It Does Not Trust](../configuration/trusted-proxies.md#when-charon-notices-a-proxy-it-does-not-trust) for the notice on the Security page.
+
 ### Situation 2: Your container setup hides visitor addresses
 
 Some setups replace every visitor's address with an internal one, and add no hint about who they were. Trusting a proxy can't fix this, because there is nothing to read.

@@ -184,6 +184,8 @@ Reset the emergency server through a same-machine tunnel and the visitor's addre
 
 Docker can hand out a new address when a container is recreated. Give your proxy a fixed address (a static IP in your Compose network), or put it in its own small network, so the entry stays correct.
 
+If the address changes anyway, the entry in your list no longer matches your proxy. Visitors then appear to come from the proxy again, and Charon may show the [untrusted proxy notice](#when-charon-notices-a-proxy-it-does-not-trust) for the new address. Find the new address (see [Find Your Proxy's Address](#find-your-proxys-address)), then update the list.
+
 ## Your Proxy Must Pass the Visitor Address Along
 
 Your proxy has to add the visitor to `X-Forwarded-For`, or replace the header with the visitor's address. For nginx:
@@ -209,6 +211,43 @@ Fix it in either of these ways:
 - **In `CHARON_TRUSTED_PROXIES`** for Charon's own port, one invalid entry makes Charon ignore the whole list. A warning in the log names the entry.
 - **In `CHARON_TRUSTED_PROXIES`** for your websites, Charon ignores only the entries that are invalid or too wide, keeps the rest, and logs a warning that names them.
 - **A saved list that no longer checks out**, for example one edited by hand in the database, makes Charon log a warning and trust loopback only until you save the list again.
+
+## When Charon Notices a Proxy It Does Not Trust
+
+Sometimes requests reach Charon with a visitor address attached, but they come through an address that is not on your list. Charon can't be sure whether that address is your proxy, so it never adds it for you. It tells you instead.
+
+You'll see a notice in the **Trusted proxies** card on the **Security** page. The notice says what Charon found and what it means:
+
+| What the notice says | What it means | What to do |
+| --- | --- | --- |
+| "Requests arrive through 172.18.0.5, which is not trusted." An **Add to list** button appears, next to a note about what adding it does | Charon thinks this address is probably your proxy | If it is your proxy, click **Add to list**, then click **Save**. The button only fills in the box. Nothing is trusted until you save |
+| "Requests with a forwarded address arrive through 172.17.0.1, a network gateway." | The address is a network gateway, the route between your server and its containers | Don't add it, unless your proxy runs on the server itself and visitors cannot reach Charon another way |
+| "Requests with a forwarded address arrive through 172.18.0.5. Charon could not tell whether it is a proxy." | Charon doesn't know what the address is | Find out what the address belongs to. Add it only if you know it is your proxy |
+
+Some notices also say **If visitors reach Charon through it, do not add it.** Follow that advice. It means visitors can reach Charon without passing through that address.
+
+Only the first kind gets the **Add to list** button. For that kind, some installs also show a warning in the notification bell at the top of Charon. It reads "Charon may be showing a proxy's address instead of your visitors'," and it links to this page.
+
+Charon removes the notice when the address is on your list, or when the address has stopped sending these requests for a day.
+
+### Your List Includes a Network Gateway
+
+If your list contains a network gateway, the card shows a caution. Visitors who arrive through a gateway can choose the visitor address that Charon records. Keep the gateway only if your proxy runs on the server itself and visitors cannot reach Charon any other way. Otherwise, remove it and save.
+
+## Known Limits of the Notice
+
+The notice helps you find proxies, but it can make mistakes. Keep these limits in mind:
+
+| Limit | What it means for you |
+| --- | --- |
+| Some network gateways look like a proxy | Charon may offer to add a gateway as if it were your proxy. Read the note next to the button before you add anything |
+| NAT devices, load balancers and container software with custom settings | Charon may treat one of these as a proxy. Check that the address really is your proxy |
+| Charon runs outside a container, or on a network it does not recognise | The bell alert may not appear. The **Trusted proxies** card still works |
+| A container gets a new address | The saved entry stops matching your proxy. See [Keep the Address from Changing](#keep-the-address-from-changing) |
+| Your proxy also sends requests that have no visitor address, such as health checks | Charon may not notice the proxy on a quiet site |
+| Charon restarts | Charon starts noticing from scratch. The notice can come back, or take a while to appear again |
+
+The notice never changes your list on its own. Only saving does, and you control what you save.
 
 ## Confirm It's Working
 

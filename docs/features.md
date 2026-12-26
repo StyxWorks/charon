@@ -128,7 +128,7 @@ Charon slows down repeated sign-in attempts automatically, so trying lots of pas
 
 ### 🧭 Trusted Proxies
 
-Charon trusts only the proxies you list, so it sees your visitors' real addresses and no one can fake them. Add your proxy on the Security page.
+Charon trusts only the proxies you list, so it sees your visitors' real addresses and no one can fake them. Add your proxy on the Security page. If Charon notices a proxy you haven't trusted yet, it shows a notice with a button that fills in the address for you. Nothing changes until you save.
 
 → [Learn More](configuration/trusted-proxies.md)
 
