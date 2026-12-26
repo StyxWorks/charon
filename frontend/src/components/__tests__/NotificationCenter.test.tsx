@@ -450,6 +450,27 @@ describe('NotificationCenter', () => {
       expect(await screen.findByRole('region', { name: 'Needs attention' })).toHaveTextContent(GEOIP_TITLE)
     })
 
+    it('uses a severity-based background for each alert row', async () => {
+      const user = userEvent.setup()
+      const rowFor = (region: HTMLElement) => within(region).getByText(GEOIP_TITLE).closest('.px-4')
+
+      vi.mocked(api.getNotifications).mockResolvedValue([])
+      vi.mocked(api.getActiveAlerts).mockResolvedValue([{ ...geoipAlert, severity: 'error' }])
+      const errorRender = render(<NotificationCenter />, { wrapper: createWrapper() })
+      await openBell(user)
+      const errorRow = rowFor(await screen.findByRole('region', { name: 'Needs attention' }))
+      expect(errorRow).toHaveClass('bg-red-50')
+      expect(errorRow).not.toHaveClass('bg-yellow-50')
+      errorRender.unmount()
+
+      vi.mocked(api.getActiveAlerts).mockResolvedValue([{ ...geoipAlert, severity: 'warning' }])
+      render(<NotificationCenter />, { wrapper: createWrapper() })
+      await openBell(user)
+      const warningRow = rowFor(await screen.findByRole('region', { name: 'Needs attention' }))
+      expect(warningRow).toHaveClass('bg-yellow-50')
+      expect(warningRow).not.toHaveClass('bg-red-50')
+    })
+
     it('omits the issue link for a registered alert that does not ask for one', async () => {
       const user = userEvent.setup()
       const presentation = ALERT_PRESENTATION.geoip_unavailable
