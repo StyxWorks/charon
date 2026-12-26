@@ -114,7 +114,7 @@ func callerAddressUnder(c *gin.Context, trusted []netip.Prefix) string {
 	if err != nil {
 		return callerAddress(c)
 	}
-	return security.StrictClientAddr(peer, origin.ForwardedFor, trusted).String()
+	return security.ResolveClientAddr(peer, origin.ForwardedFor, trusted).String()
 }
 
 // refuseAdminAllowList judges a proposed admin allow-list before it is saved. It returns true when the change was

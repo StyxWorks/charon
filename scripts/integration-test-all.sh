@@ -28,6 +28,12 @@ run_skill "integration-test-crowdsec" "$@"
 run_skill "integration-test-crowdsec-decisions" "$@"
 run_skill "integration-test-crowdsec-startup" "$@"
 
+# Visitor address rule against the real proxy. Runs the script directly, as the CI job does.
+echo "=============================================="
+echo "=== Running script: client_address_integration.sh ==="
+echo "=============================================="
+"${PROJECT_ROOT}/scripts/client_address_integration.sh" "$@"
+
 echo "=============================================="
 echo "=== ALL INTEGRATION TESTS COMPLETED ==="
 echo "=============================================="

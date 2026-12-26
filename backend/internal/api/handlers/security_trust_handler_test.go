@@ -220,6 +220,15 @@ func TestTrustedProxyPut_RefusedEntries(t *testing.T) {
 	}
 }
 
+func TestTrustedProxyPut_RangeThatCoversIPv4(t *testing.T) {
+	w := doTrust(t, trustRouter(t, NewTrustedProxyHandler(trustTestDB(t), nil, nil, ""), string(models.RoleAdmin)), http.MethodPut, `{"proxies":["::/24"]}`)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	body := decodeTrustBody(t, w)
+	assert.Equal(t, codeTrustedProxyTooBroad, body["error_code"])
+	assert.Equal(t, msgTrustedProxyCoversIPv4, body["error"])
+	assert.Equal(t, "::/24", body["entry"])
+}
+
 func TestTrustedProxyPut_TooManyEntries(t *testing.T) {
 	db := trustTestDB(t)
 	var entries []string

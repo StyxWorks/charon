@@ -59,7 +59,7 @@ func TestGeneratedMainRouteMarksEachSecurityStage(t *testing.T) {
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "admin@example.com", "", "", false,
 		true, false, true, true, "", nil, nil, decisions, secCfg, nil, WithBouncerKeyPath(keyPath))
 	require.NoError(t, err)
-	routes := cfg.Apps.HTTP.Servers["charon_server"].Routes
+	routes := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])
 	main := hostRouteFor(t, routes, "stages.example.com")
 
 	assert.Equal(t, []string{
@@ -84,7 +84,7 @@ func TestGeneratedRecoveryRouteMarksUpstreamWithoutSecurityStages(t *testing.T) 
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "admin@example.com", "", "", false,
 		false, false, false, false, "", nil, nil, nil, nil, nil, WithSelfHop(context.Background(), SelfHopSettings{Secret: secret, Port: "8080"}))
 	require.NoError(t, err)
-	routes := cfg.Apps.HTTP.Servers["charon_server"].Routes
+	routes := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])
 
 	var recovery *Route
 	for _, r := range routes {

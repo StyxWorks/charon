@@ -72,9 +72,9 @@ func TestManager_ApplyConfig_FetchesAndAppliesRedirectionHosts(t *testing.T) {
 
 	server := capturedConfig.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.NotEmpty(t, server.Routes)
-	assert.Equal(t, []string{"old.example.com"}, server.Routes[0].Match[0].Host)
-	assert.Equal(t, "static_response", server.Routes[0].Handle[0]["handler"])
+	require.NotEmpty(t, siteRoutes(server))
+	assert.Equal(t, []string{"old.example.com"}, siteRoutes(server)[0].Match[0].Host)
+	assert.Equal(t, "static_response", siteRoutes(server)[0].Handle[0]["handler"])
 
 	var caddyConfig models.CaddyConfig
 	require.NoError(t, db.First(&caddyConfig).Error)

@@ -32,7 +32,7 @@ func pathPrefixGenerate(t *testing.T, hosts []models.ProxyHost, opts ...Generate
 
 // pathPrefixRoutes returns the routes of the single server, in emission order.
 func pathPrefixRoutes(cfg *Config) []*Route {
-	return cfg.Apps.HTTP.Servers["charon_server"].Routes
+	return siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])
 }
 
 // routeIndexWithPath returns the index of the first route that matches path on any of its matchers, or -1.

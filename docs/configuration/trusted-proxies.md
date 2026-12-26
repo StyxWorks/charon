@@ -18,7 +18,11 @@ Charon has two front doors, and each has its own trust list:
 
 A proxy passes the real visitor address along in a note attached to each request (the `X-Forwarded-For` header). Charon reads that note only from proxies you trust, and ignores a note that arrives from anywhere else.
 
-Charon uses one visitor address for every check: access lists, IP lists, country rules, rate limits, CrowdSec, the WAF, the `X-Real-IP` header sent to your apps, and the security log. To find it, Charon starts at the connection it received and reads the note from right to left. It stops at the first address that is not a trusted proxy. With no note, or with a visitor who connects directly, Charon uses the address of the connection itself.
+Charon uses one visitor address for every check: access lists, IP lists, country rules, rate limits, CrowdSec, the WAF, the `X-Real-IP` header sent to your apps, and the security log. To find it, Charon starts at the connection it received and reads the note from right to left. It stops at the first address that is not a trusted proxy, and that address is the visitor. With no note, or with a visitor who connects directly, Charon uses the address of the connection itself.
+
+Sometimes every address in the note belongs to a trusted proxy. Then Charon reads the note from the right, skips each proxy that you listed by its exact address, and takes the first address it finds that is not one of them. If the note holds only exact proxy addresses, Charon takes the leftmost one. If the address it picks is not a usable address, Charon uses the address of the connection itself.
+
+In short: list each proxy by its exact address, and Charon skips those proxies and shows you the visitor.
 
 If you don't list your proxy:
 
@@ -29,6 +33,19 @@ If you don't list your proxy:
 - Charon can't tell whether the connection was HTTPS.
 
 If you connect to Charon directly, with no proxy in front, leave the list empty.
+
+## Upgrading from v0.50 or Older
+
+Since v0.51.0, Charon trusts only proxies on its own machine (loopback) by default. Earlier versions trusted more addresses by default. Charon no longer does that, so a proxy on another machine or in another container is not trusted after the upgrade until you add it. Your saved list is not changed by the upgrade.
+
+If your visitors now all appear to come from your proxy's address, do this once:
+
+1. Sign in as an administrator and open **Security**.
+2. In **Trusted proxies**, type your proxy's exact address, for example `172.18.0.5`. If visitors pass through more than one proxy, add each one.
+3. Click **Save**.
+4. Check that your visitors' addresses now show. Open Charon through your proxy's address, the same one your visitors use, and read the **Login Protection** card. Opening Charon directly shows your own address, not your visitors'. You can also check the security log for your visitors' addresses.
+
+If your proxy reaches Charon over loopback (no container in between, or sharing Charon's network), you don't need to change anything. A proxy installed on the server outside Docker is different. See [A Proxy on the Server Itself](#a-proxy-on-the-server-itself).
 
 ## Your Websites: The Trusted Proxies Card
 
@@ -53,7 +70,8 @@ To remove your saved list, click **Reset to default**. Charon then uses `CHARON_
 | One address, such as `172.18.0.5` or `fd00::5` | Accepted. Charon treats it as a single address |
 | A range, such as `172.18.0.0/16` | Accepted, if it is no wider than `/8` for IPv4 or `/24` for IPv6 |
 | A range wider than that, including `0.0.0.0/0` or `::/0` | Refused. Charon only accepts ranges small enough to name specific proxies |
-| A whole private network, such as `10.0.0.0/8` or `192.168.0.0/16` | Accepted with a warning. Every device in that range can then vouch for visitors |
+| An IPv6 range that covers IPv4-mapped addresses (`::ffff:0:0/96`), such as `::/24` | Refused |
+| A whole private network, such as `10.0.0.0/8` or `192.168.0.0/16` | Accepted with a warning. Every device in that range can then choose the visitor address Charon records |
 | More than 64 entries | Refused |
 | Anything that is not an address or range | Refused, and the card names the entry |
 
@@ -97,6 +115,12 @@ List the proxy's own address, not a whole network.
 
 Avoid ranges such as `10.0.0.0/8` or `192.168.0.0/16`. They trust every device in the range, so any of them could fake a visitor address.
 
+Use exact addresses for these reasons:
+
+- **Do not list a network gateway**, such as the `172.17.0.1` address Docker gives the host. Do not list it alone, and do not list a range that contains it. The one exception is described under [A Proxy on the Server Itself](#a-proxy-on-the-server-itself).
+- **A range does not separate devices.** A device inside a trusted range can claim any address, including another address in that same range. Through a trusted proxy, it can also state an address outside the range. For that reason, an access list or admin allow-list entry inside a trusted range does not reliably tell devices apart.
+- **List every proxy in a chain.** If visitors pass through two proxies in a row, list both exact addresses. If you list only the last one, Charon shows the address of the proxy that is not listed. A proxy that writes the address of the proxy before it in the `::ffff:` form (for example `::ffff:172.18.0.5`) is not skipped, so Charon shows that entry instead of the visitor.
+
 ## Common Setups
 
 | Your setup | Add this |
@@ -104,10 +128,18 @@ Avoid ranges such as `10.0.0.0/8` or `192.168.0.0/16`. They trust every device i
 | A proxy host inside Charon that points to `localhost:8080` (or `127.0.0.1:8080`) | Nothing. Charon recognises it (see below) |
 | A proxy host inside Charon that points to `charon:8080` | Nothing. Charon recognises it (see below) |
 | External nginx or Traefik in the same Docker network | That container's address on the Docker network |
-| A proxy running on the host itself | The address Charon sees it connect from (see below) |
+| A proxy running on the server itself | See [A Proxy on the Server Itself](#a-proxy-on-the-server-itself) |
 | A CDN, such as Cloudflare | The published address ranges of that CDN, copied onto the card. CDN ranges change, so check them now and then |
-| A tunnel or sidecar on the same machine, such as cloudflared or gluetun | Nothing. It connects over loopback, which is always trusted (see below) |
-| Docker's gateway address (for example `172.17.0.1`) | **Do not add it.** Visitors reaching Charon through the gateway are not sending notes through a proxy. Trusting the gateway would let a visitor's own note be believed |
+| A tunnel or sidecar on the same machine, such as cloudflared or gluetun | Nothing, if it reaches Charon over loopback (no container in between, or it shares Charon's network). Otherwise see [A Proxy on the Server Itself](#a-proxy-on-the-server-itself) |
+| Docker's gateway address (for example `172.17.0.1`), or a range that contains it | **Do not add it** (one exception below). A visitor who reaches Charon through the gateway is not using a proxy, but trusting the gateway would let that visitor's own note be believed |
+
+### A Proxy on the Server Itself
+
+A proxy installed directly on your server, outside Docker, often reaches a Charon container through Docker's gateway address, such as `172.17.0.1`.
+
+- The simplest fix is to run that proxy in the same Docker network as Charon and add its container address.
+- If you cannot, add the gateway address on the **Trusted proxies** card on the **Security** page. Do this only when Charon's ports 80 and 443 can be reached from the server alone, for example published as `127.0.0.1:8081:80`. If other devices can reach those ports through the gateway, do not add it.
+- Add the gateway to `CHARON_TRUSTED_PROXIES` only if Charon's own port (usually 8080) can also be reached from the server alone. That setting governs Charon's own port, which is often published to your local network.
 
 ### Find Your Proxy's Address
 
@@ -128,7 +160,7 @@ Other ways of reaching Charon through one of its own proxy hosts are treated as 
 - Over plain HTTP, the browser does not keep the sign-in cookie, because it is marked `Secure`. Sign-in with the Authorization header still works. Live log views and cookie-based downloads do not work through that host.
 - Login protection and other rate limits count these requests against the proxy that delivered them, not against each visitor. Audit entries record that delivering address.
 
-Point these hosts at `localhost:8080` or at the Charon container name. If another Charon or proxy sits in between, add it to the trust list. Do not trust the Docker gateway address.
+Point these hosts at `localhost:8080` or at the Charon container name. If another Charon or proxy sits in between, add it to the trust list that governs the port it reaches (see the Trusted Proxies Card and CHARON_TRUSTED_PROXIES sections above). Do not trust the Docker gateway address, except as described in [A Proxy on the Server Itself](#a-proxy-on-the-server-itself).
 
 Charon sets the header `X-Charon-Relayed` on every request that a proxy host forwards, including requests to upstream servers. Its value identifies the running Charon instance, so upstream servers see this header too. Any value an advanced configuration sets for the header is removed or replaced.
 
@@ -136,7 +168,9 @@ If another proxy terminates HTTPS in front of Charon and is not trusted, Charon 
 
 ### Same-Machine Tunnels
 
-A tunnel or sidecar that runs on the same machine as Charon, such as cloudflared, gluetun, or `tailscale serve`, connects to Charon over loopback. Loopback is always trusted, so Charon reads the visitor's address from the note the tunnel adds. Make sure the tunnel adds that note.
+A tunnel or sidecar that runs on the same machine as Charon, such as cloudflared, gluetun, or `tailscale serve`, connects to Charon over loopback. Loopback is always trusted, so Charon reads the visitor's address from the note the tunnel adds. Make sure the tunnel adds that note. If the tunnel reaches Charon through a Docker network instead, see [A Proxy on the Server Itself](#a-proxy-on-the-server-itself).
+
+If one of your proxies receives visitors from another program on its own machine over loopback, it records `127.0.0.1`. Charon then shows your proxy's address, unless an address outside your trusted list was also recorded.
 
 Because Charon now sees the visitor instead of `127.0.0.1`:
 
@@ -179,7 +213,7 @@ Fix it in either of these ways:
 ## Confirm It's Working
 
 1. Sign in as an administrator and open the **Security** page.
-2. On the **Login Protection** card, read "Charon sees your browser as".
+2. Open Charon through your proxy's address, the same one your visitors use. Then, on the **Login Protection** card, read "Charon sees your browser as".
 3. If it shows your device's real address, you're done.
 4. If it shows your proxy's address or an internal one, the proxy isn't trusted yet. Add it to the **Trusted proxies** card, then check again.
 
