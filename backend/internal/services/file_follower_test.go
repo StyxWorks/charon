@@ -475,5 +475,128 @@ func TestFileFollower_ReportsAnUncheckableFileOnce(t *testing.T) {
 			assert.Empty(t, p.next())
 		}
 		assert.Equal(t, 2, loggedFailures(entries, p.path), "the failed read and the failed check, once each")
+
+		appendLog(t, p.path, "recovered\n")
+		assert.Equal(t, []string{"recovered"}, p.next())
 	})
+}
+
+// breakHandle makes every read and check of the open file fail, as a handle that went stale does.
+func (p *polledFollower) breakHandle(t *testing.T) {
+	t.Helper()
+	require.NoError(t, p.file.Close())
+}
+
+func TestFileFollower_ReopensAfterTheHandleGoesBad(t *testing.T) {
+	t.Parallel()
+	const limit = 10_000
+	tooLong := strings.Repeat("b", limit+1)
+
+	setup := func(t *testing.T, content string, want ...string) *polledFollower {
+		t.Helper()
+		p := newPolledFollower(t)
+		p.maxLineSize = limit
+		writeLog(t, p.path, "history\n")
+		assert.Empty(t, p.next())
+		appendLog(t, p.path, content)
+		assert.Equal(t, want, p.next())
+		return p
+	}
+
+	t.Run("the unfinished line is read again and nothing is yielded twice", func(t *testing.T) {
+		t.Parallel()
+		p := setup(t, "1\n2\nunfin", "1", "2")
+		p.breakHandle(t)
+		appendLog(t, p.path, "ished\n3\n")
+		assert.Empty(t, p.next(), "this poll only reopens the file")
+		assert.Equal(t, []string{"unfinished", "3"}, p.next())
+		assert.Empty(t, p.next())
+	})
+
+	t.Run("history is not replayed when nothing was read yet", func(t *testing.T) {
+		t.Parallel()
+		p := newPolledFollower(t)
+		writeLog(t, p.path, "history\n")
+		require.True(t, p.openFirst())
+		p.breakHandle(t)
+		assert.Empty(t, p.next())
+		appendLog(t, p.path, "new\n")
+		assert.Equal(t, []string{"new"}, p.next())
+	})
+
+	t.Run("an oversized line stays skipped", func(t *testing.T) {
+		t.Parallel()
+		p := setup(t, "1\n"+tooLong, "1")
+		p.breakHandle(t)
+		appendLog(t, p.path, "rest of the long line\nnext\n")
+		assert.Empty(t, p.next())
+		assert.Equal(t, []string{"next"}, p.next())
+	})
+
+	t.Run("a different file is read from its beginning", func(t *testing.T) {
+		t.Parallel()
+		p := setup(t, "1\nunfinished", "1")
+		// Rolled, not removed, so the new file cannot get the old inode.
+		p.roll(t, 1)
+		p.breakHandle(t)
+		appendLog(t, p.path, "new\n")
+		assert.Empty(t, p.next())
+		assert.Equal(t, []string{"new"}, p.next())
+	})
+
+	t.Run("a file truncated meanwhile is read from its beginning", func(t *testing.T) {
+		t.Parallel()
+		p := setup(t, "1\n"+tooLong, "1")
+		p.breakHandle(t)
+		writeLog(t, p.path, "new\n")
+		assert.Empty(t, p.next())
+		assert.Equal(t, []string{"new"}, p.next())
+	})
+
+	t.Run("the reopening is retried until it works", func(t *testing.T) {
+		t.Parallel()
+		p := setup(t, "1\nunfin", "1")
+		openFile := p.open
+		p.open = func(string) (*os.File, error) { return nil, os.ErrPermission }
+		p.breakHandle(t)
+		appendLog(t, p.path, "ished\n")
+		for range 3 {
+			assert.Empty(t, p.next())
+		}
+		p.open = openFile
+		assert.Empty(t, p.next())
+		assert.Equal(t, []string{"unfinished"}, p.next())
+	})
+}
+
+// Not parallel: it listens to the shared logger. Reads keep failing while the file itself can still be checked.
+func TestFileFollower_ReopensAfterAPersistentReadError(t *testing.T) {
+	entries := logger.GetBroadcastHook().Subscribe(t.Name())
+	t.Cleanup(func() { logger.GetBroadcastHook().Unsubscribe(t.Name()) })
+
+	p := newPolledFollower(t)
+	writeLog(t, p.path, "history\n")
+	assert.Empty(t, p.next())
+	appendLog(t, p.path, "1\nunfin")
+	assert.Equal(t, []string{"1"}, p.next())
+
+	openFile := p.open
+	p.open = func(path string) (*os.File, error) { return os.OpenFile(path, os.O_WRONLY, 0) } //nolint:gosec // test fixture path
+	p.breakHandle(t)
+	assert.Empty(t, p.next(), "this poll only replaces the bad handle with one that cannot be read")
+	loggedFailures(entries, p.path)
+
+	appendLog(t, p.path, "ished\n2\n")
+	for range 3 {
+		assert.Empty(t, p.next())
+	}
+	assert.Zero(t, loggedFailures(entries, p.path), "a read failure that continues is not logged again")
+
+	p.open = openFile
+	assert.Empty(t, p.next())
+	assert.Equal(t, []string{"unfinished", "2"}, p.next())
+
+	reopened := p.file
+	assert.Empty(t, p.next())
+	assert.Same(t, reopened, p.file, "a healthy file is not opened again")
 }

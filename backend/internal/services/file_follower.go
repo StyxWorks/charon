@@ -23,14 +23,16 @@ const (
 // fileFollower yields complete lines from a file that may be renamed, recreated or truncated.
 //
 // It keeps the file open and compares it with the path only when it has read the file to its end. If the file was
-// replaced several times since the last check, only the current one is read next.
+// replaced several times since the last check, only the current one is read next. A handle that can no longer be read or
+// checked is replaced by opening the path again.
 type fileFollower struct {
 	path         string
 	pollInterval time.Duration
 	maxLineSize  int
 	open         func(path string) (*os.File, error) // os.Open, except in tests
 
-	file   *os.File // nil until the first successful open
+	file   *os.File    // nil until the first successful open
+	info   os.FileInfo // identifies file, also after the handle went bad
 	reader *bufio.Reader
 	offset int64 // bytes read from file so far
 
@@ -39,7 +41,7 @@ type fileFollower struct {
 
 	pathWasMissing bool // the path did not exist when first checked, so the whole file is new
 	openFailed     bool // a failure to reach the path was logged and has not ended
-	readFailed     bool // a failed read was logged and no read has succeeded since
+	readFailed     bool // a failed read was logged and the end of the file was not reached since
 }
 
 func newFileFollower(path string) *fileFollower {
@@ -80,9 +82,23 @@ func (f *fileFollower) poll(ctx context.Context, onLine func(string)) {
 	}
 }
 
+// openPath opens the file now at the path, together with the information that identifies it.
+func (f *fileFollower) openPath() (*os.File, os.FileInfo, error) {
+	file, err := f.open(f.path)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, nil, err
+	}
+	return file, info, nil
+}
+
 // openFirst opens the file for the first time and reports whether that worked.
 func (f *fileFollower) openFirst() bool {
-	file, err := f.open(f.path)
+	file, info, err := f.openPath()
 	if errors.Is(err, os.ErrNotExist) {
 		f.pathWasMissing = true
 		return false
@@ -100,7 +116,7 @@ func (f *fileFollower) openFirst() bool {
 			return false
 		}
 	}
-	f.use(file, offset)
+	f.use(file, info, offset)
 	return true
 }
 
@@ -109,9 +125,6 @@ func (f *fileFollower) readLines(ctx context.Context, onLine func(string)) {
 	for ctx.Err() == nil {
 		chunk, err := f.reader.ReadSlice('\n')
 		f.offset += int64(len(chunk))
-		if len(chunk) > 0 {
-			f.readFailed = false
-		}
 
 		content, complete := bytes.CutSuffix(chunk, []byte{'\n'})
 		f.collect(content)
@@ -126,7 +139,9 @@ func (f *fileFollower) readLines(ctx context.Context, onLine func(string)) {
 		if err == nil || errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
-		if !errors.Is(err, io.EOF) && !f.readFailed {
+		if errors.Is(err, io.EOF) {
+			f.readFailed = false
+		} else if !f.readFailed {
 			f.readFailed = true
 			logger.Log().WithError(err).WithField("path", f.path).Warn("Failed to read followed file, will retry")
 		}
@@ -149,7 +164,8 @@ func (f *fileFollower) collect(content []byte) {
 }
 
 // advance runs at the end of the open file. It moves to the file now at the path if that is a different one, or to the
-// beginning if the open file was truncated, and reports whether there may be more to read at once.
+// beginning if the open file was truncated, and reports whether there may be more to read at once. A bad handle is only
+// replaced here; reading continues at the next poll, so a file that keeps failing cannot turn the poll into a busy loop.
 func (f *fileFollower) advance(ctx context.Context, onLine func(string)) bool {
 	current, err := os.Stat(f.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -163,6 +179,7 @@ func (f *fileFollower) advance(ctx context.Context, onLine func(string)) bool {
 	opened, err := f.file.Stat()
 	if err != nil {
 		f.reportOpenFailure(err)
+		f.reopen()
 		return false
 	}
 
@@ -172,6 +189,10 @@ func (f *fileFollower) advance(ctx context.Context, onLine func(string)) bool {
 	}
 	if opened.Size() < f.offset {
 		return f.rewind()
+	}
+	if f.readFailed {
+		f.reopen()
+		return false
 	}
 	f.openFailed = false
 	return false
@@ -183,7 +204,7 @@ func (f *fileFollower) switchFile(ctx context.Context, onLine func(string)) bool
 	// Lines may have arrived between the read that reached the end and the check that noticed the replacement.
 	f.readLines(ctx, onLine)
 
-	file, err := f.open(f.path)
+	file, info, err := f.openPath()
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			f.reportOpenFailure(err)
@@ -191,8 +212,36 @@ func (f *fileFollower) switchFile(ctx context.Context, onLine func(string)) bool
 		return false
 	}
 	f.closeFile()
-	f.use(file, 0)
+	f.use(file, info, 0)
 	return true
+}
+
+// reopen replaces a handle that went bad. The same file continues at the start of its unfinished line, or inside the
+// oversized line being skipped, so no line is lost or yielded twice. A different or truncated file is read from its
+// beginning. If the path cannot be opened, the next poll tries again.
+func (f *fileFollower) reopen() {
+	file, info, err := f.openPath()
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			f.reportOpenFailure(err)
+		}
+		return
+	}
+
+	var offset int64
+	skipping := false
+	if os.SameFile(f.info, info) && info.Size() >= f.offset {
+		offset = f.offset - int64(len(f.partial))
+		skipping = f.skipping
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		_ = file.Close()
+		f.reportOpenFailure(fmt.Errorf("seek to the last position: %w", err))
+		return
+	}
+	_ = f.file.Close() // The handle is known to be bad, so a failure to close it says nothing new.
+	f.use(file, info, offset)
+	f.skipping = skipping
 }
 
 // rewind continues from the beginning of a truncated file.
@@ -201,13 +250,14 @@ func (f *fileFollower) rewind() bool {
 		f.reportOpenFailure(fmt.Errorf("seek to the beginning: %w", err))
 		return false
 	}
-	f.use(f.file, 0)
+	f.use(f.file, f.info, 0)
 	return true
 }
 
 // use makes file, positioned at offset, the one being read. Text buffered or collected before is dropped.
-func (f *fileFollower) use(file *os.File, offset int64) {
+func (f *fileFollower) use(file *os.File, info os.FileInfo, offset int64) {
 	f.file = file
+	f.info = info
 	f.offset = offset
 	if f.reader == nil {
 		f.reader = bufio.NewReader(file)
@@ -216,7 +266,6 @@ func (f *fileFollower) use(file *os.File, offset int64) {
 	}
 	f.resetLine()
 	f.openFailed = false
-	f.readFailed = false
 }
 
 func (f *fileFollower) resetLine() {
