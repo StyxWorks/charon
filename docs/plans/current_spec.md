@@ -1,613 +1,783 @@
-# Wrong Visitor Address (#2456) and Frozen Stats and Logs (#2455): Implementation Spec
+# Notification Providers Drawn From Hermes Descriptions
 
-Date: 2026-12-26. Status: **Rev 2.1. Supervisor approved Rev 2 with text changes, applied here. Section 6 (PR 3) needs a re-check before PR 3 starts. Five decisions in section 2 need the user's answer.**
-Issues: [#2456](https://github.com/styxworks/charon/issues/2456) (critical) and [#2455](https://github.com/styxworks/charon/issues/2455) (high), both reported on 2026-12-26 by PixelPusherDE. Latest release: v0.56.0.
-Previous spec: archived at `docs/plans/archive/2026-12-25_orthrus-write-rate-limit_spec.md` (merged as PR #2450).
-
-Code, tests and CI must not cite this file (`scripts/ci/check-no-current-spec-refs.sh`). Cite the issue or PR number.
-
----
-
-## 1. Summary
-
-| | PR 1: address (#2456) | PR 2: logs (#2455) | PR 3: detection (#2456 follow-up) |
-| --- | --- | --- | --- |
-| Problem | The proxy's address is shown and used for every check | Dashboard numbers and the live security log stop | Nothing tells an admin that their proxy is not trusted |
-| Since | v0.51.0 | The access log's first roll after each start | v0.51.0 |
-| Fix | Pick the visitor from the forwarded addresses when all of them are trusted. Document the changed default | Follow the file across rolls and truncation; keep half-written lines | Show the untrusted proxy on the Security page and in the bell |
-| Branch | `fix/visitor-address-behind-proxy` | `fix/log-watcher-rotation` | `feat/detect-untrusted-proxy` |
-| Size | Medium | Small | Medium |
-
-**#2456 has two causes.** (A) v0.51.0 stopped trusting private networks by default, with no notice. (B) If the trust list also covers the visitor's own network, Caddy returns the proxy's address. We do not know which one the reporter hit. PR 1 fixes B and documents A. PR 3 makes A visible in the app.
+**Status:** Draft 3, approved by the supervisor and by the user (2026-12-26, A1-A7 all accepted as recommended); ready for implementation. #2459 ships first as its own PR per A6.
+**Type:** `feat`
+**Branch:** `feat/described-notification-providers`, one PR into `development`
+**Closes:** #2439
+**Priority:** Ahead of all other work, by explicit user instruction (see section 6)
+**Related:** Hermes #198 (provider descriptions), #116 (provider epic)
 
 ---
 
-## 2. Decisions for the User
+## 1. Introduction
 
-| # | Question | Recommendation |
+### 1.1 Goal
+
+Hermes v0.12.1, already pinned in `backend/go.mod`, publishes a `Description` for every provider: its settings, their input types, and which are secret. Charon ignores this today and hand-wires every provider in Go and TypeScript. After this work:
+
+- Charon draws the settings form for ordinary providers from the description.
+- Admins choose which provider types are offered, on a searchable screen.
+- A provider added by a Hermes update appears on that screen, switched off, without Charon application code.
+- Every setting Hermes marks as secret is write-only and encrypted at rest.
+
+### 1.2 Decisions already made (not reopened here)
+
+| # | Decision |
+| --- | --- |
+| D1 | The form is plain and generated. Custom screens are Charon's job, only where needed. |
+| D2 | Email, Web Push, Apprise and Pinglet keep their screens, storage and send paths. |
+| D3 | Admin screen: a searchable list of provider types. Current ones start on. Only enabled types appear in "Add provider". |
+| D4 | A new type arrives switched off. |
+| D5 | Switching a type off keeps its saved providers and stops them sending. |
+
+### 1.3 Terms
+
+- **Dedicated type:** `email`, `webpush`, `apprise`, `pinglet`.
+- **Generated type:** every other type Charon can offer. Today `discord`, `slack`, `gotify`, `webhook`, `telegram`, `pushover`, `ntfy`, plus two that become available: `matrix` and `notifiarr`.
+- **Address setting:** a setting with `Destination == true` that is not on Charon's reviewed list of recipient settings (3.1). It can decide which server gets the request or a credential. All of today's are of type `url`.
+- **Version 0 / version 1 row:** settings in the old `url` and `token` columns / settings in the new form (3.2).
+
+### 1.4 Requirements
+
+| # | Requirement |
+| --- | --- |
+| R1 | WHEN an admin adds a provider, THE SYSTEM SHALL offer only types that are switched on. Web Push stays in its own card. |
+| R2 | WHEN a generated type is chosen, THE SYSTEM SHALL draw one field per offered setting. |
+| R3 | WHEN a setting is `Secret`, THE SYSTEM SHALL store it with the existing credential encryption and never return it in a response, to any role. |
+| R4 | IF a setting is `HostProvided`, THEN THE SYSTEM SHALL NOT show it, and SHALL refuse it in a request. |
+| R5 | IF an update moves an address setting to another origin, THEN THE SYSTEM SHALL require each other stored secret to be entered again or removed. |
+| R6 | WHEN any provider sends, THE SYSTEM SHALL use the existing guarded transport for its type. |
+| R7 | WHEN a type is switched off, THE SYSTEM SHALL keep its saved providers, stop sending to them, and refuse new ones. |
+| R8 | WHEN Charon starts after the update, THE SYSTEM SHALL move saved generated-type providers to the new storage with no user action and no change in what is delivered. |
+
+### 1.5 Non-goals
+
+- Any Hermes change.
+- New dedicated screens, or changes to the four existing ones.
+- Matrix end-to-end encryption. It needs an `Encryptor` that Charon does not have.
+- Translating the texts Hermes supplies (see 3.6.4).
+
+---
+
+## 2. Research Findings
+
+### 2.1 How a provider type is wired today
+
+| Layer | Where | What it holds |
 | --- | --- | --- |
-| D1 | Which forwarded address to use when all are trusted | (e): the rightmost one that is not a proxy listed by its exact address |
-| D2 | Cause A: the changed default | Keep loopback only. Document it now, detect it in PR 3 |
-| D3 | Target branch | `development`, promoted to a release straight away |
-| D4 | Tail library or in-house | In-house |
-| D5 | Two PRs or three | Three: address, logs, detection |
+| Go allowlist | `backend/internal/services/notification_provider_types.go:29` | Static table of 11 types with token, template, self-hosted and flag policy |
+| Linking | `notify_providers_import.go` | One blank import per type, deliberately not `providers/all` |
+| Settings mapping | `notify_provider_adapter.go:113` (`providerConfigMap`) | A `switch` that maps the `url` and `token` columns to Hermes keys |
+| Preview | `notify_preview.go:28` (`previewPlaceholders`) | Fake destination per type |
+| Save checks | `notification_service.go` (`CreateProviderContext`, `UpdateProviderContext`) | Per-type branches for Discord, Slack, Pinglet, Apprise, ntfy |
+| Frontend | `frontend/src/api/notificationProviderMeta.ts`, `pages/Notifications.tsx` | A second static table, a hardcoded `<option>` list and per-type labels |
+| Parity | `testdata/notification_provider_types.json` | Shared fixture that keeps the two tables equal |
 
-### D1. Which address, when every forwarded address is trusted
+Adding a type means editing all of these. That is what this work removes for ordinary providers.
 
-**Decided: (e).** Use the rightmost entry that is not a proxy listed by its exact address. If every entry is such a proxy, use the leftmost.
+### 2.2 Storage
 
-`X-Forwarded-For` lists addresses from left to right; each proxy adds on the right the address it saw. Trusting a range means every address in it is believed, so a range does not separate the devices inside it. The docs recommend exact proxy addresses and say not to list a network gateway.
+`models.NotificationProvider` has one plain `url` column, one encrypted credential (`token_enc`, `token_key_version`, or `token` when no key is configured), and `service_config`, a JSON text column. Pinglet, Apprise and Web Push already use `service_config` for typed settings. No other type may write it.
 
-### D2. Cause A: private networks are no longer trusted by default
+Two columns cannot hold an arbitrary set of settings, but `service_config` and the encrypted credential column can (section 3.2).
 
-**Decided: keep loopback only, and tell people.** Upgrade note and release note in PR 1, detection in PR 3. Affected users must act once.
+### 2.3 Secrets
 
-### D3. Target branch and release timing
+The mechanism to reuse already exists:
 
-A hotfix into `main` does not reach users sooner. `nightly` holds unreleased fixes older than any new release boundary, and the sequencing guard (`scripts/ci/check-nightly-sequencing.sh`) answers `defer=true` for `main` today. No release would be cut until `nightly` is promoted.
+- `sealValue` / `openValue` (`stored_secret.go`), built on `encryptSecret` / `decryptSecret` (`secret_cipher.go`).
+- `sealProviderToken`, `openProviderToken`, `providerWithCredential` (`notification_service.go:1659-1687`).
+- `crypto.EncryptedStores` (`backend/internal/crypto/stores.go`) registers `notification_provider_tokens`, so key rotation, key status and the backup key check cover the column.
+- `SealStoredSecrets` (`stored_secret_seal.go`) encrypts values that were saved before a key was configured. It runs at start-up and after a restore.
 
-**Recommendation: merge into `development`, then promote.**
+Compared with Hermes' `Secret` flags, these generated-type values are stored in `url` today, unencrypted and visible to admins:
 
-| Step | When |
+| Type | Setting | Encrypted and write-only today |
+| --- | --- | --- |
+| discord | `webhook_url` | No |
+| webhook | `url` | No |
+| ntfy | `url` (the topic works as a password) | No |
+| pushover | `user_key` | No |
+| slack | `webhook_url` | Yes |
+| gotify, ntfy, telegram, pushover | token | Yes |
+
+`ReconcileNotificationProviderStates` also copies `url` into `legacy_url`, so that column must be cleared too. Nothing else in Charon reads `legacy_url`.
+
+This answers the open question from the decision session: the four "No" rows are the gap, and `Setting.Secret` closes it.
+
+### 2.4 The feature flags fit, with three gaps
+
+`GET/PUT /api/v1/feature-flags` holds `feature.notifications.service.<type>.enabled` in the `settings` table. Its meaning today: when off, `providerReceives` skips the type and Send Test refuses, while saved rows are untouched. **That is exactly D5**, so a second store would only duplicate it and could disagree with it.
+
+| Gap | Fix |
 | --- | --- |
-| Merge the PRs into `development` | **Before Monday 2026-12-28, 09:00 UTC**, when `development` syncs to `nightly` |
-| Promotion PR from `nightly` to `main` | Monday 09:30 UTC |
-| If that is missed | Run "Nightly Build & Package" by hand from `nightly`, then "Nightly to Main Promotion" by hand. No need to wait a week |
-| Until then | Hold every other release and direct merge to `main` |
+| Discord has no flag | Add one, on by default, **under a new key** (see below) |
+| Creating a provider ignores the flag | Refuse creation while the type is off |
+| Defaults are all "on", and changes are not audited | New types default to off. The new endpoint writes an audit entry |
 
-**Check the release PR by hand.** Three unreleased commits are dated before the v0.56.0 boundary (2026-12-24 21:14:39 UTC), so release-please may leave them out: `a00fbc83b`, `aefa47253` and `59893d111`. If they are missing, correct the release PR as described in `docs/troubleshooting/release-please-skips.md`.
+**The old Discord key must not come back.** `feature.notifications.service.discord.enabled` existed through v0.55.0, with a reported default of `false`, but sending always ignored it. Commit `de03912db` removed it in v0.56.0. An installation can still hold a stored `false` row. Using that key again would silently switch Discord off on update. `TestFeatureFlags_RemovedSwitchesAreNotStoredOrListed` guards this and must keep passing unedited. The stale row is left alone, not deleted.
 
-### D4. Tail library
+**Conclusion:** build the admin screen on the existing flags, with a purpose-built endpoint in front.
 
-Checked against the source of `nxadm/tail` v1.4.11, its latest release (October 2023).
+### 2.5 Hermes facts, checked against v0.12.1
 
-| Behaviour we need | `nxadm/tail` |
-| --- | --- |
-| Read the replaced file to its end before switching | No. It reopens at once, so lines written after its last read are lost |
-| Continue after truncation | Yes |
-| Hold half-written lines | Yes, with `CompleteLines` |
-| Bound memory for an oversized line, and skip it | No. `MaxLineSize` splits the line after reading all of it |
-| Start at the end if the file exists, at the beginning if it appears later | Partly. One start position applies to the first open in both cases |
-| Survive a failed file check | No. In polling mode it ends the whole process (`os.Exit`) |
-| Stop promptly | Yes |
+- `providers/all` adds only `matrix` and `notifiarr` and brings in no third-party module.
+- For all nine generated types, `notify.New` accepts a config built from each required setting's `Example`, and `Send` posts a body through a capturing transport. Descriptions can therefore replace `previewPlaceholders`.
+- `notify.New` checks settings offline and returns `*notify.SettingError` with the setting key and a message that never holds the value. It includes the Slack URL pattern and the Discord host list, so Charon's copies are redundant.
+- Hermes' `SelfHosted` equals Charon's `SelfHostedServer` for every current generated type.
+- `ExactlyOne` is used only by Apprise. No generated type has a setting of type `list`, `number` or `bool` that Charon can offer. The form supports them because upcoming providers will use them.
+- `matrix.encrypt` needs the host-provided `encryptor`, so it is not offered.
+- `telegram`, `pushover` and `notifiarr` have an optional `base_url` that redirects a public service "for testing" and sends the credential there. Charon does not expose it today for Telegram and Pushover.
+- Notifiarr's docs say delivery has not been confirmed against a live account.
 
-**Recommendation: in-house.** The library misses the behaviours this bug needs, and the poll loop already exists.
+### 2.6 Patterns to reuse
 
-### D5. Two PRs or three
+- `DNSProviderForm.tsx:227-300` already draws fields from backend metadata (`DNSProviderField`). It uses `useState` and has no concept of stored secrets, dependencies or lists. Reuse the idea, not the component: the notification form is built on `react-hook-form`.
+- `components/ui/Input.tsx` has a show/hide toggle for `type="password"`.
+- `PrivateNetworkCard.tsx`, `useNotificationNetworkSettings.ts` and `notification_settings_handler.go` are the model for an admin-only switch with an audit entry.
 
-**Recommendation: three.** The address fix is urgent and changes how every request on an affected install is judged, so it should be easy to review and to revert. Detection is new behaviour with its own interface text in 28 languages, and it reads the log that PR 2 repairs.
+### 2.7 Earlier specs
 
-If the user wants detection in the first release, the PRs stay separate and are released together.
+`docs/plans/notify_provider_registry_spec.md` section 3.6 made the static allowlist the gate for what Charon offers. This spec replaces that part. Its registry and `buildNotifySender` remain. No partial spec from the 2026-12-24 session exists in `docs/plans/archive/`.
 
 ---
 
-## 3. Research Findings
+## 3. Technical Specification
 
-### 3.1 How the address is decided
+### 3.1 Provider catalogue (backend)
 
-`GenerateConfig` (`backend/internal/caddy/config.go`, near line 952) sets `trusted_proxies`, `trusted_proxies_strict: 1` and `client_ip_headers: ["X-Forwarded-For"]`. Caddy stores one value, the `client_ip` variable, and everything reads it.
-
-| Reader | How |
-| --- | --- |
-| Access lists, decisions, admin exemption | `client_ip` matcher |
-| Rate limit key, `X-Real-IP`, self-proxy hop header | `{http.vars.client_ip}` |
-| CrowdSec bouncer v0.12.1, Coraza, caddy-geoip2 v1.4.0 | `ClientIPVarKey`, checked in each module's source |
-| Access log, so also the security log and stats | Read when the request ends |
-
-**Cause A.** Commit `de4e683a6` reduced the default from loopback plus three private ranges to loopback only.
-
-**Cause B.** Caddy 2.11.9 `strictUntrustedClientIp` returns the first untrusted address from the right, or the connection's address if there is none. That address is the proxy. `security.StrictClientAddr` copies the rule for the lock-out check. Gin, on Charon's own port, returns the leftmost address in that case and is not changed here.
-
-**By design.** With two proxies and only the last one listed, the middle proxy is shown.
-
-### 3.2 Option (e) tested in real Caddy
-
-Run on 2026-12-26 with the v0.56.0 image's own Caddy binary and the route in section 4.2. Trusted: `10.77.0.0/16`, `fd00:77::/48`, the exact proxies `10.77.9.9` and `fd00:77::9`, and the connecting peer. "Peer" is the connection's address.
-
-| `X-Forwarded-For` | v0.56.0 | With the route |
-| --- | --- | --- |
-| none | Peer | Peer |
-| `10.77.1.10` (the reporter's likely case) | Peer (wrong) | `10.77.1.10` |
-| `10.77.1.10, 10.77.9.9` (exact middle proxy) | Peer (wrong) | `10.77.1.10` |
-| `10.77.1.10, 10.77.9.8` (middle proxy not listed exactly) | Peer | `10.77.9.8` |
-| `10.77.1.10, 10.77.1.50` (first entry forged) | Peer | `10.77.1.50` |
-| `10.77.1.10, 10.77.1.50, 10.77.9.9` | Peer | `10.77.1.50` |
-| `10.77.1.10, 198.51.100.7` | `198.51.100.7` | `198.51.100.7` |
-| `198.51.100.7, 10.77.1.50` | `198.51.100.7` | `198.51.100.7` |
-| `10.77.1.10, unknown` | Peer | Peer |
-| `10.77.1.10,` | Peer | Peer |
-| `bogus, 10.77.1.50` | Peer | `10.77.1.50` |
-| `10.77.1.10, bogus, 10.77.1.50` | Peer | `10.77.1.50` |
-| `10.77.1.10, [fd00:77::5]` | Peer | `fd00:77::5` |
-| `fd00:77::5, fd00:77::9`, also as `FD00:77::9` or `[fd00:77::9]:443` | Peer | `fd00:77::5` |
-| `fd00:77::5, fd00:77:0:0::9` (same proxy, longer form) | Peer | `fd00:77:0:0::9` |
-| `10.77.1.50:5555` | Peer | `10.77.1.50` |
-| `10.77.999.1` | Peer | Peer |
-| `127.0.0.1` | Peer | Peer |
-| `::1, 10.77.9.9` | Peer | Peer |
-| `10.77.1.10, 127.0.0.1` | Peer | Peer |
-| `10.77.1.20, 10.77.9.9`, where `10.77.9.9` is a listed gateway and not a proxy (known behaviour) | Peer | `10.77.1.20` |
-
-The value in the access log matched the value used in the request on every row. An access list that allowed only `10.77.1.10` answered 200 exactly on the rows that resolve to it, and 403 on all others. The last two rows came from a later run without the access list. An earlier run showed Coraza and the rate limiter following the same variable. CrowdSec was checked by source only.
-
-**Unusable entries: a deliberate difference from the review.** The review asked that any unusable entry should mean "use the peer". That suits (a), but with (e) only the entries from the chosen one to the right end matter, and the pattern is anchored to that end. An unusable entry there gives the peer. An unusable entry further left is ignored. Otherwise a visitor could send `bogus` and be recorded as the proxy.
-
-**A proxy written in another form.** Exact proxies are compared as text, ignoring case. A longer IPv6 spelling is not recognised, so the middle proxy is shown, as if it were not listed exactly. It never makes a forged entry count. nginx and Go-based proxies write the short form.
-
-### 3.3 HTTP/3 early data
-
-Caddy's `client_ip` and `remote_ip` matchers answer `425 Too Early` for a request that arrives before the TLS handshake ends. A resumed HTTP/3 connection does this. Tested with a real HTTP/3 client, three runs each:
-
-| First route | Resumed early request |
-| --- | --- |
-| None (today) | 200 |
-| The client-address route without protection | 425 |
-| Wrapped in a handshake matcher (section 4.2) | 200 |
-
-### 3.4 The log watcher never leaves the old file
-
-`readLoop` (`backend/internal/services/log_watcher.go`) retries forever at the end of the file. Caddy rolls `access.log` by renaming it and creating a new one. Live on v0.56.0: before a roll, new requests moved the summary. After it, `charon` still held the deleted rolled file and the summary stayed frozen until a restart.
-
-Three defects confirmed with a temporary test against the real `LogWatcher`:
-
-| Scenario | Written | Received |
-| --- | --- | --- |
-| Rename and create | 1, then 2 and 3 in the new file | 1 |
-| Truncate in place | 1, 2, then 3 | 1, 2 |
-| Line written in two halves | 1 in halves, then 2 | 2 |
-
-**Effect:** the live log, statistics and other consumers of the watcher stop receiving entries. No statistics rows are written meanwhile, so that gap is permanent.
-
-**Not affected:** the protections themselves, CrowdSec (it reads the file itself), **Tasks > Logs**, and the application log stream (`/logs/live`).
-
-### 3.5 The country-list header rewrite
-
-`geoIP2Handlers()` replaces the request's `X-Forwarded-For` with the visitor address and never restores it. Tested live with `1.1.1.1, 8.8.8.8, 172.20.0.55` through a trusted peer: the app received `8.8.8.8, 172.20.0.2`. Without the rewrite it received the whole chain, and the country lookup gave the same answer, because caddy-geoip2 v1.4.0 reads `client_ip` directly.
-
-It is not a cause of #2456. PR 3 removes it, because detection reads that header from the access log.
-
----
-
-## 4. PR 1: Show the Visitor's Address (#2456)
-
-**As built.** Four points differ from the text below; the code is the authority.
-
-1. The trust check and the forwarded-chain pattern sit in separate, nested routes. Caddy evaluates the matchers of one set in no fixed order, and the pattern must run only for trusted chains.
-2. Every configuration also gets a second route that writes an IPv4 address given in IPv6 form as plain IPv4. R6 and "default installs get no new route" therefore hold for the client-address route only.
-3. The docs allow one gateway case: a proxy on the server itself, when only the server can reach ports 80 and 443.
-4. An unusable entry just left of an exactly listed proxy yields that proxy, not the connection's address. IPv6 ranges that cover IPv4-mapped addresses are refused.
-
-### 4.1 Requirements (EARS)
-
-Written for D1 (e).
-
-| ID | Requirement |
-| --- | --- |
-| R1 | When a trusted peer forwards an untrusted address, the system shall use the rightmost untrusted address (unchanged). |
-| R2 | When every usable forwarded address is trusted, the system shall use the rightmost entry that is not a proxy listed by its exact address. If all entries are such proxies, it shall use the leftmost of them. |
-| R3 | If the entry chosen by R2, or any entry to its right, is not a usable address, then the system shall use the connection's address. |
-| R4 | If the resulting address is loopback in any form and the connection itself is not loopback, then the system shall use the connection's address, except for requests that arrive before the TLS handshake finishes. |
-| R5 | The system shall use the same address in every proxy check, forwarded header, log entry and lock-out check, except that R2 to R4 do not apply to requests that arrive before the TLS handshake finishes. |
-| R6 | When only loopback is trusted, the system shall generate the same proxy configuration as before. |
-| R7 | The system shall not refuse a request because it arrived before the TLS handshake finished. |
-
-**Why R6 needs no route.** With only loopback trusted, a peer that is not loopback is untrusted, so Caddy uses the connection's address and reads no forwarded entry. A loopback peer is this machine itself, which R4 leaves alone.
-
-### 4.2 The client-address route
-
-New file `backend/internal/caddy/client_address.go`:
+New file `backend/internal/services/notification_provider_catalog.go`. `notify_providers_import.go` imports `providers/all` instead of a list. The catalogue is built once from `notify.RegisteredTypes()` and `notify.Describe()`, plus a small Charon policy table. This is its final shape; section 5 says which fields exist at which commit.
 
 ```go
-// clientAddressRoute returns the non-terminal first route of the server, or nil when only loopback is trusted.
-func clientAddressRoute(trusted []string) *Route
+type providerTypeSpec struct {
+    Type, DisplayName  string
+    Categories         []notify.Category
+    Dedicated          bool             // email, webpush, apprise, pinglet
+    SelfHosted         bool             // decides the outbound address policy
+    JSONTemplates      bool
+    FlagKey            string
+    DefaultEnabled     bool
+    LegacyDetailed     bool             // keeps the flat "detailed" payload shape
+    Settings           []notify.Setting // offered settings only; empty for dedicated types
+    ExactlyOne         [][]string
+    HasToken, TokenOptional, TypedSettings bool // dedicated types only
+}
+
+func lookupProviderType(providerType string) (providerTypeSpec, bool)
 ```
+
+**A type is a generated type only if all of these hold.** Otherwise it is left out, logged once at info level, and recorded with its reason in the golden file:
+
+1. It has a description and is not dedicated.
+2. `Connection` is `http` and `HostCode` is empty.
+3. `transport` is its only setting that is both `Required` and `HostProvided`.
+4. Every offered setting has a known `InputType` other than `object`, and a key matching `^[a-z0-9_]+$`.
+5. Hiding settings does not leave an `ExactlyOne` group without a choice.
+
+**A setting is offered only if all of these hold:**
+
+1. It is not `HostProvided`.
+2. `Needs` is empty or names something Charon supplies (`transport` only).
+3. It is not `template` or `custom_template`. Charon's own template controls cover those, including saved templates.
+4. It is not a public-service address override: an address setting that is not required, has a `Default`, and belongs to a type that is not `SelfHosted`. This hides `base_url` for Telegram, Pushover and Notifiarr.
+
+**Charon policy that Hermes does not know:**
+
+| Policy | Value |
+| --- | --- |
+| `FlagKey` | The ten existing keys stay as they are. **Every other type**, so Discord, Matrix, Notifiarr and all future ones, uses `feature.notifications.provider_type.<type>.enabled` |
+| `DefaultEnabled` | The 11 types supported today |
+| `LegacyDetailed` | discord, slack, gotify, webhook, telegram, pushover, ntfy |
+| Reviewed recipient settings | `telegram.chat_id`, `pushover.user_key`, `matrix.room_id`, `notifiarr.channel_id` |
+| Dedicated rows, with today's token and template values | email, webpush, apprise, pinglet |
+
+The recipient list makes R5 fail closed. A future `server` or `region` setting that is text or a select, and that Hermes marks as a destination, counts as an address until someone reviews it.
+
+Dedicated types keep their security policy from Charon's table, not from Hermes. For example, Pinglet stays self-hosted for the address policy although Hermes says `false`.
+
+**Guard against silent changes.** A golden test, `testdata/notification_provider_catalog.json`, records:
+
+| Recorded | Catches |
+| --- | --- |
+| Every registered type: `generated`, `dedicated`, or `excluded` with the reason | A new type that is silently left out |
+| `self_hosted` | A wider network policy |
+| Every setting, offered or hidden with the reason: key, type, `secret`, `required`, `destination`, and whether it counts as address or recipient | A changed secret flag, or a non-URL setting that redirects a credential |
+| `default` of every address setting, **including hidden ones** | A new default address that redirects a stored credential |
+| `former_keys` | A renamed setting |
+
+A Hermes update that changes any of this fails until the file is updated in the same PR, so a person sees it.
+
+**Renamed settings.** `notify.New` refuses a former key. If a Hermes update renames a setting of a generated type, the PR that takes the update must also migrate stored values, following `FormerKey.Note`. There is no automatic renaming, because a rename can change the value's meaning, as Gotify's `url` to `base_url` did.
+
+### 3.2 Storage
+
+**One new column, no new table and no new encrypted store.**
+
+```go
+// SettingsVersion is 0 while settings are in url/token, and 1 when they are in service_config and the sealed credential.
+SettingsVersion int `gorm:"not null;default:0" json:"-"`
+
+OpenedSettings map[string]any `gorm:"-" json:"-"`                       // in memory only, holds secrets
+Settings      map[string]any `gorm:"-" json:"settings,omitempty"`       // non-secret values, for responses
+StoredSecrets []string       `gorm:"-" json:"stored_secrets,omitempty"` // keys only
+ClearSettings []string       `gorm:"-" json:"-"`                        // request only
+```
+
+For generated types:
+
+| Data | Column | Content |
+| --- | --- | --- |
+| Non-secret settings | `service_config` | `{"values":{"base_url":"https://gotify.example.com"},"secret_keys":["token"]}` |
+| Secret settings | `token_enc` + `token_key_version`, or `token` without a key | One sealed JSON object with a marker: `{"v":1,"settings":{"token":"..."}}` |
+| `url`, `legacy_url` | | Always empty |
+| `template`, `config` | | Unchanged |
+
+- Reusing the credential column brings sealing, key rotation, backup handling, the `ErrSecretNotSealed` guard and the conflict check in `writeProviderUpdate` along unchanged. Values saved without an encryption key behave as today: stored as entered, one start-up warning, encrypted once a key is set.
+- `secret_keys` lets the list endpoint report stored secrets without decrypting anything. It holds names, never values.
+- Placement always follows `Setting.Secret`. No generated-type code names a secret setting.
+- The marker tells the new form apart from a plain credential written by an older version (3.2.2).
+- When building a response, keys the current description marks secret are filtered out of `settings`, whatever is stored.
+- Dedicated types keep `settings_version = 0` and their current columns.
+
+New file `notification_provider_settings.go`:
+
+```go
+func legacyProviderSettings(providerType, url, token string) map[string]any
+// readProviderSettings merges service_config, the opened credential (either form) and url. No I/O, no writes.
+func readProviderSettings(p models.NotificationProvider, credential string) (map[string]any, error)
+// providerWithCredential (existing) also fills OpenedSettings.
+func providerSettings(p models.NotificationProvider) (map[string]any, error)
+func (s *NotificationService) storeProviderSettings(p *models.NotificationProvider, values map[string]any) error
+func normalizeProviderSettings(spec providerTypeSpec, raw map[string]any) (map[string]any, error)
+```
+
+#### 3.2.1 One way to read settings
+
+Several paths read `URL` or `Token` straight from the row. On a version 1 row they would see an empty address and fail quietly or wrongly. **For generated types, every reader goes through `providerSettings`**, which returns `OpenedSettings`. For a version 0 row that was not opened it maps the row's `URL` and in-memory `Token`. For a version 1 row that was not opened it returns an error, so a forgotten call fails in tests.
+
+This is every production reader of `URL`, `Token` and `ServiceConfig`:
+
+| Reader | Change for generated types | If the secret cannot be opened |
+| --- | --- | --- |
+| `dispatchViaNotify` | Already opens the row first | Not sent, warning logged, as today |
+| `TestProviderContext` | Open the row **before** the ntfy topic check. Remove the Discord check (commit 4), since `notify.New` covers it | `PROVIDER_CREDENTIAL_UNREADABLE`, nothing sent |
+| `testProviderViaNotify` | Uses the row already opened above | Same |
+| `providerDestinationURL`, `diagnosePrivateTestDestination` | Address setting from `providerSettings`, so the "turn on private networks" hint stays | Not reached |
+| `providerConfigMap`, `buildNotifySender` | Loop over offered settings | Not reached |
+| `checkNtfyTopic`, `checkNtfyTopicOnSave` | `url` from `providerSettings`. Must return the "row was not opened" error (see below) | See the callers |
+| `checkSavedTemplateText` (template edit) | Open each linked ntfy row before its topic check | Skip that provider and log its ID. It cannot send, so it must not block the edit |
+| `startupTemplateFailure` | Open ntfy rows before the topic check | No topic warning. Log the fixed reason "saved settings cannot be read" |
+| `CheckProviderTopic` (preview) | Typed address, otherwise the saved one (3.3.4) | `PROVIDER_CREDENTIAL_UNREADABLE` |
+| `previewProviderFor`, `previewProviderForForm` | Examples plus the request's settings | Not opened |
+| `CreateProviderContext`, `UpdateProviderContext`, `checkProviderDestination` | New save flow (3.4) | 3.4, rule 3 |
+| `writeProviderUpdate` | Still compares the raw columns, which is correct for conflicts. Adds `settings_version` | Not opened |
+| Handler `Test`, "is it configured" | Required settings from `settings` and `stored_secrets` | Not opened |
+| `presentProvider`, `has_url` | 3.3.3 | Not opened |
+| `ReconcileNotificationProviderStates` | No longer copies `url` to `legacy_url` for generated types | Not opened |
+| `SealStoredSecrets`, key rotation | None. They treat the credential as opaque | Unchanged |
+| `ListProviders` row text in `Notifications.tsx` | Uses `settings` | Not opened |
+
+**`checkNtfyTopic` must not hide a forgotten open.** Today it returns `nil` for every build error that is not an ntfy URL error, so an unopened row would read as "topic is fine". Give the unopened-row error its own sentinel (`errProviderSettingsNotOpened`), and return it from `checkNtfyTopic` before that fallback. Other build errors keep today's behaviour.
+
+**The `generic` alias.** `buildNotifySender` treats `generic` as Hermes' `webhook`, and `TestBuildNotifySenderWebhookGeneric` covers it. Both `legacyProviderSettings` and the loop over offered settings resolve `generic` to the `webhook` description. `lookupProviderType` does **not** resolve it: `generic` stays an unsupported type with the strict address policy, so it is not offered, not sent and not migrated. `presentProvider` blanks its address like a webhook's.
+
+Email recipients (`URL`) and the Pinglet, Apprise and Web Push readers of `ServiceConfig` and `Token` belong to dedicated types and do not change.
+
+#### 3.2.2 Migrating saved providers
+
+`MigrateProviderSettings(ctx, db, cipher)` runs right after `sealStoredSecrets` in `routes.go`, and is added to `credentialRestoreFixups` after `stored_secrets` so a restored older backup is converted too. It uses `database.WithSecureDelete` and `database.WithWriteLock`.
+
+| Type | From `url` | From a plain credential |
+| --- | --- | --- |
+| discord | `webhook_url` | |
+| webhook | `url` | |
+| slack | dropped (an unused channel label, never sent) | `webhook_url` |
+| gotify | `base_url` | `token` |
+| ntfy | `url` | `token` |
+| telegram | `chat_id` | `bot_token` |
+| pushover | `user_key` | `api_token` |
+
+**Which rows are converted.** Every generated-type row is examined at each start. It is rewritten if any of these hold:
+
+1. `settings_version` is 0.
+2. `url` or `legacy_url` is not empty.
+3. The opened credential is not empty and lacks the new-form marker.
+4. A value in `service_config` is now marked secret, or `secret_keys` does not match the sealed object.
+
+**Why version 1 rows are examined.** An older Charon does not know `settings_version`. If a provider is edited there after a downgrade, plain values are written but the row still says version 1. `readProviderSettings` resolves this in one order: start with the new-form values if the row is version 1, then let a non-empty `url` and a plain credential override them, because an older version can only have written those later.
+
+| Edited on the older version | Row found on re-upgrade | Result |
+| --- | --- | --- |
+| Gotify, ntfy | `url` and a plain token | Both used |
+| Slack | Plain credential only, perhaps a label in `url` | New webhook address used, label dropped |
+| Telegram or Pushover, with "keep saved token" | `url` set, credential still in the new form | New chat ID or user key, token kept from the sealed object |
+| Discord, webhook | `url` set, credential column cleared | New address used |
+
+Sending uses the same function, so these rows work even before the rewrite succeeds.
+
+**Rules:**
+
+1. Values are copied exactly, without validation. A provider that fails today fails the same way afterwards.
+2. `url` and `legacy_url` are cleared in the same row update.
+3. An unreadable credential leaves the row untouched, logs a warning with the row ID only, and is retried at the next start.
+4. One bad row never stops the others, start-up or a restore. Each row is written in its own savepoint; a failure is logged and the loop continues. **Do not copy the loop from `SealStoredSecrets`**, which stops at the first write error. The function returns an error only if the table cannot be read or the transaction cannot be committed.
+5. Rows are written with `UpdateColumns` and a `WHERE` on the ID and every column that was read. **Every nullable column is compared through `COALESCE`** (`COALESCE(token_enc, '') = ?`, `COALESCE(token_key_version, 0) = ?`), as `writeProviderUpdate` does. Columns added later by `ALTER TABLE` are NULL on older rows. GORM reads NULL as `""`, but `token_enc = ''` does not match it in SQL, so a bare comparison would skip old Discord and webhook rows at every start and leave them unencrypted. A row that still matches nothing was changed meanwhile: it is skipped, logged with its ID, and retried at the next start. Leaving `updated_at` alone matters because `repairStartUpDisable` compares it with `last_migrated_at` within two seconds.
+6. The pass is idempotent: a second run writes nothing.
+7. Stored keys the provider's type does not offer are never used.
+
+#### 3.2.3 Going back to an older version
+
+An older Charon does not understand the new form. The latest release, v0.56.0, uses Hermes v0.7.2.
+
+| Type | What the older version does |
+| --- | --- |
+| Gotify, ntfy, webhook, Discord, Pushover | Nothing is sent: `url`, which held the address or user key, is empty |
+| Slack | Nothing is sent: the sealed object is not a valid webhook address |
+| Telegram | A request does go out. That version does not check the chat ID, so it puts the sealed object where the bot token belongs, and `api.telegram.org` refuses it. The credential goes only to the service it belongs to |
+| Matrix, Notifiarr | Skipped when sending, as an unsupported type. The row normally stays enabled. A provider created after the last restart has no state recorded yet and is disabled instead |
+
+No alert arrives for the seven ordinary types until a backup is restored or each provider's details are entered again. Decision A7 asks the user to accept this. After entering them again, a later update keeps the new details (3.2.2). The docs tell users to take a backup before updating.
+
+**A migrated webhook can be lost on the older version.** On v0.56.0, an API update that sends a blank `url` for a migrated webhook provider passes the address check, because blank equals blank, and then clears the credential columns. The saved address is gone, and only a backup can bring it back. The older version cannot be fixed, so the docs warn about it.
+
+### 3.3 API
+
+All routes are in the existing `management` group.
+
+#### 3.3.1 `GET /api/v1/notifications/provider-types`
+
+Any management user. Contains no saved setting value. Sorted by `display_name`. Replaces a "descriptions" endpoint: the list, the switches and the form metadata are needed together.
 
 ```json
 {
-  "match": [{ "not": [{ "tls": { "handshake_complete": false } }] }],
-  "handle": [{ "handler": "subroute", "routes": [
+  "types": [
     {
-      "match": [{
-        "client_ip": { "ranges": ["<all trusted ranges>"] },
-        "vars_regexp": { "{http.request.header.X-Forwarded-For}": { "name": "charon_chain", "pattern": "<pattern>" } }
-      }],
-      "handle": [
-        { "handler": "vars", "client_ip": "{http.regexp.charon_chain.1}{http.regexp.charon_chain.2}{http.regexp.charon_chain.3}" },
-        { "handler": "subroute", "routes": [{
-          "match": [{ "not": [{ "client_ip": { "ranges": ["<configured ranges, without loopback>"] } }], "vars_regexp": <peer> }],
-          "handle": [{ "handler": "vars", "client_ip": "{http.regexp.charon_peer.1}" }]
-        }] }
-      ]
+      "type": "matrix",
+      "display_name": "Matrix",
+      "categories": ["chat"],
+      "form": "generated",
+      "enabled": false,
+      "saved_count": 0,
+      "self_hosted": true,
+      "supports_templates": true,
+      "legacy_detailed": false,
+      "settings": [
+        {
+          "key": "access_token",
+          "label": "Access token",
+          "type": "string",
+          "required": true,
+          "secret": true,
+          "destination": false,
+          "advanced": false,
+          "help": "Access token of the sending user. It is not refreshed.",
+          "example": "not-a-real-access-token",
+          "default": "",
+          "choices": []
+        }
+      ],
+      "exactly_one": []
     },
-    {
-      "match": [{ "client_ip": { "ranges": ["<loopback>"] }, "not": [{ "remote_ip": { "ranges": ["<loopback>"] } }], "vars_regexp": <peer> }],
-      "handle": [{ "handler": "vars", "client_ip": "{http.regexp.charon_peer.1}" }]
-    }
-  ] }]
+    { "type": "pinglet", "form": "dedicated", "settings": [], "exactly_one": [] }
+  ]
 }
 ```
 
-`<loopback>` is `127.0.0.0/8`, `::1/128` and `::ffff:127.0.0.0/104`.
+- `form` is `generated` or `dedicated`. Dedicated entries carry the same top-level fields and an empty `settings`.
+- `settings` contains offered settings only, so `host_provided` and `needs` are never sent. The frontend cannot get them wrong.
+- An unknown category is reported as `other`.
+- `saved_count` comes from one grouped query.
 
-`<peer>` is the connection's address without an IPv6 zone, as Caddy itself uses it:
+#### 3.3.2 `PUT /api/v1/notifications/provider-types/:type`
+
+Admin only (`middleware.RequireRole` plus `requireAdmin`), body `{"enabled": true}`.
+
+| Case | Status | Code |
+| --- | --- | --- |
+| Saved, or already that value | 200, returns `{"type","enabled"}` | |
+| `enabled` missing or not a boolean | 400 | `INVALID_REQUEST` |
+| Unknown type | 404 | `UNSUPPORTED_PROVIDER_TYPE` |
+
+It upserts the flag row and writes one audit entry (`notifications_provider_type`, type and new value) when the value changed. `GET/PUT /feature-flags` keeps working on the same rows and now also lists the new keys for Discord, Matrix and Notifiarr (2.4). The old Discord key stays unlisted and unread.
+
+#### 3.3.3 Provider create and update
+
+The existing endpoints stay. Generated types use `settings`:
 
 ```json
-{ "{http.request.remote.host}": { "name": "charon_peer", "pattern": "^([^%]+)" } }
+{
+  "name": "Home Gotify",
+  "type": "gotify",
+  "settings": { "base_url": "https://gotify.example.com", "token": "..." },
+  "clear_settings": [],
+  "template": "minimal",
+  "enabled": true
+}
 ```
 
-The zone removal was tested live with a link-local connection (`fe80::...%eth0`).
-
-The pattern, where `<addr>` has one capture group each for bracketed, IPv4 and plain IPv6 forms, and `<exact>` lists the exact proxies:
-
-```text
-(?i)(?:^|,)\s*<addr>\s*(?:,\s*(?:<exact>)\s*)*$
-
-<addr>  (?:\[([0-9a-f:.]+)(?:%[^\]]*)?\](?::\d+)?|(\d+\.\d+\.\d+\.\d+)(?::\d+)?|([0-9a-f]*:[0-9a-f:.]*)(?:%[^,\s]*)?)
-<exact> for 10.77.9.9:  10\.77\.9\.9(?::\d+)?
-        for fd00:77::9: \[fd00:77::9\](?::\d+)?|fd00:77::9
-```
-
-- Exact proxies are the configured `/32` and `/128` entries, in canonical text, escaped. Loopback is never one of them. Without any, the repeated group is left out.
-- **`client_ip` inside the trust list means Caddy found nothing untrusted.** An untrusted peer or entry is outside the list by definition, so no other condition is needed.
-- **The inner route is the validity check.** `10.77.999.1` is in no range, so the peer is restored. Caddy logs one error line for it.
-- **The outer matcher prevents the 425 answers** of section 3.3. An early request keeps today's address choice.
-- The last route implements R4 and must stay last.
-
-**Address text.** Caddy keeps the text the proxy sent, so `FD00:0077::0005` appears in that form in logs, `X-Real-IP` and the rate limit key. Matchers compare parsed addresses. Caddy cannot rewrite the text here, so this is documented and tests compare parsed values.
-
-### 4.3 The Go side
-
-New file `backend/internal/security/client_address.go`:
-
-```go
-// ForwardedChainPattern returns the pattern that picks the visitor when every forwarded address is trusted.
-func ForwardedChainPattern(trusted []netip.Prefix) string
-
-// ResolveClientAddr returns the visitor address the proxy decides on.
-func ResolveClientAddr(peer netip.Addr, forwardedFor string, trusted []netip.Prefix) netip.Addr
-```
-
-- `ResolveClientAddr` replaces `StrictClientAddr`: the existing walk, then the pattern and range check, then the loopback rule.
-- Caddy and Go both use `ForwardedChainPattern`, and both use Go's regular expression engine. The rule has one definition.
-- The only caller is `callerAddressUnder` in `management_guard.go`.
-
-### 4.4 Other changes
-
-| File | Change |
+| Input on update | Meaning |
 | --- | --- |
-| `config.go` | Prepend the route when it is not nil |
-| `placeholder_allowlist_test.go` | Give `featureRichConfig` a trust list. Allow `http.regexp.charon_chain.1` to `.3` and `http.regexp.charon_peer.1`, and update the note on `http.request.remote.host` |
-| `docs/configuration/trusted-proxies.md` | The rule, what remains with (e), "Upgrading from v0.50 or older", not listing a gateway, and: "If one of your proxies receives visitors from another program on its own machine over loopback, it records `127.0.0.1`. Charon then shows your proxy's address, unless an address outside your trusted list was also recorded." |
-| `docs/troubleshooting/proxy-headers.md`, `ARCHITECTURE.md` | Link; updated description |
+| Non-secret key absent or blank | Unset. `settings` replaces all non-secret values. |
+| Secret key absent or blank | Keep the stored value |
+| Key in `clear_settings` | Remove the stored secret. Refused if it is required, or also sent. A swap inside an `ExactlyOne` group is allowed. |
+| `settings` absent | Keep everything |
 
-Default installs get no new route, so tests that index `Routes[n]` need no change. Rev 1's separate test refactor is dropped.
+**Older clients.** For the seven existing generated types, `url`, `token` and `clear_token` are still accepted when `settings` is absent, and mapped with `legacyProviderSettings`. Blank means "not sent", so a client that reads a provider and writes it back does not erase anything. Sending both shapes is a 400. Matrix and Notifiarr accept only `settings`. This reuses the migration mapping and protects scripts using API keys.
 
-**Release note for cause A** (added by hand to the release text):
+**Responses** for generated types carry `settings`, `stored_secrets` and `has_token` (true if any secret is stored).
 
-> **Is Charon behind another proxy?** Since v0.51.0 Charon trusts only proxies on its own machine unless you list others. If you see your proxy's address instead of your visitors', open **Security > Trusted proxies** and add your proxy's exact address.
+- `presentProvider` **blanks `url`, `legacy_url` and `service_config`** for every generated type at any `settings_version`, and for any row at version 1. Without this, the raw columns would bypass the secret filter, an update would echo the submitted `url`, and a row whose migration failed would still show its address.
+- Create and update build the answer from what was stored, never from the request.
+- For a version 0 row, `settings` and `stored_secrets` come from the same mapping, without opening the credential.
+- Add `settings` and `stored_secrets` to `notificationProviderRedactedFields`, so non-admins see neither. `has_url` is computed before blanking and is true if any address or recipient is stored.
 
-### 4.5 One vector table, checked in Go and in real Caddy
+This is a visible change for API clients too: `url` is now always empty for all seven existing generated types.
 
-`backend/internal/security/testdata/client_address_vectors.json` holds every row of section 3.2, plus rows for R4 and for a loopback connection. Each row has the header as a **list of lines**, so several header lines can be tested, the expected address or `peer`, and an optional note. The exactly listed gateway row carries the note "known behaviour".
+#### 3.3.4 Test and preview
 
-| Consumer | Checks |
-| --- | --- |
-| `client_address_test.go` | `ResolveClientAddr` |
-| `scripts/client_address_integration.sh` (new) | The built image: `X-Real-IP` from an echo app, logged `client_ip`, and two access-controlled hosts |
+- **Test** still sends the stored row by ID. Its "is it configured" check uses required settings instead of `url`.
+- **Preview** accepts `settings`. It refuses a non-blank secret with `TOKEN_WRITE_ONLY`, except an address setting, which is accepted today as `url` and is never dialled. Values not supplied come from each setting's `Example`.
+- **Editing a saved ntfy provider** leaves the address blank, so the example topic would hide a broken saved one. When the form has an ID and no typed address, the topic check uses the saved address of the stored row. The preview itself still shows the example topic, because showing the real one would reveal a secret. A short note under the preview says so. If the type in the request differs from the stored type, the request is refused.
+- `rejectCredentialInBody` is extended accordingly, using the stored or claimed type's description. If the type is unknown, any `settings` content is refused.
 
-The script follows `scripts/cerberus_integration.sh`. It saves the test ranges plus the test client's own address through the API, so it does not depend on Docker's subnet.
+#### 3.3.5 Errors
 
-| Host | Setup | Must hold |
+Existing envelope and codes. `field` is `settings.<key>` for a setting.
+
+| Situation | Status | Code / field |
 | --- | --- | --- |
-| Echo | No access list | `X-Real-IP` and the log equal the expected address |
-| Access list | Allows only `10.77.1.10` | 200 on rows that resolve to it, otherwise 403 |
-| Admin allow-list | Blocks `10.77.0.0/16`; admin list holds `10.77.1.10` | 200 on rows that resolve to it, 403 on other rows inside the range |
+| Unknown, host-provided or not offered key | 400 | `PROVIDER_VALIDATION_FAILED`, `settings.<key>` |
+| Wrong JSON type, or value not in `choices` | 400 | same |
+| Required setting missing, or `ExactlyOne` violated | 400 | same, first key of the group |
+| Hermes refuses the setting | 400 | same, using the Hermes text |
+| Address refused by the network policy | 400 | same, existing messages |
+| Secret must be entered again (R5) | 400 | same, on the secret |
+| Type switched off, on create | 400 | `PROVIDER_TYPE_DISABLED` |
+| Row changed while saving | 409 | `PROVIDER_CHANGED` |
 
-It runs as a job in `.github/workflows/integration-tests.yml` and is added to `scripts/integration-test-all.sh`.
+`providerTypeDisabledError` must stop telling users to call the feature flag API. New text: `Notifications to <name> are switched off. An admin can switch them on under Settings > Notifications > Provider types.`
 
-**Unit tests:** no route when only loopback is trusted; route order; the handshake matcher encloses every address matcher in the route; pattern escaping; a list of 64 exact proxies (the maximum) with a long header, checked for the right result and measured with a benchmark; multiple header lines read as one list.
+### 3.4 Save flow
 
-**E2E:** none added. The change has no interface, and the script tests the real image. The existing `tests/security/trusted-proxies.spec.ts` runs as a regression check.
+For generated types this replaces the per-type branches:
 
-### 4.6 Manual reproduction
+```mermaid
+flowchart TD
+    A[Request] --> B{Create and type off?}
+    B -- yes --> X[400 PROVIDER_TYPE_DISABLED]
+    B -- no --> C[Normalise and type-check settings]
+    C --> D[Merge with stored settings]
+    D --> E{Settings changed?}
+    E -- no --> J[Template checks]
+    E -- yes --> F[Required and ExactlyOne]
+    F --> G[notify.New: offline check]
+    G --> H[Address check]
+    H --> I[Origin change: secrets again?]
+    I --> J
+    J --> K[Split by Secret, seal, write]
+```
 
-Throwaway Docker network, no published ports or host mounts, names prefixed `dbg2456-`: Charon, an echo app, a client, and two nginx proxies that append to `X-Forwarded-For`. After each request read `client_ip` from the last line of `/var/log/caddy/access.log`.
+1. **Normalise.** Trim strings except `multiline`. Lists drop blank items. Numbers must be whole. Blank means unset. Compare with `Choices` exactly.
+2. **Skip when unchanged.** A rename, or switching a provider off, does not re-check settings. This keeps today's rule that a provider with an old invalid value can still be edited.
+3. **Unreadable stored secrets.** An edit that does not change settings is allowed and leaves the sealed value alone. A settings change must account for **every** stored secret, required or optional: each key in `secret_keys` is either sent again or listed in `clear_settings`. Otherwise the save is refused on that field, with a message that the saved value could not be read. An optional Gotify or ntfy token is therefore never dropped silently.
+4. **Template checks** are unchanged (`validateCustomProviderTemplate`, the ntfy topic check), now fed from settings.
 
-| Trust list | Path | v0.56.0 | After PR 1 |
+Step `notify.New` closes #2439: a bad Telegram token or blank chat ID is refused on save. The Web Push part of that issue needs nothing, because the server creates those keys and already checks the contact address.
+
+### 3.5 Sending and network safety
+
+`buildNotifySender` stays. For generated types `providerConfigMap` becomes one loop over the **offered** settings. Dedicated types keep their branches.
+
+- `transport` always comes from `wrapperFor(p.Type)`. A stored or requested key can never replace it, because only offered keys are copied.
+- `wrapperFor` → `addressPolicyFor` → `newNotifyTransportWrapper` is untouched. URL validation, the dial guard, the private-only rule for plain HTTP, the reserved-port guard, `resolveNotifyAllowHTTP`, retries and redirects therefore apply to every generated type, including Matrix.
+- The policy comes from `SelfHosted`. Only self-hosted types can use the private-network opt-in. Unknown types get the strict policy.
+
+**On save**, every address setting of type `url` is checked:
+
+| Check | Applies to |
+| --- | --- |
+| Structure: host present, no user name, no `#`, no credential in the query (`validateProviderDestination`) | All |
+| Scheme, DNS and address policy | Self-hosted types, as today for webhook, Gotify and ntfy, now also Matrix |
+| Fixed host rules (Discord, Slack) | Hermes, through `notify.New` |
+
+`validateProviderDestination` and `normalizeProviderBaseURL` keep their messages. The former gains a `field` parameter.
+
+**Origin change (R5).** The trigger is a different origin for a `url` address setting (`originChanged`, using `Default` when unset), or any changed value for an address setting of another type. Then every *other* stored secret that is neither sent nor cleared is refused. This generalises the Gotify/ntfy rule and covers Matrix's access token. A changed room, chat or channel ID does not trigger it, because the credential still goes to the same server.
+
+**Failure messages.** Hermes scrubs configured secrets from its own errors. Existing log helpers never log settings; new code logs setting keys only.
+
+### 3.6 Frontend
+
+#### 3.6.1 Data
+
+- `api/notificationProviderTypes.ts`: types plus `getProviderTypes`, `setProviderTypeEnabled`.
+- `hooks/useNotificationProviderTypes.ts`: query and mutation. On success, invalidate `notificationProviderTypes`.
+- `notificationProviderMeta.ts` keeps only the four dedicated types. `resolveProviderTypeOrThrow` and the silent fallback to `discord` go away.
+- An unknown-type label is shown only after the types query succeeded and the type is missing. While loading, or on error, rows show no such label.
+
+#### 3.6.2 `GeneratedProviderFields`
+
+New `components/notifications/GeneratedProviderFields.tsx`, on the page's `react-hook-form` instance. Fields are named `settings.<key>`, with test ID `provider-setting-<key>`.
+
+| `type` | Control | Value sent |
+| --- | --- | --- |
+| `string` | Text input | string |
+| `url` | Text input, `inputMode="url"` | string |
+| `multiline` | Textarea | string, not trimmed |
+| `select` | Native select. "Default" option if not required | string |
+| `list` | Textarea, one entry per line | string array |
+| `number` | Number input, `step=1` | number |
+| `bool` | Checkbox | boolean |
+
+| Property | Behaviour |
+| --- | --- |
+| `required` | Marked with `*` and checked before submit. A stored secret satisfies it. |
+| `secret` | `type="password"` with the show/hide toggle and `autocomplete="new-password"`. Never filled in. When stored: "Saved. Leave blank to keep it." Optional secrets get a "Remove the saved value" checkbox. Secret `multiline` and `list` fields are plain textareas that stay empty after saving. |
+| `advanced` | Inside a closed `<details>`, as on the Pinglet form. It opens by itself if a field in it has an error. |
+| Address setting of type `url` | Client-side check for `http`/`https`. If the origin changes from the stored non-secret value, the form shows that other secrets are needed again. For a secret address the server decides. |
+| `exactly_one` | Radio group choosing which setting to fill in. Only that one is shown and sent. A stored secret of the other goes into `clear_settings`. |
+| `help`, `example`, `default` | Help text, placeholder, and "Default: ..." text |
+
+Labels are tied to inputs, errors use `aria-describedby`, and a server error with `field: settings.<key>` is set on that field and focused. Other errors stay a toast.
+
+Changing the type clears the previous type's settings, so nothing typed for one provider reaches another.
+
+#### 3.6.3 `Notifications.tsx`
+
+- The type `<select>` lists enabled types from the API, sorted by name, without Web Push. The type cannot be changed when editing.
+- Preselect Discord if enabled, otherwise the first type. If none is enabled, show one line with a link to the provider types screen.
+- Move `ProviderForm` to its own file in `components/notifications/`. The page is 1,167 lines and this work rewrites most of the form.
+- `PingletProviderFields`, `AppriseProviderFields`, the email fields and `WebPushCard` render exactly as before, chosen by `form === 'dedicated'`.
+- A provider row shows the display name and the first non-secret destination value (for example a chat ID), otherwise "Address saved". A row whose type is off shows "Type switched off, not sending".
+- For types without `legacy_detailed`, choosing Minimal or Detailed does not fill the custom text box, because Charon's flat preset is not valid for them.
+
+#### 3.6.4 Texts
+
+Keep the existing translations for the seven current types through a map such as `telegram.chat_id` → `notificationProviders.telegramChatId`. Other labels and all help and choice texts are Hermes' English. New screen texts go into all 28 locale files.
+
+#### 3.6.5 Provider types screen
+
+New `pages/NotificationProviderTypes.tsx` at `/settings/notifications/provider-types`, wrapped in `RequireRole allowed={['admin']}`, and reached by a "Manage provider types" button on the Notifications page.
+
+- Search box over name, type and category, with an accessible result count and an empty state.
+- Rows grouped by first category: name, number of saved providers, switch.
+- Switching off a type with saved providers asks first: "2 saved providers will stop sending. They are kept and can send again when you switch this back on."
+- No badges or prompts about new types. The page only informs.
+- Settings navigation keeps "Notifications" highlighted on this sub-page.
+
+### 3.7 The four dedicated types
+
+| Aspect | Guarantee |
+| --- | --- |
+| Screens, request shape (`url`, `token`, `pinglet`, `apprise`), columns, send paths | Unchanged |
+| Migration and generated-form code | Skipped, by `Dedicated` in the catalogue |
+| Template checks, transport profile, error texts | Unchanged |
+| Type switch | Same flag keys and defaults, now also shown on the new screen |
+| **New:** creating one while its type is off | Refused, including Web Push set-up, which maps the error to a 400 with the new text |
+
+A test asserts that a dedicated type is never classified as generated, whatever Hermes describes.
+
+### 3.8 Code removed
+
+`previewPlaceholders`, `providerConfigMap` branches for generated types, `requiredTokenMessages`, `providerTokenRequired`, `providerTokenRemovable`, `providerBindsTokenToOrigin`, `providerChecksDestinationOnSave`, the Discord and Slack validators with their test hooks (`validateDiscordProviderURLFunc`, `WithSlackURLValidator`), the per-type `Flag...ServiceEnabled` constants, the shared provider type fixture, and the seven frontend metadata rows. Section 5 gives the commit for each.
+
+---
+
+## 4. Implementation Plan
+
+### Phase 1: Playwright
+
+New specs in `tests/settings/` (already in the CI shard paths), project `firefox`, first as `test.fixme`:
+
+- `notification-provider-types.spec.ts`: search; switch on makes a type available; switch off with confirmation; non-admin has no access.
+- `notification-generated-form.spec.ts`: add Matrix; stored secret stays hidden on edit; changing the server asks for the token; server error lands on the field; Advanced section.
+
+The specs for Slack, Telegram, ntfy, Pushover and the shared `notifications*.spec.ts` files use `provider-url` and `provider-gotify-token` about 65 times. Update them with the form commit. The email, Pinglet, Apprise and Web Push specs must pass **without edits**. That is the regression check for section 3.7.
+
+### Phase 2: Backend tests
+
+| Area | Cases |
+| --- | --- |
+| Catalogue | Golden file; every exclusion rule using fake descriptions; dedicated never generated; public `base_url` hidden; an unreviewed non-URL destination counts as an address |
+| Storage | Round trip for each of the nine types; every `Secret` setting absent from `url`, `legacy_url`, `service_config`, logs and responses, tested in a loop over descriptions |
+| Migration | Each type; second run writes nothing; no key; key added later; unreadable credential; old backup restored; newly secret setting; delivered request identical before and after; a write error on one row leaves the others converted; `updated_at` unchanged; **a row whose nullable columns are really NULL**, created with raw SQL because GORM would write empty strings; a row that matches nothing is logged by ID |
+| Downgrade and return | For each of the seven types: migrate, apply the exact column writes of an older `UpdateProviderContext`, migrate again, compare the delivered request. Includes the Slack credential-only case, and Telegram and Pushover with the token kept |
+| Migrated rows, per reader in 3.2.1 | Send Test for ntfy and Discord; template edit still refused when it breaks a linked ntfy provider; no false ntfy start-up warning, and a true one still logged; private-network hint for Gotify, ntfy, webhook and Matrix; each path with an unreadable secret; `checkNtfyTopic` on an unopened version 1 row returns an error; the `generic` alias still builds a webhook sender |
+| Responses | Create, update, list and an unmigrated row: no secret in the body, and `url`, `legacy_url`, `service_config` blank. Loop over every type |
+| Key rotation | A generated provider still sends after rotation |
+| Update | Keep, replace, clear, both sent and cleared, unreadable required and optional secrets, rename with an old invalid value, concurrent edit |
+| Security | Host-provided and unknown keys refused; `transport` in `service_config` ignored; private, loopback and reserved-port addresses refused at save and send for Matrix; origin change |
+| Compatibility | Old request shape for the seven types; read then write back changes nothing; both shapes refused |
+| Switches | Defaults; **a stored `false` under the old Discord key leaves Discord on and listed as on**; create refused; dispatch skipped; both endpoints agree; audit entry only on change |
+
+Existing service tests build rows through `url` and `Token`. They still work through the version 0 path. Convert those that assert stored columns.
+
+### Phase 3: Frontend tests
+
+Each input type and property from 3.6.2, using invented metadata so `list`, `number`, `bool` and `exactly_one` are covered. Payload building, type switching, loading and error states, the types screen, and locale completeness.
+
+### Phase 4: Manual check
+
+Update a copy of a database that has one provider of each type, send a test from each, rotate the key, restore an old backup. Then run v0.56.0 on it, enter the details of each provider again, update once more, and test each. Test Matrix against a real homeserver.
+
+### Phase 5: Documentation
+
+- `docs/features/notifications.md`: supported services, basic set-up, "Keeping Your Tokens and Passwords Safe", address changes, downgrade note. State that **backups made before this update still hold the old unencrypted addresses**, so they should be stored safely or deleted. The downgrade note also warns that, on the older version, saving a webhook provider with a blank address through the API permanently erases its saved address. Replace the terminal steps under "Turning a Provider Type On or Off" (lines 756-863) with the new screen. Add short Matrix and Notifiarr sections; the Matrix one says messages are not end-to-end encrypted.
+- `docs/features.md`: one line.
+- `ARCHITECTURE.md`: module version (says v0.12.0), provider list, storage, redaction table.
+
+No new docs page, so no navigation change. No change expected to `.gitignore`, `.dockerignore` or `codecov.yml`.
+
+### Complexity
+
+| Component | Size |
+| --- | --- |
+| Catalogue | Medium |
+| Storage, migration, save flow | **Large**, highest risk |
+| Types endpoint and switches | Small |
+| Form renderer and page refactor | Large |
+| Types screen | Medium |
+| E2E updates | Medium |
+
+---
+
+## 5. Commit Slicing Strategy
+
+**Decision:** one PR, eight ordered commits. Every subject is published in the changelog, so internal steps use `refactor`, `test` or `docs`.
+
+| # | Commit | Scope | Depends on |
 | --- | --- | --- | --- |
-| Nothing saved | client, proxy, Charon | proxy | proxy (documented) |
-| Exact proxy | client, proxy, Charon | client | client |
-| Whole subnet | client, proxy, Charon | **proxy** | **client** |
-| Whole subnet | client, edge, proxy, Charon | proxy | edge |
-| Whole subnet and exact edge | client, edge, proxy, Charon | proxy | client |
-| Both proxies, exact | client, edge, proxy, Charon | client | client |
-| Last proxy only | client, edge, proxy, Charon | edge | edge (by design) |
-| Any | client, Charon | client | client |
+| 1 | `test: add specs for described notification providers` | The two new specs as `test.fixme` | none |
+| 2 | `refactor: build a notification provider catalogue from provider descriptions` | Catalogue and golden file, **beside** the existing table. Nothing in production uses it yet. Same imports | none |
+| 3 | `refactor: read notification provider settings in one place` | `legacyProviderSettings`, `providerSettings`, `OpenedSettings`, and every reader in 3.2.1 moved to them. Still version 0 storage. One small behaviour change, listed below | 2 |
+| 4 | `feat(security): encrypt more notification provider settings at rest` | Column, sealed form, migration, save flow, request/response shape, blanked columns, old request mapping, removal of the old policy fields | 3 |
+| 5 | `feat: let admins choose which notification provider types are offered` | `providers/all`, **golden file updated with Matrix and Notifiarr**, `provider-types` endpoints, flags for all types, create refusal, audit | 4 |
+| 6 | `feat: draw notification provider forms from provider descriptions` | API client, hook, `GeneratedProviderFields`, `ProviderForm` extraction, page, existing E2E specs updated | 5 |
+| 7 | `feat: add a screen to switch notification provider types on and off` | Page, route, link, locale files | 5, 6 |
+| 8 | `docs: explain notification provider types and saved settings` | Enable the new specs, documentation | 1-7 |
 
-### 4.7 Risks
+Commit 3 is split out of the storage change so the highest-risk commit is easier to review.
 
-| Risk | Handling |
+**Behaviour change in commit 3.** It affects only a saved ntfy provider whose token cannot be read. Today its topic is still checked. From commit 3:
+
+- a template edit skips it and logs its ID;
+- the start-up check logs "saved settings cannot be read" instead of a topic warning;
+- Send Test reports the unreadable credential first.
+
+Such a provider cannot send either way. Commit 3 adds tests for all three.
+
+**Names.** `providerTypeSpec` and `lookupProviderType` already exist in `notification_provider_types.go`. Commits 2 and 3 therefore call the new ones `catalogEntry` and `lookupCatalogEntry`. Commit 4 removes the old type and function and renames the new ones to the names used in 3.1.
+
+**Validation gates**
+
+| # | Gate |
 | --- | --- |
-| The route breaks sites | Only installs with configured proxies get it. The exact shape was tested on the shipped binary. The script covers it on every PR |
-| Resumed HTTP/3 requests are refused with 425 | Handshake matcher, unit test on the shape, and the manual HTTP/3 check in commit 3's gate |
-| Early HTTP/3 requests from a proxy still show the proxy's address | Accepted: same as today, and proxies rarely use HTTP/3 towards Charon |
-| Someone relied on the proxy's address in an access list | The list now judges the visitor, as documented. Release note |
-| A Caddy upgrade changes how the variable is read | The integration script fails |
+| 1 | Playwright lists the new specs |
+| 2, 3 | `go test ./internal/services/... ./internal/api/...` with **no existing test edited**, plus `make lint-fast` |
+| 4 | Same packages, `./scripts/scan-gorm-security.sh --check`, `make lint-fast`. Existing frontend unit tests still pass unedited |
+| 5 | Same packages, route and role tests, `make lint-fast` |
+| 6 | Scoped Vitest, `npm run type-check`, touched E2E specs; dedicated-type E2E specs unedited |
+| 7 | Scoped Vitest, type-check |
+| 8 | New specs pass, docs build |
 
-### 4.8 Commit Slicing Strategy (PR 1)
+**What stays until when**
 
-One PR into `development`. Each commit passes its own gate.
+| Item | Lives until |
+| --- | --- |
+| `notificationProviderTypes` table with all current fields (`HasToken`, `OriginBoundToken`, `SelfHostedServer` and so on) | Commit 4. It then becomes the policy table, keeping `FlagKey`, its default and the dedicated rows |
+| `previewPlaceholders`, Discord and Slack validators with their hooks | Commit 4 |
+| Discord without a switch (`FlagKey: ""`) | Commit 5 |
+| `Flag...ServiceEnabled` constants | Commit 5 |
+| `testdata/notification_provider_types.json` | Content unchanged through commit 5, because `notificationProviderMeta.test.ts` reads it. Deleted in commit 6 |
 
-| # | Commit | Files | Depends on | Gate |
-| --- | --- | --- | --- | --- |
-| 1 | `refactor: move the visitor address rule into its own file` | `client_address.go` and `testdata` in `security`, `management_guard.go`. Vectors describe today's results and leave out the R4 rows | none | Scoped Go tests |
-| 2 | `fix: show the visitor when every forwarded address is trusted` | `security`, `caddy`, updated vectors including the R4 rows, tests | 1 | Scoped Go tests, `make lint-fast` |
-| 3 | `test: compare the visitor address rule with the real proxy` | Script, workflow job, `integration-test-all.sh` | 2 | The script passes on a locally built image and fails on v0.56.0. **Manual HTTP/3 check:** with a proxy configured, a resumed early request gets 200, not 425 |
-| 4 | `docs: explain trusted proxies after upgrading from v0.50` | Docs in 4.4 | 3 | Strict docs build, then the Definition of Done including `scripts/local-patch-report.sh` |
+**Existing tests that change**
 
-As built, one hardening commit uses the `(security)` scope.
+| Commit | Tests |
+| --- | --- |
+| 2, 3 | None |
+| 4 | `notification_provider_types_fixture_test.go` is deleted; the golden test replaces its Go half. `TestPreviewPlaceholders_BuildUnderHermesConstructionChecks` loops over the catalogue. Tests of removed helpers and hooks: `notification_provider_types_test.go`, `notification_provider_discord_only_test.go`, `notification_provider_blocker3_test.go`, `notification_service_json_test.go`, `notify_destination_save_test.go`, parts of `notification_service_test.go`. Tests that assert stored `url` or `token` columns, or `url` in a response |
+| 5 | `notification_feature_flags_test.go`, the type switch tests, and `TestFeatureFlags_EndpointAgreesWithDispatchWhenEnvFalseAndNoRow`, which derives keys from the old pattern. **`TestFeatureFlags_RemovedSwitchesAreNotStoredOrListed` stays unedited** |
+| 6 | `notificationProviderMeta.test.ts`, `Notifications*.test.tsx`, and the seven types' E2E specs |
 
-**Rollback.** Revert the PR. The next start regenerates the proxy configuration, and nothing is stored. As a user workaround, listing exact proxy addresses works on every version.
+After commit 4 the old form still saves, through the old request mapping, but no longer pre-fills addresses. That state exists only inside the PR.
+
+Then the full Definition of Done once, by `qa-security`, including CodeQL and Trivy because this is a feature.
+
+**Rollback:** revert the merge **before** it reaches users. Once an instance has migrated, reverting the code alone leaves its generated providers unable to send (3.2.3). Fix forward, or restore a backup taken before the update.
+
+**Contingency:** if migration problems appear in review, commits 1 to 3 stand alone. The feature still merges only when complete.
 
 ---
 
-## 5. PR 2: Keep Stats and Logs Moving (#2455)
+## 6. Priorities & Ordering
 
-### 5.1 Requirements (EARS)
+**This work comes first**, by explicit user instruction on 2026-12-26.
 
-| ID | Requirement |
-| --- | --- |
-| R1 | When the access log is replaced, the system shall read the open file to its end, then read the current file from its beginning. |
-| R2 | When the open file becomes shorter than the position read, the system shall continue from its beginning. |
-| R3 | While a line has no newline yet, the system shall keep the partial text and complete it later. |
-| R4 | If a line exceeds 1 MiB, then the system shall skip it to its newline, without holding more than that in memory. |
-| R5 | When the watcher starts, it shall read only new entries if the file exists, and from the beginning if the file appears later. |
-| R6 | If the new file cannot be opened, then the system shall keep the old one, retry, and log the failure once. |
-| R7 | When the application stops, the system shall end the read loop promptly and wait for it. |
+**Paused:** the approved certificate clean-up feature (#2357), at `docs/plans/archive/2026-12-26_delete-unused-certificates_spec.md`. It is ready to resume unchanged, except for its removal deadline and code line references, which need a fresh check. Its prerequisites #2459 and #2460 are paused with it unless the user decides otherwise.
 
-### 5.2 Design
+> **Needs a user decision: #2459 is open and rated high.** An uploaded certificate can be overwritten when an automatic one exists for the same domain. `CLAUDE.md` puts high-severity fixes ahead of work in progress. The instruction to put this feature first overrides that, but it may not have been given with #2459 in mind. **Recommendation:** ship #2459 as its own small PR first. It shares no files with this work and does not need the rest of the certificate feature. They must not be implemented at the same time in one working tree.
 
-New file `backend/internal/services/file_follower.go`:
-
-```go
-// fileFollower yields complete lines from a file that may be renamed, recreated or truncated.
-type fileFollower struct { /* path, poll interval, max line size */ }
-
-func (f *fileFollower) Run(ctx context.Context, onLine func(string))
-```
-
-`LogWatcher` runs it with the existing 100 ms poll. `readLoop` goes away. Parsing, `broadcast` and the consumers do not change.
-
-**At the end of the file, in this order:**
-
-| Check | Meaning | Action |
-| --- | --- | --- |
-| Path does not exist | Between rename and create | Keep the open file, wait |
-| `os.SameFile` is false | Replaced | Read the open file to its end once more, open the new file at 0, then close the old one |
-| Open file's size is below the read position | Truncated | Drop the partial line, seek to 0 |
-| Otherwise | Nothing new | Wait |
-
-**Rules for the implementation**
-
-- Read with `bufio.Reader.ReadSlice` and collect the line up to the limit. Enforce the limit while reading. "Skipping until newline" is part of the follower's state, so it survives an end of file.
-- Take the size from the open handle (`file.Stat`), not from the path, which may already be another file.
-- Call `reader.Reset(file)` after every seek and every switch, or old buffered text is read again.
-- Drop the partial line and the skip state when the file is replaced or truncated.
-- Check `ctx` before each line, not only while waiting. A long backlog must not delay shutdown.
-- `os.SameFile` compares device and inode. It is safe here because the open handle keeps the old inode in use, so the new file cannot get the same one.
-
-**Known limits.** The replacement check runs only at the end of the open file. A follower that is behind when several rolls happen finishes its file and continues with the current one, so every file in between is skipped. A file truncated and refilled past the old position within one poll is not noticed. Traffic missed before the upgrade cannot be recovered into the statistics.
-
-### 5.3 Shutdown (#2138)
-
-`Start(ctx)` uses its argument, `routes.go` passes the application context, and `Stop` waits for the loop before closing subscriber channels. It must not hold the watcher's lock while waiting, and it must return at once when `Start` was never called. The existing `goTracked` call then makes shutdown wait for it. This completes #2138, so the PR closes it.
-
-### 5.4 Tests and reproduction
-
-**Unit tests** (`file_follower_test.go`, with `-race` and deadlines instead of fixed sleeps): rename and create; lines written just before and just after the switch; several rolls in a row; path missing for a while; new file not readable at first; truncation; a line in two and three parts; an oversized line, also split across an end of file; start with and without a file; stop during a wait and during a backlog. `LogWatcher.Stop` without `Start` returns (with a deadline). One `LogWatcher` test checks that a subscriber, the ingester and the notifier all get an entry written after a roll.
-
-**Reproduction on the built image** (containers as in 4.6)
-
-1. Read `GET /api/v1/stats/summary`, send some requests, wait until the cached reply has expired, and read again. The total rises by the number sent.
-2. Force a log roll using the QA procedure.
-3. Repeat step 1. v0.56.0: no change. After PR 2: the total rises again, `/proc/<pid>/fd` shows only the current `access.log`, and an open live security log keeps moving.
-
-The QA procedure is kept outside the repository. No Playwright test is added: a real roll is too slow for that suite.
-
-### 5.5 Risks
-
-| Risk | Handling |
-| --- | --- |
-| Entries counted twice | A file is read from 0 only after a real replacement or truncation |
-| A busy roll overfills the ingester's buffer | Existing behaviour: dropped and counted in `dropped_count` |
-| Shutdown waits on a slow notification | Bounded by the existing background wait |
-
-### 5.6 Commit Slicing Strategy (PR 2)
-
-One PR into `development`. It does not depend on PR 1.
-
-| # | Commit | Files | Depends on | Gate |
-| --- | --- | --- | --- | --- |
-| 1 | `refactor: move log file following into its own type` | `file_follower.go`, `log_watcher.go`, tests of today's behaviour | none | Scoped Go tests with `-race` |
-| 2 | `fix: keep stats and live logs moving after the access log rolls over` | R1 to R6 and tests | 1 | Same, plus `make lint-fast` |
-| 3 | `fix: stop the access log watcher with the application` | R7, `routes.go`, tests | 2 | Same, plus `routes` tests |
-| 4 | `docs: describe how the log watcher follows the access log` | `ARCHITECTURE.md`; a note in `docs/features/logs.md` that statistics for a frozen period stay missing | 3 | Strict docs build, section 5.4, then the Definition of Done including `scripts/local-patch-report.sh` |
-
-**Rollback.** Revert the PR; no stored data changes. Restarting Charon is the workaround until the release.
-
----
-
-## 6. PR 3: Detect an Untrusted Proxy
-
-After PR 1 and PR 2.
-
-### 6.1 Requirements (EARS)
-
-| ID | Requirement |
-| --- | --- |
-| R1 | When most requests from an untrusted private address carry `X-Forwarded-For`, the system shall show that address to administrators. |
-| R2 | When such an address is classed as a proxy, the system shall offer to add it and state the consequence next to the button. It shall raise the bell alert only when the address belongs to a network the container is attached to. |
-| R3 | If the address is a network gateway or cannot be classed, then the system shall show information only: no button and no bell alert. |
-| R4 | The system shall never change the trust list without an administrator saving it. |
-| R5 | When the address becomes trusted, or 24 hours pass without such a request, the system shall clear the notice. |
-| R6 | The login protection card shall suggest adding an address only when it is classed as a proxy. |
-
-### 6.2 How it works
-
-`LogWatcher` already receives the connection address and request headers of every proxied request, so the proxy configuration needs no marker.
-
-1. Remove the country-list rewrite (section 3.5), so the logged header is what the peer sent. Apps on those hosts then receive the full chain, like any other host.
-2. A new `services.ProxyObserver` gets each entry's peer and whether it carried the header.
-3. The card and the bell read from it, filtered by the trust list in force.
-
-**Evidence needed:** at least 20 requests from the peer since its first forwarded one, and the header on at least 95% of them. A real proxy adds it every time. A gateway or a device that sends it now and then does not reach that share.
-
-**Memory:** private peers only, at most 64, in memory, dropped 24 hours after the last forwarded request. When full, a newcomer may replace only a peer that has not reached the evidence threshold, lowest count first. An established peer is never pushed out.
-
-**Kind** (one helper, also used by the login card):
-
-| Kind | When |
-| --- | --- |
-| `gateway` | The default gateway from `/proc/net/route` or `/proc/net/ipv6_route`, the first address of a network the container is attached to, or a known NAT address of a container runtime (Docker Desktop, rootless Docker, Podman), kept in one commented list |
-| `unknown` | Either route table or the interface list could not be read |
-| `proxy` | Anything else |
-
-### 6.3 API and interface
-
-`GET`, `PUT` and `DELETE /api/v1/security/trusted-proxies` gain one administrator-only field (added to `trustedProxyHiddenFields`), `[]` when empty:
-
-```json
-{ "detected_proxies": [{ "address": "172.18.0.5", "kind": "proxy", "attached": true, "requests": 415, "forwarded_requests": 412, "last_seen": "2026-12-26T10:00:00Z" }] }
-```
-
-The login protection status gains `last_peer_kind` beside `last_peer_scope`.
-
-| Kind | Trusted proxies card | Bell |
-| --- | --- | --- |
-| `proxy` | "Requests arrive through 172.18.0.5, which is not trusted, so Charon shows its address instead of your visitors'." Button **Add to list**, with "Charon will then believe every visitor address that 172.18.0.5 sends. Add it only if it is your proxy." | Warning, without the address |
-| `proxy`, outside every attached network | As above, plus "If visitors reach Charon through it, do not add it." | None |
-| `gateway` | "Requests with a forwarded address arrive through 172.17.0.1, a network gateway. Trust it only if your proxy runs on the server itself and visitors cannot reach Charon another way." | None |
-| `unknown` | "Requests with a forwarded address arrive through 172.18.0.5. Charon could not tell whether it is a proxy." | None |
-
-- The API entry gains `"attached": true` or `false` for that second row.
-- **Add to list** fills the text box. The administrator still presses **Save**, so validation and the lock-out check apply.
-- The card also shows a caution when the list in force covers a gateway address.
-- The bell uses the existing `alerts.Source` pattern with the key `untrusted_proxy`, so it clears itself.
-- New text goes into all 28 locales. `notificationCenterLocales.test.ts` should require issue-link text only when `showIssueLink` is true.
-
-No database changes.
-
-**Known limit.** Charon cannot recognise every address that hides visitors. A NAT router or load balancer inside an attached network, a runtime with custom network settings, and a gateway that is not the first address of its network can still be classed as `proxy`. The evidence threshold, the text beside the button and the administrator's own decision are what remain.
-
-### 6.4 Tests
-
-- Observer: threshold, share, expiry, cap, replacement rule, public peers ignored, filter by trust, concurrent use.
-- Kind: IPv4 and IPv6 route tables, several networks, known NAT addresses, private peers outside every attached network, unreadable files.
-- Version guard: `Dockerfile` pins caddy-geoip2 v1.4.0 or newer, in the style of `caddy_version_guard_test.go`, because older versions may need the removed rewrite.
-- Handlers: field present for administrators only; alert only for `proxy`.
-- Country lists: decisions unchanged without the rewrite. The full chain is asserted on the built image in the PR 1 script.
-- Vitest: four card states, Add does not save, login card follows the kind.
-- Playwright (`tests/security/trusted-proxies.spec.ts`, `--project=security-tests`, Firefox engine locally): with a mocked reply, the notice appears and **Add to list** fills the box without saving.
-
-### 6.5 Risks
-
-| Risk | Handling |
-| --- | --- |
-| A device imitates a proxy to be offered for trust | Private peers only, high share needed, the consequence is shown, and an administrator must save |
-| An administrator chooses not to trust a proxy | The warning stays. A dismiss option can follow if people ask |
-| Advanced host settings change the header before it is logged | Affects detection only |
-
-### 6.6 Commit Slicing Strategy (PR 3)
-
-| # | Commit | Files | Depends on | Gate |
-| --- | --- | --- | --- | --- |
-| 1 | `test: add specs for the untrusted proxy notice` | `trusted-proxies.spec.ts`, as `test.fixme` | none | Playwright lists them |
-| 2 | `fix: pass the full forwarded chain to apps with a country list` | `config.go`, `caddymatchtest`, the caddy-geoip2 version guard, tests, `ARCHITECTURE.md`, script | none | Scoped Go tests; script on the built image |
-| 3 | `feat: detect a proxy that is not trusted` | Observer, kind helper, `log_watcher.go`, `alerts.go`, handlers, `routes.go`, tests | 2 | Scoped Go tests with `-race`, `make lint-fast` |
-| 4 | `feat: show administrators which proxy to trust` | Both cards, API types, 28 locales, tests | 3 | Scoped Vitest, type check |
-| 5 | `docs: describe the untrusted proxy notice` | `trusted-proxies.md`, `login-protection.md`, `docs/api.md`, `docs/features.md`, `ARCHITECTURE.md`; enable the E2E specs | 4 | Targeted E2E, then the Definition of Done including `scripts/local-patch-report.sh` and local CodeQL and Trivy scans |
-
-`./scripts/scan-gorm-security.sh --check` is a gate for any commit, in any of the PRs, that changes a file under `backend/internal/models/`, such as `log_entry.go`.
-
-**Rollback.** Revert the PR; nothing is stored.
-
----
-
-## 7. Priorities & Ordering
-
-| Order | Item | Severity | Why here |
+| Order | Item | Severity | Decision |
 | --- | --- | --- | --- |
-| 1 | #2456, PR 1 | Critical, user-submitted | The wrong address feeds access lists, rate limits, bans and logs. The user also asked for it first |
-| 2 | #2455, PR 2 | High, user-submitted | Entries missed while it is frozen are lost for good |
-| 3 | #2459 (uploaded certificate overwritten) | High, own finding | Data loss, already filed, its own PR |
-| 4 | PR 3, detection | Follow-up to #2456 | Not needed for the fix. The upgrade note covers the gap |
+| 1 | #2459, uploaded certificate overwritten | **High** | Own PR. Recommended first; user decides |
+| 2 | This feature | | One PR |
+| 2 | N1: some provider addresses are not treated as secret (2.3) | Medium | In this PR, commit 4 |
+| 2 | N2 = #2439, invalid settings accepted on save | Low | In this PR, commit 4. Closes it |
+| 2 | N3: provider type switches can be changed only by API call, unaudited | Low | In this PR, commit 5. `/feature-flags` itself stays unaudited, see N5 |
+| 2 | N4: `ARCHITECTURE.md` names an older module version | Low | In this PR, commit 8 |
+| Later | N5: `PUT /feature-flags` writes no audit entry for flags other than Cerberus | Low | Out of scope. File as an issue |
+| Later | N6: hardening for one setting on a dedicated screen | Low | Out of scope because of D2. Track in a private advisory, not a public issue |
+| Later | #2440, #2370, #2365, #2140 | Low | Already open. Take #2140 along if the moved form code touches those labels |
+| Later | #2357 with #2460 | Medium | Resume after this PR |
 
-PR 1 and PR 2 are independent and can be built at the same time. If the user wants PR 3 in the first release, it moves ahead of #2459.
-
-**Other findings**
-
-| Finding | Severity | Action |
-| --- | --- | --- |
-| Country-list hosts pass a shortened forwarded chain to apps (3.5) | Low | Fixed in PR 3, commit 2. File an issue if PR 3 is dropped |
-| The login protection card should class an address before suggesting it | Low | Part of PR 3 (R6) |
-| #2138, watcher ignores the shutdown context | Low | Closed by PR 2 |
-| #1572, misleading warning when the log file is created | Low | Stays open |
+No new critical or high finding came out of this research. #2376 (possible data races) is also labelled high; it was already open and does not affect this work.
 
 ---
 
-## 8. Draft Questions for the Reporter
+## 7. Risks
 
-Not posted. For the user to review and send.
+| Risk | Mitigation |
+| --- | --- |
+| Migration breaks saved providers | Exact copy, no validation, per-row failure, in-memory reading of old rows, request-equality tests |
+| A code path still reads the old columns | Full reader list (3.2.1); an unopened version 1 row is an error; tests on migrated rows |
+| Downgrade stops providers | Documented; backup advised; edits made on the older version survive a later update. Needs acceptance (A7) |
+| Admins miss seeing the saved address | The name identifies a provider. Slack's webhook address is already hidden today; its optional channel label is removed, so its name is the only identifier left |
+| A Hermes update changes security behaviour | Golden catalogue test; new types arrive off |
+| Generic code weakens network safety | No new transport; self-hosted flag pinned; Matrix covered by address tests |
+| Dedicated types affected | Unedited E2E specs as the regression check |
+| Mixed-language forms | Existing translations kept; English only for new providers |
+| Notifiarr delivery unconfirmed upstream | Off by default; docs say so |
 
-**#2456**
+---
 
-> Thanks for the report. We found two causes, both introduced in v0.51.0, and are working on a fix. To check that it covers your setup:
->
-> 1. What sits in front of Charon (for example nginx, Traefik, Cloudflare, a tunnel, or nothing)? Does it run in the same Docker network, on the same server, or elsewhere?
-> 2. What is in **Security > Trusted proxies**, and which sentence does the card show about the list in use? Do you set `CHARON_TRUSTED_PROXIES`?
-> 3. Where do you see the wrong address: in Charon's security log, in the app behind Charon, or on the Login Protection card?
-> 4. Is the wrong address your proxy's, a Docker address such as `172.17.0.1`, or something else? Are you visiting from the same network as the proxy, or from the internet?
-> 5. Which version did you use when it last worked?
->
-> Until the fix is out: list only the exact address of your proxy, not a whole network such as `192.168.0.0/16`. If there are several proxies in a row, list each one.
+## 8. Decisions for Approval
 
-**#2455**
-
-> Thanks. We can reproduce this: the numbers stop when Charon's access log starts a new file. Restarting Charon gets them moving again until the next time.
->
-> 1. Does a restart fix it for you, at least for a while?
-> 2. Which log view freezes: the live view on the Security page, or **Tasks > Logs**?
+| # | Question | Recommendation |
+| --- | --- | --- |
+| A1 | Move the seven existing ordinary types to the generated form too, not only new ones? | **Yes.** It is the only way to close the secret gap and to retire the static list. |
+| A2 | Stop showing these saved values to admins, in the UI and the API: **Discord webhook URLs, custom webhook URLs, the full ntfy URL including server and topic, and the Pushover user key**? | **Yes.** Follows from `Setting.Secret`. To change one, it must be entered again in full. API clients get an empty `url` for all seven existing ordinary types. Gotify's address and Telegram's chat ID stay visible, now under `settings`. **Slack's optional channel name is removed**; it was only a label and was never sent. |
+| A3 | "Current ones start on": the 11 types supported today, or only those with a saved provider? | **All 11.** Same as today, so nothing disappears from "Add provider" after an update. |
+| A4 | Hide the "for testing" address of Telegram, Pushover and Notifiarr? | **Yes.** Not exposed for Telegram and Pushover today, and it receives the credential. |
+| A5 | Offer Matrix and Notifiarr now? | **Yes, switched off.** Notifiarr was deferred earlier. To keep deferring it, exclude it in the policy table. |
+| A6 | Fix #2459 before starting? | **Yes** (section 6). |
+| A7 | Accept that **going back to an older version stops alerts from all seven ordinary types** until a backup from before the update is restored, or every provider is entered again? | **Yes**, with a clear note in the docs. Keeping the old columns filled would avoid it, but would keep the secrets unencrypted. |
 
 ---
 
 ## 9. Acceptance Criteria
 
-**PR 1**
-
-- [ ] Every vector gives the expected address in Go and on the built image, in `X-Real-IP` and the log.
-- [ ] The access-list host and the admin allow-list host follow the same address.
-- [ ] A visitor outside every trusted range cannot replace the address their proxy recorded. A vector records the exactly listed gateway case, and the docs warn against listing a gateway.
-- [ ] A forwarded loopback address, in any form, never stands for a visitor unless the connection itself is loopback, except for requests that arrive before the TLS handshake finishes.
-- [ ] With only loopback trusted, no client-address route is generated.
-- [ ] A resumed HTTP/3 request is not answered with 425 because of this route.
-- [ ] The upgrade note is published and the release note text is in the release.
-
-**PR 2**
-
-- [ ] Numbers and the live log keep moving after a roll, without a restart.
-- [ ] No line is lost or repeated across a single roll. A half-written line arrives once, whole.
-- [ ] Charon holds only the current file open.
-- [ ] The watcher stops with the application.
-
-**PR 3**
-
-- [ ] A steady untrusted proxy is shown to administrators and can be added; saving it clears the notice and the alert.
-- [ ] A gateway or unknown address never gets a button, a bell alert or a suggestion to add it. A proxy outside every attached network gets no bell alert.
-- [ ] Non-administrators never receive the address.
-- [ ] Country-list hosts pass on the full forwarded chain, and country decisions are unchanged.
-- [ ] All 28 locales have the new text.
-
-**All**
-
-- [ ] The Definition of Done in `CLAUDE.md` passes, including 85% coverage, the local patch report and `make lint-backend`. CodeQL and Trivy run in CI for PRs 1 and 2, and also locally for PR 3.
-- [ ] The release PR lists `a00fbc83b`, `aefa47253` and `59893d111`.
+1. "Add provider" lists exactly the enabled types. After an update from the current version, those are today's types.
+2. Matrix can be switched on, added, tested and edited without a Matrix-specific form or send branch.
+3. For every generated type, no `Secret` value appears in any API response, log line or unencrypted column when an encryption key is set.
+4. Host-provided and hidden settings are absent from the API and refused in requests.
+5. All seven existing types send identical requests before and after migration, and after restoring an older backup.
+6. Changing a server address never sends a stored secret to the new server unless it is entered again.
+7. Private, loopback and reserved-port destinations are refused for generated types exactly as for existing ones.
+8. Switching a type off stops sending, keeps its providers, and blocks new ones. Switching it on again resumes sending.
+9. Email, Web Push, Apprise and Pinglet E2E specs pass unedited.
+10. A Hermes update that changes the catalogue fails the golden test.
+11. #2439's example (a Telegram token with invalid characters) is refused on save, on the right field.
+12. A leftover `false` row under the old Discord key does not switch Discord off.
+13. A provider repaired on an older version after a downgrade sends to its new details after updating again.
+14. Send Test, template edits, the start-up template check, preview and the private-network hint work on migrated providers, and behave as listed in 3.2.1 when a secret cannot be read.
+15. The Definition of Done passes: targeted E2E, GORM scan, patch coverage, CodeQL, Trivy, lint including `make lint-backend`, at least 85% coverage, type-check and builds.
