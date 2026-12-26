@@ -403,6 +403,18 @@ Powers the post-login "What's New" modal. `internal/changelog.Service` reads a `
 - **Validation:** a Security entry whose commit ID is not 7 to 40 hexadecimal characters is dropped before it reaches the browser.
 - **Privacy:** `backend/internal/changelog` holds commit subjects only, never contributor identities. GitHub logins are credited only in GitHub's own release notes (see "Release Workflow" step 5), never in the app.
 
+#### Log Watcher (`internal/services/log_watcher.go`, `internal/services/file_follower.go`)
+
+`LogWatcher` feeds the live access and security log views and the Stats Subsystem from Caddy's access log. It reads the file through `fileFollower`, which checks for new data every 100 ms and yields only complete lines. A line whose newline has not been written yet is held until it is.
+
+- **Start:** If the access log exists, only lines written from then on are read. If it does not exist yet, the file is read from its beginning once it appears.
+- **Rolls:** Caddy rolls `access.log` by renaming it and creating a new file. When the open file has no more data, the follower reads the rest of it, then moves to the file now at the path and reads from its beginning. The open handle keeps the old file's identity, so a new file is never mistaken for the old one. If the new file cannot be opened yet, the old file stays in use and the failure is logged once.
+- **Truncation:** If the open file becomes shorter than the read position, the follower drops any partial line and continues from the beginning.
+- **Bad handle:** If the open file can no longer be read or checked, the follower opens the path again. The same file continues at the start of its unfinished line, so no entry is lost or counted twice. A different file is read from its beginning.
+- **Long lines:** A line over 1 MiB is skipped up to its newline without being held in memory.
+- **Shutdown:** `Start` receives the application context. When it ends, the read loop returns promptly and `Stop` closes all subscriber channels. `Stop` waits for the loop to return, and returns at once if `Start` was never called. Charon's shutdown does not wait for this loop before the process exits.
+- **Known limits:** When several rolls happen before the follower catches up, the files in between are skipped. A file truncated and refilled past the old read position within one poll is not noticed. Entries written before an upgrade cannot be recovered into the statistics.
+
 #### Stats Subsystem (`internal/services/stats_*`, `internal/api/handlers/stats_*`)
 
 The stats subsystem collects, aggregates, and broadcasts request metrics for the Dashboard Statistics feature.

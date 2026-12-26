@@ -247,6 +247,8 @@ Before marking an implementation task as complete, perform the following in orde
 
 10. **Clean Up**: Remove debug print statements, commented-out blocks, `console.log`, `fmt.Println`, unused imports.
 
+11. **Archive the Spec** (main session, last): after QA and the docs are done, and before the pull request merges, move this branch's own `docs/plans/current_spec.md` to `docs/plans/archive/YYYY-MM-DD_<feature>_spec.md` on the same branch. Leave a spec that belongs to other work where it is.
+
 ## Execution Discipline: Foreground-Only Commands (MANDATORY)
 
 **All agents — Management and every subagent — MUST run commands in the foreground and block until they complete. Never background a long-running command (`run_in_background: true`, `&`, `nohup`, or any detached/async invocation) and end your turn to "check back later" or "wait for the notification."**

@@ -24,8 +24,6 @@ func TestNewLogWatcher(t *testing.T) {
 	assert.NotNil(t, watcher)
 	assert.NotNil(t, watcher.subscribers)
 	assert.Equal(t, "/tmp/test.log", watcher.logPath)
-	assert.NotNil(t, watcher.ctx)
-	assert.NotNil(t, watcher.cancel)
 	assert.False(t, watcher.started)
 }
 
