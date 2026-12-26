@@ -406,7 +406,7 @@ A refused entry returns `400` with `error_code` `trusted_proxy_invalid` or `trus
 
 Administrators also get two extra fields on each of these replies. Both are `[]` when there is nothing to show, and other users don't receive them:
 
-- `detected_proxies` lists up to five addresses that send forwarded visitor addresses but are not on the list. Each entry has `address`, `kind` (`proxy`, `gateway` or `unknown`), `attached` (whether the bell alert applies), `requests`, `forwarded_requests` and `last_seen`. Charon never adds these addresses to the list. An administrator must save the list.
+- `detected_proxies` lists up to five addresses that send forwarded visitor addresses but are not on the list. Each entry has `address`, `kind` (`proxy`, `gateway` or `unknown`), `attached` (whether it shares a container network with Charon; it can be `true` for any `kind`, so check `kind` first), `requests`, `forwarded_requests` and `last_seen`. Charon never adds these addresses to the list. An administrator must save the list.
 - `trusted_gateways` lists the network gateway and first addresses that the list in force covers, leaving out Charon's own addresses. It is `[]` if Charon cannot read its network settings.
 
 The counts are kept in memory, so they start again when Charon restarts.

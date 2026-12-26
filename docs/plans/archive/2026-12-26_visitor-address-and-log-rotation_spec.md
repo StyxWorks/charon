@@ -439,6 +439,8 @@ One PR into `development`. It does not depend on PR 1.
 
 ## 6. PR 3: Detect an Untrusted Proxy
 
+**As built.** A peer is `attached` only if Charon also runs under Docker or Podman (`/.dockerenv` or `/run/.containerenv`), because a `veth` interface alone can be bridged to a home network. The known NAT list includes Podman Machine (192.168.127.x).
+
 PR 1 (#2468) and PR 2 (#2470) are merged. Branch: `feat/detect-untrusted-proxy`, one PR into `development`.
 
 ### 6.1 Requirements (EARS)
@@ -555,7 +557,7 @@ No database changes.
 | Kind | Trusted proxies card | Bell |
 | --- | --- | --- |
 | `proxy`, attached | "Requests arrive through 172.18.0.5, which is not trusted, so Charon shows its address instead of your visitors'." Button **Add to list**, with "Charon will then believe every visitor address that 172.18.0.5 sends. Add it only if it is your proxy." | Warning |
-| `proxy`, not attached | As above, plus "If visitors reach Charon through it, do not add it." | None |
+| `proxy`, not attached | As above, plus "Do not add it if it is a router or another device that only passes visitors on." | None |
 | `gateway` | "Requests with a forwarded address arrive through 172.17.0.1, a network gateway. Trust it only if your proxy runs on the server itself and visitors cannot reach Charon another way." | None |
 | `unknown` | "Requests with a forwarded address arrive through 172.18.0.5. Charon could not tell whether it is a proxy." | None |
 

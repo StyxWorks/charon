@@ -224,9 +224,9 @@ You'll see a notice in the **Trusted proxies** card on the **Security** page. Th
 | "Requests with a forwarded address arrive through 172.17.0.1, a network gateway." | The address is a network gateway, the route between your server and its containers | Don't add it, unless your proxy runs on the server itself and visitors cannot reach Charon another way |
 | "Requests with a forwarded address arrive through 172.18.0.5. Charon could not tell whether it is a proxy." | Charon doesn't know what the address is | Find out what the address belongs to. Add it only if you know it is your proxy |
 
-Some notices also say **If visitors reach Charon through it, do not add it.** Follow that advice. It means visitors can reach Charon without passing through that address.
+Some notices also say **Do not add it if it is a router or another device that only passes visitors on.** The address may belong to a shared device, such as a router, that passes visitors to Charon without being their proxy. If you trust that device, every visitor it passes along could choose the address Charon records. Add only the address of a proxy you run yourself.
 
-Only the first kind gets the **Add to list** button. For that kind, some installs also show a warning in the notification bell at the top of Charon. It reads "Charon may be showing a proxy's address instead of your visitors'," and it links to this page.
+Only the first kind gets the **Add to list** button. For that kind, Charon also shows a warning in the notification bell at the top of Charon, but only when Charon runs in Docker or Podman. The warning reads "Charon may be showing a proxy's address instead of your visitors'," and it links to this page.
 
 Charon removes the notice when the address is on your list, or when the address has stopped sending these requests for a day.
 
@@ -236,13 +236,14 @@ If your list contains a network gateway, the card shows a caution. Visitors who 
 
 ## Known Limits of the Notice
 
-The notice helps you find proxies, but it can make mistakes. Keep these limits in mind:
+The notice helps you find proxies, but it can make mistakes. On a busy or untrustworthy network, it may not show every proxy. Keep these limits in mind:
 
 | Limit | What it means for you |
 | --- | --- |
 | Some network gateways look like a proxy | Charon may offer to add a gateway as if it were your proxy. Read the note next to the button before you add anything |
 | NAT devices, load balancers and container software with custom settings | Charon may treat one of these as a proxy. Check that the address really is your proxy |
-| Charon runs outside a container, or on a network it does not recognise | The bell alert may not appear. The **Trusted proxies** card still works |
+| Charon does not run in Docker or Podman | The bell alert does not appear. The **Trusted proxies** card still works |
+| Docker Swarm's routing mesh | It can look like a proxy, and Charon may offer its address. Do not add it |
 | A container gets a new address | The saved entry stops matching your proxy. See [Keep the Address from Changing](#keep-the-address-from-changing) |
 | Your proxy also sends requests that have no visitor address, such as health checks | Charon may not notice the proxy on a quiet site |
 | Charon restarts | Charon starts noticing from scratch. The notice can come back, or take a while to appear again |
