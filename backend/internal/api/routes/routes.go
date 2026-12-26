@@ -1037,6 +1037,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		// Notification Providers
 		notificationProviderHandler := handlers.NewNotificationProviderHandlerWithDeps(notificationService, securityService, dataRoot)
 		management.GET("/notifications/provider-types", notificationProviderHandler.ListTypes)
+		management.PUT("/notifications/provider-types/:type", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.UpdateType)
 		management.GET("/notifications/providers", notificationProviderHandler.List)
 		management.POST("/notifications/providers", handlers.LimitSmallJSONBody(), notificationProviderHandler.Create)
 		management.PUT("/notifications/providers/:id", handlers.LimitSmallJSONBody(), notificationProviderHandler.Update)

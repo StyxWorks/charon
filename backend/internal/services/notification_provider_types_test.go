@@ -47,6 +47,15 @@ func TestNotificationProviderTypes_PinsCurrentPolicy(t *testing.T) {
 	}
 }
 
+// TestNotificationProviderTypes_NewTypesStartSwitchedOff covers types the module adds: an update must not offer them by itself.
+func TestNotificationProviderTypes_NewTypesStartSwitchedOff(t *testing.T) {
+	for _, providerType := range []string{"matrix", "notifiarr"} {
+		spec, ok := lookupProviderType(providerType)
+		require.True(t, ok, providerType)
+		assert.False(t, spec.DefaultEnabled, providerType)
+	}
+}
+
 func TestLookupProviderType_NormalisesCaseAndWhitespace(t *testing.T) {
 	for _, raw := range []string{"Gotify", " ntfy ", "WEBHOOK", "\tslack\n"} {
 		_, ok := lookupProviderType(raw)

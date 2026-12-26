@@ -8,10 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	notify "github.com/styxworks/hermes"
-
-	// The golden test must see every provider the module ships, including ones the production import
-	// list does not link, so that an upgrade that adds or changes one is noticed.
-	_ "github.com/styxworks/hermes/providers/all"
 )
 
 const (

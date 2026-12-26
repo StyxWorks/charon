@@ -385,6 +385,54 @@ func (h *NotificationProviderHandler) ListTypes(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"types": types})
 }
 
+// updateProviderTypeRequest is the PUT body. The pointer distinguishes a missing field from false.
+type updateProviderTypeRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+// providerTypeSwitch is a provider type with its switch, as UpdateType answers it and the audit log records it.
+type providerTypeSwitch struct {
+	Type    string `json:"type"`
+	Enabled bool   `json:"enabled"`
+}
+
+// UpdateType switches one provider type on or off. Only admins may write it, and a change is audited.
+// PUT /api/v1/notifications/provider-types/:type (admin only)
+func (h *NotificationProviderHandler) UpdateType(c *gin.Context) {
+	if !requireAdmin(c) {
+		return
+	}
+
+	const invalidMessage = "enabled must be true or false"
+	var req updateProviderTypeRequest
+	if !bindProviderJSON(c, &req, invalidMessage) {
+		return
+	}
+	if req.Enabled == nil {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", invalidMessage)
+		return
+	}
+
+	providerType, changed, err := h.service.SetProviderTypeEnabled(c.Param("type"), *req.Enabled)
+	if errors.Is(err, services.ErrUnsupportedProviderType) {
+		respondSanitizedProviderError(c, http.StatusNotFound, "UNSUPPORTED_PROVIDER_TYPE", "validation", "Unsupported notification provider type")
+		return
+	}
+	if err != nil {
+		if respondPermissionError(c, h.securityService, "notification_provider_type_save_failed", err, h.dataRoot) {
+			return
+		}
+		respondSanitizedProviderError(c, http.StatusInternalServerError, "PROVIDER_TYPE_UPDATE_FAILED", "internal", "Failed to save provider type")
+		return
+	}
+
+	result := providerTypeSwitch{Type: providerType, Enabled: *req.Enabled}
+	if changed {
+		logNotificationAudit(c, h.securityService, "notifications_provider_type", result)
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 // bindProviderJSON binds the request body into obj. A body over its limit is answered 413 request_too_large; any other
 // failure is answered 400 with invalidMessage. It returns false once a response has been sent.
 func bindProviderJSON(c *gin.Context, obj any, invalidMessage string) bool {

@@ -3,7 +3,6 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,8 +22,16 @@ const (
 	notifyV1SwitchKey = "feature.notifications.engine.notify_v1.enabled"
 )
 
-func providerSwitchKey(providerType string) string {
-	return fmt.Sprintf("feature.notifications.service.%s.enabled", providerType)
+// ProviderSwitchKey finds the flag key of a provider type among the keys the catalogue publishes.
+func ProviderSwitchKey(t *testing.T, providerType string) string {
+	t.Helper()
+	for key := range services.NotificationFeatureFlagDefaults() {
+		if strings.HasSuffix(key, "."+providerType+".enabled") {
+			return key
+		}
+	}
+	require.Failf(t, "no switch", "provider type %q", providerType)
+	return ""
 }
 
 // switchEnvNames returns the two environment variables the old fallback read for a flag key.
@@ -95,14 +102,12 @@ func TestFeatureFlags_EndpointAgreesWithDispatchWhenEnvFalseAndNoRow(t *testing.
 	flags := getFlagsForTest(t, newFlagsRouter(db))
 	svc := services.NewNotificationService(db, nil)
 
+	defaults := services.NotificationFeatureFlagDefaults()
 	for _, providerType := range services.SupportedNotificationProviderTypes() {
-		key := providerSwitchKey(providerType)
+		key := ProviderSwitchKey(t, providerType)
+		require.Contains(t, flags, key)
 		dispatch := sendingSwitchedOn(svc, providerType)
-		if _, listed := flags[key]; !listed {
-			assert.True(t, dispatch, "%s has no switch, so sending is always on", providerType)
-			continue
-		}
-		assert.True(t, dispatch, "%s: environment variables must not switch sending off", providerType)
+		assert.Equal(t, defaults[key], dispatch, "%s: environment variables must not change sending", providerType)
 		assert.Equal(t, dispatch, flags[key], "%s: endpoint and sending disagree", providerType)
 	}
 }
@@ -111,9 +116,9 @@ func TestFeatureFlags_PutStoresListedProviderSwitch(t *testing.T) {
 	db := setupFlagsDB(t)
 	r := newFlagsRouter(db)
 
-	putFlagsForTest(t, r, map[string]bool{providerSwitchKey("slack"): false})
+	putFlagsForTest(t, r, map[string]bool{ProviderSwitchKey(t, "slack"): false})
 
-	assert.False(t, getFlagsForTest(t, r)[providerSwitchKey("slack")])
+	assert.False(t, getFlagsForTest(t, r)[ProviderSwitchKey(t, "slack")])
 	assert.False(t, sendingSwitchedOn(services.NewNotificationService(db, nil), "slack"))
 }
 

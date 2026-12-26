@@ -86,3 +86,21 @@ func TestSwitchedOffProviderTypesSendNothing(t *testing.T) {
 		})
 	}
 }
+
+// TestProviderReceives_FollowsTheTypeSwitch covers event sending, which asks providerReceives before every dispatch.
+func TestProviderReceives_FollowsTheTypeSwitch(t *testing.T) {
+	for _, providerType := range SupportedNotificationProviderTypes() {
+		t.Run(providerType, func(t *testing.T) {
+			svc := newProviderTypeSwitchService(t)
+			spec, _ := lookupProviderType(providerType)
+			provider := models.NotificationProvider{Type: providerType, Enabled: true, NotifyUptime: true}
+			assert.Equal(t, spec.DefaultEnabled, svc.providerReceives(provider, "uptime"))
+
+			for _, enabled := range []bool{false, true} {
+				_, _, err := svc.SetProviderTypeEnabled(providerType, enabled)
+				require.NoError(t, err)
+				assert.Equal(t, enabled, svc.providerReceives(provider, "uptime"))
+			}
+		})
+	}
+}

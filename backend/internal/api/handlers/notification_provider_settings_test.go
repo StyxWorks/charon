@@ -23,6 +23,9 @@ func setupProviderSettingsRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	t.Helper()
 	db := handlers.OpenTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Notification{}, &models.NotificationTemplate{}, &models.Setting{}))
+	for _, providerType := range []string{"matrix", "notifiarr"} { // switched off until an admin switches them on
+		require.NoError(t, db.Create(&models.Setting{Key: "feature.notifications.provider_type." + providerType + ".enabled", Value: "true"}).Error)
+	}
 	handler := handlers.NewNotificationProviderHandler(services.NewNotificationService(db, nil))
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
@@ -43,13 +46,15 @@ func setupProviderSettingsRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 // providerSettingsCases are settings for every generated type of this build, with "fake" in each secret value.
 // #nosec G101 -- test fixtures, not credentials
 var providerSettingsCases = map[string]map[string]any{
-	"discord":  {"webhook_url": "https://discord.com/api/webhooks/123456/fake-discord"},
-	"slack":    {"webhook_url": "https://hooks.slack.com/services/T00000000/B00000000/FAKESLACK"},
-	"gotify":   {"base_url": "https://93.184.216.34", "token": "fake-gotify"},
-	"webhook":  {"url": "https://93.184.216.34/fake-webhook"},
-	"telegram": {"bot_token": "123456:fake-telegram", "chat_id": "987654321"},
-	"pushover": {"user_key": "fake-user", "api_token": "fake-pushover"},
-	"ntfy":     {"url": "https://93.184.216.34/fake-topic", "token": "fake-ntfy"},
+	"discord":   {"webhook_url": "https://discord.com/api/webhooks/123456/fake-discord"},
+	"slack":     {"webhook_url": "https://hooks.slack.com/services/T00000000/B00000000/FAKESLACK"},
+	"gotify":    {"base_url": "https://93.184.216.34", "token": "fake-gotify"},
+	"webhook":   {"url": "https://93.184.216.34/fake-webhook"},
+	"telegram":  {"bot_token": "123456:fake-telegram", "chat_id": "987654321"},
+	"pushover":  {"user_key": "fake-user", "api_token": "fake-pushover"},
+	"ntfy":      {"url": "https://93.184.216.34/fake-topic", "token": "fake-ntfy"},
+	"matrix":    {"base_url": "https://93.184.216.34", "room_id": "!room:example.test", "access_token": "fake-matrix"},
+	"notifiarr": {"api_key": "00000000-fake-0000-fake-000000000000", "channel_id": "123456789012345678"},
 }
 
 func settingsBody(providerType string, settings map[string]any) map[string]any {
@@ -88,7 +93,7 @@ func TestNotificationProviderHandler_SettingsResponsesHoldNoSecret(t *testing.T)
 }
 
 func TestNotificationProviderHandler_UnmigratedRowsHoldNoSecretInTheList(t *testing.T) {
-	columns := map[string][2]string{ // url and token of each type
+	columns := map[string][2]string{ // url and token of each type that had rows before settings were sealed
 		"discord":  {"https://discord.com/api/webhooks/123456/fake-discord", ""},
 		"slack":    {"#fake-channel", "https://hooks.slack.com/services/T00000000/B00000000/FAKESLACK"},
 		"gotify":   {"https://93.184.216.34", "fake-gotify"},
@@ -97,7 +102,6 @@ func TestNotificationProviderHandler_UnmigratedRowsHoldNoSecretInTheList(t *test
 		"pushover": {"fake-user", "fake-pushover"},
 		"ntfy":     {"https://93.184.216.34/fake-topic", "fake-ntfy"},
 	}
-	require.Len(t, columns, len(providerSettingsCases))
 	for providerType, column := range columns {
 		t.Run(providerType, func(t *testing.T) {
 			r, db := setupProviderSettingsRouter(t)

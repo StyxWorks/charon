@@ -28,6 +28,7 @@ func TestNotificationWriteRoutes_OversizedBodyIsRefused413(t *testing.T) {
 	body := oversizedNotificationBody(oversizedNotificationBodyBytes)
 
 	routes := []struct{ method, path string }{
+		{http.MethodPut, "/api/v1/notifications/provider-types/gotify"},
 		{http.MethodPost, "/api/v1/notifications/providers"},
 		{http.MethodPut, "/api/v1/notifications/providers/1"},
 		{http.MethodPost, "/api/v1/notifications/providers/test"},

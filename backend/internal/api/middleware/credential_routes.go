@@ -393,6 +393,7 @@ var credentialRouteClasses = map[string]CredentialPolicy{
 	"PUT /api/v1/notifications/external-templates/:id":                 CredentialAPIKeyOK,
 	"DELETE /api/v1/notifications/external-templates/:id":              CredentialAPIKeyOK,
 	"GET /api/v1/notifications/provider-types":                         CredentialAPIKeyOK,
+	"PUT /api/v1/notifications/provider-types/:type":                   CredentialSessionOnly, // judged: settings-level write
 	"GET /api/v1/notifications/providers":                              CredentialAPIKeyOK,
 	"POST /api/v1/notifications/providers":                             CredentialSessionOnly, // stores provider secrets
 	"PUT /api/v1/notifications/providers/:id":                          CredentialSessionOnly, // stores provider secrets

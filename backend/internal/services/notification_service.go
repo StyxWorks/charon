@@ -251,13 +251,9 @@ func (s *NotificationService) warnDispatchSwitchOff(providerType string, spec pr
 }
 
 func (s *NotificationService) getFeatureFlagValue(key string, fallback bool) bool {
-	var setting models.Setting
-	err := s.DB.Where("key = ?", key).First(&setting).Error
-	if err != nil {
-		return fallback
-	}
-
-	return parseFeatureFlag(setting.Value)
+	// On a read error value is already the fallback.
+	value, _ := s.readBoolSetting(key, fallback)
+	return value
 }
 
 // parseFeatureFlag reads a stored boolean setting: "1", "true" or "yes" (any case, surrounding space ignored) are on.
