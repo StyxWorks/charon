@@ -822,7 +822,7 @@
       "docsLink": "Kako podesiti pouzdane proksije",
       "detectedProxy": "Zahtevi stižu preko {{address}}, koja nije pouzdana, pa Charon prikazuje tu adresu umesto adresa vaših posetilaca.",
       "addConsequence": "Charon će tada verovati svakoj adresi posetioca koju pošalje {{address}}. Dodajte je samo ako je to vaš proksi.",
-      "detectedNotAttached": "Ako posetioci preko nje dolaze do programa Charon, nemojte je dodavati.",
+      "detectedNotAttached": "Nemojte je dodavati ako je to ruter ili drugi uređaj koji samo prosleđuje posetioce dalje.",
       "detectedGateway": "Zahtevi sa prosleđenom adresom stižu preko {{address}}, što je mrežni prolaz. Verujte mu samo ako vaš proksi radi na samom serveru i posetioci ne mogu drugim putem da dođu do programa Charon.",
       "detectedUnknown": "Zahtevi sa prosleđenom adresom stižu preko {{address}}. Charon nije mogao da utvrdi da li je to proksi.",
       "trustedGateway": "Vaša lista sadrži mrežni prolaz ({{addresses}}). Posetioci koji dolaze preko njega mogu da izaberu adresu koju Charon beleži. Zadržite ga samo ako vaš proksi radi na samom serveru i posetioci ne mogu drugim putem da dođu do programa Charon.",

@@ -822,7 +822,7 @@
       "docsLink": "Vertrouwde proxy's instellen",
       "detectedProxy": "Verzoeken komen binnen via {{address}}, dat niet vertrouwd is. Daarom toont Charon dat adres in plaats van dat van uw bezoekers.",
       "addConsequence": "Charon gelooft dan elk bezoekersadres dat {{address}} stuurt. Voeg het alleen toe als het uw proxy is.",
-      "detectedNotAttached": "Als bezoekers Charon via dit adres bereiken, voeg het dan niet toe.",
+      "detectedNotAttached": "Voeg het niet toe als het een router is of een ander apparaat dat bezoekers alleen doorlaat.",
       "detectedGateway": "Verzoeken met een doorgestuurd adres komen binnen via {{address}}, een netwerkgateway. Vertrouw deze alleen als uw proxy op de server zelf draait en bezoekers Charon niet op een andere manier kunnen bereiken.",
       "detectedUnknown": "Verzoeken met een doorgestuurd adres komen binnen via {{address}}. Charon kon niet bepalen of dit een proxy is.",
       "trustedGateway": "Uw lijst bevat een netwerkgateway ({{addresses}}). Bezoekers die daarlangs binnenkomen, kunnen het adres kiezen dat Charon vastlegt. Behoud deze alleen als uw proxy op de server zelf draait en bezoekers Charon niet op een andere manier kunnen bereiken.",

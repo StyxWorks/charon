@@ -822,7 +822,7 @@
       "docsLink": "Como definir proxies confiáveis",
       "detectedProxy": "Os pedidos chegam através de {{address}}, que não é confiável, por isso o Charon mostra o endereço dele em vez do dos seus visitantes.",
       "addConsequence": "O Charon passará então a acreditar em todos os endereços de visitantes que {{address}} enviar. Adicione-o apenas se for o seu proxy.",
-      "detectedNotAttached": "Se os visitantes chegam ao Charon através dele, não o adicione.",
+      "detectedNotAttached": "Não o adicione se for um router ou outro dispositivo que apenas deixa passar os visitantes.",
       "detectedGateway": "Chegam pedidos com um endereço reencaminhado através de {{address}}, um gateway de rede. Confie nele apenas se o seu proxy for executado no próprio servidor e os visitantes não puderem chegar ao Charon de outra forma.",
       "detectedUnknown": "Chegam pedidos com um endereço reencaminhado através de {{address}}. O Charon não conseguiu determinar se é um proxy.",
       "trustedGateway": "A sua lista inclui um gateway de rede ({{addresses}}). Os visitantes que chegam através dele podem escolher o endereço que o Charon regista. Mantenha-o apenas se o seu proxy for executado no próprio servidor e os visitantes não puderem chegar ao Charon de outra forma.",

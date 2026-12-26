@@ -822,7 +822,7 @@
       "docsLink": "Com definir els proxies de confiança",
       "detectedProxy": "Les sol·licituds arriben a través de {{address}}, que no és de confiança, de manera que Charon mostra la seva adreça en lloc de la dels visitants.",
       "addConsequence": "Aleshores Charon donarà per bona qualsevol adreça de visitant que enviï {{address}}. Afegiu-la només si és el vostre proxy.",
-      "detectedNotAttached": "Si els visitants arriben a Charon a través d'aquesta adreça, no l'afegiu.",
+      "detectedNotAttached": "No l'afegiu si és un encaminador o un altre dispositiu que només deixa passar els visitants.",
       "detectedGateway": "Arriben sol·licituds amb una adreça reenviada a través de {{address}}, una passarel·la de xarxa. Confieu-hi només si el vostre proxy s'executa al mateix servidor i els visitants no poden arribar a Charon d'una altra manera.",
       "detectedUnknown": "Arriben sol·licituds amb una adreça reenviada a través de {{address}}. Charon no ha pogut determinar si és un proxy.",
       "trustedGateway": "La vostra llista inclou una passarel·la de xarxa ({{addresses}}). Els visitants que hi arriben a través poden triar l'adreça que Charon registra. Conserveu-la només si el vostre proxy s'executa al mateix servidor i els visitants no poden arribar a Charon d'una altra manera.",

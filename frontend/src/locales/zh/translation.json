@@ -893,7 +893,7 @@
       "docsLink": "如何设置受信任的代理",
       "detectedProxy": "请求经由不受信任的 {{address}} 到达，因此 Charon 显示的是该地址，而不是访问者的地址。",
       "addConsequence": "添加后，Charon 会相信 {{address}} 发送的每个访问者地址。仅当它是您的代理时才添加。",
-      "detectedNotAttached": "如果访问者通过它访问 Charon，请不要添加。",
+      "detectedNotAttached": "如果它是路由器或其他仅转发访问者流量的设备，请不要添加。",
       "detectedGateway": "带有转发地址的请求经由网络网关 {{address}} 到达。仅当您的代理运行在服务器本机上，且访问者无法通过其他途径访问 Charon 时，才信任它。",
       "detectedUnknown": "带有转发地址的请求经由 {{address}} 到达。Charon 无法判断它是否为代理。",
       "trustedGateway": "您的列表包含网络网关（{{addresses}}）。经由它到达的访问者可以自行选择 Charon 记录的地址。仅当您的代理运行在服务器本机上，且访问者无法通过其他途径访问 Charon 时，才保留它。",

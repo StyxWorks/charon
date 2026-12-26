@@ -822,7 +822,7 @@
       "docsLink": "Megbízható proxyk beállítása",
       "detectedProxy": "A kérések a(z) {{address}} címen keresztül érkeznek, amely nem megbízható, ezért a Charon ezt a címet mutatja a látogatók címe helyett.",
       "addConsequence": "A Charon ezután minden látogatói címet elhisz, amelyet a(z) {{address}} küld. Csak akkor adja hozzá, ha ez az Ön proxyja.",
-      "detectedNotAttached": "Ha a látogatók ezen keresztül érik el a Charont, ne adja hozzá.",
+      "detectedNotAttached": "Ne adja hozzá, ha ez egy útválasztó vagy más eszköz, amely csak továbbengedi a látogatókat.",
       "detectedGateway": "Továbbított címet tartalmazó kérések érkeznek a(z) {{address}} címen keresztül, amely hálózati átjáró. Csak akkor bízzon meg benne, ha a proxy magán a kiszolgálón fut, és a látogatók más módon nem érhetik el a Charont.",
       "detectedUnknown": "Továbbított címet tartalmazó kérések érkeznek a(z) {{address}} címen keresztül. A Charon nem tudta megállapítani, hogy ez proxy-e.",
       "trustedGateway": "A listája hálózati átjárót tartalmaz ({{addresses}}). Az ezen keresztül érkező látogatók megválaszthatják, milyen címet rögzítsen a Charon. Csak akkor tartsa meg, ha a proxy magán a kiszolgálón fut, és a látogatók más módon nem érhetik el a Charont.",

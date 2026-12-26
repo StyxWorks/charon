@@ -822,7 +822,7 @@
       "docsLink": "Cum setați proxy-urile de încredere",
       "detectedProxy": "Cererile sosesc prin {{address}}, care nu este de încredere, așa că Charon afișează adresa acestuia în locul adreselor vizitatorilor.",
       "addConsequence": "Charon va crede apoi fiecare adresă de vizitator trimisă de {{address}}. Adăugați-o numai dacă este proxy-ul dumneavoastră.",
-      "detectedNotAttached": "Dacă vizitatorii ajung la Charon prin această adresă, nu o adăugați.",
+      "detectedNotAttached": "Nu o adăugați dacă este un router sau alt dispozitiv care doar lasă vizitatorii să treacă.",
       "detectedGateway": "Cereri cu o adresă redirecționată sosesc prin {{address}}, un gateway de rețea. Acordați-i încredere numai dacă proxy-ul rulează chiar pe server și vizitatorii nu pot ajunge la Charon pe altă cale.",
       "detectedUnknown": "Cereri cu o adresă redirecționată sosesc prin {{address}}. Charon nu a putut stabili dacă este un proxy.",
       "trustedGateway": "Lista dumneavoastră include un gateway de rețea ({{addresses}}). Vizitatorii care sosesc prin el pot alege adresa pe care o înregistrează Charon. Păstrați-l numai dacă proxy-ul rulează chiar pe server și vizitatorii nu pot ajunge la Charon pe altă cale.",

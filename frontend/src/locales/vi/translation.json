@@ -822,7 +822,7 @@
       "docsLink": "Cách đặt máy chủ proxy đáng tin cậy",
       "detectedProxy": "Các yêu cầu đến qua {{address}}, địa chỉ này không được tin cậy, nên Charon hiển thị địa chỉ đó thay vì địa chỉ của khách truy cập.",
       "addConsequence": "Khi đó Charon sẽ tin mọi địa chỉ khách truy cập mà {{address}} gửi. Chỉ thêm nếu đó là máy chủ proxy của bạn.",
-      "detectedNotAttached": "Nếu khách truy cập đến Charon qua địa chỉ này, đừng thêm nó.",
+      "detectedNotAttached": "Đừng thêm nếu đó là bộ định tuyến hoặc thiết bị khác chỉ chuyển tiếp khách truy cập.",
       "detectedGateway": "Các yêu cầu có địa chỉ được chuyển tiếp đến qua {{address}}, một cổng mạng (gateway). Chỉ tin cậy nếu máy chủ proxy của bạn chạy ngay trên máy chủ này và khách truy cập không thể đến Charon bằng cách khác.",
       "detectedUnknown": "Các yêu cầu có địa chỉ được chuyển tiếp đến qua {{address}}. Charon không thể xác định đó có phải là máy chủ proxy hay không.",
       "trustedGateway": "Danh sách của bạn có một cổng mạng (gateway) ({{addresses}}). Khách truy cập đi qua đó có thể tự chọn địa chỉ mà Charon ghi lại. Chỉ giữ lại nếu máy chủ proxy của bạn chạy ngay trên máy chủ này và khách truy cập không thể đến Charon bằng cách khác.",

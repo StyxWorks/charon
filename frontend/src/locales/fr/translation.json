@@ -893,7 +893,7 @@
       "docsLink": "Comment définir les proxys de confiance",
       "detectedProxy": "Les requêtes arrivent par {{address}}, qui n'est pas approuvée ; Charon affiche donc son adresse au lieu de celle de vos visiteurs.",
       "addConsequence": "Charon croira alors toutes les adresses de visiteurs envoyées par {{address}}. Ajoutez-la uniquement s'il s'agit de votre proxy.",
-      "detectedNotAttached": "Si des visiteurs accèdent à Charon par cette adresse, ne l'ajoutez pas.",
+      "detectedNotAttached": "Ne l'ajoutez pas s'il s'agit d'un routeur ou d'un autre appareil qui ne fait que laisser passer les visiteurs.",
       "detectedGateway": "Des requêtes contenant une adresse transmise arrivent par {{address}}, une passerelle réseau. Ne lui faites confiance que si votre proxy s'exécute sur le serveur lui-même et que les visiteurs ne peuvent pas accéder à Charon autrement.",
       "detectedUnknown": "Des requêtes contenant une adresse transmise arrivent par {{address}}. Charon n'a pas pu déterminer s'il s'agit d'un proxy.",
       "trustedGateway": "Votre liste contient une passerelle réseau ({{addresses}}). Les visiteurs qui arrivent par elle peuvent choisir l'adresse que Charon enregistre. Ne la conservez que si votre proxy s'exécute sur le serveur lui-même et que les visiteurs ne peuvent pas accéder à Charon autrement.",

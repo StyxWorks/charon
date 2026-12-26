@@ -275,7 +275,7 @@ describe('<TrustedProxiesCard />', () => {
       "Requests arrive through 172.18.0.9, which is not trusted, so Charon shows its address instead of your visitors'."
     const CONSEQUENCE =
       'Charon will then believe every visitor address that 172.18.0.9 sends. Add it only if it is your proxy.'
-    const NOT_ATTACHED = 'If visitors reach Charon through it, do not add it.'
+    const NOT_ATTACHED = 'Do not add it if it is a router or another device that only passes visitors on.'
     const addButton = (card: HTMLElement) => within(card).getByRole('button', { name: 'Add to list' })
 
     const showDetected = async (...proxies: securityApi.DetectedProxy[]) => {

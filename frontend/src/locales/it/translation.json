@@ -822,7 +822,7 @@
       "docsLink": "Come impostare i proxy attendibili",
       "detectedProxy": "Le richieste arrivano tramite {{address}}, che non è attendibile, quindi Charon mostra il suo indirizzo invece di quello dei visitatori.",
       "addConsequence": "Charon riterrà quindi valido ogni indirizzo di visitatore inviato da {{address}}. Aggiungilo solo se è il tuo proxy.",
-      "detectedNotAttached": "Se i visitatori raggiungono Charon tramite questo indirizzo, non aggiungerlo.",
+      "detectedNotAttached": "Non aggiungerlo se è un router o un altro dispositivo che si limita a far passare i visitatori.",
       "detectedGateway": "Arrivano richieste con un indirizzo inoltrato tramite {{address}}, un gateway di rete. Consideralo attendibile solo se il proxy è in esecuzione sul server stesso e i visitatori non possono raggiungere Charon in altro modo.",
       "detectedUnknown": "Arrivano richieste con un indirizzo inoltrato tramite {{address}}. Charon non è riuscito a stabilire se si tratta di un proxy.",
       "trustedGateway": "L'elenco include un gateway di rete ({{addresses}}). I visitatori che arrivano tramite esso possono scegliere l'indirizzo registrato da Charon. Mantienilo solo se il proxy è in esecuzione sul server stesso e i visitatori non possono raggiungere Charon in altro modo.",

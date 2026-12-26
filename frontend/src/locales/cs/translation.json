@@ -822,7 +822,7 @@
       "docsLink": "Jak nastavit důvěryhodné proxy",
       "detectedProxy": "Požadavky přicházejí přes {{address}}, která není důvěryhodná, takže Charon zobrazuje její adresu místo adres vašich návštěvníků.",
       "addConsequence": "Charon pak bude věřit každé adrese návštěvníka, kterou {{address}} pošle. Přidejte ji, jen pokud je to vaše proxy.",
-      "detectedNotAttached": "Pokud se přes ni návštěvníci dostávají k Charonu, nepřidávejte ji.",
+      "detectedNotAttached": "Nepřidávejte ji, pokud jde o router nebo jiné zařízení, které návštěvníky pouze předává dál.",
       "detectedGateway": "Požadavky s předanou adresou přicházejí přes {{address}}, což je síťová brána. Důvěřujte jí, jen pokud vaše proxy běží přímo na serveru a návštěvníci se k Charonu nemohou dostat jinudy.",
       "detectedUnknown": "Požadavky s předanou adresou přicházejí přes {{address}}. Charon nedokázal určit, zda jde o proxy.",
       "trustedGateway": "Váš seznam obsahuje síťovou bránu ({{addresses}}). Návštěvníci, kteří přicházejí přes ni, si mohou zvolit adresu, kterou Charon zaznamená. Ponechte ji, jen pokud vaše proxy běží přímo na serveru a návštěvníci se k Charonu nemohou dostat jinudy.",

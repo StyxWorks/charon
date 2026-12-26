@@ -822,7 +822,7 @@
       "docsLink": "Jak ustawić zaufane serwery proxy",
       "detectedProxy": "Żądania przychodzą przez {{address}}, który nie jest zaufany, dlatego Charon pokazuje jego adres zamiast adresów odwiedzających.",
       "addConsequence": "Charon będzie wtedy wierzyć każdemu adresowi odwiedzającego, który wyśle {{address}}. Dodaj go tylko wtedy, gdy to Twój serwer proxy.",
-      "detectedNotAttached": "Jeśli odwiedzający docierają przez niego do Charon, nie dodawaj go.",
+      "detectedNotAttached": "Nie dodawaj go, jeśli to router lub inne urządzenie, które tylko przepuszcza odwiedzających dalej.",
       "detectedGateway": "Żądania z przekazanym adresem przychodzą przez {{address}}, czyli bramę sieciową. Zaufaj jej tylko wtedy, gdy Twój serwer proxy działa na samym serwerze, a odwiedzający nie mogą dotrzeć do Charon inną drogą.",
       "detectedUnknown": "Żądania z przekazanym adresem przychodzą przez {{address}}. Charon nie mógł ustalić, czy to serwer proxy.",
       "trustedGateway": "Twoja lista zawiera bramę sieciową ({{addresses}}). Odwiedzający, którzy przez nią przychodzą, mogą wybrać adres zapisywany przez Charon. Zachowaj ją tylko wtedy, gdy Twój serwer proxy działa na samym serwerze, a odwiedzający nie mogą dotrzeć do Charon inną drogą.",

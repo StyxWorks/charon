@@ -822,7 +822,7 @@
       "docsLink": "Hoe om vertroude proxies in te stel",
       "detectedProxy": "Versoeke kom aan deur {{address}}, wat nie vertrou word nie, dus wys Charon daardie adres in plaas van jou besoekers s'n.",
       "addConsequence": "Charon sal dan elke besoekersadres glo wat {{address}} stuur. Voeg dit slegs by as dit jou proxy is.",
-      "detectedNotAttached": "As besoekers Charon daardeur bereik, moet dit nie bygevoeg word nie.",
+      "detectedNotAttached": "Moet dit nie byvoeg as dit 'n roeteerder of 'n ander toestel is wat besoekers slegs deurstuur nie.",
       "detectedGateway": "Versoeke met 'n aangestuurde adres kom aan deur {{address}}, 'n netwerkpoort (gateway). Vertrou dit slegs as jou proxy op die bediener self loop en besoekers Charon nie op 'n ander manier kan bereik nie.",
       "detectedUnknown": "Versoeke met 'n aangestuurde adres kom aan deur {{address}}. Charon kon nie bepaal of dit 'n proxy is nie.",
       "trustedGateway": "Jou lys bevat 'n netwerkpoort (gateway) ({{addresses}}). Besoekers wat daardeur aankom, kan die adres kies wat Charon aanteken. Hou dit slegs as jou proxy op die bediener self loop en besoekers Charon nie op 'n ander manier kan bereik nie.",

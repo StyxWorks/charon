@@ -893,7 +893,7 @@
       "docsLink": "How to set trusted proxies",
       "detectedProxy": "Requests arrive through {{address}}, which is not trusted, so Charon shows its address instead of your visitors'.",
       "addConsequence": "Charon will then believe every visitor address that {{address}} sends. Add it only if it is your proxy.",
-      "detectedNotAttached": "If visitors reach Charon through it, do not add it.",
+      "detectedNotAttached": "Do not add it if it is a router or another device that only passes visitors on.",
       "detectedGateway": "Requests with a forwarded address arrive through {{address}}, a network gateway. Trust it only if your proxy runs on the server itself and visitors cannot reach Charon another way.",
       "detectedUnknown": "Requests with a forwarded address arrive through {{address}}. Charon could not tell whether it is a proxy.",
       "trustedGateway": "Your list includes a network gateway ({{addresses}}). Visitors who arrive through it can choose the address Charon records. Keep it only if your proxy runs on the server itself and visitors cannot reach Charon another way.",

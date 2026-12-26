@@ -893,7 +893,7 @@
       "docsLink": "So legen Sie vertrauenswürdige Proxys fest",
       "detectedProxy": "Anfragen kommen über {{address}}, die nicht vertrauenswürdig ist. Deshalb zeigt Charon deren Adresse statt der Adressen Ihrer Besucher.",
       "addConsequence": "Charon glaubt dann jede Besucheradresse, die {{address}} sendet. Fügen Sie sie nur hinzu, wenn es Ihr Proxy ist.",
-      "detectedNotAttached": "Wenn Besucher Charon darüber erreichen, fügen Sie sie nicht hinzu.",
+      "detectedNotAttached": "Fügen Sie sie nicht hinzu, wenn es sich um einen Router oder ein anderes Gerät handelt, das Besucher nur weiterleitet.",
       "detectedGateway": "Anfragen mit einer weitergeleiteten Adresse kommen über {{address}}, ein Netzwerk-Gateway. Vertrauen Sie ihm nur, wenn Ihr Proxy auf dem Server selbst läuft und Besucher Charon nicht auf anderem Weg erreichen können.",
       "detectedUnknown": "Anfragen mit einer weitergeleiteten Adresse kommen über {{address}}. Charon konnte nicht feststellen, ob es ein Proxy ist.",
       "trustedGateway": "Ihre Liste enthält ein Netzwerk-Gateway ({{addresses}}). Besucher, die darüber kommen, können die Adresse wählen, die Charon aufzeichnet. Behalten Sie es nur, wenn Ihr Proxy auf dem Server selbst läuft und Besucher Charon nicht auf anderem Weg erreichen können.",

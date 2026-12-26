@@ -822,7 +822,7 @@
       "docsLink": "Näin määrität luotetut välityspalvelimet",
       "detectedProxy": "Pyynnöt saapuvat osoitteen {{address}} kautta, eikä se ole luotettu, joten Charon näyttää sen osoitteen kävijöidesi osoitteiden sijaan.",
       "addConsequence": "Charon uskoo tällöin jokaisen kävijän osoitteen, jonka {{address}} lähettää. Lisää se vain, jos se on oma välityspalvelimesi.",
-      "detectedNotAttached": "Jos kävijät tulevat Charoniin sen kautta, älä lisää sitä.",
+      "detectedNotAttached": "Älä lisää sitä, jos se on reititin tai muu laite, joka vain välittää kävijät eteenpäin.",
       "detectedGateway": "Välitetyn osoitteen sisältäviä pyyntöjä saapuu osoitteen {{address}} kautta, joka on verkon yhdyskäytävä. Luota siihen vain, jos välityspalvelimesi toimii itse palvelimella eivätkä kävijät pääse Charoniin muuta kautta.",
       "detectedUnknown": "Välitetyn osoitteen sisältäviä pyyntöjä saapuu osoitteen {{address}} kautta. Charon ei pystynyt päättelemään, onko se välityspalvelin.",
       "trustedGateway": "Listallasi on verkon yhdyskäytävä ({{addresses}}). Sen kautta tulevat kävijät voivat valita osoitteen, jonka Charon tallentaa. Säilytä se vain, jos välityspalvelimesi toimii itse palvelimella eivätkä kävijät pääse Charoniin muuta kautta.",

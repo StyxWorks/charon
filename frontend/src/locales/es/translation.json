@@ -893,7 +893,7 @@
       "docsLink": "Cómo configurar los proxies de confianza",
       "detectedProxy": "Las solicitudes llegan a través de {{address}}, que no es de confianza, por lo que Charon muestra su dirección en lugar de la de sus visitantes.",
       "addConsequence": "Charon creerá entonces todas las direcciones de visitante que envíe {{address}}. Añádala solo si es su proxy.",
-      "detectedNotAttached": "Si los visitantes llegan a Charon a través de ella, no la añada.",
+      "detectedNotAttached": "No la añada si es un router u otro dispositivo que solo deja pasar a los visitantes.",
       "detectedGateway": "Llegan solicitudes con una dirección reenviada a través de {{address}}, una puerta de enlace de red. Confíe en ella solo si su proxy se ejecuta en el propio servidor y los visitantes no pueden llegar a Charon de otra forma.",
       "detectedUnknown": "Llegan solicitudes con una dirección reenviada a través de {{address}}. Charon no pudo determinar si es un proxy.",
       "trustedGateway": "Su lista incluye una puerta de enlace de red ({{addresses}}). Los visitantes que llegan a través de ella pueden elegir la dirección que registra Charon. Consérvela solo si su proxy se ejecuta en el propio servidor y los visitantes no pueden llegar a Charon de otra forma.",
