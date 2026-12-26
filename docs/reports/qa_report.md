@@ -1,74 +1,78 @@
-# QA Report: Access Log Watcher Across Log Rolls (`fix/log-watcher-rotation`)
+# QA Report: Untrusted Proxy Notice (`feat/detect-untrusted-proxy`)
 
 - **Date:** 2026-12-26
-- **Branch:** `fix/log-watcher-rotation`, 7 commits, `943c76345` to `45959fd1a`
-- **Issues:** GitHub #2455, closes #2138
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for a `fix:` change to the backend log watcher, plus a reproduction on an image built from the branch
+- **Branch:** `feat/detect-untrusted-proxy`, 10 commits, `c819edf1e` to `e5e1e5c36`, compared with `f5edbb9a6`
+- **Issue:** GitHub #2456 (PR 3)
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for a `feat:` change to the backend and frontend, plus a check on an image built from the branch
 - **Tested by:** The automated QA agent (Claude Code)
 
 ## Verdict: PASS
 
-Every check that was run passed, and no code was changed during QA. One low-severity point that predates this branch is open (section 4). It does not block the pull request.
+Every check that was run passed, and no code was changed during QA. The open points in section 4 are low severity and do not block the pull request.
 
 ## 1. Definition of Done
 
 | Step | Result | Numbers / notes |
 | --- | --- | --- |
 | Backend tests with `-race` and coverage | PASS | 0 failed, no data race reported. 94.7% statements, 93.8% lines (minimum 87%) |
-| Patch coverage, from `943c76345` | PASS | 91.3% (178 of 195 changed lines), all backend |
+| Frontend tests and coverage | PASS | 448 files, 5711 passed, 2 todo. 93.74% lines, 87.88% branches |
+| Patch coverage, baseline `f5edbb9a6...HEAD` | PASS | 99.4% (483 of 486). Backend 99.3%, frontend 100% |
 | `make lint-backend` | PASS | 0 issues |
-| `go build ./...` | PASS | |
-| Lefthook pre-commit on all changed files | PASS | No findings, no files modified |
-| Playwright, `real-time-logs` (security-tests project, Firefox) | PASS | 26 passed (24 tests and 2 setup steps) |
-| Playwright, `stats` (Firefox) | PASS | 12 passed, including the sign-in step |
+| `go build ./...`, frontend type check and build | PASS | |
+| Lefthook pre-commit on all changed files | PASS | Semgrep 0 findings, no files modified. ESLint shows existing `no-skipped-test` warnings in the E2E tests |
+| Playwright, `trusted-proxies` (security-tests project, Firefox) | PASS | 18 passed, including 2 setup steps |
+| Playwright, `auth-rate-limit` (Firefox) | PASS | 8 passed, including the sign-in step |
+| CodeQL Go and JavaScript | PASS | 0 blocking. JavaScript: 0 results. Go: 1 result that was already suppressed before this branch |
+| Trivy, repository (vulnerabilities and secrets) | PASS | 0 high or critical |
+| Trivy, built image (vulnerabilities and secrets, `.trivyignore` applied) | PASS | 0 high or critical |
 | Documentation site, strict build | PASS | No issues found |
-| Citation guard for plan files | PASS | |
 
-- Both Playwright runs used a throwaway container from an image of this branch, on loopback ports 18456 and 18457. The first attempt failed because the required Firefox build was not installed; it was installed in a temporary directory and the run was repeated.
-- Uncovered changed lines: 16 in `file_follower.go` (93-95, 114-117, 238-241, 250-252, 281-282) and 1 in `log_watcher.go` (177). They are error paths and the blank-line skip.
-- The patch report also reads frontend and agent coverage files. Existing files were used; the branch changes no frontend or agent code.
-- The base commit `943c76345` matched the local `origin/development` during this run.
+- Backend tests ran in three runs, split with `scripts/ci/shard-go-packages.sh` as CI does. The profiles were merged with `scripts/ci/merge-go-coverage.sh` and checked with `scripts/ci/go-coverage-gate.sh`.
+- Uncovered changed lines: `interface_driver_linux.go` 14-15 and `host_networks.go` 191.
+- Playwright ran against a throwaway container from an image of this branch, on loopback ports 18456 to 18458, because port 8080 is in use. The matching Firefox build was installed first.
 
-## 2. Reproduction on the built image
+## 2. Behaviour check on the built image
 
-Throwaway containers on their own network with no published ports. Requests went through a proxy host; a log roll was then forced with a procedure kept outside the repository. A live security log socket stayed open throughout. v0.56.0 was run the same way for comparison.
+Throwaway containers on their own network. A second nginx container, not on the trusted list, forwarded requests with `X-Forwarded-For` to a proxy host.
 
-| Check | This branch | v0.56.0 |
+| Step | Detected proxies | Bell alert |
 | --- | --- | --- |
-| Before the roll: stats total | Rises (1 to 22) | Rises (1 to 32) |
-| Before the roll: live log entries for 20 requests | 20 | 20 |
-| Roll happened (compressed backup and new `access.log`) | Yes | Yes |
-| File held open after the roll (`/proc/<pid>/fd`) | Current `access.log` only | Deleted rolled file |
-| After the roll: stats total | Rises (2222 to 2242) | Frozen at 1544 |
-| After the roll: live log entries for 20 requests | 20 | 0 |
-| About a minute later: stats total | Rises (2242 to 2262) | Frozen at 1544 |
-| About a minute later: live log entries for 20 requests | 20 | 0 |
-| Live log socket | Stayed open | Stayed open, no new entries |
+| Start | None | None |
+| 10 requests through the proxy (below the threshold of 20) | None | None |
+| 40 requests in total | Proxy address, kind `proxy`, attached, 40 of 40 forwarded | `untrusted_proxy`, warning, with no address |
+| 30 more requests from the host through the published port | The proxy, then the network gateway, kind `gateway` | Unchanged |
+| Proxy address saved as trusted | Gateway only | Cleared |
+| 25 more requests through the trusted proxy | Gateway only | None |
+| Gateway also saved as trusted | None; `trusted_gateways` lists it | Not checked |
 
-On this branch the total includes all 2,200 requests used to force the roll (22 to 2222), so none were lost or counted twice in this run.
+After the proxy was trusted, the access log showed the visitor's address as `client_ip` and the proxy as `remote_ip`.
 
 ## 3. Security review
 
 - No model, query or migration changes, so the GORM scan was not triggered.
 - No suppression files changed, so no suppression audit was needed.
-- The follower reads one configured path. It bounds line length at 1 MiB, logs repeated open and read failures once, and adds no new endpoint.
+- Charon never adds an address to the trusted list on its own. Saving remains an administrator action.
+- `detected_proxies` and `trusted_gateways` are removed from replies to non-administrators. The bell alert carries no address or count.
+- The observer keeps at most 64 addresses in memory, only private ones, and drops them after 24 hours without a forwarded request.
+- No Gotify token handling is touched.
 
 ## 4. Open points
 
 | Severity | Point | Suggested action |
 | --- | --- | --- |
-| Low, predates this branch | `Registered.WaitBackground` is not called by `backend/cmd/api/main.go`, so process shutdown does not wait for background loops, the log watcher included. `ARCHITECTURE.md` states this correctly for the watcher. The watcher now does stop when the application context ends, which is what #2138 asks | Track as a separate issue |
+| Low, predates this branch | Three entries in `.github/codeql/codeql-suppressions.yml` have a review date of 2027-01-01, six days after this run (one of them is the `go/cookie-secure-not-set` result above) | Re-review and re-date them before that day |
+| Low, accepted design | Established entries are not evicted, so 64 private addresses that each send forwarded requests would fill the observer and hide a real proxy until they expire. The list is only a notice, and the documentation says it may not show every proxy | None required |
 
-The known limits of the follower (several rolls between two checks, and truncation with refill within one poll) are documented in `ARCHITECTURE.md`.
+`origin/development` has moved past `f5edbb9a6` with dependency and image pin updates that only change the `Dockerfile`. This run did not include them.
 
 ## 5. Not run
 
-- CodeQL, Trivy, Grype and `npm audit`: deferred to CI for a `fix:` change.
-- Frontend tests, coverage, type check and build: no frontend changes (the image build compiles the frontend).
-- `make lint-agent` and `make lint-plugins`: those directories are unchanged.
-- The rest of the Playwright suite, including `live-stream-limit` and `websocket-connection-token`, and other browsers: left to CI.
-- The `docker-rebuild-e2e` skill: it needs port 8080, which is in use. The image was built with `docker build`.
+- Chromium, WebKit and the rest of the Playwright suite: left to CI.
+- The `docker-rebuild-e2e` skill: it needs port 8080. The image was built with `docker build`.
+- `make lint-agent`, `make lint-plugins` and agent tests: those directories are unchanged.
+- Grype, `govulncheck` and `npm audit`.
+- The behaviour check did not cover Podman, host networking, a proxy on a network that is not attached, or the 24-hour expiry.
 
 ## 6. Clean-up
 
-All test containers, networks and the test image were removed. Nothing was pruned, so the Docker build cache remains. The Playwright runs rewrote the git-ignored sign-in state in `playwright/.auth/`.
+All test containers, networks and the test image were removed. Nothing was pruned, so the Docker build cache remains. The test runs rewrote git-ignored files: coverage output, `test-results/`, CodeQL databases and results, `docs-site/docs/` and the sign-in state in `playwright/.auth/`.
