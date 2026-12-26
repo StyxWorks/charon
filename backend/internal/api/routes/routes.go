@@ -1393,6 +1393,11 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 			logger.Log().WithError(err).Warn("Failed to migrate certificate private keys; retrying on next start")
 		}
 
+		// Report uploads that an earlier release let automatic certificates overwrite.
+		if err := certService.WarnConvertedUploads(); err != nil {
+			logger.Log().WithError(err).Warn("Failed to check for overwritten uploaded certificates")
+		}
+
 		// Certificate reads back the role=user-reachable Certificates page;
 		// mutations and /export (returns private-key material) are admin-only.
 		management.GET("/certificates", certHandler.List)

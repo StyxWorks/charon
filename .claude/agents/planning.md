@@ -40,6 +40,7 @@ You are a PRINCIPAL ARCHITECT responsible for technical planning and system desi
      - Decision: single PR with ordered logical commits (one feature = one PR)
      - Ordered commits (`Commit 1`, `Commit 2`, ...), each with scope, files, dependencies, and validation gates
      - Rollback and contingency notes for the PR as a whole
+     - Each commit's example message uses a `feat:`, `fix:`, `chore:`, `refactor:`, `docs:`, or `deps:` prefix (`feat(security):`/`fix(security):` only for genuinely security-relevant work, kept vague per CLAUDE.md). Use `feat!:`/`fix!:` (or a `BREAKING CHANGE:` footer) on a commit that is genuinely breaking — `release-please-config.json` sets `bump-minor-pre-major: true`, so this lands a minor bump, not a premature v1; it is not reserved or avoided.
 
 4. **Handoff**:
    - Once plan is approved, delegate to `supervisor` agent for review.
