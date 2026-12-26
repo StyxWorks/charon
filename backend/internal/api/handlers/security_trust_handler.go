@@ -24,6 +24,7 @@ const (
 	codeTrustedProxiesTooMany = "trusted_proxies_too_many"
 	msgTrustedProxyInvalid    = "Enter an IP address or a CIDR range such as 172.18.0.0/16."
 	msgTrustedProxyTooBroad   = "That range is too wide to trust. Enter a narrower range."
+	msgTrustedProxyCoversIPv4 = "That IPv6 range also covers all IPv4 addresses. Enter a narrower range that starts with your network's own prefix."
 	msgTrustedProxiesTooMany  = "Enter at most 64 entries."
 )
 
@@ -207,6 +208,8 @@ func respondTrustedProxyError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, security.ErrTrustedProxyInvalid):
 		respondCoded(c, http.StatusBadRequest, codeTrustedProxyInvalid, msgTrustedProxyInvalid, gin.H{"entry": entry})
+	case errors.Is(err, security.ErrTrustedProxyCoversIPv4):
+		respondCoded(c, http.StatusBadRequest, codeTrustedProxyTooBroad, msgTrustedProxyCoversIPv4, gin.H{"entry": entry})
 	case errors.Is(err, security.ErrTrustedProxyTooBroad):
 		respondCoded(c, http.StatusBadRequest, codeTrustedProxyTooBroad, msgTrustedProxyTooBroad, gin.H{"entry": entry})
 	case errors.Is(err, security.ErrTooManyTrustedProxies):

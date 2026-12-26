@@ -31,7 +31,7 @@ func pipelineRoutesFor(t *testing.T, hosts []models.ProxyHost, opts ...GenerateC
 	require.NotNil(t, cfg.Apps.HTTP)
 	server := cfg.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	return server.Routes
+	return siteRoutes(server)
 }
 
 // pipelineHeaderProfile is the profile used by the ordering cases that carry a

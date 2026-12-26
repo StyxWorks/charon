@@ -950,6 +950,7 @@ func GenerateConfig(hosts []models.ProxyHost, storageDir, acmeEmail, frontendDir
 	}
 
 	trustedProxies := trustedProxiesFor(resolvedOpts.trustedProxies)
+	routes = append(clientAddressRoutes(trustedProxies.Ranges), routes...)
 
 	config.Apps.HTTP.Servers["charon_server"] = &Server{
 		Listen:               []string{":80", ":443"},

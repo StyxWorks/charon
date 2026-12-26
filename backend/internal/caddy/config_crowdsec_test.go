@@ -133,9 +133,9 @@ func TestGenerateConfig_WithCrowdSec(t *testing.T) {
 	assert.Equal(t, []string{"X-Forwarded-For"}, server.ClientIPHeaders)
 
 	// Check handler is minimal (1 route: main)
-	require.Len(t, server.Routes, 1)
+	require.Len(t, siteRoutes(server), 1)
 
-	route := server.Routes[0] // Main route is at index 0
+	route := siteRoutes(server)[0] // Main route is at index 0
 	// Handlers should include crowdsec + reverse_proxy
 	require.GreaterOrEqual(t, len(route.Handle), 2)
 
@@ -175,9 +175,9 @@ func TestGenerateConfig_CrowdSecDisabled(t *testing.T) {
 
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.Len(t, server.Routes, 1) // 1 route: main
+	require.Len(t, siteRoutes(server), 1) // 1 route: main
 
-	route := server.Routes[0] // Main route is at index 0
+	route := siteRoutes(server)[0] // Main route is at index 0
 
 	// Verify no crowdsec handler
 	for _, h := range route.Handle {
