@@ -174,6 +174,8 @@ func (h *TrustedProxyHandler) currentTrust() (security.EffectiveTrust, []string,
 		return security.EffectiveTrust{}, nil, err
 	}
 	trust := security.EffectiveTrustedProxies(stored, h.apiLayer)
+	// The read above and this update are not atomic, so a concurrent save can leave the observer with the older list until
+	// the next read. That is harmless: Established filters again with the list its caller just read.
 	h.syncObserver(trust)
 	var warnings []string
 	if stored != nil {

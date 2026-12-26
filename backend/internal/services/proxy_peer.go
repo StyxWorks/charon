@@ -2,7 +2,9 @@ package services
 
 import (
 	"fmt"
+	"io/fs"
 	"net/netip"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -33,8 +35,12 @@ type PeerClass struct {
 // peerNetworkTTL is how long the network state is reused, a failed read included.
 const peerNetworkTTL = 30 * time.Second
 
-// bridgeDriver is the kernel driver of a container's normal bridge connection.
+// bridgeDriver is the kernel driver of a container's normal bridge connection. It does not prove a container-only network:
+// in a system container such as LXC the same driver can lead to the home network. See inContainer.
 const bridgeDriver = "veth"
+
+// containerMarkers are the files that Docker and Podman create in every container.
+var containerMarkers = []string{"/.dockerenv", "/run/.containerenv"}
 
 // runtimeNATAddrs are addresses from which container runtimes deliver translated traffic by default. They can lie
 // outside Charon's own networks, so its routes do not show them.
@@ -44,6 +50,10 @@ var runtimeNATAddrs = []netip.Addr{
 	netip.MustParseAddr("192.168.65.2"),
 	netip.MustParseAddr("192.168.65.3"),
 	netip.MustParseAddr("192.168.65.254"),
+	// Podman Machine with gvproxy, network 192.168.127.0/24: gateway, virtual machine and host.
+	netip.MustParseAddr("192.168.127.1"),
+	netip.MustParseAddr("192.168.127.2"),
+	netip.MustParseAddr("192.168.127.254"),
 	// Rootless Docker and Podman with slirp4netns, network 10.0.2.0/24: gateway and tap device.
 	netip.MustParseAddr("10.0.2.2"),
 	netip.MustParseAddr("10.0.2.100"),
@@ -54,6 +64,7 @@ var runtimeNATAddrs = []netip.Addr{
 // peerNetworks is the network state one classification needs.
 type peerNetworks struct {
 	err         error
+	inContainer bool // Docker or Podman runs this process
 	hostNetwork bool
 	gateways    []netip.Addr // route gateways and the first address of each network
 	addrs       []network.InterfaceAddr
@@ -64,6 +75,7 @@ type peerNetworks struct {
 type ProxyPeerClassifier struct {
 	networks network.HostNetworks
 	driver   func(iface string) (string, error)
+	stat     func(name string) (fs.FileInfo, error)
 	isOwn    func(netip.Addr) bool
 	now      func() time.Time
 
@@ -77,6 +89,7 @@ func NewProxyPeerClassifier(local *selfhop.LocalAddrs) *ProxyPeerClassifier {
 	return &ProxyPeerClassifier{
 		networks: network.SystemHostNetworks(),
 		driver:   network.InterfaceDriver,
+		stat:     os.Stat,
 		isOwn:    local.IsOwnAddr,
 		now:      time.Now,
 	}
@@ -145,6 +158,7 @@ func (c *ProxyPeerClassifier) read() *peerNetworks {
 		}
 	}
 	return &peerNetworks{
+		inContainer: c.inContainer(),
 		hostNetwork: network.IsDockerHostNetwork(ifaces),
 		gateways:    append(gateways, network.FirstAddrs(addrs)...),
 		addrs:       addrs,
@@ -152,10 +166,18 @@ func (c *ProxyPeerClassifier) read() *peerNetworks {
 	}
 }
 
+// inContainer reports whether Docker or Podman runs this process. A marker that cannot be read counts as absent.
+func (c *ProxyPeerClassifier) inContainer() bool {
+	return slices.ContainsFunc(containerMarkers, func(name string) bool {
+		_, err := c.stat(name)
+		return err == nil
+	})
+}
+
 // attached reports whether addr is a neighbour on a container bridge network. When several interfaces share its
 // network, all of them must be bridge connections, because any of them may carry the traffic.
 func (n *peerNetworks) attached(addr netip.Addr) bool {
-	if n.hostNetwork {
+	if !n.inContainer || n.hostNetwork {
 		return false
 	}
 	found := false

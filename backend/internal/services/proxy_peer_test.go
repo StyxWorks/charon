@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"io/fs"
 	"net"
 	"net/netip"
 	"testing"
@@ -19,6 +20,7 @@ type peerHost struct {
 	ifaces  []net.Interface
 	addrs   map[string][]string
 	drivers map[string]string
+	markers map[string]error // container marker files; a nil error means the file exists
 	routes  string
 	err     error // returned by the interface list when set
 	reads   int
@@ -33,6 +35,7 @@ func newPeerHost() *peerHost {
 		addrs: map[string][]string{
 			"lo": {"127.0.0.1/8"}, "eth0": {"172.18.0.4/16", "fd00:18::4/64"}, "eth1": {"10.9.0.3/24"},
 		},
+		markers: map[string]error{"/.dockerenv": nil},
 		drivers: map[string]string{"eth0": "veth", "eth1": "veth"},
 		routes: "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n" +
 			"eth1\t0000320A\tFE00090A\t0003\t0\t0\t0\t0000FFFF\t0\t0\t0\n",
@@ -58,6 +61,12 @@ func (h *peerHost) classifier() *ProxyPeerClassifier {
 			return d, nil
 		}
 		return "", errors.New("no driver")
+	}
+	c.stat = func(name string) (fs.FileInfo, error) {
+		if err, ok := h.markers[name]; ok {
+			return nil, err
+		}
+		return nil, fs.ErrNotExist
 	}
 	c.networks = network.HostNetworks{
 		Interfaces: func() ([]net.Interface, error) {
@@ -101,6 +110,9 @@ func TestClassifyPeer_Kinds(t *testing.T) {
 		{"first address, IPv6", "fd00:18::1", PeerClass{PeerKindGateway, true}},
 		{"route gateway", "10.9.0.254", PeerClass{PeerKindGateway, true}},
 		{"Docker Desktop", "192.168.65.1", PeerClass{PeerKindGateway, false}},
+		{"Podman Machine, gateway", "192.168.127.1", PeerClass{PeerKindGateway, false}},
+		{"Podman Machine, virtual machine", "192.168.127.2", PeerClass{PeerKindGateway, false}},
+		{"Podman Machine, host", "192.168.127.254", PeerClass{PeerKindGateway, false}},
 		{"slirp4netns", "10.0.2.2", PeerClass{PeerKindGateway, false}},
 		{"pasta", "169.254.1.2", PeerClass{PeerKindGateway, false}},
 	} {
@@ -152,6 +164,33 @@ func TestClassifyPeer_OnlyABridgeConnectionIsAttached(t *testing.T) {
 	h := newPeerHost()
 	delete(h.drivers, "eth0")
 	assert.Equal(t, PeerClass{PeerKindProxy, false}, h.classify("172.18.0.5"), "unreadable driver")
+}
+
+// In a system container such as LXC, eth0 is also a veth, but its bridge can be the home network.
+func TestClassifyPeer_BridgeConnectionToTheHomeNetworkIsNotAttached(t *testing.T) {
+	h := newPeerHost()
+	h.markers = nil
+	h.addrs["eth0"] = []string{"192.168.1.10/24"}
+	assert.Equal(t, PeerClass{PeerKindProxy, false}, h.classify("192.168.1.20"))
+}
+
+func TestClassifyPeer_AttachedNeedsAContainerMarker(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		markers map[string]error
+		want    bool
+	}{
+		{"Docker", map[string]error{"/.dockerenv": nil}, true},
+		{"Podman", map[string]error{"/run/.containerenv": nil}, true},
+		{"none", nil, false},
+		{"unreadable", map[string]error{"/.dockerenv": fs.ErrPermission, "/run/.containerenv": fs.ErrPermission}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newPeerHost()
+			h.markers = tc.markers
+			assert.Equal(t, PeerClass{PeerKindProxy, tc.want}, h.classify("172.18.0.5"))
+		})
+	}
 }
 
 func TestClassifyPeer_OverlappingNetworksMustAllBeBridges(t *testing.T) {
