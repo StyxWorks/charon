@@ -172,6 +172,8 @@ func (s *CertificateService) SyncFromDisk() error {
 	logger.Log().WithField("certRoot", util.SanitizeForLog(certRoot)).Info("CertificateService: scanning cert directory")
 
 	foundDomains := map[string]struct{}{}
+	// Excludes uploaded rows from every automatic-certificate lookup and sweep.
+	automaticRowExclusion := "NOT " + s.uploadRowSQL()
 
 	// If the cert root does not exist, skip scanning but still return DB entries below
 	if _, err := os.Stat(certRoot); err == nil {
@@ -221,9 +223,10 @@ func (s *CertificateService) SyncFromDisk() error {
 					provider = "letsencrypt-staging"
 				}
 
-				// Upsert into DB
+				// Upsert into DB. Uploaded rows are excluded so a sync never rewrites
+				// an uploaded certificate; the automatic certificate gets its own row.
 				var existing models.SSLCertificate
-				res := s.db.Where("domains = ?", domain).First(&existing)
+				res := s.db.Where("domains = ?", domain).Where(automaticRowExclusion).First(&existing)
 				if res.Error != nil {
 					if errors.Is(res.Error, gorm.ErrRecordNotFound) {
 						// Create new record
@@ -299,7 +302,7 @@ func (s *CertificateService) SyncFromDisk() error {
 
 	// Delete stale DB entries for ACME certs not found on disk
 	var acmeCerts []models.SSLCertificate
-	if err := s.db.Where("provider LIKE ?", "letsencrypt%").Find(&acmeCerts).Error; err == nil {
+	if err := s.db.Where("provider LIKE ?", "letsencrypt%").Where(automaticRowExclusion).Find(&acmeCerts).Error; err == nil {
 		for _, c := range acmeCerts {
 			if _, ok := foundDomains[c.Domains]; !ok {
 				// Remove the stale record unless a host still uses it; the host keeps its reference.
@@ -741,6 +744,13 @@ func (s *CertificateService) DeleteCertificate(certUUID string) error {
 		return fmt.Errorf("failed to look up certificate: %w", err)
 	}
 
+	// Uploads (including rows already converted by the historical sync bug) have
+	// no ACME files. Their domain's files belong to the automatic certificate.
+	upload, err := s.isUploadRow(cert.ID)
+	if err != nil {
+		return err
+	}
+
 	// Reference check and delete are a single conditional statement, so a
 	// host cannot be assigned between the two. Files are only removed once the
 	// row is actually gone.
@@ -748,7 +758,7 @@ func (s *CertificateService) DeleteCertificate(certUUID string) error {
 		return err
 	}
 
-	if cert.Provider == "letsencrypt" || cert.Provider == "letsencrypt-staging" {
+	if !upload && (cert.Provider == "letsencrypt" || cert.Provider == "letsencrypt-staging") {
 		s.removeACMEFiles(cert.Domains)
 	}
 
@@ -784,6 +794,66 @@ func (s *CertificateService) deleteIfUnreferenced(id uint) error {
 		return ErrCertNotFound
 	}
 	return ErrCertInUse
+}
+
+// uploadRowSQL returns a SQL predicate that is true for rows holding an uploaded
+// certificate. A row counts as an upload when its provider is "custom", or it
+// has an encrypted key or fingerprint, or it still holds a plaintext key in the
+// legacy private_key column. COALESCE keeps NULL columns from older rows from
+// slipping past the comparison. The legacy clause is included only when the
+// column exists, so newer schemas do not fail the query.
+func (s *CertificateService) uploadRowSQL() string {
+	clauses := []string{
+		"COALESCE(provider, '') = 'custom'",
+		"COALESCE(private_key_enc, '') <> ''",
+		"COALESCE(fingerprint, '') <> ''",
+	}
+	if s.db.Migrator().HasColumn(&models.SSLCertificate{}, "private_key") {
+		clauses = append(clauses, "COALESCE(private_key, '') <> ''")
+	}
+	return "(" + strings.Join(clauses, " OR ") + ")"
+}
+
+// isUploadRow reports whether the certificate row with the given ID is an upload.
+func (s *CertificateService) isUploadRow(id uint) (bool, error) {
+	var count int64
+	if err := s.db.Model(&models.SSLCertificate{}).Where("id = ?", id).Where(s.uploadRowSQL()).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("check certificate upload state: %w", err)
+	}
+	return count > 0, nil
+}
+
+// countConvertedUploads counts rows that carry upload markers but still have an
+// automatic provider. The historical sync bug rewrote such uploads in place.
+func (s *CertificateService) countConvertedUploads() (int64, error) {
+	var count int64
+	err := s.db.Model(&models.SSLCertificate{}).
+		Where("provider LIKE ?", "letsencrypt%").
+		Where(s.uploadRowSQL()).
+		Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("counting converted certificate uploads: %w", err)
+	}
+	return count, nil
+}
+
+// WarnConvertedUploads logs a single start-up warning when uploaded certificates
+// were overwritten by an automatic certificate for the same domain. The rows are
+// left untouched: their original certificate content is gone and the stored key
+// no longer matches the automatic certificate, so they are not reverted here.
+func (s *CertificateService) WarnConvertedUploads() error {
+	count, err := s.countConvertedUploads()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return nil
+	}
+	logger.Log().WithField("count", count).Warn(
+		"Uploaded certificates were replaced by automatic certificates for the same domain. " +
+			"The original certificate content is no longer available. Re-upload the affected certificates " +
+			"or restore a backup made before the certificate was replaced. The rows are kept unchanged for review.")
+	return nil
 }
 
 // removeACMEFiles best-effort removes the on-disk ACME artifacts for domains.
