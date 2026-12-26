@@ -77,6 +77,12 @@ If the live view shows 403 behind a proxy, see [WebSocket troubleshooting](../tr
 
 The address shown for a visitor is the visitor's address as seen through your trusted proxies. Without a trusted proxy, it is the address of the connection itself. See [Trusted Proxies](../configuration/trusted-proxies.md).
 
+## When the Log File Rotates
+
+Caddy saves its access log to a file and starts a fresh file from time to time. Charon follows the new file automatically, so the live view, the security log and the statistics keep updating after a roll-over. You do not need to restart Charon.
+
+Statistics for a period when they were frozen on an older version of Charon stay missing. Those numbers cannot be filled in later.
+
 ## Browsing Saved Log Files
 
 Want to look at older logs instead of the live stream? Open the **Tasks → Logs** page. It shows saved log files in an easy-to-read table:
