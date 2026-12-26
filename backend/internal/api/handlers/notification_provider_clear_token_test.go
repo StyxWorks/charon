@@ -40,7 +40,11 @@ func TestNotificationProviderHandler_UpdateClearTokenRemovesTheStoredToken(t *te
 			clearBody["clear_token"] = true
 			w := performProviderRequest(t, r, http.MethodPut, "/api/v1/notifications/providers/"+id, clearBody)
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-			assert.Equal(t, false, decodeBody(t, w)["has_token"])
+			if providerType == "ntfy" {
+				assert.Equal(t, []any{"url"}, decodeBody(t, w)["stored_secrets"], "only the address of ntfy, also a secret, is left")
+			} else {
+				assert.Equal(t, false, decodeBody(t, w)["has_token"])
+			}
 			assert.NotContains(t, w.Body.String(), clearTokenTestCredential)
 		})
 	}

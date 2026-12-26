@@ -44,8 +44,10 @@ func ReconcileNotificationProviderStates(ctx context.Context, db *gorm.DB) error
 				continue
 			}
 
-			// Preserve legacy_url if URL is being set but legacy_url is empty (audit field)
-			if provider.LegacyURL == "" && provider.URL != "" {
+			// Preserve legacy_url if URL is being set but legacy_url is empty (audit field). A generated type's
+			// address can be a secret, so it is never copied to this plain column.
+			_, generated := lookupGeneratedEntry(provider.Type)
+			if !generated && provider.LegacyURL == "" && provider.URL != "" {
 				updates["legacy_url"] = provider.URL
 			}
 

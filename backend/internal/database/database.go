@@ -114,6 +114,8 @@ func Connect(dbPath string) (*gorm.DB, error) {
 			SlowThreshold:             200 * time.Millisecond,
 			LogLevel:                  gormlogger.Warn,
 			IgnoreRecordNotFoundError: true,
+			// Failed and slow statements are logged with placeholders, never with the values they carry.
+			ParameterizedQueries: true,
 		}),
 	})
 	if err != nil {

@@ -21,14 +21,12 @@ const (
 )
 
 // NotificationFeatureFlagDefaults returns every provider type switch with the value sending uses when no
-// setting is stored. It is built from notificationProviderTypes, the same table dispatch reads, so the
-// feature-flags endpoint and sending cannot drift apart. Types without a switch are not listed.
+// setting is stored. It is built from the provider catalogue, the same source dispatch reads, so the
+// feature-flags endpoint and sending cannot drift apart.
 func NotificationFeatureFlagDefaults() map[string]bool {
 	defaults := make(map[string]bool)
-	for _, spec := range notificationProviderTypes {
-		if spec.FlagKey != "" {
-			defaults[spec.FlagKey] = spec.FlagDefault
-		}
+	for _, spec := range providerCatalog() {
+		defaults[spec.FlagKey] = spec.DefaultEnabled
 	}
 	return defaults
 }

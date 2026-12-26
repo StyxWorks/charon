@@ -32,7 +32,7 @@ func TestLegacyProviderSettings_MapsEveryEstablishedType(t *testing.T) {
 		require.True(t, ok, "%s has no case", providerType)
 		assert.Equal(t, want, legacyProviderSettings(providerType, "the-url", "the-token"), providerType)
 
-		entry, ok := lookupCatalogEntry(providerType)
+		entry, ok := lookupProviderType(providerType)
 		require.True(t, ok, providerType)
 		for key := range want {
 			assert.True(t, offersSetting(entry, key), "%s.%s is not an offered setting", providerType, key)
@@ -135,14 +135,18 @@ func TestPreviewProviderFor_DropsOpenedSettings(t *testing.T) {
 	row := models.NotificationProvider{Type: "gotify", OpenedSettings: map[string]any{"base_url": "https://real.example", "token": "real"}}
 	settings, err := providerSettings(previewProviderFor(row))
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"base_url": "https://gotify.example", "token": "preview-token"}, settings)
+	assert.Equal(t, map[string]any{"base_url": "https://gotify.example.com"}, settings, "optional settings stay unset")
 }
 
-func TestProviderAddressConfigured(t *testing.T) {
+func TestProviderConfigured_NeedsEveryRequiredSetting(t *testing.T) {
 	for _, providerType := range []string{"discord", "gotify", "webhook", "telegram", "pushover", "ntfy", appriseProviderType, pingletProviderType, "nope"} {
-		assert.True(t, ProviderAddressConfigured(models.NotificationProvider{Type: providerType, URL: "x", TokenEnc: "cipher"}), providerType)
-		assert.False(t, ProviderAddressConfigured(models.NotificationProvider{Type: providerType, URL: "  ", TokenEnc: "cipher"}), providerType)
+		assert.True(t, ProviderConfigured(models.NotificationProvider{Type: providerType, URL: "x", TokenEnc: "cipher"}), providerType)
+		assert.False(t, ProviderConfigured(models.NotificationProvider{Type: providerType, URL: "  ", TokenEnc: "cipher"}), providerType)
 	}
+	assert.False(t, ProviderConfigured(models.NotificationProvider{Type: "telegram", URL: "42"}), "the bot token is missing")
+	assert.True(t, ProviderConfigured(models.NotificationProvider{Type: "slack", TokenEnc: "cipher"}))
+	assert.False(t, ProviderConfigured(models.NotificationProvider{Type: "slack", URL: "#label"}))
+	assert.True(t, ProviderConfigured(models.NotificationProvider{Type: "webpush"}))
 }
 
 func TestCheckNtfyTopic_UnopenedRowIsReported(t *testing.T) {
@@ -153,22 +157,10 @@ func TestCheckNtfyTopic_UnopenedRowIsReported(t *testing.T) {
 	assert.NotErrorIs(t, err, errNtfyTopicUnusable)
 }
 
-// A save checks the settings in the request, so a row loaded with its stored credential needs no opening.
-func TestUpdateProvider_NtfyLoadedRowIsCheckedWithoutOpening(t *testing.T) {
-	db := setupNotificationTestDB(t)
-	row := unreadableNtfyRow(t, db, ntfySaveHost+"/my-topic", "minimal")
-	svc := NewNotificationService(db, nil)
-
-	row.URL = ntfySaveHost + "/other-topic"
-	require.NoError(t, svc.UpdateProvider(&row))
-	row.URL = ntfySaveHost
-	requireNtfyTopicRefused(t, svc.UpdateProvider(&row))
-}
-
 // unreadableNtfyRow stores an enabled ntfy provider whose credential a service without a key cannot open.
-func unreadableNtfyRow(t *testing.T, db *gorm.DB, address, template string) models.NotificationProvider {
+func unreadableNtfyRow(t *testing.T, db *gorm.DB, template string) models.NotificationProvider {
 	t.Helper()
-	row := models.NotificationProvider{Name: "unreadable", Type: "ntfy", URL: address, Template: template, Enabled: true, Token: "ntfy-secret"}
+	row := models.NotificationProvider{Name: "unreadable", Type: "ntfy", URL: ntfySaveHost, Template: template, Enabled: true, Token: "ntfy-secret"}
 	require.NoError(t, NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t))).sealProviderToken(&row))
 	require.NoError(t, db.Create(&row).Error)
 	return reloadProvider(t, NewNotificationService(db, nil), row.ID)
@@ -179,7 +171,7 @@ func TestUpdateTemplate_SkipsAndLogsUnreadableNtfyProvider(t *testing.T) {
 	svc := NewNotificationService(db, nil)
 	tmpl := &models.NotificationTemplate{Name: "Saved", Config: ntfyTopicTemplate}
 	require.NoError(t, svc.CreateTemplate(tmpl))
-	row := unreadableNtfyRow(t, db, ntfySaveHost, tmpl.ID)
+	row := unreadableNtfyRow(t, db, tmpl.ID)
 	hook := logtest.NewLocal(logger.Log().Logger)
 	defer hook.Reset()
 
@@ -203,7 +195,7 @@ func TestUpdateTemplate_SkipsAndLogsUnreadableNtfyProvider(t *testing.T) {
 
 func TestStartupCheck_UnreadableNtfySettingsReason(t *testing.T) {
 	db := setupNotificationTestDB(t)
-	row := unreadableNtfyRow(t, db, ntfySaveHost, "minimal")
+	row := unreadableNtfyRow(t, db, "minimal")
 	svc := NewNotificationService(db, nil)
 	reason, failed := svc.startupTemplateFailure(context.Background(), row, map[string]error{})
 	assert.True(t, failed)
@@ -216,7 +208,7 @@ func TestStartupCheck_UnreadableNtfySettingsReason(t *testing.T) {
 
 func TestTestProvider_UnreadableCredentialComesBeforeTheNtfyTopic(t *testing.T) {
 	db := setupNotificationTestDB(t)
-	row := unreadableNtfyRow(t, db, ntfySaveHost, "minimal")
+	row := unreadableNtfyRow(t, db, "minimal")
 	w, rt := newCapturingWrapper()
 	err := NewNotificationService(db, nil, WithNotifyTransportWrapper(w)).TestProvider(row)
 	require.ErrorIs(t, err, ErrProviderCredentialUnreadable)
@@ -226,7 +218,7 @@ func TestTestProvider_UnreadableCredentialComesBeforeTheNtfyTopic(t *testing.T) 
 
 func TestCheckProviderTopic_BlankAddressUsesTheSavedOne(t *testing.T) {
 	db := setupNotificationTestDB(t)
-	row := unreadableNtfyRow(t, db, ntfySaveHost, "minimal")
+	row := unreadableNtfyRow(t, db, "minimal")
 	form := models.NotificationProvider{ID: row.ID, Type: "ntfy", Template: "minimal"}
 
 	keyless := NewNotificationService(db, nil)

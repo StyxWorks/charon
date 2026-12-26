@@ -100,10 +100,15 @@ func TestDispatchViaNotify_BrokenSettingsSendNothingAndLogNoSecret(t *testing.T)
 	assert.NotContains(t, log.String(), "message-marker")
 }
 
-// The preview placeholders are fixed destinations and credentials. They satisfy the Hermes v0.12.0 construction checks,
-// so every preview of a JSON type builds its real sender and never refuses on a placeholder.
+// The examples a preview uses in place of real settings satisfy the Hermes construction checks for every
+// generated type, so every preview of a JSON type builds its real sender and never refuses on an example.
 func TestPreviewPlaceholders_BuildUnderHermesConstructionChecks(t *testing.T) {
-	for providerType := range previewPlaceholders {
+	built := 0
+	for _, providerType := range SupportedNotificationProviderTypes() {
+		if _, generated := lookupGeneratedEntry(providerType); !generated {
+			continue
+		}
+		built++
 		t.Run(providerType, func(t *testing.T) {
 			provider := previewProviderFor(models.NotificationProvider{Type: providerType, Template: "minimal"})
 			w, _ := newPreviewCaptureWrapper()
@@ -111,4 +116,5 @@ func TestPreviewPlaceholders_BuildUnderHermesConstructionChecks(t *testing.T) {
 			assert.NoError(t, err)
 		})
 	}
+	assert.GreaterOrEqual(t, built, len(establishedGeneratedTypes))
 }

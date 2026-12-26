@@ -268,12 +268,15 @@ func TestReconcileNotificationProviderStates_IsIdempotent(t *testing.T) {
 	assert.Equal(t, firstPass.LastMigratedAt.UTC(), secondPass.LastMigratedAt.UTC(), "a reconciled row is not rewritten")
 }
 
-func TestReconcileNotificationProviderStates_PreservesLegacyURL(t *testing.T) {
+func TestReconcileNotificationProviderStates_KeepsLegacyURLForDedicatedTypesOnly(t *testing.T) {
 	db := setupNotificationTestDB(t)
-	provider := models.NotificationProvider{Name: "Webhook", Type: "webhook", URL: "https://example.com/webhook", Enabled: true}
-	require.NoError(t, db.Create(&provider).Error)
+	email := models.NotificationProvider{Name: "Email", Type: "email", URL: "ops@example.com", Enabled: true}
+	webhook := models.NotificationProvider{Name: "Webhook", Type: "webhook", URL: "https://example.com/webhook", Enabled: true}
+	require.NoError(t, db.Create(&email).Error)
+	require.NoError(t, db.Create(&webhook).Error)
 
 	require.NoError(t, ReconcileNotificationProviderStates(context.Background(), db))
 
-	assert.Equal(t, "https://example.com/webhook", loadProviderForStates(t, db, provider.ID).LegacyURL)
+	assert.Equal(t, "ops@example.com", loadProviderForStates(t, db, email.ID).LegacyURL)
+	assert.Empty(t, loadProviderForStates(t, db, webhook.ID).LegacyURL, "a server address can be a secret, so it gets no second plain copy")
 }

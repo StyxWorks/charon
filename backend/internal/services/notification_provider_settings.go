@@ -9,6 +9,7 @@ import (
 
 	notify "github.com/styxworks/hermes"
 
+	"github.com/styxworks/charon/backend/internal/crypto"
 	"github.com/styxworks/charon/backend/internal/models"
 )
 
@@ -18,13 +19,13 @@ var errProviderSettingsNotOpened = errors.New("notification provider settings we
 
 // lookupGeneratedEntry returns the catalogue entry of a type whose settings come from its description. The
 // "generic" alias resolves to webhook. Dedicated and unknown types return false.
-func lookupGeneratedEntry(providerType string) (catalogEntry, bool) {
-	entry, ok := lookupCatalogEntry(registryTypeForProvider(providerType))
+func lookupGeneratedEntry(providerType string) (providerTypeSpec, bool) {
+	entry, ok := lookupProviderType(registryTypeForProvider(providerType))
 	return entry, ok && !entry.Dedicated
 }
 
 // offersSetting reports whether a form drawn from entry has a setting with this key.
-func offersSetting(entry catalogEntry, key string) bool {
+func offersSetting(entry providerTypeSpec, key string) bool {
 	return slices.ContainsFunc(entry.Settings, func(s notify.Setting) bool { return s.Key == key })
 }
 
@@ -53,23 +54,113 @@ func legacyProviderSettings(providerType, url, token string) map[string]any {
 	}
 }
 
-// readProviderSettings merges service_config, the given credential and the url column into one settings map. It
-// does no I/O and changes nothing. A filled column always wins. From service_config only offered settings are
-// taken, so a stored value can never override the address of a public service. No writer fills service_config
-// for these types and the columns are complete without it, so content that is not a JSON object is ignored.
+// Stored forms of a generated type's settings (NotificationProvider.SettingsVersion).
+const (
+	// columnSettingsVersion keeps the settings in the url and credential columns.
+	columnSettingsVersion = 0
+	// sealedSettingsVersion keeps non-secret settings in service_config and secret ones in the credential column.
+	sealedSettingsVersion = 1
+	// sealedSettingsMarker is the "v" of the sealed JSON object. It tells the object apart from a plain
+	// credential that an older version of Charon stored.
+	sealedSettingsMarker = 1
+)
+
+// storedSettings is the service_config of a generated type. SecretKeys names the settings held in the sealed
+// credential, never their values, so they can be reported without decrypting anything.
+type storedSettings struct {
+	Values     map[string]any `json:"values"`
+	SecretKeys []string       `json:"secret_keys"`
+}
+
+// sealedSettings is the plaintext of a generated type's credential.
+type sealedSettings struct {
+	Version  int            `json:"v"`
+	Settings map[string]any `json:"settings"`
+}
+
+// parseStoredSettings decodes the service_config of a sealed-form row.
+func parseStoredSettings(serviceConfig string) (storedSettings, error) {
+	var stored storedSettings
+	if strings.TrimSpace(serviceConfig) == "" {
+		return stored, nil
+	}
+	if err := json.Unmarshal([]byte(serviceConfig), &stored); err != nil {
+		return storedSettings{}, fmt.Errorf("parse stored notification settings: %w", err)
+	}
+	return stored, nil
+}
+
+// parseSealedSettings returns the secret settings in an opened credential. It returns false for a plain credential.
+func parseSealedSettings(credential string) (map[string]any, bool) {
+	var sealed sealedSettings
+	if err := json.Unmarshal([]byte(credential), &sealed); err != nil {
+		return nil, false
+	}
+	return sealed.Settings, sealed.Version == sealedSettingsMarker && sealed.Settings != nil
+}
+
+// readProviderSettings returns the settings of a generated type from a stored row and its opened credential. It
+// does no I/O and changes nothing. Only offered settings are returned, so a stored value can never override the
+// address of a public service.
 func readProviderSettings(p models.NotificationProvider, credential string) (map[string]any, error) {
 	entry, ok := lookupGeneratedEntry(p.Type)
 	if !ok {
 		return nil, fmt.Errorf("provider type %q has no generated settings", normalizeProviderType(p.Type))
 	}
+	switch p.SettingsVersion {
+	case columnSettingsVersion:
+		return readColumnSettings(p, entry, credential), nil
+	case sealedSettingsVersion:
+		return readSealedSettings(p, entry, credential)
+	default:
+		return nil, fmt.Errorf("notification provider settings have unknown version %d", p.SettingsVersion)
+	}
+}
+
+// readColumnSettings reads a row whose settings are in the url and credential columns. A filled column always
+// wins over service_config. No writer fills service_config for these types and the columns are complete without
+// it, so content that is not a JSON object is ignored.
+func readColumnSettings(p models.NotificationProvider, entry providerTypeSpec, credential string) map[string]any {
 	settings := legacyProviderSettings(p.Type, p.URL, credential)
 
 	var stored map[string]any
 	if err := json.Unmarshal([]byte(p.ServiceConfig), &stored); err != nil {
-		return settings, nil
+		return settings
 	}
 	for key, value := range stored {
 		if offersSetting(entry, key) && settingText(settings, key) == "" {
+			settings[key] = value
+		}
+	}
+	return settings
+}
+
+// readSealedSettings reads a sealed-form row. An older version of Charon does not know that form: after a
+// downgrade it writes a plain url and credential into the same row. Those can only be newer than the sealed
+// form, so a filled url and a plain credential win.
+func readSealedSettings(p models.NotificationProvider, entry providerTypeSpec, credential string) (map[string]any, error) {
+	stored, err := parseStoredSettings(p.ServiceConfig)
+	if err != nil {
+		return nil, err
+	}
+	plain := credential
+	sealed, isSealed := parseSealedSettings(credential)
+	if isSealed {
+		plain = ""
+	}
+
+	settings := make(map[string]any, len(entry.Settings))
+	for i := range entry.Settings {
+		key := entry.Settings[i].Key
+		if value, ok := stored.Values[key]; ok {
+			settings[key] = value
+		}
+		if value, ok := sealed[key]; ok && isSealed {
+			settings[key] = value
+		}
+	}
+	for key, value := range legacyProviderSettings(p.Type, p.URL, plain) {
+		if value != "" {
 			settings[key] = value
 		}
 	}
@@ -84,21 +175,61 @@ func providerSettings(p models.NotificationProvider) (map[string]any, error) {
 	if p.OpenedSettings != nil {
 		return p.OpenedSettings, nil
 	}
-	if p.Token == "" && p.HasStoredToken() {
+	if p.SettingsVersion != columnSettingsVersion || (p.Token == "" && p.HasStoredToken()) {
 		return nil, errProviderSettingsNotOpened
 	}
 	return readProviderSettings(p, p.Token)
 }
 
-// withRequestSettings returns a copy of a row built from a request, with its settings read from the request alone.
-// Any stored credential on it is not opened, so use it only for checks that do not depend on the credential.
-func withRequestSettings(p models.NotificationProvider) (models.NotificationProvider, error) {
-	settings, err := readProviderSettings(p, p.Token)
-	if err != nil {
-		return p, err
+// storeProviderSettings puts the settings of a generated type into the stored columns of p, sealing the secret ones.
+func (s *NotificationService) storeProviderSettings(p *models.NotificationProvider, values map[string]any) error {
+	return sealSettingsIntoColumns(s.secrets, p, values)
+}
+
+// sealSettingsIntoColumns writes values into p in the sealed form and empties every column that held them
+// before. Only the current description decides which settings are secret. Values the type does not offer, and
+// empty ones, are left out.
+func sealSettingsIntoColumns(cipher crypto.VersionedCipher, p *models.NotificationProvider, values map[string]any) error {
+	entry, ok := lookupGeneratedEntry(p.Type)
+	if !ok {
+		return fmt.Errorf("provider type %q has no generated settings", normalizeProviderType(p.Type))
 	}
-	p.OpenedSettings = settings
-	return p, nil
+	plain := storedSettings{Values: map[string]any{}, SecretKeys: []string{}}
+	secret := sealedSettings{Version: sealedSettingsMarker, Settings: map[string]any{}}
+	for i := range entry.Settings {
+		key := entry.Settings[i].Key
+		value, set := values[key]
+		if !set || value == nil || value == "" {
+			continue
+		}
+		if entry.Settings[i].Secret {
+			secret.Settings[key] = value
+			plain.SecretKeys = append(plain.SecretKeys, key)
+		} else {
+			plain.Values[key] = value
+		}
+	}
+
+	serviceConfig, err := json.Marshal(plain)
+	if err != nil {
+		return fmt.Errorf("encode notification settings: %w", err)
+	}
+	var credential sealedValue
+	if len(secret.Settings) > 0 {
+		raw, err := json.Marshal(secret)
+		if err != nil {
+			return fmt.Errorf("encode secret notification settings: %w", err)
+		}
+		if credential, err = sealValue(cipher, string(raw)); err != nil {
+			return fmt.Errorf("seal notification settings: %w", err)
+		}
+	}
+
+	p.ServiceConfig = string(serviceConfig)
+	p.TokenEnc, p.TokenKeyVersion, p.LegacyToken = credential.Cipher, credential.Version, credential.Legacy
+	p.SettingsVersion = sealedSettingsVersion
+	p.URL, p.LegacyURL, p.Token = "", "", ""
+	return nil
 }
 
 // settingText returns a text setting without surrounding space, or "" when it is missing or not text.
@@ -122,29 +253,4 @@ func addressSetting(providerType string, settings map[string]any) string {
 		}
 	}
 	return ""
-}
-
-// requestAddress returns the server address of a generated provider without its credential. It is "" for a type
-// whose address is the credential.
-func requestAddress(p models.NotificationProvider) string {
-	settings, err := readProviderSettings(p, "")
-	if err != nil {
-		return ""
-	}
-	return addressSetting(p.Type, settings)
-}
-
-// ProviderAddressConfigured reports whether a stored provider has the destination it keeps outside its credential:
-// a server address, a chat or a user. It opens nothing. Slack and Web Push keep no such destination.
-func ProviderAddressConfigured(p models.NotificationProvider) bool {
-	settings, err := readProviderSettings(p, "")
-	if err != nil {
-		return strings.TrimSpace(p.URL) != ""
-	}
-	for key := range settings {
-		if settingText(settings, key) != "" {
-			return true
-		}
-	}
-	return false
 }

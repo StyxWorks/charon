@@ -174,7 +174,7 @@ func TestNotificationProviderHandler_CreatePinglet_ValidationErrorsNameTheField(
 	}
 }
 
-func TestNotificationProviderHandler_LegacyValidationOmitsField(t *testing.T) {
+func TestNotificationProviderHandler_RefusedAddressNamesItsField(t *testing.T) {
 	r, _ := setupPingletProviderRouter(t)
 
 	body := map[string]any{
@@ -185,8 +185,8 @@ func TestNotificationProviderHandler_LegacyValidationOmitsField(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 
 	decoded := decodeBody(t, w)
-	assert.NotContains(t, decoded, "field", "existing validation responses keep their shape")
-	assert.Equal(t, "Notification provider validation failed", decoded["error"])
+	assert.Equal(t, "url", decoded["field"], "a client that sent url is answered on url")
+	assert.Contains(t, decoded["error"], "invalid Discord webhook URL")
 }
 
 func TestNotificationProviderHandler_UpdatePinglet_KeepsKeyAndRefreshesSettings(t *testing.T) {
@@ -246,7 +246,7 @@ func TestNotificationProviderHandler_PingletIgnoredForOtherTypes(t *testing.T) {
 
 	var stored models.NotificationProvider
 	require.NoError(t, db.First(&stored, "name = ?", "Discord").Error)
-	assert.Empty(t, stored.ServiceConfig, "a pinglet object on another type writes no service_config")
+	assert.JSONEq(t, `{"values":{},"secret_keys":["webhook_url"]}`, stored.ServiceConfig, "a pinglet object on another type is not stored")
 }
 
 func TestNotificationProviderHandler_ListRedactsPingletSettingsForNonAdmins(t *testing.T) {

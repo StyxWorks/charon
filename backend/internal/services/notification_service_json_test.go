@@ -37,21 +37,6 @@ func TestSupportsJSONTemplates(t *testing.T) {
 	}
 }
 
-func TestValidateDiscordWebhookURL_AcceptsDiscordHostname(t *testing.T) {
-	err := validateDiscordWebhookURL("https://discord.com/api/webhooks/123456/token_abc?wait=true")
-	assert.NoError(t, err)
-}
-
-func TestValidateDiscordWebhookURL_AcceptsCanaryDiscordHostname(t *testing.T) {
-	err := validateDiscordWebhookURL("https://canary.discord.com/api/webhooks/123456/token_abc")
-	assert.NoError(t, err)
-}
-
-func TestValidateDiscordProviderURL_NonDiscordUnchanged(t *testing.T) {
-	err := validateDiscordProviderURL("webhook", "https://203.0.113.20/hooks/test?x=1#y")
-	assert.NoError(t, err)
-}
-
 // TestSendExternal_UsesJSONForSupportedServices exercises Discord dispatch
 // after its cutover to the extracted notify module (buildNotifySender).
 // Discord's own webhook validation (providers/discord.ValidateWebhookURL)
@@ -93,7 +78,7 @@ func TestSendExternal_UsesJSONForSupportedServices(t *testing.T) {
 // TestTestProvider_UsesJSONForSupportedServices is the TestProvider
 // (test-send) counterpart of TestSendExternal_UsesJSONForSupportedServices
 // — see its comment for why a capturing fake RoundTripper replaces the old
-// httptest.Server + validateDiscordProviderURLFunc override.
+// httptest.Server.
 func TestTestProvider_UsesJSONForSupportedServices(t *testing.T) {
 	wrapper, rt := newCapturingWrapper()
 

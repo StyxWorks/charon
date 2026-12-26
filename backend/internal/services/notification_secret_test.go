@@ -71,9 +71,7 @@ func TestCreateProvider_WithKeyStoresOnlyTheCiphertext(t *testing.T) {
 	var stored models.NotificationProvider
 	require.NoError(t, db.First(&stored, "id = ?", provider.ID).Error)
 	assert.True(t, stored.HasStoredToken())
-	opened, err := svc.openProviderToken(stored)
-	require.NoError(t, err)
-	assert.Equal(t, "gotify-token", opened)
+	assert.Equal(t, "gotify-token", openedSetting(t, svc, provider.ID, "token"))
 }
 
 func TestCreateProvider_WithoutKeyKeepsTokenAsEntered(t *testing.T) {
@@ -86,25 +84,20 @@ func TestCreateProvider_WithoutKeyKeepsTokenAsEntered(t *testing.T) {
 	require.NoError(t, svc.CreateProvider(&provider))
 
 	raw := readRawProviderSecret(t, db, provider.ID)
-	assert.Equal(t, "gotify-token", raw.Token)
+	assert.JSONEq(t, `{"v":1,"settings":{"token":"gotify-token"}}`, raw.Token)
 	assert.Empty(t, raw.TokenEnc)
-
-	var stored models.NotificationProvider
-	require.NoError(t, db.First(&stored, "id = ?", provider.ID).Error)
-	opened, err := svc.openProviderToken(stored)
-	require.NoError(t, err)
-	assert.Equal(t, "gotify-token", opened)
+	assert.Equal(t, "gotify-token", openedSetting(t, svc, provider.ID, "token"))
 }
 
-func TestCreateProvider_NonTokenTypeStoresNoCredential(t *testing.T) {
+func TestCreateProvider_TokenOfATypeWithoutOneIsNotStored(t *testing.T) {
 	db := setupNotificationTestDB(t)
-	svc := NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t)))
+	svc := NewNotificationService(db, nil)
 
 	provider := models.NotificationProvider{Name: "Discord", Type: "discord", URL: "https://discord.com/api/webhooks/1/x", Template: "minimal", Enabled: true, Token: "ignored"}
 	require.NoError(t, svc.CreateProvider(&provider))
 
 	raw := readRawProviderSecret(t, db, provider.ID)
-	assert.Empty(t, raw.Token)
+	assert.JSONEq(t, `{"v":1,"settings":{"webhook_url":"https://discord.com/api/webhooks/1/x"}}`, raw.Token)
 	assert.Empty(t, raw.TokenEnc)
 }
 
@@ -146,15 +139,10 @@ func TestUpdateProvider_WithTokenReplacesTheCiphertext(t *testing.T) {
 	after := readRawProviderSecret(t, db, provider.ID)
 	assert.NotEqual(t, before.TokenEnc, after.TokenEnc)
 	assert.Empty(t, after.Token)
-
-	var stored models.NotificationProvider
-	require.NoError(t, db.First(&stored, "id = ?", provider.ID).Error)
-	opened, err := svc.openProviderToken(stored)
-	require.NoError(t, err)
-	assert.Equal(t, "new-token", opened)
+	assert.Equal(t, "new-token", openedSetting(t, svc, provider.ID, "token"))
 }
 
-func TestUpdateProvider_NonTokenTypeClearsStoredCredential(t *testing.T) {
+func TestUpdateProvider_ReplacesACredentialTheTypeDoesNotUse(t *testing.T) {
 	stubProviderDestinationCheck(t, nil)
 
 	db := setupNotificationTestDB(t)
@@ -168,7 +156,7 @@ func TestUpdateProvider_NonTokenTypeClearsStoredCredential(t *testing.T) {
 	require.NoError(t, svc.UpdateProvider(&update))
 
 	raw := readRawProviderSecret(t, db, provider.ID)
-	assert.Empty(t, raw.Token)
+	assert.JSONEq(t, `{"v":1,"settings":{"webhook_url":"https://discord.com/api/webhooks/1/x"}}`, raw.Token)
 	assert.Empty(t, raw.TokenEnc)
 }
 

@@ -16,10 +16,11 @@ import (
 //   - generated: its form and settings come entirely from its description;
 //   - excluded: Charon cannot offer it, for the recorded reason.
 //
-// Production code reads the catalogue for provider settings only. notificationProviderTypes is still the allowlist.
+// The catalogue is the single source of truth for which types Charon accepts, how their settings are stored,
+// which address policy they get and which feature flag gates sending to them.
 
-// catalogEntry is one provider type that Charon can offer. Entries share memory, so treat them as read-only.
-type catalogEntry struct {
+// providerTypeSpec is Charon's policy for one provider type that it can offer. Entries share memory, so treat them as read-only.
+type providerTypeSpec struct {
 	Type           string
 	DisplayName    string
 	Categories     []notify.Category
@@ -81,7 +82,7 @@ type catalogSetting struct {
 
 // catalogRecord is the full classification of one registered type, including what was left out and why.
 type catalogRecord struct {
-	Entry    catalogEntry
+	Entry    providerTypeSpec
 	Class    catalogClass
 	Reason   string // why the type is excluded
 	Settings []catalogSetting
@@ -89,7 +90,7 @@ type catalogRecord struct {
 
 // dedicatedCatalogEntries is Charon's own policy for the types with dedicated screens. A description never
 // overrides it: Pinglet, for one, stays self-hosted for the address policy.
-var dedicatedCatalogEntries = map[string]catalogEntry{
+var dedicatedCatalogEntries = map[string]providerTypeSpec{
 	"email":             {FlagKey: FlagEmailServiceEnabled},
 	"webpush":           {FlagKey: FlagWebPushServiceEnabled, JSONTemplates: true, LegacyDetailed: true, HasToken: true},
 	pingletProviderType: {FlagKey: FlagPingletServiceEnabled, SelfHosted: true, JSONTemplates: true, HasToken: true, TypedSettings: true},
@@ -135,19 +136,20 @@ var offerableInputTypes = map[notify.InputType]bool{
 var settingKeyPattern = regexp.MustCompile(`^[a-z0-9_]+$`)
 
 // providerCatalog builds the catalogue on first use, after every provider package has registered itself.
-var providerCatalog = sync.OnceValue(func() map[string]catalogEntry {
+var providerCatalog = sync.OnceValue(func() map[string]providerTypeSpec {
 	return catalogEntriesByType(buildProviderCatalog(notify.RegisteredTypes(), notify.Describe))
 })
 
-// lookupCatalogEntry returns the catalogue entry for a provider type, ignoring case and surrounding space.
-func lookupCatalogEntry(providerType string) (catalogEntry, bool) {
+// lookupProviderType returns the policy for a provider type, ignoring case and surrounding space. The legacy
+// "generic" alias is not a supported type here; see lookupGeneratedEntry.
+func lookupProviderType(providerType string) (providerTypeSpec, bool) {
 	entry, ok := providerCatalog()[normalizeProviderType(providerType)]
 	return entry, ok
 }
 
 // catalogEntriesByType indexes the types Charon can offer and logs each one it cannot.
-func catalogEntriesByType(records []catalogRecord) map[string]catalogEntry {
-	entries := make(map[string]catalogEntry, len(records))
+func catalogEntriesByType(records []catalogRecord) map[string]providerTypeSpec {
+	entries := make(map[string]providerTypeSpec, len(records))
 	for i := range records {
 		record := &records[i]
 		if record.Class == classExcluded {
@@ -225,7 +227,7 @@ func classifyProviderType(providerType string, description notify.Description, d
 }
 
 // exclusionReason says why a described type cannot be generated, or returns "" if it can.
-func exclusionReason(description *notify.Description, entry *catalogEntry) string {
+func exclusionReason(description *notify.Description, entry *providerTypeSpec) string {
 	if description.Connection != notify.ConnectionHTTP {
 		return fmt.Sprintf("unsupported connection %q", description.Connection)
 	}

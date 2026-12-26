@@ -130,7 +130,7 @@ func TestCreateProvider_PingletServiceConfigIsBuiltOnlyFromTheTypedSettings(t *t
 	assert.Equal(t, "acme", storedPingletConfig(t, &provider).Namespace)
 }
 
-func TestCreateProvider_NonPingletKeepsPresetServiceConfig(t *testing.T) {
+func TestCreateProvider_GeneratedTypeIgnoresPresetServiceConfig(t *testing.T) {
 	stubProviderDestinationCheck(t, nil)
 
 	db := setupNotificationTestDB(t)
@@ -145,7 +145,7 @@ func TestCreateProvider_NonPingletKeepsPresetServiceConfig(t *testing.T) {
 
 	var stored models.NotificationProvider
 	require.NoError(t, db.First(&stored, "id = ?", provider.ID).Error)
-	assert.Equal(t, preset, stored.ServiceConfig)
+	assert.JSONEq(t, `{"values":{"base_url":"https://gotify.example.test"},"secret_keys":["token"]}`, stored.ServiceConfig)
 }
 
 func TestCreateProvider_PingletIgnoresPingletObjectForOtherTypes(t *testing.T) {
@@ -159,7 +159,7 @@ func TestCreateProvider_PingletIgnoresPingletObjectForOtherTypes(t *testing.T) {
 
 	var stored models.NotificationProvider
 	require.NoError(t, db.First(&stored, "id = ?", provider.ID).Error)
-	assert.Empty(t, stored.ServiceConfig)
+	assert.JSONEq(t, `{"values":{},"secret_keys":["webhook_url"]}`, stored.ServiceConfig)
 }
 
 func TestUpdateProvider_PingletKeepsKeyWhenHostIsUnchanged(t *testing.T) {
@@ -263,7 +263,7 @@ func TestUpdateProvider_PingletRejectsInvalidSettingsBeforeWriting(t *testing.T)
 	assert.Equal(t, "acme", storedPingletConfig(t, &stored).Namespace)
 }
 
-func TestUpdateProvider_NonPingletDoesNotWriteServiceConfig(t *testing.T) {
+func TestUpdateProvider_RenameDoesNotRewriteServiceConfig(t *testing.T) {
 	stubProviderDestinationCheck(t, nil)
 
 	db := setupNotificationTestDB(t)
@@ -273,7 +273,9 @@ func TestUpdateProvider_NonPingletDoesNotWriteServiceConfig(t *testing.T) {
 		Token: "gotify-token", Template: "minimal", Enabled: true,
 	}
 	require.NoError(t, svc.CreateProvider(&provider))
-	require.NoError(t, db.Model(&models.NotificationProvider{}).Where("id = ?", provider.ID).Update("service_config", `{"kept":true}`).Error)
+	// The extra spaces show whether the column was written again.
+	const spaced = `{ "values": {"base_url":"https://gotify.example.test"}, "secret_keys": ["token"] }`
+	require.NoError(t, db.Model(&models.NotificationProvider{}).Where("id = ?", provider.ID).Update("service_config", spaced).Error)
 
 	update := models.NotificationProvider{ID: provider.ID, Name: "Renamed", URL: "https://gotify.example.test", Template: "minimal", Enabled: true}
 	require.NoError(t, svc.UpdateProvider(&update))
@@ -281,7 +283,7 @@ func TestUpdateProvider_NonPingletDoesNotWriteServiceConfig(t *testing.T) {
 	var stored models.NotificationProvider
 	require.NoError(t, db.First(&stored, "id = ?", provider.ID).Error)
 	assert.Equal(t, "Renamed", stored.Name)
-	assert.Equal(t, `{"kept":true}`, stored.ServiceConfig)
+	assert.Equal(t, spaced, stored.ServiceConfig)
 }
 
 func TestUpdateProvider_WebPushRowKeepsItsServiceConfig(t *testing.T) {

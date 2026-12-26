@@ -148,12 +148,12 @@ func TestNotificationProviderHandler_Test_WebPushOutcomeUsesStoredTypeNotRequest
 
 func TestNotificationProviderHandler_Test_SlackWithoutURLIsNotRefusedAsMissingConfig(t *testing.T) {
 	r, db, _ := setupWebPushTestHandler(t)
-	stored := models.NotificationProvider{ID: "slack-no-url", Name: "Slack", Type: "slack", Enabled: true}
+	stored := models.NotificationProvider{ID: "slack-no-url", Name: "Slack", Type: "slack", LegacyToken: "stored-legacy-credential-fixture", Enabled: true}
 	require.NoError(t, db.Create(&stored).Error)
 
 	w := postProviderTest(t, r, map[string]any{"id": stored.ID, "type": "webhook"})
 
-	assert.NotContains(t, w.Body.String(), "PROVIDER_CONFIG_MISSING", "the URL check exempts Slack by its stored type")
+	assert.NotContains(t, w.Body.String(), "PROVIDER_CONFIG_MISSING", "Slack keeps its webhook URL as the credential, so an empty url column is complete")
 }
 
 func TestNotificationProviderHandler_Test_WebPushRefusedTemplateAnswersConfigField(t *testing.T) {

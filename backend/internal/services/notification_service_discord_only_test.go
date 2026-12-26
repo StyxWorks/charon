@@ -92,9 +92,8 @@ func TestDiscordOnly_CreateProviderAcceptsGotifyWithOrWithoutToken(t *testing.T)
 	err := service.CreateProvider(provider)
 	assert.NoError(t, err)
 
-	provider.ID = ""
-	provider.Token = "secret"
-	err = service.CreateProvider(provider)
+	withToken := &models.NotificationProvider{Name: "Test Gotify", Type: "gotify", URL: "https://93.184.216.34/message", Token: "secret"}
+	err = service.CreateProvider(withToken)
 	assert.NoError(t, err)
 }
 

@@ -81,6 +81,8 @@ func (h *WebPushHandler) Provision(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		case errors.Is(err, services.ErrWebPushInvalidRequest):
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, services.ErrProviderTypeDisabled):
+			respondProviderTypeDisabled(c, err)
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to provision web push provider"})
 		}

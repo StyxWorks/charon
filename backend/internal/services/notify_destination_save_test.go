@@ -45,7 +45,7 @@ func TestValidateProviderDestination_StructuralRefusalsSkipTheNetworkCheck(t *te
 		t.Run(tt.name, func(t *testing.T) {
 			checked := stubProviderDestinationCheck(t, nil)
 
-			err := validateProviderDestination(tt.raw, notifyAddressPolicy{})
+			err := validateProviderDestination(tt.raw, notifyAddressPolicy{}, providerURLField)
 
 			requireValidationField(t, err, providerURLField)
 			var validationErr *ProviderValidationError
@@ -59,14 +59,14 @@ func TestValidateProviderDestination_StructuralRefusalsSkipTheNetworkCheck(t *te
 func TestValidateProviderDestination_AcceptsQueryStringsWithoutCredentialKeys(t *testing.T) {
 	checked := stubProviderDestinationCheck(t, nil)
 
-	require.NoError(t, validateProviderDestination(" https://93.184.216.34/hook?room=alerts&format=json ", notifyAddressPolicy{}))
+	require.NoError(t, validateProviderDestination(" https://93.184.216.34/hook?room=alerts&format=json ", notifyAddressPolicy{}, providerURLField))
 	assert.Equal(t, []string{"https://93.184.216.34/hook?room=alerts&format=json"}, *checked)
 }
 
 func TestValidateProviderDestination_NetworkFailureIsAGenericUrlError(t *testing.T) {
 	stubProviderDestinationCheck(t, errors.New("lookup failed"))
 
-	err := validateProviderDestination("https://93.184.216.34/hook", notifyAddressPolicy{})
+	err := validateProviderDestination("https://93.184.216.34/hook", notifyAddressPolicy{}, providerURLField)
 
 	requireValidationField(t, err, providerURLField)
 	var validationErr *ProviderValidationError
@@ -92,7 +92,7 @@ func stubPrivateAddressRefusal(t *testing.T) {
 func TestValidateProviderDestination_PrivateRefusalNamesTheSetting(t *testing.T) {
 	stubPrivateAddressRefusal(t)
 
-	err := validateProviderDestination("https://10.1.2.3/hook", notifyAddressPolicy{})
+	err := validateProviderDestination("https://10.1.2.3/hook", notifyAddressPolicy{}, providerURLField)
 
 	requireValidationField(t, err, providerURLField)
 	var validationErr *ProviderValidationError
@@ -103,26 +103,17 @@ func TestValidateProviderDestination_PrivateRefusalNamesTheSetting(t *testing.T)
 func TestValidateProviderDestination_PrivateAddressAllowedWhenOptedIn(t *testing.T) {
 	stubProviderDestinationCheck(t, nil)
 
-	require.NoError(t, validateProviderDestination("https://10.1.2.3/hook", notifyAddressPolicy{privateNetworks: true}))
+	require.NoError(t, validateProviderDestination("https://10.1.2.3/hook", notifyAddressPolicy{privateNetworks: true}, providerURLField))
 }
 
 func TestValidateProviderDestination_PlainHTTPToPrivateHostNamesTheSettingWhenOff(t *testing.T) {
 	stubPrivateAddressRefusal(t)
 
-	err := validateProviderDestination("http://10.1.2.3/hook", notifyAddressPolicy{})
+	err := validateProviderDestination("http://10.1.2.3/hook", notifyAddressPolicy{}, providerURLField)
 
 	var validationErr *ProviderValidationError
 	require.ErrorAs(t, err, &validationErr)
 	assert.Equal(t, privateDestinationDisabledMessage, validationErr.Message)
-}
-
-func TestProviderChecksDestinationOnSave(t *testing.T) {
-	for _, providerType := range []string{"webhook", "gotify", "ntfy", " Gotify "} {
-		assert.True(t, providerChecksDestinationOnSave(providerType), providerType)
-	}
-	for _, providerType := range []string{"pinglet", "apprise", "telegram", "slack", "pushover", "webpush", "discord", "email"} {
-		assert.False(t, providerChecksDestinationOnSave(providerType), providerType)
-	}
 }
 
 func newDestinationTestService(t *testing.T) (*NotificationService, *models.NotificationProvider) {
@@ -181,9 +172,7 @@ func TestUpdateProvider_ChangedAddressIsChecked(t *testing.T) {
 	requireValidationField(t, svc.UpdateProvider(provider), providerURLField)
 
 	assert.Contains(t, *checked, "https://charon-destination.invalid/hook")
-	var stored models.NotificationProvider
-	require.NoError(t, svc.DB.First(&stored, "id = ?", provider.ID).Error)
-	assert.Equal(t, "https://93.184.216.34/hook", stored.URL, "a refused address must not be stored")
+	assert.Equal(t, "https://93.184.216.34/hook", openedSetting(t, svc, provider.ID, "url"), "a refused address must not be stored")
 }
 
 // Pinglet and Apprise keep their own save-time checks and never reach the address check added for webhook, Gotify
@@ -202,7 +191,7 @@ func TestCreateProvider_PingletDoesNotUseTheDestinationCheck(t *testing.T) {
 func TestValidateProviderDestination_PublicPlainHTTPIsRefused(t *testing.T) {
 	stubProviderDestinationCheck(t, nil)
 
-	err := validateProviderDestination("http://example.com/hook", notifyAddressPolicy{})
+	err := validateProviderDestination("http://example.com/hook", notifyAddressPolicy{}, providerURLField)
 
 	var validationErr *ProviderValidationError
 	require.ErrorAs(t, err, &validationErr)

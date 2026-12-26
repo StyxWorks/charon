@@ -203,7 +203,7 @@ func TestNtfyPreview_BlankFormURLUsesPlaceholderTopic(t *testing.T) {
 	require.NoError(t, err)
 	payload, ok := parsed.(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "my-topic", payload["topic"])
+	assert.Equal(t, "not-a-real-topic", payload["topic"], "the example of the ntfy description")
 }
 
 // sendNtfyTemplate sends msg through a real ntfy sender built with the given template selector and returns what the

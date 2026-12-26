@@ -2,7 +2,6 @@ package services
 
 import (
 	"fmt"
-	"maps"
 	"strings"
 
 	notify "github.com/styxworks/hermes"
@@ -61,8 +60,8 @@ const legacyDetailedTemplate = `{"title": {{toJSON .Title}}, "message": {{toJSON
 // Template/Config columns into the (template, customTemplate) pair every
 // extracted provider package's Config expects, applying the
 // "detailed" -> flat-shape CustomTemplate backward-compat translation
-// documented on legacyDetailedTemplate above. A provider type whose table
-// entry sets NativeDetailedTemplate skips that translation: its "detailed"
+// documented on legacyDetailedTemplate above. A provider type whose catalogue
+// entry does not set LegacyDetailed skips that translation: its "detailed"
 // selector passes straight through to that Hermes provider's own built-in
 // detailed template. "minimal" and "custom" (and any other/empty selector,
 // which the module's own render.SelectTemplate treats as "custom") pass
@@ -95,17 +94,22 @@ func resolveTemplateFields(provider models.NotificationProvider) (template, cust
 //     display value and is never read.
 func providerConfigMap(provider models.NotificationProvider, w *transport.Wrapper, template, customTemplate string) (map[string]any, error) {
 	config := map[string]any{
-		"transport":       w,
-		"template":        template,
-		"custom_template": customTemplate,
+		transportSettingKey:      w,
+		templateSettingKey:       template,
+		customTemplateSettingKey: customTemplate,
 	}
 
-	if _, ok := lookupGeneratedEntry(provider.Type); ok {
+	if spec, ok := lookupGeneratedEntry(provider.Type); ok {
 		settings, err := providerSettings(provider)
 		if err != nil {
 			return nil, fmt.Errorf("provider settings: %w", err)
 		}
-		maps.Copy(config, settings)
+		// Only offered settings are copied, so a stored value can never replace the guarded transport.
+		for i := range spec.Settings {
+			if value, set := settings[spec.Settings[i].Key]; set {
+				config[spec.Settings[i].Key] = value
+			}
+		}
 		return config, nil
 	}
 

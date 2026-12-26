@@ -39,6 +39,7 @@ func TestCreateProvider_LegacyValidationSourcesAreWrapped(t *testing.T) {
 		name     string
 		provider models.NotificationProvider
 		field    string
+		message  string
 	}{
 		{
 			name: "custom template",
@@ -46,19 +47,24 @@ func TestCreateProvider_LegacyValidationSourcesAreWrapped(t *testing.T) {
 				Name: "bad", Type: "discord", URL: "https://discord.com/api/webhooks/1/a",
 				Template: "custom", Config: `{"broken": "{{.Title"}`,
 			},
-			field: "config",
+			field:   "config",
+			message: legacyProviderValidationMessage,
 		},
 		{
 			name: "discord url",
 			provider: models.NotificationProvider{
 				Name: "bad", Type: "discord", URL: "https://203.0.113.10/api/webhooks/1/a",
 			},
+			field:   "url",
+			message: "invalid Discord webhook URL: IP address hosts are not allowed",
 		},
 		{
 			name: "slack url",
 			provider: models.NotificationProvider{ // #nosec G101 -- test fixture with a non-functional webhook URL
 				Name: "bad", Type: "slack", Token: "https://example.com/not-slack",
 			},
+			field:   "token",
+			message: "invalid Slack webhook URL",
 		},
 	}
 
@@ -70,8 +76,10 @@ func TestCreateProvider_LegacyValidationSourcesAreWrapped(t *testing.T) {
 
 			var validationErr *ProviderValidationError
 			require.True(t, errors.As(err, &validationErr), "error must be a ProviderValidationError: %v", err)
-			assert.Equal(t, legacyProviderValidationMessage, validationErr.Message)
+			assert.Contains(t, validationErr.Message, tt.message)
 			assert.Equal(t, tt.field, validationErr.Field)
+			assert.NotContains(t, validationErr.Message, "203.0.113.10", "a refused value is never repeated")
+			assert.NotContains(t, validationErr.Message, "example.com", "a refused value is never repeated")
 		})
 	}
 }

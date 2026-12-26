@@ -22,9 +22,7 @@ func TestDiscordOnly_CreateRejectsNonDiscord(t *testing.T) {
 	db := testutil.OpenMemoryDB(t)
 	require.NoError(t, db.AutoMigrate(&models.NotificationProvider{}, &models.Notification{}))
 
-	service := services.NewNotificationService(db, nil,
-		services.WithSlackURLValidator(func(string) error { return nil }),
-	)
+	service := services.NewNotificationService(db, nil)
 	handler := NewNotificationProviderHandler(service)
 
 	testCases := []struct {

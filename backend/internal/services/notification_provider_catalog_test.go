@@ -108,7 +108,7 @@ func fakeDescription(settings ...notify.Setting) notify.Description {
 	}
 }
 
-func offeredKeys(entry catalogEntry) []string {
+func offeredKeys(entry providerTypeSpec) []string {
 	keys := make([]string, 0, len(entry.Settings))
 	for i := range entry.Settings {
 		keys = append(keys, entry.Settings[i].Key)
@@ -329,14 +329,12 @@ func TestClassifyProviderType_DedicatedNeverGenerated(t *testing.T) {
 
 				record := classifyProviderType(providerType, description, described)
 
-				old, ok := lookupProviderType(providerType)
-				require.True(t, ok)
 				assert.Equal(t, classDedicated, record.Class, providerType)
 				assert.True(t, record.Entry.Dedicated, providerType)
 				assert.Empty(t, record.Entry.Settings, providerType)
 				assert.Empty(t, record.Entry.ExactlyOne, providerType)
 				assert.NotEmpty(t, record.Entry.DisplayName, providerType)
-				assert.Equal(t, old.SelfHostedServer, record.Entry.SelfHosted, "%s keeps Charon's address policy", providerType)
+				assert.Equal(t, dedicatedCatalogEntries[providerType].SelfHosted, record.Entry.SelfHosted, "%s keeps Charon's address policy", providerType)
 				for _, s := range record.Settings {
 					assert.NotEmpty(t, s.HiddenReason, "%s.%s", providerType, s.Setting.Key)
 				}
@@ -379,45 +377,19 @@ func TestClassifyProviderType_UnreviewedDestinationIsHiddenLikeAnAddress(t *test
 	assert.Equal(t, hiddenPublicAddress, recordedSetting(t, record, "region").HiddenReason)
 }
 
-// TestProviderCatalog_AgreesWithCurrentTable compares the catalogue with the table it will replace, so
-// today's types keep their policy.
-func TestProviderCatalog_AgreesWithCurrentTable(t *testing.T) {
-	for providerType, old := range notificationProviderTypes {
-		t.Run(providerType, func(t *testing.T) {
-			entry, ok := lookupCatalogEntry(providerType)
-			require.True(t, ok)
-			assert.Equal(t, old.SelfHostedServer, entry.SelfHosted)
-			assert.Equal(t, old.JSONTemplates, entry.JSONTemplates)
-			assert.Equal(t, old.JSONTemplates && !old.NativeDetailedTemplate, entry.LegacyDetailed)
-			assert.Equal(t, old.FlagDefault, entry.DefaultEnabled)
-			assert.True(t, entry.DefaultEnabled)
-			if old.FlagKey == "" {
-				assert.Equal(t, "feature.notifications.provider_type."+providerType+".enabled", entry.FlagKey)
-			} else {
-				assert.Equal(t, old.FlagKey, entry.FlagKey)
-			}
-			if entry.Dedicated {
-				assert.Equal(t, old.HasToken, entry.HasToken)
-				assert.Equal(t, old.TokenOptional, entry.TokenOptional)
-				assert.Equal(t, old.TypedSettings, entry.TypedSettings)
-			}
-		})
-	}
-}
-
-func TestLookupCatalogEntry(t *testing.T) {
+func TestLookupProviderType_Catalogue(t *testing.T) {
 	for _, raw := range []string{"gotify", "Gotify", " ntfy ", "\tslack\n", "EMAIL"} {
-		entry, ok := lookupCatalogEntry(raw)
-		assert.True(t, ok, "lookupCatalogEntry(%q)", raw)
+		entry, ok := lookupProviderType(raw)
+		assert.True(t, ok, "lookupProviderType(%q)", raw)
 		assert.Equal(t, normalizeProviderType(raw), entry.Type)
 	}
 	for _, raw := range []string{"", "generic", "unknown"} {
-		entry, ok := lookupCatalogEntry(raw)
-		assert.False(t, ok, "lookupCatalogEntry(%q)", raw)
+		entry, ok := lookupProviderType(raw)
+		assert.False(t, ok, "lookupProviderType(%q)", raw)
 		assert.Empty(t, entry)
 	}
 	for _, providerType := range []string{"matrix", "notifiarr"} {
-		entry, ok := lookupCatalogEntry(providerType)
+		entry, ok := lookupProviderType(providerType)
 		require.True(t, ok, providerType)
 		assert.False(t, entry.DefaultEnabled, providerType)
 		assert.False(t, entry.LegacyDetailed, providerType)

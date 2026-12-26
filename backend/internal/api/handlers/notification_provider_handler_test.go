@@ -351,7 +351,8 @@ func TestNotificationProviderHandler_CreateIgnoresServerManagedMigrationFields(t
 	err = db.First(&dbProvider, "id = ?", created.ID).Error
 	require.NoError(t, err)
 	assert.Empty(t, dbProvider.Engine)
-	assert.Empty(t, dbProvider.ServiceConfig)
+	assert.JSONEq(t, `{"values":{},"secret_keys":["webhook_url"]}`, dbProvider.ServiceConfig)
+	assert.NotContains(t, dbProvider.LegacyToken, "attacker")
 	assert.Empty(t, dbProvider.MigrationState)
 	assert.Empty(t, dbProvider.MigrationError)
 	assert.Empty(t, dbProvider.LegacyURL)
@@ -413,10 +414,11 @@ func TestNotificationProviderHandler_UpdatePreservesServerManagedMigrationFields
 	require.NoError(t, db.First(&dbProvider, "id = ?", original.ID).Error)
 	assert.Equal(t, "Updated Name", dbProvider.Name)
 	assert.Equal(t, "notify_v1", dbProvider.Engine)
-	assert.Equal(t, `{"token":"server"}`, dbProvider.ServiceConfig)
+	assert.JSONEq(t, `{"values":{},"secret_keys":["webhook_url"]}`, dbProvider.ServiceConfig, "written by Charon, not by the client")
+	assert.JSONEq(t, `{"v":1,"settings":{"webhook_url":"https://discord.com/api/webhooks/456/def"}}`, dbProvider.LegacyToken)
 	assert.Equal(t, "migrated", dbProvider.MigrationState)
 	assert.Equal(t, "", dbProvider.MigrationError)
-	assert.Equal(t, "discord://legacy", dbProvider.LegacyURL)
+	assert.Empty(t, dbProvider.LegacyURL, "a save empties the old plain copy and never takes the client's")
 	require.NotNil(t, dbProvider.LastMigratedAt)
 	assert.Equal(t, now, dbProvider.LastMigratedAt.UTC().Round(time.Second))
 }
@@ -450,9 +452,9 @@ func TestNotificationProviderHandler_List_ReturnsHasTokenFalse(t *testing.T) {
 
 	p := models.NotificationProvider{
 		ID:   "tok-false",
-		Name: "Discord No Token",
-		Type: "discord",
-		URL:  "https://discord.com/api/webhooks/123/abc",
+		Name: "Gotify No Token",
+		Type: "gotify",
+		URL:  "https://203.0.113.10",
 	}
 	require.NoError(t, db.Create(&p).Error)
 
@@ -644,8 +646,8 @@ func TestNotificationProviderHandler_Update_TelegramTokenPreservation(t *testing
 	// Verify token was preserved in DB
 	var dbProvider models.NotificationProvider
 	require.NoError(t, db.Where("id = ?", "tg-preserve").First(&dbProvider).Error)
-	assert.Equal(t, "original-bot-token", dbProvider.LegacyToken)
-	assert.Equal(t, "987654321", dbProvider.URL)
+	assert.JSONEq(t, `{"v":1,"settings":{"bot_token":"original-bot-token"}}`, dbProvider.LegacyToken)
+	assert.JSONEq(t, `{"values":{"chat_id":"987654321"},"secret_keys":["bot_token"]}`, dbProvider.ServiceConfig)
 }
 
 func TestNotificationProviderHandler_List_TelegramNeverExposesBotToken(t *testing.T) {
