@@ -1308,10 +1308,6 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		}
 
 		logWatcher := services.NewLogWatcher(accessLogPath)
-		goTracked(background, func() {
-			<-ctx.Done()
-			logWatcher.Stop()
-		})
 
 		// Stats pipeline: ingester fan-out from LogWatcher, hub for WebSocket push.
 		statsIngester := services.NewStatsIngester(db)
@@ -1326,11 +1322,17 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		goTracked(background, func() { statsWSHub.Run(ctx) })
 		goTracked(background, func() { statsIngester.Run(ctx) })
 
-		if err := logWatcher.Start(context.Background()); err != nil {
+		if err := logWatcher.Start(ctx); err != nil {
 			logger.Log().WithError(err).Error("Failed to start security log watcher")
 		} else {
 			logger.Log().WithField("path", accessLogPath).Info("Security log watcher started - stats collection enabled")
 		}
+		// Stop waits for the read loop, so WaitBackground covers it too.
+		goTracked(background, func() {
+			<-ctx.Done()
+			logWatcher.Stop()
+		})
+
 		cerberusLogsHandler := handlers.NewCerberusLogsHandler(logWatcher, wsTracker).WithOriginPolicy(browserOrigin, apiTrustedProxies).WithStreamQuota(streamQuota)
 		management.GET("/cerberus/logs/ws", cerberusLogsHandler.LiveLogs)
 

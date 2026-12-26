@@ -21,10 +21,10 @@ type LogWatcher struct {
 	mu          sync.RWMutex
 	subscribers map[chan models.SecurityLogEntry]struct{}
 	logPath     string
-	ctx         context.Context
-	cancel      context.CancelFunc
 	started     bool
-	ingester    *StatsIngester // optional fan-out to StatsIngester; nil when not registered
+	cancel      context.CancelFunc // ends the read loop; nil until Start
+	done        chan struct{}      // closed when the read loop has returned; nil until Start
+	ingester    *StatsIngester     // optional fan-out to StatsIngester; nil when not registered
 	notifier    securityLogNotifier
 }
 
@@ -35,33 +35,45 @@ type securityLogNotifier interface {
 
 // NewLogWatcher creates a new LogWatcher instance for the given log file path.
 func NewLogWatcher(logPath string) *LogWatcher {
-	ctx, cancel := context.WithCancel(context.Background())
 	return &LogWatcher{
 		subscribers: make(map[chan models.SecurityLogEntry]struct{}),
 		logPath:     logPath,
-		ctx:         ctx,
-		cancel:      cancel,
 	}
 }
 
-// Start begins tailing the log file. This method is idempotent.
+// Start begins following the log file until ctx ends or Stop is called. This method is idempotent.
 func (w *LogWatcher) Start(ctx context.Context) error {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.started {
-		w.mu.Unlock()
 		return nil
 	}
 	w.started = true
-	w.mu.Unlock()
 
-	go newFileFollower(w.logPath).Run(w.ctx, w.handleLine)
+	loopCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	w.cancel, w.done = cancel, done
+	go func() {
+		defer close(done)
+		newFileFollower(w.logPath).Run(loopCtx, w.handleLine)
+	}()
 	logger.Log().WithField("path", w.logPath).Info("LogWatcher started")
 	return nil
 }
 
-// Stop halts the log watcher and closes all subscriber channels.
+// Stop ends the read loop, waits for the entry it is handling, then closes all subscriber channels. It returns at once
+// when Start was never called.
 func (w *LogWatcher) Stop() {
-	w.cancel()
+	w.mu.RLock()
+	cancel, done := w.cancel, w.done
+	w.mu.RUnlock()
+
+	// Wait without the lock: the loop needs it to finish the entry it is handling.
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
