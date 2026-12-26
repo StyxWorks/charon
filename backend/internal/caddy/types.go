@@ -154,6 +154,8 @@ type Route struct {
 type Match struct {
 	Host []string `json:"host,omitempty"`
 	Path []string `json:"path,omitempty"`
+	// Not holds matcher sets as Caddy reads them; the route matches when none of them does.
+	Not []map[string]any `json:"not,omitempty"`
 }
 
 // Handler is the interface for all handler types.
