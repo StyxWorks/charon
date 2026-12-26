@@ -1,95 +1,74 @@
-# QA Report: Per-Agent Write Request Limit for Orthrus (`feat/orthrus-write-rate-limit`)
+# QA Report: Access Log Watcher Across Log Rolls (`fix/log-watcher-rotation`)
 
-- **Date:** 2026-12-25
-- **Branch:** `feat/orthrus-write-rate-limit`, 8 commits, `387d09395` to `18aebc56c`
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for the per-agent write burst and per-minute limit, the new `429` message, the restore handling and the corrected write-access documentation
+- **Date:** 2026-12-26
+- **Branch:** `fix/log-watcher-rotation`, 7 commits, `943c76345` to `45959fd1a`
+- **Issues:** GitHub #2455, closes #2138
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for a `fix:` change to the backend log watcher, plus a reproduction on an image built from the branch
 - **Tested by:** The automated QA agent (Claude Code)
 
 ## Verdict: PASS
 
-Every check that was run passed, and no code was changed during QA. Two low-severity documentation points are open (section 4). Neither blocks the pull request. The full browser suite and the other browsers are left to CI.
+Every check that was run passed, and no code was changed during QA. One low-severity point that predates this branch is open (section 4). It does not block the pull request.
 
 ## 1. Definition of Done
 
 | Step | Result | Numbers / notes |
 | --- | --- | --- |
-| Playwright, `orthrus-write-mode` (Firefox) | PASS | 13 passed (12 tests and the sign-in step), on an image rebuilt after the last commit |
-| GORM scan | PASS | 0 critical, high or medium |
-| Backend tests with `-race` | PASS | 0 failed, no data race reported |
-| Backend coverage | PASS | 94.7% statements, 93.7% lines (minimum 87%) |
-| Frontend tests | PASS | 5,684 passed, 2 existing `todo` entries in an unrelated file |
-| Frontend coverage | PASS | 93.72% lines (minimum 87%) |
-| Patch coverage, from `origin/development` | PASS | 96.9%: backend 95.9%, frontend 100% |
-| Lefthook pre-commit on all changed files | PASS | 15 passed, 8 had no matching files |
-| CodeQL, Go and JavaScript | PASS | 0 blocking; 1 existing finding with a documented suppression |
-| Trivy, image built from this branch | PASS | 0 critical or high with the repository's ignore file |
-| Grype and `npm audit` (root and frontend) | PASS | 0 critical or high with the repository's ignore file; `npm audit` found 0 |
-| Frontend types and build, `go build ./...` | PASS | |
+| Backend tests with `-race` and coverage | PASS | 0 failed, no data race reported. 94.7% statements, 93.8% lines (minimum 87%) |
+| Patch coverage, from `943c76345` | PASS | 91.3% (178 of 195 changed lines), all backend |
+| `make lint-backend` | PASS | 0 issues |
+| `go build ./...` | PASS | |
+| Lefthook pre-commit on all changed files | PASS | No findings, no files modified |
+| Playwright, `real-time-logs` (security-tests project, Firefox) | PASS | 26 passed (24 tests and 2 setup steps) |
+| Playwright, `stats` (Firefox) | PASS | 12 passed, including the sign-in step |
 | Documentation site, strict build | PASS | No issues found |
-| `make lint-backend` (run last) | PASS | 0 issues |
-| `make lint-agent` | Not run | Only `agent/README.md` changed |
-| Clean-up check | PASS | No debug output, skipped tests or commented-out code |
+| Citation guard for plan files | PASS | |
 
-- CodeQL is not part of `lefthook run pre-commit`. It was run with `lefthook run codeql`. The Makefile has no `trivy` target, so Trivy was run directly on the image.
-- The 8 uncovered changed lines are early returns: no audit service, and a JSON encoding error that cannot occur with these types.
-- The branch merges into the current `development` without conflicts. The commits it lacks are two dependency updates, which these results do not cover.
+- Both Playwright runs used a throwaway container from an image of this branch, on loopback ports 18456 and 18457. The first attempt failed because the required Firefox build was not installed; it was installed in a temporary directory and the run was repeated.
+- Uncovered changed lines: 16 in `file_follower.go` (93-95, 114-117, 238-241, 250-252, 281-282) and 1 in `log_watcher.go` (177). They are error paths and the blank-line skip.
+- The patch report also reads frontend and agent coverage files. Existing files were used; the branch changes no frontend or agent code.
+- The base commit `943c76345` matched the local `origin/development` during this run.
 
-## 2. Checks on a running server
+## 2. Reproduction on the built image
 
-A real Orthrus agent container connected to the test Charon. A small local program stood in for Docker, so no real Docker daemon received a write.
+Throwaway containers on their own network with no published ports. Requests went through a proxy host; a log roll was then forced with a procedure kept outside the repository. A live security log socket stayed open throughout. v0.56.0 was run the same way for comparison.
 
-### Refused writes
-
-The agent had a burst of 7 and 60 per minute. Nine writes were sent through the external proxy: 7 were forwarded, and the last 2 got `429`.
-
-| Check | Result |
-| --- | --- |
-| Valid JSON with one key, `message`, sent as `application/json` | PASS |
-| `>` is a literal character in the raw response, with no `\u003e` | PASS |
-| Agent UUID, agent name or request path in the body | Not found |
-| Numbers in the message match the live limit (7 and 60, later 2 and 60) | PASS |
-| 30 reads sent right after the limit was hit | All answered 200 |
-
-### Settings and audit
-
-| Check | Result |
-| --- | --- |
-| Burst 101, per minute 0 | 400 with `orthrus_write_rate_invalid` |
-| A valid name sent with an invalid burst | 400, and the name is not saved |
-| Burst 2.5 | 400 |
-| Unknown agent with an invalid burst | 404 |
-| New agent | 5 and 30 |
-| Limit changed on a connected agent | The live limit stays the same until the agent reconnects |
-| Audit entries | One for each change, with old and new values and the admin; one for each refused write |
-| Agent key in the server log | Not found |
-
-## 3. Backup restore
-
-The limit columns are kept in their own list, apart from the columns that decide write access.
-
-| Same install | Write access and proxy port | Limit |
+| Check | This branch | v0.56.0 |
 | --- | --- | --- |
-| Agent in both databases | Current values | Current values |
-| Current database has no limit columns | Current values | 5 and 30 |
-| Agent deleted since the backup | Off | 5 and 30 |
+| Before the roll: stats total | Rises (1 to 22) | Rises (1 to 32) |
+| Before the roll: live log entries for 20 requests | 20 | 20 |
+| Roll happened (compressed backup and new `access.log`) | Yes | Yes |
+| File held open after the roll (`/proc/<pid>/fd`) | Current `access.log` only | Deleted rolled file |
+| After the roll: stats total | Rises (2222 to 2242) | Frozen at 1544 |
+| After the roll: live log entries for 20 requests | 20 | 0 |
+| About a minute later: stats total | Rises (2242 to 2262) | Frozen at 1544 |
+| About a minute later: live log entries for 20 requests | 20 | 0 |
+| Live log socket | Stayed open | Stayed open, no new entries |
 
-A different install keeps the backup's values, and a backup from before this change gets 5 and 30. The live and start-up restore tests both passed.
+On this branch the total includes all 2,200 requests used to force the roll (22 to 2222), so none were lost or counted twice in this run.
 
-To confirm that the tests protect this rule, the limit columns were added to the access list in a separate copy of the code. The test for a database without the limit columns then failed, as it should.
+## 3. Security review
+
+- No model, query or migration changes, so the GORM scan was not triggered.
+- No suppression files changed, so no suppression audit was needed.
+- The follower reads one configured path. It bounds line length at 1 MiB, logs repeated open and read failures once, and adds no new endpoint.
 
 ## 4. Open points
 
-| Severity | Where | Finding | Suggested change |
-| --- | --- | --- | --- |
-| Low | `docs/features/orthrus.md:367` | The External Docker Proxy introduction still says a tool's access is "read-only, same as everything else in this guide". That is true only while write access is off. | "read-only, unless you turn on write access for that agent" |
-| Low | `SECURITY.md`, Infrastructure Security | It says that write access is an opt-in for each agent, but not that it gives full control of Docker on that machine, or that the external proxy port has no password. Nothing there is wrong. | Add one bullet with both facts and a link to the Orthrus guide |
+| Severity | Point | Suggested action |
+| --- | --- | --- |
+| Low, predates this branch | `Registered.WaitBackground` is not called by `backend/cmd/api/main.go`, so process shutdown does not wait for background loops, the log watcher included. `ARCHITECTURE.md` states this correctly for the watcher. The watcher now does stop when the application context ends, which is what #2138 asks | Track as a separate issue |
 
-`SECURITY.md` needs no vulnerability entry for this feature.
+The known limits of the follower (several rolls between two checks, and truncation with refill within one poll) are documented in `ARCHITECTURE.md`.
 
-**Suppressions.** Scans with the ignore files turned off still find every suppressed vulnerability, so none can be removed. Two of the three go-jose entries (CVE-2026-116585 and CVE-2026-116586) are now rated medium, while `SECURITY.md` lists all three as high. All three are due for review on 2027-01-01.
+## 5. Not run
 
-## 5. Known items, still described correctly
+- CodeQL, Trivy, Grype and `npm audit`: deferred to CI for a `fix:` change.
+- Frontend tests, coverage, type check and build: no frontend changes (the image build compiles the frontend).
+- `make lint-agent` and `make lint-plugins`: those directories are unchanged.
+- The rest of the Playwright suite, including `live-stream-limit` and `websocket-connection-token`, and other browsers: left to CI.
+- The `docker-rebuild-e2e` skill: it needs port 8080, which is in use. The image was built with `docker build`.
 
-- **Audit entries for refused writes:** each refused write still adds an audit entry, whatever the burst size. When the queue is full, the entry is written directly instead of being dropped. The issue is to be filed after this pull request merges.
-- **GitHub #2449:** turning write access off on a connected agent shows no restart message. Open, and not caused by this change.
-- **GitHub #2426:** the Playwright file for this feature is not run by any CI job. Open, so the local run above is its only run.
+## 6. Clean-up
+
+All test containers, networks and the test image were removed. Nothing was pruned, so the Docker build cache remains. The Playwright runs rewrote the git-ignored sign-in state in `playwright/.auth/`.
