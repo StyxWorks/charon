@@ -556,6 +556,11 @@
         "issueHint": "Charon 通常会内置此数据库。请在 GitHub 上提交 issue，以便我们修复。",
         "issueLink": "提交 issue",
         "managementScope": "Charon 自身的管理界面也受到影响：其按国家设置的访问列表同样未生效。"
+      },
+      "untrusted_proxy": {
+        "title": "访问者地址可能不正确",
+        "message": "Charon 显示的可能是代理的地址，而不是访问者的地址。管理员可以在“安全 > 受信任的代理”中检查。",
+        "docsLink": "如何设置受信任的代理"
       }
     }
   },
@@ -771,7 +776,8 @@
         "public": "公网地址"
       },
       "docsLink": "在文档中了解更多",
-      "loadError": "无法加载登录保护状态。"
+      "loadError": "无法加载登录保护状态。",
+      "untrustedLocal": "来自 {{peer}} 的转发客户端地址被忽略（{{count}} 次，最近一次：{{when}}）。Charon 无法确认 {{peer}} 是反向代理，因此不建议将其添加到 CHARON_TRUSTED_PROXIES。"
     },
     "settingUpdated": "安全设置已更新",
     "settingUpdateFailed": "更新设置失败：{{error}}",
@@ -884,7 +890,14 @@
       "reset": "恢复默认",
       "resetDone": "已清除保存的列表。现在将应用环境变量中的列表或默认设置。",
       "loadError": "无法加载受信任的代理列表。",
-      "docsLink": "如何设置受信任的代理"
+      "docsLink": "如何设置受信任的代理",
+      "detectedProxy": "请求经由不受信任的 {{address}} 到达，因此 Charon 显示的是该地址，而不是访问者的地址。",
+      "addConsequence": "添加后，Charon 会相信 {{address}} 发送的每个访问者地址。仅当它是您的代理时才添加。",
+      "detectedNotAttached": "如果访问者通过它访问 Charon，请不要添加。",
+      "detectedGateway": "带有转发地址的请求经由网络网关 {{address}} 到达。仅当您的代理运行在服务器本机上，且访问者无法通过其他途径访问 Charon 时，才信任它。",
+      "detectedUnknown": "带有转发地址的请求经由 {{address}} 到达。Charon 无法判断它是否为代理。",
+      "trustedGateway": "您的列表包含网络网关（{{addresses}}）。经由它到达的访问者可以自行选择 Charon 记录的地址。仅当您的代理运行在服务器本机上，且访问者无法通过其他途径访问 Charon 时，才保留它。",
+      "addToList": "添加到列表"
     },
     "forwardAuth": {
       "title": "登录网关",

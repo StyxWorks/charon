@@ -556,6 +556,11 @@
         "issueHint": "Charon normalmente incluye esta base de datos. Abre un issue en GitHub para que podamos corregirlo.",
         "issueLink": "Abrir un issue",
         "managementScope": "La propia interfaz de Charon también se ve afectada: sus listas de acceso por país tampoco se aplican."
+      },
+      "untrusted_proxy": {
+        "title": "Las direcciones de los visitantes pueden ser incorrectas",
+        "message": "Es posible que Charon muestre la dirección de un proxy en lugar de la de sus visitantes. Un administrador puede comprobarlo en Seguridad > Proxies de confianza.",
+        "docsLink": "Cómo configurar los proxies de confianza"
       }
     }
   },
@@ -771,7 +776,8 @@
         "public": "dirección pública"
       },
       "docsLink": "Más información en la documentación",
-      "loadError": "No se pudo cargar el estado de la protección de inicio de sesión."
+      "loadError": "No se pudo cargar el estado de la protección de inicio de sesión.",
+      "untrustedLocal": "Se están ignorando las direcciones de cliente reenviadas desde {{peer}} ({{count}}×, la última {{when}}). Charon no puede confirmar que {{peer}} sea un proxy inverso, por lo que no sugiere añadirlo a CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Configuración de seguridad actualizada",
     "settingUpdateFailed": "No se pudo actualizar la configuración: {{error}}",
@@ -884,7 +890,14 @@
       "reset": "Restablecer el valor predeterminado",
       "resetDone": "Lista guardada borrada. Ahora se aplica la del entorno o el valor predeterminado.",
       "loadError": "No se pudo cargar la lista de proxies de confianza.",
-      "docsLink": "Cómo configurar los proxies de confianza"
+      "docsLink": "Cómo configurar los proxies de confianza",
+      "detectedProxy": "Las solicitudes llegan a través de {{address}}, que no es de confianza, por lo que Charon muestra su dirección en lugar de la de sus visitantes.",
+      "addConsequence": "Charon creerá entonces todas las direcciones de visitante que envíe {{address}}. Añádala solo si es su proxy.",
+      "detectedNotAttached": "Si los visitantes llegan a Charon a través de ella, no la añada.",
+      "detectedGateway": "Llegan solicitudes con una dirección reenviada a través de {{address}}, una puerta de enlace de red. Confíe en ella solo si su proxy se ejecuta en el propio servidor y los visitantes no pueden llegar a Charon de otra forma.",
+      "detectedUnknown": "Llegan solicitudes con una dirección reenviada a través de {{address}}. Charon no pudo determinar si es un proxy.",
+      "trustedGateway": "Su lista incluye una puerta de enlace de red ({{addresses}}). Los visitantes que llegan a través de ella pueden elegir la dirección que registra Charon. Consérvela solo si su proxy se ejecuta en el propio servidor y los visitantes no pueden llegar a Charon de otra forma.",
+      "addToList": "Añadir a la lista"
     },
     "forwardAuth": {
       "title": "Puerta de inicio de sesión",

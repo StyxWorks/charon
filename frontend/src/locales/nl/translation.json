@@ -505,6 +505,11 @@
         "issueHint": "Charon bevat deze database normaal gesproken. Open een GitHub-issue zodat we dit kunnen oplossen.",
         "issueLink": "Een issue openen",
         "managementScope": "Ook de eigen interface van Charon is getroffen: de landenlijsten daarvan worden evenmin toegepast."
+      },
+      "untrusted_proxy": {
+        "title": "Bezoekersadressen kloppen mogelijk niet",
+        "message": "Charon toont mogelijk het adres van een proxy in plaats van dat van uw bezoekers. Een beheerder kan dit controleren onder Security > Vertrouwde proxy's.",
+        "docsLink": "Vertrouwde proxy's instellen"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Doorgestuurde clientadressen van {{peer}} worden genegeerd ({{count}}×, laatst {{when}}). Charon kan niet bevestigen dat {{peer}} een reverse proxy is en stelt daarom niet voor het aan CHARON_TRUSTED_PROXIES toe te voegen."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Herstellen naar standaard",
       "resetDone": "Opgeslagen lijst gewist. De lijst uit de omgeving of de standaard geldt nu.",
       "loadError": "De lijst met vertrouwde proxy's kon niet worden geladen.",
-      "docsLink": "Vertrouwde proxy's instellen"
+      "docsLink": "Vertrouwde proxy's instellen",
+      "detectedProxy": "Verzoeken komen binnen via {{address}}, dat niet vertrouwd is. Daarom toont Charon dat adres in plaats van dat van uw bezoekers.",
+      "addConsequence": "Charon gelooft dan elk bezoekersadres dat {{address}} stuurt. Voeg het alleen toe als het uw proxy is.",
+      "detectedNotAttached": "Als bezoekers Charon via dit adres bereiken, voeg het dan niet toe.",
+      "detectedGateway": "Verzoeken met een doorgestuurd adres komen binnen via {{address}}, een netwerkgateway. Vertrouw deze alleen als uw proxy op de server zelf draait en bezoekers Charon niet op een andere manier kunnen bereiken.",
+      "detectedUnknown": "Verzoeken met een doorgestuurd adres komen binnen via {{address}}. Charon kon niet bepalen of dit een proxy is.",
+      "trustedGateway": "Uw lijst bevat een netwerkgateway ({{addresses}}). Bezoekers die daarlangs binnenkomen, kunnen het adres kiezen dat Charon vastlegt. Behoud deze alleen als uw proxy op de server zelf draait en bezoekers Charon niet op een andere manier kunnen bereiken.",
+      "addToList": "Toevoegen aan lijst"
     }
   },
   "accessLists": {

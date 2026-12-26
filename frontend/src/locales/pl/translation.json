@@ -505,6 +505,11 @@
         "issueHint": "Charon zwykle zawiera tę bazę danych. Otwórz zgłoszenie (issue) na GitHubie, abyśmy mogli to naprawić.",
         "issueLink": "Otwórz zgłoszenie",
         "managementScope": "Dotyczy to także własnego interfejsu Charon: jego listy dostępu według kraju również nie są egzekwowane."
+      },
+      "untrusted_proxy": {
+        "title": "Adresy odwiedzających mogą być nieprawidłowe",
+        "message": "Charon może pokazywać adres serwera proxy zamiast adresów odwiedzających. Administrator może to sprawdzić w sekcji Security > Zaufane serwery proxy.",
+        "docsLink": "Jak ustawić zaufane serwery proxy"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Przekazane adresy klientów z {{peer}} są ignorowane ({{count}}×, ostatnio {{when}}). Charon nie może potwierdzić, że {{peer}} to odwrotny serwer proxy, dlatego nie sugeruje dodania go do CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Przywróć domyślne",
       "resetDone": "Zapisana lista została wyczyszczona. Obowiązuje teraz lista ze środowiska lub wartość domyślna.",
       "loadError": "Nie udało się wczytać listy zaufanych serwerów proxy.",
-      "docsLink": "Jak ustawić zaufane serwery proxy"
+      "docsLink": "Jak ustawić zaufane serwery proxy",
+      "detectedProxy": "Żądania przychodzą przez {{address}}, który nie jest zaufany, dlatego Charon pokazuje jego adres zamiast adresów odwiedzających.",
+      "addConsequence": "Charon będzie wtedy wierzyć każdemu adresowi odwiedzającego, który wyśle {{address}}. Dodaj go tylko wtedy, gdy to Twój serwer proxy.",
+      "detectedNotAttached": "Jeśli odwiedzający docierają przez niego do Charon, nie dodawaj go.",
+      "detectedGateway": "Żądania z przekazanym adresem przychodzą przez {{address}}, czyli bramę sieciową. Zaufaj jej tylko wtedy, gdy Twój serwer proxy działa na samym serwerze, a odwiedzający nie mogą dotrzeć do Charon inną drogą.",
+      "detectedUnknown": "Żądania z przekazanym adresem przychodzą przez {{address}}. Charon nie mógł ustalić, czy to serwer proxy.",
+      "trustedGateway": "Twoja lista zawiera bramę sieciową ({{addresses}}). Odwiedzający, którzy przez nią przychodzą, mogą wybrać adres zapisywany przez Charon. Zachowaj ją tylko wtedy, gdy Twój serwer proxy działa na samym serwerze, a odwiedzający nie mogą dotrzeć do Charon inną drogą.",
+      "addToList": "Dodaj do listy"
     }
   },
   "accessLists": {

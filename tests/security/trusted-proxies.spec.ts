@@ -313,7 +313,7 @@ async function mockDetection(page: Page, overrides: Partial<DetectionBody>): Pro
 }
 
 test.describe('Untrusted proxy notice', () => {
-  test.fixme('An attached proxy is named with its consequence, and Add to list fills the box without saving', async ({ page }) => {
+  test('An attached proxy is named with its consequence, and Add to list fills the box without saving', async ({ page }) => {
     const writes = await mockDetection(page, { detected_proxies: [detected(DETECTED_ADDRESS, 'proxy', true)] });
     await page.goto('/security');
 
@@ -344,7 +344,7 @@ test.describe('Untrusted proxy notice', () => {
     });
   });
 
-  test.fixme('Add to list is disabled while the draft already has the address as a host range', async ({ page }) => {
+  test('Add to list is disabled while the draft already has the address as a host range', async ({ page }) => {
     await mockDetection(page, { detected_proxies: [detected(DETECTED_ADDRESS, 'proxy', true)] });
     await page.goto('/security');
 
@@ -356,7 +356,7 @@ test.describe('Untrusted proxy notice', () => {
     await expect(add).toBeDisabled();
   });
 
-  test.fixme('A proxy that is not attached also warns against adding one that visitors use', async ({ page }) => {
+  test('A proxy that is not attached also warns against adding one that visitors use', async ({ page }) => {
     await mockDetection(page, { detected_proxies: [detected(DETECTED_ADDRESS, 'proxy', false)] });
     await page.goto('/security');
 
@@ -368,7 +368,7 @@ test.describe('Untrusted proxy notice', () => {
     await expect(card.getByRole('button', { name: ADD_NAME })).toBeEnabled();
   });
 
-  test.fixme('A network gateway is reported without a button', async ({ page }) => {
+  test('A network gateway is reported without a button', async ({ page }) => {
     await mockDetection(page, { detected_proxies: [detected(GATEWAY_ADDRESS, 'gateway', false)] });
     await page.goto('/security');
 
@@ -378,7 +378,7 @@ test.describe('Untrusted proxy notice', () => {
     await expect(card.getByRole('button', { name: ADD_NAME })).toHaveCount(0);
   });
 
-  test.fixme('An address that cannot be classed is reported without a button', async ({ page }) => {
+  test('An address that cannot be classed is reported without a button', async ({ page }) => {
     await mockDetection(page, { detected_proxies: [detected(DETECTED_ADDRESS, 'unknown', false)] });
     await page.goto('/security');
 
@@ -388,14 +388,14 @@ test.describe('Untrusted proxy notice', () => {
     await expect(card.getByRole('button', { name: ADD_NAME })).toHaveCount(0);
   });
 
-  test.fixme('A trusted network gateway raises a caution', async ({ page }) => {
+  test('A trusted network gateway raises a caution', async ({ page }) => {
     await mockDetection(page, { trusted_gateways: [TRUSTED_GATEWAY_ADDRESS] });
     await page.goto('/security');
 
     await expect(page.getByRole('region', { name: CARD_NAME })).toContainText(GATEWAY_CAUTION);
   });
 
-  test.fixme('The bell warning carries no address and links only to the documentation', async ({ page }) => {
+  test('The bell warning carries no address and links only to the documentation', async ({ page }) => {
     await page.route('**/api/v1/notifications/alerts', (route) =>
       route.fulfill({ json: { alerts: [{ key: 'untrusted_proxy', severity: 'warning' }] } })
     );

@@ -505,6 +505,11 @@
         "issueHint": "Charon כולל בדרך כלל את מסד הנתונים הזה. אנא פתחו issue ב-GitHub כדי שנוכל לתקן זאת.",
         "issueLink": "פתח issue",
         "managementScope": "גם הממשק של Charon עצמו מושפע: רשימות הגישה לפי מדינה שלו גם הן אינן נאכפות."
+      },
+      "untrusted_proxy": {
+        "title": "ייתכן שכתובות המבקרים שגויות",
+        "message": "ייתכן ש-Charon מציג כתובת של פרוקסי במקום את כתובות המבקרים שלך. מנהל מערכת יכול לבדוק זאת תחת Security > שרתי מתווך מהימנים.",
+        "docsLink": "איך להגדיר שרתי מתווך מהימנים"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "המערכת מתעלמת מכתובות לקוח מועברות מ-{{peer}} ({{count}}×, לאחרונה {{when}}). Charon אינו יכול לאשר ש-{{peer}} הוא פרוקסי הפוך, ולכן אינו מציע להוסיף אותו אל CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "איפוס לברירת המחדל",
       "resetDone": "הרשימה השמורה נוקתה. כעת חלה רשימת הסביבה או ברירת המחדל.",
       "loadError": "לא ניתן לטעון את רשימת שרתי המתווך המהימנים.",
-      "docsLink": "איך להגדיר שרתי מתווך מהימנים"
+      "docsLink": "איך להגדיר שרתי מתווך מהימנים",
+      "detectedProxy": "בקשות מגיעות דרך {{address}}, שאינה מהימנה, ולכן Charon מציג את הכתובת שלה במקום את כתובות המבקרים שלך.",
+      "addConsequence": "לאחר מכן Charon יאמין לכל כתובת מבקר ש-{{address}} שולחת. יש להוסיף אותה רק אם זהו הפרוקסי שלך.",
+      "detectedNotAttached": "אם מבקרים מגיעים אל Charon דרכה, אין להוסיף אותה.",
+      "detectedGateway": "בקשות עם כתובת מועברת מגיעות דרך {{address}}, שהיא שער רשת. יש לתת בה אמון רק אם הפרוקסי שלך פועל על השרת עצמו והמבקרים אינם יכולים להגיע אל Charon בדרך אחרת.",
+      "detectedUnknown": "בקשות עם כתובת מועברת מגיעות דרך {{address}}. ל-Charon לא הייתה אפשרות לקבוע אם זהו פרוקסי.",
+      "trustedGateway": "הרשימה שלך כוללת שער רשת ({{addresses}}). מבקרים שמגיעים דרכו יכולים לבחור את הכתובת ש-Charon רושם. יש להשאיר אותו רק אם הפרוקסי שלך פועל על השרת עצמו והמבקרים אינם יכולים להגיע אל Charon בדרך אחרת.",
+      "addToList": "הוספה לרשימה"
     }
   },
   "accessLists": {

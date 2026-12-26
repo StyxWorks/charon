@@ -59,7 +59,13 @@ function getProbeInviteValidation(ctx: APIRequestContext): Promise<APIResponse> 
 function loginProtectionStub(
   overrides: Partial<LoginProtectionStatus['untrusted_forwarded_headers']> = {}
 ): LoginProtectionStatus {
-  const empty: UntrustedForwardedRecord = { count: 0, last_seen: null, last_peer: '', last_peer_scope: '' };
+  const empty: UntrustedForwardedRecord = {
+    count: 0,
+    last_seen: null,
+    last_peer: '',
+    last_peer_scope: '',
+    last_peer_kind: '',
+  };
   return {
     enabled: true,
     login: { requests: 10, window_seconds: 600 },
@@ -236,6 +242,7 @@ test.describe('Authentication rate limiting', () => {
             last_seen: new Date().toISOString(),
             last_peer: '172.18.0.5',
             last_peer_scope: 'private',
+            last_peer_kind: 'proxy',
           },
         });
         await page.route(`**${LOGIN_PROTECTION_PATH}`, (route) =>
@@ -267,6 +274,7 @@ test.describe('Authentication rate limiting', () => {
             last_seen: new Date().toISOString(),
             last_peer: '203.0.113.9',
             last_peer_scope: 'public',
+            last_peer_kind: '',
           },
         });
         await page.route(`**${LOGIN_PROTECTION_PATH}`, (route) =>

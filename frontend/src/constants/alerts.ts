@@ -1,11 +1,12 @@
-import { GEOIP_TROUBLESHOOTING_DOCS_URL } from './docs';
+import { GEOIP_TROUBLESHOOTING_DOCS_URL, TRUSTED_PROXIES_DOCS_URL } from './docs';
 
 import type { ActiveAlert, AlertScope } from '../api/system';
 
 /**
  * How the notification bell presents one kind of active alert. Keys are the server's alert keys.
- * Labels for the docs and issue links are derived from the alert key (`notificationCenter.alerts.<key>.docsLink`,
- * `.issueHint`, `.issueLink`), so every registered key must provide them in every locale.
+ * Labels for the docs and issue links are derived from the alert key. Every registered key must provide
+ * `notificationCenter.alerts.<key>.docsLink` in every locale, and one with `showIssueLink` also `.issueHint` and
+ * `.issueLink`.
  */
 export interface AlertPresentation {
   /** i18n key of the alert headline. */
@@ -21,6 +22,7 @@ export interface AlertPresentation {
 }
 
 const GEOIP_UNAVAILABLE_PREFIX = 'notificationCenter.alerts.geoip_unavailable';
+const UNTRUSTED_PROXY_PREFIX = 'notificationCenter.alerts.untrusted_proxy';
 
 export const ALERT_PRESENTATION: Readonly<Record<string, AlertPresentation>> = {
   geoip_unavailable: {
@@ -32,6 +34,12 @@ export const ALERT_PRESENTATION: Readonly<Record<string, AlertPresentation>> = {
     docsUrl: GEOIP_TROUBLESHOOTING_DOCS_URL,
     showIssueLink: true,
     scopeKeys: { management: `${GEOIP_UNAVAILABLE_PREFIX}.managementScope` },
+  },
+  untrusted_proxy: {
+    titleKey: `${UNTRUSTED_PROXY_PREFIX}.title`,
+    messageKey: () => `${UNTRUSTED_PROXY_PREFIX}.message`,
+    docsUrl: TRUSTED_PROXIES_DOCS_URL,
+    showIssueLink: false,
   },
 };
 

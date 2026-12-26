@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import { LOGIN_PROTECTION_DOCS_URL, TRUSTED_PROXIES_DOCS_URL } from '../constants/docs'
 import { useLoginProtectionStatus } from '../hooks/useSecurity'
+import { hostRange } from '../utils/trustedProxyLines'
 import { DocsLink } from './DocsLink'
 import { Alert } from './ui/Alert'
 import { Badge } from './ui/Badge'
@@ -25,9 +26,9 @@ function isRecent(observation: ForwardedHeaderObservation, nowMs: number): boole
   return !Number.isNaN(seenMs) && nowMs - seenMs <= RECENT_WINDOW_MS
 }
 
-/** "/32" for IPv4 peers, "/128" for IPv6 peers. */
-function trustedProxySuggestion(peer: string): string {
-  return `${peer}${peer.includes(':') ? '/128' : '/32'}`
+/** Only a private peer that Charon classes as a proxy may be suggested for the trust list. */
+function isLikelyProxy(observation: ForwardedHeaderObservation): boolean {
+  return observation.last_peer_scope === 'private' && observation.last_peer_kind === 'proxy'
 }
 
 function formatWindow(seconds: number, language: string): string {
@@ -62,6 +63,11 @@ export function LoginProtectionCard() {
   const scopeLabel = (scope: AddrScope) => t(`security.loginProtection.scope.${scope}`)
   const budgetLine = (label: string, budget: LoginProtectionBudget) =>
     t(label, { requests: budget.requests, window: formatWindow(budget.window_seconds, language) })
+  const observationValues = (observation: ForwardedHeaderObservation) => ({
+    count: observation.count,
+    peer: observation.last_peer,
+    when: formatRelative(observation.last_seen as string, nowMs, language),
+  })
 
   let body: React.ReactNode
   if (isLoading) {
@@ -94,21 +100,17 @@ export function LoginProtectionCard() {
         <p className="text-sm text-content-muted">{t('security.loginProtection.runtimeNatHint')}</p>
         {showWarning && (
           <Alert variant="warning" icon={AlertTriangle}>
-            {t('security.loginProtection.untrustedPrivate', {
-              count: local.count,
-              peer: local.last_peer,
-              when: formatRelative(local.last_seen as string, nowMs, language),
-              suggestion: trustedProxySuggestion(local.last_peer),
-            })}
+            {isLikelyProxy(local)
+              ? t('security.loginProtection.untrustedPrivate', {
+                  ...observationValues(local),
+                  suggestion: hostRange(local.last_peer),
+                })
+              : t('security.loginProtection.untrustedLocal', observationValues(local))}
           </Alert>
         )}
         {showInfo && (
           <Alert variant="info" icon={Info}>
-            {t('security.loginProtection.untrustedPublic', {
-              count: publicObs.count,
-              peer: publicObs.last_peer,
-              when: formatRelative(publicObs.last_seen as string, nowMs, language),
-            })}
+            {t('security.loginProtection.untrustedPublic', observationValues(publicObs))}
           </Alert>
         )}
         <DocsLink href={TRUSTED_PROXIES_DOCS_URL} label={t('security.loginProtection.docsLink')} />

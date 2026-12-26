@@ -505,6 +505,11 @@
         "issueHint": "Charon tuto databázi obvykle obsahuje. Otevřete prosím issue na GitHubu, abychom to mohli opravit.",
         "issueLink": "Otevřít issue",
         "managementScope": "Ovlivněno je také vlastní rozhraní Charonu: jeho seznamy přístupu podle země se rovněž neuplatňují."
+      },
+      "untrusted_proxy": {
+        "title": "Adresy návštěvníků mohou být nesprávné",
+        "message": "Charon možná zobrazuje adresu proxy místo adres vašich návštěvníků. Správce to může zkontrolovat v části Security > Důvěryhodné proxy.",
+        "docsLink": "Jak nastavit důvěryhodné proxy"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Předané adresy klientů od {{peer}} se ignorují ({{count}}×, naposledy {{when}}). Charon nemůže potvrdit, že {{peer}} je reverzní proxy, a proto nenavrhuje přidání do CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Obnovit výchozí",
       "resetDone": "Uložený seznam byl smazán. Nyní platí seznam z prostředí nebo výchozí nastavení.",
       "loadError": "Seznam důvěryhodných proxy se nepodařilo načíst.",
-      "docsLink": "Jak nastavit důvěryhodné proxy"
+      "docsLink": "Jak nastavit důvěryhodné proxy",
+      "detectedProxy": "Požadavky přicházejí přes {{address}}, která není důvěryhodná, takže Charon zobrazuje její adresu místo adres vašich návštěvníků.",
+      "addConsequence": "Charon pak bude věřit každé adrese návštěvníka, kterou {{address}} pošle. Přidejte ji, jen pokud je to vaše proxy.",
+      "detectedNotAttached": "Pokud se přes ni návštěvníci dostávají k Charonu, nepřidávejte ji.",
+      "detectedGateway": "Požadavky s předanou adresou přicházejí přes {{address}}, což je síťová brána. Důvěřujte jí, jen pokud vaše proxy běží přímo na serveru a návštěvníci se k Charonu nemohou dostat jinudy.",
+      "detectedUnknown": "Požadavky s předanou adresou přicházejí přes {{address}}. Charon nedokázal určit, zda jde o proxy.",
+      "trustedGateway": "Váš seznam obsahuje síťovou bránu ({{addresses}}). Návštěvníci, kteří přicházejí přes ni, si mohou zvolit adresu, kterou Charon zaznamená. Ponechte ji, jen pokud vaše proxy běží přímo na serveru a návštěvníci se k Charonu nemohou dostat jinudy.",
+      "addToList": "Přidat do seznamu"
     }
   },
   "accessLists": {

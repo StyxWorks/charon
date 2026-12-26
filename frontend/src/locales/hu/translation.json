@@ -505,6 +505,11 @@
         "issueHint": "A Charon általában tartalmazza ezt az adatbázist. Kérjük, nyisson GitHub-hibajelentést (issue), hogy javíthassuk.",
         "issueLink": "Issue megnyitása",
         "managementScope": "A Charon saját felülete is érintett: a saját országlistái szintén nem érvényesülnek."
+      },
+      "untrusted_proxy": {
+        "title": "A látogatók címei hibásak lehetnek",
+        "message": "Lehet, hogy a Charon egy proxy címét mutatja a látogatók címe helyett. A rendszergazda itt ellenőrizheti: Security > Megbízható proxyk.",
+        "docsLink": "Megbízható proxyk beállítása"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "A(z) {{peer}} által továbbított ügyfélcímek figyelmen kívül maradnak ({{count}}×, legutóbb {{when}}). A Charon nem tudja megerősíteni, hogy a(z) {{peer}} fordított proxy, ezért nem javasolja a felvételét a CHARON_TRUSTED_PROXIES értékei közé."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Visszaállítás alapértelmezettre",
       "resetDone": "A mentett lista törölve. Most a környezeti lista vagy az alapértelmezés érvényes.",
       "loadError": "A megbízható proxyk listáját nem sikerült betölteni.",
-      "docsLink": "Megbízható proxyk beállítása"
+      "docsLink": "Megbízható proxyk beállítása",
+      "detectedProxy": "A kérések a(z) {{address}} címen keresztül érkeznek, amely nem megbízható, ezért a Charon ezt a címet mutatja a látogatók címe helyett.",
+      "addConsequence": "A Charon ezután minden látogatói címet elhisz, amelyet a(z) {{address}} küld. Csak akkor adja hozzá, ha ez az Ön proxyja.",
+      "detectedNotAttached": "Ha a látogatók ezen keresztül érik el a Charont, ne adja hozzá.",
+      "detectedGateway": "Továbbított címet tartalmazó kérések érkeznek a(z) {{address}} címen keresztül, amely hálózati átjáró. Csak akkor bízzon meg benne, ha a proxy magán a kiszolgálón fut, és a látogatók más módon nem érhetik el a Charont.",
+      "detectedUnknown": "Továbbított címet tartalmazó kérések érkeznek a(z) {{address}} címen keresztül. A Charon nem tudta megállapítani, hogy ez proxy-e.",
+      "trustedGateway": "A listája hálózati átjárót tartalmaz ({{addresses}}). Az ezen keresztül érkező látogatók megválaszthatják, milyen címet rögzítsen a Charon. Csak akkor tartsa meg, ha a proxy magán a kiszolgálón fut, és a látogatók más módon nem érhetik el a Charont.",
+      "addToList": "Hozzáadás a listához"
     }
   },
   "accessLists": {

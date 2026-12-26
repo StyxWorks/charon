@@ -55,9 +55,12 @@ export interface LoginProtectionBudget {
   window_seconds: number
 }
 
+/** How Charon classes a private address that sends it requests. */
+export type ProxyPeerKind = 'proxy' | 'gateway' | 'unknown'
+
 /**
  * Forwarded client-address headers received from peers that are not trusted proxies.
- * While `count` is 0, `last_seen` is null and `last_peer`/`last_peer_scope` are empty.
+ * While `count` is 0, `last_seen` is null and `last_peer`/`last_peer_scope`/`last_peer_kind` are empty.
  */
 export interface ForwardedHeaderObservation {
   count: number
@@ -65,6 +68,8 @@ export interface ForwardedHeaderObservation {
   last_peer: string
   /** `loopback`/`private` for the local record, `public` for the public record. */
   last_peer_scope: AddrScope | ''
+  /** Empty for a loopback or public peer. */
+  last_peer_kind: ProxyPeerKind | ''
 }
 
 /** Admin-only login-protection (sign-in throttle) status. */
@@ -408,6 +413,17 @@ export const removeGeoIPDatabase = async (): Promise<GeoIPStatusChange> => {
 /** Where the proxy layer's trusted list comes from: the saved setting, the environment, or the loopback default. */
 export type TrustedProxySource = 'setting' | 'environment' | 'default'
 
+/** An untrusted private address that sends Charon requests carrying a forwarded visitor address. */
+export interface DetectedProxy {
+  address: string
+  kind: ProxyPeerKind
+  /** Whether it shares a container network with Charon. Can be true for every kind, so check `kind` first. */
+  attached: boolean
+  requests: number
+  forwarded_requests: number
+  last_seen: string
+}
+
 /**
  * Proxy-layer trust list (`/security/trusted-proxies`). Administrators receive every field. Other users receive
  * `has_proxies` in place of the list fields, so `proxies` and the other list fields are absent for them.
@@ -424,6 +440,10 @@ export interface TrustedProxiesResponse {
   api_layer?: string[]
   /** Administrators only: passive notes about entries that are accepted but wide. */
   warnings?: string[]
+  /** Administrators only: untrusted addresses that look like proxies, most relevant first (at most five). */
+  detected_proxies?: DetectedProxy[]
+  /** Administrators only: network gateways that the list in force covers. */
+  trusted_gateways?: string[]
   /** Non-administrators only: whether any proxy is configured. */
   has_proxies?: boolean
 }

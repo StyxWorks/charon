@@ -505,6 +505,11 @@
         "issueHint": "Charon brukar inkludera den här databasen. Öppna ett ärende på GitHub så att vi kan åtgärda det.",
         "issueLink": "Öppna ett ärende",
         "managementScope": "Charons egna gränssnitt påverkas också: dess landslistor för åtkomst tillämpas inte heller."
+      },
+      "untrusted_proxy": {
+        "title": "Besökarnas adresser kan vara fel",
+        "message": "Charon kanske visar en proxys adress i stället för besökarnas. En administratör kan kontrollera detta under Security > Betrodda proxyservrar.",
+        "docsLink": "Så här anger du betrodda proxyservrar"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Vidarebefordrade klientadresser från {{peer}} ignoreras ({{count}}×, senast {{when}}). Charon kan inte bekräfta att {{peer}} är en omvänd proxy och föreslår därför inte att den läggs till i CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Återställ till standard",
       "resetDone": "Sparad lista rensad. Listan från miljön eller standarden gäller nu.",
       "loadError": "Listan över betrodda proxyservrar kunde inte läsas in.",
-      "docsLink": "Så här anger du betrodda proxyservrar"
+      "docsLink": "Så här anger du betrodda proxyservrar",
+      "detectedProxy": "Förfrågningar kommer via {{address}}, som inte är betrodd, så Charon visar den adressen i stället för besökarnas.",
+      "addConsequence": "Charon tror då på varje besökaradress som {{address}} skickar. Lägg bara till den om det är din proxy.",
+      "detectedNotAttached": "Om besökare når Charon genom den ska du inte lägga till den.",
+      "detectedGateway": "Förfrågningar med en vidarebefordrad adress kommer via {{address}}, en nätverksgateway. Lita bara på den om din proxy körs på själva servern och besökare inte kan nå Charon på något annat sätt.",
+      "detectedUnknown": "Förfrågningar med en vidarebefordrad adress kommer via {{address}}. Charon kunde inte avgöra om det är en proxy.",
+      "trustedGateway": "Din lista innehåller en nätverksgateway ({{addresses}}). Besökare som kommer genom den kan välja vilken adress Charon registrerar. Behåll den bara om din proxy körs på själva servern och besökare inte kan nå Charon på något annat sätt.",
+      "addToList": "Lägg till i listan"
     }
   },
   "accessLists": {
