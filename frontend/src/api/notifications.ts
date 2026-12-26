@@ -1,27 +1,5 @@
 import client from './client';
-import {
-  isSupportedNotificationProviderType,
-  providerHasDedicatedFields,
-  providerUserEntersToken,
-  type SupportedNotificationProviderType,
-} from './notificationProviderMeta';
-
-export { SUPPORTED_NOTIFICATION_PROVIDER_TYPES, type SupportedNotificationProviderType } from './notificationProviderMeta';
-
-const DEFAULT_PROVIDER_TYPE: SupportedNotificationProviderType = 'discord';
-
-const resolveProviderTypeOrThrow = (type: string | undefined): SupportedNotificationProviderType => {
-  if (typeof type === 'undefined') {
-    return DEFAULT_PROVIDER_TYPE;
-  }
-
-  const normalizedType = type.toLowerCase();
-  if (isSupportedNotificationProviderType(normalizedType)) {
-    return normalizedType;
-  }
-
-  throw new Error(`Unsupported notification provider type: ${type}`);
-};
+import { isDedicatedProviderType, providerHasTypedSettings, providerUserEntersToken } from './notificationProviderMeta';
 
 export type PingletPriority = '' | 'silent' | 'normal' | 'urgent';
 export type PingletLevel = '' | 'info' | 'success' | 'warning' | 'error';
@@ -48,12 +26,15 @@ export interface PingletSettings {
   level: PingletLevel;
 }
 
+/** The value of one setting of a generated provider type. */
+export type ProviderSettingValue = string | number | boolean | string[];
+
 /** Notification provider configuration. */
 export interface NotificationProvider {
   id: string;
   name: string;
   type: string;
-  /** Omitted for standard users; `has_url` tells them whether a URL is set. Derived by the server for Pinglet. */
+  /** Only dedicated types use it. Omitted for standard users; `has_url` tells them whether an address is set. */
   url?: string;
   has_url?: boolean;
   config?: string;
@@ -62,13 +43,19 @@ export interface NotificationProvider {
   template?: string;
   gotify_token?: string;
   token?: string;
-  /** Request-only, update only: true removes the stored credential for Gotify, ntfy and Apprise. Never sent with a token. */
+  /** Request-only, update only: true removes the stored credential of an Apprise provider. Never sent with a token. */
   clear_token?: boolean;
   has_token?: boolean;
   /** Pinglet settings. Omitted for other types and for non-admin reads. */
   pinglet?: PingletSettings;
   /** Apprise settings. Omitted for other types and for non-admin reads. */
   apprise?: AppriseSettings;
+  /** Settings of a generated type: the saved values that are not secret, or on save every value entered. */
+  settings?: Record<string, ProviderSettingValue>;
+  /** Response-only: the keys of the settings whose value is saved but never returned. */
+  stored_secrets?: string[];
+  /** Request-only, update only: the keys of the saved secrets to remove. */
+  clear_settings?: string[];
   enabled: boolean;
   notify_proxy_hosts: boolean;
   notify_remote_servers: boolean;
@@ -83,26 +70,20 @@ export interface NotificationProvider {
   created_at: string;
 }
 
+/** Keeps only the fields a provider's type uses: `settings` for generated types, `url` and `token` for dedicated ones. */
 const sanitizeProviderForWriteAction = (data: Partial<NotificationProvider>): Partial<NotificationProvider> => {
-  const type = resolveProviderTypeOrThrow(data.type);
-  const payload: Partial<NotificationProvider> = {
-    ...data,
-    type,
-  };
+  const type = data.type?.toLowerCase();
+  const payload: Partial<NotificationProvider> = { ...data };
+  if (type !== undefined) {
+    payload.type = type;
+  }
 
-  const normalizedToken = typeof payload.gotify_token === 'string' && payload.gotify_token.trim().length > 0
-    ? payload.gotify_token.trim()
-    : typeof payload.token === 'string' && payload.token.trim().length > 0
-      ? payload.token.trim()
-      : undefined;
+  const enteredToken = payload.gotify_token?.trim() || payload.token?.trim();
 
   delete payload.gotify_token;
+  delete payload.stored_secrets;
 
-  // Typed-settings providers take their settings only from the typed object, and the server derives
-  // their display URL. Each typed object is kept only for its own provider type.
-  if (providerHasDedicatedFields(type)) {
-    delete payload.url;
-  }
+  // Each typed object is kept only for its own provider type.
   if (type !== 'pinglet') {
     delete payload.pinglet;
   }
@@ -110,23 +91,33 @@ const sanitizeProviderForWriteAction = (data: Partial<NotificationProvider>): Pa
     delete payload.apprise;
   }
 
-  if (!providerUserEntersToken(type)) {
+  if (!isDedicatedProviderType(type)) {
+    // The server refuses a request that mixes settings with the older url and token fields.
+    delete payload.url;
     delete payload.token;
+    delete payload.clear_token;
     return payload;
   }
 
-  if (normalizedToken) {
-    payload.token = normalizedToken;
+  delete payload.settings;
+  delete payload.clear_settings;
+  // Typed-settings providers take their settings only from the typed object, and the server derives
+  // their display URL.
+  if (providerHasTypedSettings(type)) {
+    delete payload.url;
+  }
+  if (providerUserEntersToken(type) && enteredToken) {
+    payload.token = enteredToken;
   } else {
     delete payload.token;
   }
-
   return payload;
 };
 
 const sanitizeProviderForReadLikeAction = (data: Partial<NotificationProvider>): Partial<NotificationProvider> => {
   const payload = sanitizeProviderForWriteAction(data);
   delete payload.token;
+  delete payload.clear_settings;
   return payload;
 };
 
@@ -173,12 +164,15 @@ export const deleteProvider = async (id: string) => {
 };
 
 /**
- * Tests a notification provider by sending a test message.
+ * Tests a notification provider by sending a test message. The server sends with the saved settings, so none
+ * are included.
  * @param provider - Provider configuration to test
  * @throws {AxiosError} If test fails
  */
 export const testProvider = async (provider: Partial<NotificationProvider>) => {
-  await client.post('/notifications/providers/test', sanitizeProviderForReadLikeAction(provider));
+  const payload = sanitizeProviderForReadLikeAction(provider);
+  delete payload.settings;
+  await client.post('/notifications/providers/test', payload);
 };
 
 /**
@@ -199,7 +193,7 @@ export interface NotificationTemplate {
 
 /**
  * Previews a notification with sample data.
- * @param provider - Provider configuration for preview
+ * @param provider - Provider configuration for preview. The server refuses settings that hold a credential.
  * @param data - Optional sample data for template rendering
  * @returns Promise resolving to preview result
  * @throws {AxiosError} If preview fails

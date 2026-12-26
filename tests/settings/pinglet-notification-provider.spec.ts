@@ -180,7 +180,7 @@ test.describe('Pinglet Notification Provider', () => {
       await test.step('Switch back to Discord and verify Pinglet fields hidden', async () => {
         await page.getByTestId('provider-type').selectOption('discord');
         await expect(page.getByTestId('provider-pinglet-fields')).toHaveCount(0);
-        await expect(page.getByTestId('provider-url')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-webhook_url')).toBeVisible();
       });
     });
   });
@@ -569,7 +569,7 @@ test.describe('Pinglet Notification Provider', () => {
 
         const body = await listResponse.text();
         expect(body).not.toContain(STORED_API_KEY);
-        expect(body).not.toContain('"token"');
+        expect(body).not.toContain('"token":');
 
         const providers = JSON.parse(body) as ProviderRecord[];
         expect(providers).toContainEqual(expect.objectContaining({ id: providerId, has_token: true }));

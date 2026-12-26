@@ -437,7 +437,7 @@ test.describe('Email Notification Provider', () => {
       });
 
       await test.step('Verify URL error shown for discord', async () => {
-        await expect(page.getByTestId('provider-url-error')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-webhook_url-error')).toBeVisible();
         expect(createCalled).toBeFalsy();
       });
     });

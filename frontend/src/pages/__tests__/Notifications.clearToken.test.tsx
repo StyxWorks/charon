@@ -2,7 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { getProviderTypes } from '../../api/notificationProviderTypes'
 import * as notificationsApi from '../../api/notifications'
+import { providerTypesFixture } from '../../test-utils/notificationProviderTypes'
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import Notifications from '../Notifications'
 
@@ -12,6 +14,10 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
   }),
+}))
+
+vi.mock('../../api/notificationProviderTypes', () => ({
+  getProviderTypes: vi.fn(),
 }))
 
 vi.mock('../../api/notifications', () => ({
@@ -68,7 +74,8 @@ const storedGotify: NotificationProvider = {
   id: 'provider-gotify',
   name: 'Gotify Alerts',
   type: 'gotify',
-  url: 'https://gotify.example.com/message',
+  settings: { base_url: 'https://gotify.example.com' },
+  stored_secrets: ['token'],
   has_token: true,
 }
 
@@ -77,7 +84,8 @@ const storedNtfy: NotificationProvider = {
   id: 'provider-ntfy',
   name: 'Ntfy Alerts',
   type: 'ntfy',
-  url: 'https://ntfy.example.com/alerts',
+  settings: {},
+  stored_secrets: ['url', 'token'],
   has_token: true,
 }
 
@@ -86,7 +94,7 @@ const unstoredGotify: NotificationProvider = {
   id: 'provider-gotify-empty',
   name: 'Gotify Empty',
   type: 'gotify',
-  url: 'https://gotify.example.com/message',
+  settings: { base_url: 'https://gotify.example.com' },
   has_token: false,
 }
 
@@ -106,6 +114,7 @@ const storedApprise: NotificationProvider = {
 }
 
 const setupMocks = (providers: NotificationProvider[] = []) => {
+  vi.mocked(getProviderTypes).mockResolvedValue(providerTypesFixture)
   vi.mocked(notificationsApi.getProviders).mockResolvedValue(providers)
   vi.mocked(notificationsApi.getTemplates).mockResolvedValue([])
   vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
@@ -143,10 +152,10 @@ describe('Notifications page: removing a saved Gotify or ntfy token', () => {
     renderWithQueryClient(<Notifications />)
     await openEdit(user, provider.id)
 
-    const checkbox = await screen.findByTestId('provider-token-clear')
+    const checkbox = await screen.findByTestId('provider-setting-token-clear')
     expect(checkbox).toBeInTheDocument()
     expect(checkbox).not.toBeChecked()
-    expect(screen.getByText('notificationProviders.clearSavedToken')).toBeInTheDocument()
+    expect(screen.getByText('notificationProviders.settingClear')).toBeInTheDocument()
   })
 
   it('hides the remove-token checkbox when no token is stored', async () => {
@@ -154,8 +163,8 @@ describe('Notifications page: removing a saved Gotify or ntfy token', () => {
     renderWithQueryClient(<Notifications />)
     await openEdit(user, unstoredGotify.id)
 
-    await screen.findByTestId('provider-gotify-token')
-    expect(screen.queryByTestId('provider-token-clear')).not.toBeInTheDocument()
+    await screen.findByTestId('provider-setting-token')
+    expect(screen.queryByTestId('provider-setting-token-clear')).not.toBeInTheDocument()
   })
 
   it('hides the remove-token checkbox on create', async () => {
@@ -164,7 +173,7 @@ describe('Notifications page: removing a saved Gotify or ntfy token', () => {
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.selectOptions(screen.getByTestId('provider-type'), 'gotify')
 
-    expect(screen.queryByTestId('provider-token-clear')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('provider-setting-token-clear')).not.toBeInTheDocument()
   })
 
   it('disables the token input while the remove-token checkbox is ticked', async () => {
@@ -172,57 +181,47 @@ describe('Notifications page: removing a saved Gotify or ntfy token', () => {
     renderWithQueryClient(<Notifications />)
     await openEdit(user, storedGotify.id)
 
-    const tokenInput = await screen.findByTestId('provider-gotify-token')
+    const tokenInput = await screen.findByTestId('provider-setting-token')
     expect(tokenInput).not.toBeDisabled()
 
-    await user.click(screen.getByTestId('provider-token-clear'))
+    await user.click(screen.getByTestId('provider-setting-token-clear'))
 
-    expect(screen.getByTestId('provider-token-clear')).toBeChecked()
+    expect(screen.getByTestId('provider-setting-token-clear')).toBeChecked()
     expect(tokenInput).toBeDisabled()
   })
 
-  it('sends clear_token at the top level with no token and no typed settings', async () => {
+  it.each([
+    ['gotify', storedGotify, { base_url: 'https://gotify.example.com' }],
+    ['ntfy', storedNtfy, {}],
+  ])('asks the server to remove the saved %s token and sends no token', async (_type, provider, settings) => {
+    setupMocks([provider])
+    renderWithQueryClient(<Notifications />)
+    await openEdit(user, provider.id)
+
+    await user.click(await screen.findByTestId('provider-setting-token-clear'))
+    await user.click(screen.getByTestId('provider-save-btn'))
+
+    await waitFor(() => expect(notificationsApi.updateProvider).toHaveBeenCalledTimes(1))
+    const payload = lastUpdatePayload()
+    expect(payload.clear_settings).toEqual(['token'])
+    expect(payload.settings).toEqual(settings)
+    for (const key of ['clear_token', 'token', 'gotify_token', 'url', 'apprise', 'cleared_settings']) {
+      expect(payload).not.toHaveProperty(key)
+    }
+  })
+
+  it('sends the typed token and removes nothing when the box is not ticked', async () => {
     setupMocks([storedGotify])
     renderWithQueryClient(<Notifications />)
     await openEdit(user, storedGotify.id)
 
-    await user.click(await screen.findByTestId('provider-token-clear'))
+    await user.type(await screen.findByTestId('provider-setting-token'), 'new-token')
     await user.click(screen.getByTestId('provider-save-btn'))
 
     await waitFor(() => expect(notificationsApi.updateProvider).toHaveBeenCalledTimes(1))
     const payload = lastUpdatePayload()
-    expect(payload.clear_token).toBe(true)
-    expect(payload).not.toHaveProperty('token')
-    expect(payload).not.toHaveProperty('gotify_token')
-    expect(payload).not.toHaveProperty('apprise')
-  })
-
-  it('sends ntfy clear_token the same way', async () => {
-    setupMocks([storedNtfy])
-    renderWithQueryClient(<Notifications />)
-    await openEdit(user, storedNtfy.id)
-
-    await user.click(await screen.findByTestId('provider-token-clear'))
-    await user.click(screen.getByTestId('provider-save-btn'))
-
-    await waitFor(() => expect(notificationsApi.updateProvider).toHaveBeenCalledTimes(1))
-    const payload = lastUpdatePayload()
-    expect(payload.clear_token).toBe(true)
-    expect(payload).not.toHaveProperty('token')
-  })
-
-  it('omits clear_token when the box is not ticked and sends the typed token instead', async () => {
-    setupMocks([storedGotify])
-    renderWithQueryClient(<Notifications />)
-    await openEdit(user, storedGotify.id)
-
-    await user.type(await screen.findByTestId('provider-gotify-token'), 'new-token')
-    await user.click(screen.getByTestId('provider-save-btn'))
-
-    await waitFor(() => expect(notificationsApi.updateProvider).toHaveBeenCalledTimes(1))
-    const payload = lastUpdatePayload()
-    expect(payload).not.toHaveProperty('clear_token')
-    expect(payload.token).toBe('new-token')
+    expect(payload.clear_settings).toEqual([])
+    expect(payload.settings).toMatchObject({ token: 'new-token' })
   })
 
   it('clears the remove-token choice when opening another provider', async () => {
@@ -230,27 +229,14 @@ describe('Notifications page: removing a saved Gotify or ntfy token', () => {
     renderWithQueryClient(<Notifications />)
     await openEdit(user, storedGotify.id)
 
-    await user.click(await screen.findByTestId('provider-token-clear'))
-    expect(screen.getByTestId('provider-token-clear')).toBeChecked()
+    await user.click(await screen.findByTestId('provider-setting-token-clear'))
+    expect(screen.getByTestId('provider-setting-token-clear')).toBeChecked()
 
     await user.click(screen.getByRole('button', { name: 'common.cancel' }))
     await openEdit(user, storedNtfy.id)
 
-    expect(await screen.findByTestId('provider-token-clear')).not.toBeChecked()
-    expect(screen.getByTestId('provider-gotify-token')).not.toBeDisabled()
-  })
-
-  it('clears the remove-token choice when the provider type changes', async () => {
-    setupMocks([storedGotify])
-    renderWithQueryClient(<Notifications />)
-    await openEdit(user, storedGotify.id)
-
-    await user.click(await screen.findByTestId('provider-token-clear'))
-    await user.selectOptions(screen.getByTestId('provider-type'), 'ntfy')
-    await user.selectOptions(screen.getByTestId('provider-type'), 'gotify')
-
-    expect(await screen.findByTestId('provider-token-clear')).not.toBeChecked()
-    expect(screen.getByTestId('provider-gotify-token')).not.toBeDisabled()
+    expect(await screen.findByTestId('provider-setting-token-clear')).not.toBeChecked()
+    expect(screen.getByTestId('provider-setting-token')).not.toBeDisabled()
   })
 
   it('sends clear_token for a stored Apprise provider through the shared field', async () => {

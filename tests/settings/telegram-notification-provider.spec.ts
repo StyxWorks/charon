@@ -7,6 +7,7 @@
  */
 
 import { test, expect, loginUser } from '../fixtures/auth-fixtures';
+import { asStoredProvider } from '../utils/notification-provider-mocks';
 import { waitForLoadingComplete } from '../utils/wait-helpers';
 
 function generateProviderName(prefix: string = 'telegram-test'): string {
@@ -33,7 +34,7 @@ test.describe('Telegram Notification Provider', () => {
       });
 
       await test.step('Verify token field is visible', async () => {
-        await expect(page.getByTestId('provider-gotify-token')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-bot_token')).toBeVisible();
       });
 
       await test.step('Verify token field label shows Bot Token', async () => {
@@ -42,11 +43,11 @@ test.describe('Telegram Notification Provider', () => {
       });
 
       await test.step('Verify chat ID placeholder', async () => {
-        const urlInput = page.getByTestId('provider-url');
-        await expect(urlInput).toHaveAttribute('placeholder', '987654321');
+        const chatIdInput = page.getByTestId('provider-setting-chat_id');
+        await expect(chatIdInput).toHaveAttribute('placeholder', '-1000000000000');
       });
 
-      await test.step('Verify Chat ID label replaces URL label', async () => {
+      await test.step('Verify Chat ID label is shown', async () => {
         const chatIdLabel = page.getByText(/chat id/i);
         await expect(chatIdLabel.first()).toBeVisible();
       });
@@ -68,19 +69,19 @@ test.describe('Telegram Notification Provider', () => {
         await expect(page.getByTestId('provider-name')).toBeVisible({ timeout: 5000 });
       });
 
-      await test.step('Verify discord is default without token field', async () => {
+      await test.step('Verify discord is default without a bot token field', async () => {
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await expect(page.getByTestId('provider-gotify-token')).toHaveCount(0);
+        await expect(page.getByTestId('provider-setting-bot_token')).toHaveCount(0);
       });
 
       await test.step('Switch to telegram and verify token field appears', async () => {
         await page.getByTestId('provider-type').selectOption('telegram');
-        await expect(page.getByTestId('provider-gotify-token')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-bot_token')).toBeVisible();
       });
 
       await test.step('Switch back to discord and verify token field hidden', async () => {
         await page.getByTestId('provider-type').selectOption('discord');
-        await expect(page.getByTestId('provider-gotify-token')).toHaveCount(0);
+        await expect(page.getByTestId('provider-setting-bot_token')).toHaveCount(0);
       });
     });
   });
@@ -97,7 +98,7 @@ test.describe('Telegram Notification Provider', () => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
             capturedPayload = payload;
-            const created = { id: 'tg-provider-1', ...payload };
+            const created = { id: 'tg-provider-1', ...asStoredProvider(payload) };
             createdProviders.push(created);
             await route.fulfill({
               status: 201,
@@ -128,8 +129,8 @@ test.describe('Telegram Notification Provider', () => {
 
       await test.step('Fill telegram provider form', async () => {
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('987654321');
-        await page.getByTestId('provider-gotify-token').fill('bot123456789:ABCdefGHI');
+        await page.getByTestId('provider-setting-chat_id').fill('987654321');
+        await page.getByTestId('provider-setting-bot_token').fill('bot123456789:ABCdefGHI');
       });
 
       await test.step('Configure event notifications', async () => {
@@ -150,9 +151,9 @@ test.describe('Telegram Notification Provider', () => {
         expect(capturedPayload).toBeTruthy();
         expect(capturedPayload?.type).toBe('telegram');
         expect(capturedPayload?.name).toBe(providerName);
-        expect(capturedPayload?.url).toBe('987654321');
-        expect(capturedPayload?.token).toBe('bot123456789:ABCdefGHI');
-        expect(capturedPayload?.gotify_token).toBeUndefined();
+        expect(capturedPayload?.settings).toEqual({ chat_id: '987654321', bot_token: 'bot123456789:ABCdefGHI' });
+        expect(capturedPayload).not.toHaveProperty('url');
+        expect(capturedPayload).not.toHaveProperty('token');
       });
     });
 
@@ -165,7 +166,8 @@ test.describe('Telegram Notification Provider', () => {
             id: 'tg-edit-id',
             name: 'Telegram Alerts',
             type: 'telegram',
-            url: '987654321',
+            settings: { chat_id: '987654321' },
+            stored_secrets: ['bot_token'],
             has_token: true,
             enabled: true,
             notify_proxy_hosts: true,
@@ -225,7 +227,7 @@ test.describe('Telegram Notification Provider', () => {
       });
 
       await test.step('Verify stored token indicator is shown', async () => {
-        await expect(page.getByTestId('gotify-token-stored-indicator')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-bot_token-stored')).toBeVisible();
       });
 
       await test.step('Update name without changing token', async () => {
@@ -259,7 +261,8 @@ test.describe('Telegram Notification Provider', () => {
         expect(updatedPayload?.type).toBe('telegram');
         expect(updatedPayload?.name).toBe('Telegram Alerts v2');
         expect(updatedPayload?.token).toBeUndefined();
-        expect(updatedPayload?.gotify_token).toBeUndefined();
+        expect(updatedPayload?.settings ?? {}).not.toHaveProperty('bot_token');
+        expect(updatedPayload?.clear_settings ?? []).not.toContain('bot_token');
       });
     });
 
@@ -277,7 +280,8 @@ test.describe('Telegram Notification Provider', () => {
                   id: 'tg-test-id',
                   name: 'Telegram Test Provider',
                   type: 'telegram',
-                  url: '987654321',
+                  settings: { chat_id: '987654321' },
+                  stored_secrets: ['bot_token'],
                   has_token: true,
                   enabled: true,
                   notify_proxy_hosts: true,
@@ -344,7 +348,9 @@ test.describe('Telegram Notification Provider', () => {
                   id: 'tg-delete-id',
                   name: 'Telegram To Delete',
                   type: 'telegram',
-                  url: '987654321',
+                  settings: { chat_id: '987654321' },
+                  stored_secrets: ['bot_token'],
+                  has_token: true,
                   enabled: true,
                 },
               ]),
@@ -422,7 +428,8 @@ test.describe('Telegram Notification Provider', () => {
                 id: 'tg-sec-id',
                 name: 'Telegram Secure',
                 type: 'telegram',
-                url: '987654321',
+                settings: { chat_id: '987654321' },
+                stored_secrets: ['bot_token'],
                 has_token: true,
                 enabled: true,
                 notify_proxy_hosts: true,
@@ -467,8 +474,8 @@ test.describe('Telegram Notification Provider', () => {
       });
     });
 
-    test('bot token should NOT be present in URL field', async ({ page }) => {
-      await test.step('Mock provider with clean URL field', async () => {
+    test('bot token should NOT be shown in the provider row', async ({ page }) => {
+      await test.step('Mock a stored provider', async () => {
         await page.route('**/api/v1/notifications/providers', async (route, request) => {
           if (request.method() === 'GET') {
             await route.fulfill({
@@ -479,7 +486,8 @@ test.describe('Telegram Notification Provider', () => {
                   id: 'tg-url-sec-id',
                   name: 'Telegram URL Check',
                   type: 'telegram',
-                  url: '987654321',
+                  settings: { chat_id: '987654321' },
+                  stored_secrets: ['bot_token'],
                   has_token: true,
                   enabled: true,
                 },
@@ -491,15 +499,15 @@ test.describe('Telegram Notification Provider', () => {
         });
       });
 
-      await test.step('Reload and verify URL field does not contain bot token', async () => {
+      await test.step('Reload and verify the row does not contain the bot token', async () => {
         await page.reload();
         await waitForLoadingComplete(page);
         await expect(page.getByText('Telegram URL Check')).toBeVisible({ timeout: 5000 });
 
         const providerRow = page.getByTestId('provider-row-tg-url-sec-id');
-        const urlText = await providerRow.textContent();
-        expect(urlText).not.toContain('bot123456789');
-        expect(urlText).not.toContain('api.telegram.org');
+        const rowText = await providerRow.textContent();
+        expect(rowText).not.toContain('bot123456789');
+        expect(rowText).not.toContain('api.telegram.org');
       });
     });
   });

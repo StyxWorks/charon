@@ -13,6 +13,7 @@
  */
 
 import { test, expect, loginUser } from '../fixtures/auth-fixtures';
+import { asStoredProvider } from '../utils/notification-provider-mocks';
 import { waitForLoadingComplete, waitForAPIResponse } from '../utils/wait-helpers';
 
 /**
@@ -140,7 +141,7 @@ test.describe('Notification Providers', () => {
               status: 200,
               contentType: 'application/json',
               body: JSON.stringify([
-                { id: '1', name: 'Discord Alert', type: 'discord', url: 'https://discord.com/api/webhooks/test', enabled: true },
+                { id: '1', name: 'Discord Alert', type: 'discord', settings: {}, stored_secrets: ['webhook_url'], enabled: true },
                 { id: '2', name: 'Pagerduty Notify', type: 'pagerduty', url: 'https://hooks.example.com/services/test', enabled: true },
                 { id: '3', name: 'Generic Hook', type: 'generic', url: 'https://webhook.test.local', enabled: false },
               ]),
@@ -186,8 +187,8 @@ test.describe('Notification Providers', () => {
               status: 200,
               contentType: 'application/json',
               body: JSON.stringify([
-                { id: '1', name: 'Discord One', type: 'discord', url: 'https://discord.com/api/webhooks/1', enabled: true },
-                { id: '2', name: 'Discord Two', type: 'discord', url: 'https://discord.com/api/webhooks/2', enabled: true },
+                { id: '1', name: 'Discord One', type: 'discord', settings: {}, stored_secrets: ['webhook_url'], enabled: true },
+                { id: '2', name: 'Discord Two', type: 'discord', settings: {}, stored_secrets: ['webhook_url'], enabled: true },
                 { id: '3', name: 'Pagerduty Notify', type: 'pagerduty', url: 'https://hooks.example.com/test', enabled: true },
               ]),
             });
@@ -241,7 +242,7 @@ test.describe('Notification Providers', () => {
       await test.step('Fill provider form', async () => {
         await page.getByTestId('provider-name').fill(providerName);
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/12345/abcdef');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/12345/abcdef');
       });
 
       await test.step('Configure event notifications', async () => {
@@ -295,7 +296,7 @@ test.describe('Notification Providers', () => {
       await test.step('Verify provider type select contains supported options', async () => {
         const providerTypeSelect = page.getByTestId('provider-type');
         await expect(providerTypeSelect.locator('option')).toHaveCount(10);
-        await expect(providerTypeSelect.locator('option')).toHaveText(['Discord', 'Gotify', 'Generic Webhook', 'Email', 'Telegram', 'Slack', 'Pushover', 'Ntfy', 'Pinglet', 'Apprise']);
+        await expect(providerTypeSelect.locator('option')).toHaveText(['Apprise', 'Discord', 'Email', 'Gotify', 'ntfy', 'Pinglet', 'Pushover', 'Slack', 'Telegram', 'Webhook']);
         await expect(providerTypeSelect).toBeEnabled();
       });
     });
@@ -353,7 +354,8 @@ test.describe('Notification Providers', () => {
             id: 'test-edit-id',
             name: 'Original Provider',
             type: 'discord',
-            url: 'https://discord.com/api/webhooks/test',
+            settings: {},
+            stored_secrets: ['webhook_url'],
             enabled: true,
             notify_proxy_hosts: true,
             notify_certs: false,
@@ -462,7 +464,8 @@ test.describe('Notification Providers', () => {
                   id: 'delete-me',
                   name: 'Provider to Delete',
                   type: 'slack',
-                  url: 'https://hooks.example.com/test',
+                  settings: {},
+                  stored_secrets: ['webhook_url'],
                   enabled: true,
                 },
               ]),
@@ -537,7 +540,8 @@ test.describe('Notification Providers', () => {
                   id: 'toggle-me',
                   name: 'Toggle Provider',
                   type: 'discord',
-                  url: 'https://discord.com/api/webhooks/test',
+                  settings: {},
+                  stored_secrets: ['webhook_url'],
                   enabled: true,
                 },
               ]),
@@ -583,11 +587,17 @@ test.describe('Notification Providers', () => {
         await page.route('**/api/v1/notifications/providers', async (route, request) => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
-            if (payload.url === 'not-a-valid-url') {
+            const { webhook_url: webhookURL } = payload.settings as Record<string, unknown>;
+            if (webhookURL === 'not-a-valid-url') {
               await route.fulfill({
                 status: 400,
                 contentType: 'application/json',
-                body: JSON.stringify({ error: 'Invalid URL' }),
+                body: JSON.stringify({
+                  error: 'Invalid URL',
+                  code: 'PROVIDER_VALIDATION_FAILED',
+                  category: 'validation',
+                  field: 'settings.webhook_url',
+                }),
               });
               return;
             }
@@ -600,7 +610,7 @@ test.describe('Notification Providers', () => {
               notify_domains: true,
               notify_certs: true,
               notify_uptime: true,
-              ...payload,
+              ...asStoredProvider(payload),
             };
 
             providers = [created];
@@ -633,7 +643,7 @@ test.describe('Notification Providers', () => {
       await test.step('Fill form with invalid URL', async () => {
         await page.getByTestId('provider-name').fill(providerName);
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('not-a-valid-url');
+        await page.getByTestId('provider-setting-webhook_url').fill('not-a-valid-url');
       });
 
       await test.step('Attempt to save', async () => {
@@ -641,24 +651,15 @@ test.describe('Notification Providers', () => {
       });
 
       await test.step('Verify URL validation error', async () => {
-        const urlInput = page.getByTestId('provider-url');
+        const urlInput = page.getByTestId('provider-setting-webhook_url');
 
-        // Check for validation error indicators
-        const hasError = await urlInput.evaluate((el) =>
-          el.classList.contains('border-red-500') ||
-          el.classList.contains('border-destructive') ||
-          el.getAttribute('aria-invalid') === 'true'
-        ).catch(() => false);
-
-        const errorMessage = page.getByText(/url.*required|invalid.*url|valid.*url/i);
-        const hasErrorMessage = await errorMessage.isVisible().catch(() => false);
-
+        await expect(urlInput).toHaveAttribute('aria-invalid', 'true');
+        await expect(page.getByTestId('provider-setting-webhook_url-error')).toBeVisible();
         await expect(page.getByTestId('provider-save-btn')).toBeVisible();
-        expect(hasError || hasErrorMessage).toBeTruthy();
       });
 
       await test.step('Correct URL and verify validation passes', async () => {
-        const urlInput = page.getByTestId('provider-url');
+        const urlInput = page.getByTestId('provider-setting-webhook_url');
 
         // Ensure the input is attached and visible before clearing to avoid detached element errors.
         await expect(urlInput).toBeAttached();
@@ -699,7 +700,7 @@ test.describe('Notification Providers', () => {
 
       await test.step('Leave name empty and fill other fields', async () => {
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/test/token');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/test/token');
       });
 
       await test.step('Attempt to save', async () => {
@@ -1089,7 +1090,7 @@ test.describe('Notification Providers', () => {
         await page.route('**/api/v1/notifications/providers', async (route, request) => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
-            const created = { id: 'test-provider-id', ...payload, enabled: true };
+            const created = { id: 'test-provider-id', ...asStoredProvider(payload), enabled: true };
             providers.splice(0, providers.length, created);
             await route.fulfill({
               status: 201,
@@ -1125,7 +1126,7 @@ test.describe('Notification Providers', () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await page.getByTestId('provider-name').fill('Test Provider');
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/test/token');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/test/token');
         await page.getByTestId('provider-save-btn').click();
       });
 
@@ -1170,7 +1171,7 @@ test.describe('Notification Providers', () => {
         await page.route('**/api/v1/notifications/providers', async (route, request) => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
-            const created = { id: 'success-test-id', ...payload, enabled: true };
+            const created = { id: 'success-test-id', ...asStoredProvider(payload), enabled: true };
             providers.splice(0, providers.length, created);
             await route.fulfill({
               status: 201,
@@ -1203,7 +1204,7 @@ test.describe('Notification Providers', () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await page.getByTestId('provider-name').fill('Success Test Provider');
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/success/test');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/success/test');
         await page.getByTestId('provider-save-btn').click();
       });
 
@@ -1238,7 +1239,7 @@ test.describe('Notification Providers', () => {
       await test.step('Fill provider form', async () => {
         await page.getByTestId('provider-name').fill('Preview Provider');
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/preview/test');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/preview/test');
 
         const configTextarea = page.getByTestId('provider-config');
         if (await configTextarea.isVisible()) {
@@ -1307,7 +1308,7 @@ test.describe('Notification Providers', () => {
           if (request.method() === 'POST') {
             const created = {
               id: 'discord-regression-id',
-              ...((await request.postDataJSON()) as Record<string, unknown>),
+              ...asStoredProvider((await request.postDataJSON()) as Record<string, unknown>),
             };
             providers.splice(0, providers.length, created);
             await route.fulfill({
@@ -1357,7 +1358,7 @@ test.describe('Notification Providers', () => {
       await test.step('Fill form and trigger preview from new provider', async () => {
         await page.getByTestId('provider-name').fill(providerName);
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill(discordURL);
+        await page.getByTestId('provider-setting-webhook_url').fill(discordURL);
         const previewRequestPromise = page.waitForRequest(
           (request) => request.method() === 'POST' && /\/api\/v1\/notifications\/providers\/preview$/.test(request.url())
         );
@@ -1384,21 +1385,23 @@ test.describe('Notification Providers', () => {
         capturedTestPayload = (await (await testRequestPromise).postDataJSON()) as Record<string, unknown>;
       });
 
-      await test.step('Assert Discord payload contract remained unchanged', async () => {
+      await test.step('Assert the Discord payload contract', async () => {
         expect(capturedPreviewPayload).toBeTruthy();
         expect(capturedPreviewPayload?.type).toBe('discord');
-        expect(capturedPreviewPayload?.url).toBe(discordURL);
-        expect(capturedPreviewPayload?.token).toBeUndefined();
+        expect(capturedPreviewPayload?.settings).toEqual({ webhook_url: discordURL });
+        expect(capturedPreviewPayload).not.toHaveProperty('token');
 
         expect(capturedTestPayload).toBeTruthy();
         expect(capturedTestPayload?.type).toBe('discord');
-        expect(capturedTestPayload?.url).toBe(discordURL);
-        expect(capturedTestPayload?.token).toBeUndefined();
+        // The server sends a test with the settings it has stored, so the request only names the provider.
+        expect(capturedTestPayload?.id).toBe('discord-regression-id');
+        expect(JSON.stringify(capturedTestPayload)).not.toContain(discordURL);
 
         expect(capturedCreatePayload).toBeTruthy();
         expect(capturedCreatePayload?.type).toBe('discord');
-        expect(capturedCreatePayload?.url).toBe(discordURL);
-        expect(capturedCreatePayload?.token).toBeUndefined();
+        expect(capturedCreatePayload?.settings).toEqual({ webhook_url: discordURL });
+        expect(capturedCreatePayload).not.toHaveProperty('url');
+        expect(capturedCreatePayload).not.toHaveProperty('token');
       });
     });
   });
@@ -1492,7 +1495,7 @@ test.describe('Notification Providers', () => {
               notify_domains: false,
               notify_certs: false,
               notify_uptime: false,
-              ...payload,
+              ...asStoredProvider(payload),
             };
 
             providers = [created];
@@ -1533,7 +1536,7 @@ test.describe('Notification Providers', () => {
       await test.step('Fill provider form with specific events', async () => {
         await page.getByTestId('provider-name').fill(providerName);
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/events/test');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/events/test');
 
         // Configure specific events
         await page.getByTestId('notify-proxy-hosts').check();
@@ -1627,7 +1630,7 @@ test.describe('Notification Providers', () => {
             await route.fulfill({
               status: 201,
               contentType: 'application/json',
-              body: JSON.stringify({ id: 'crowdsec-create-id', enabled: true, ...payload }),
+              body: JSON.stringify({ id: 'crowdsec-create-id', enabled: true, ...asStoredProvider(payload) }),
             });
             return;
           }
@@ -1640,7 +1643,7 @@ test.describe('Notification Providers', () => {
         await expect(page.getByTestId('provider-name')).toBeVisible({ timeout: 5000 });
 
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/crowdsec/test');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/crowdsec/test');
         await page.getByRole('checkbox', { name: 'CrowdSec Decisions' }).check();
       });
 
@@ -1668,7 +1671,8 @@ test.describe('Notification Providers', () => {
           id: 'crowdsec-edit-id',
           name: 'CrowdSec Stored Provider',
           type: 'discord',
-          url: 'https://discord.com/api/webhooks/crowdsec/stored',
+          settings: {},
+          stored_secrets: ['webhook_url'],
           enabled: true,
           notify_proxy_hosts: false,
           notify_remote_servers: false,
@@ -1829,7 +1833,7 @@ test.describe('Notification Providers', () => {
       });
 
       await test.step('Verify URL input has label', async () => {
-        const urlInput = page.getByTestId('provider-url');
+        const urlInput = page.getByTestId('provider-setting-webhook_url');
         await expect(urlInput).toBeVisible();
 
         // Should have placeholder or label
@@ -1886,6 +1890,7 @@ test.describe('Notification Providers', () => {
      */
     test('should save a Gotify token without returning it', async ({ page, adminUser }) => {
       const name = generateProviderName('gotify-stored');
+      let saved: Record<string, unknown> | undefined;
 
       await test.step('Enable the Gotify dispatch flag', async () => {
         const response = await page.request.post('/api/v1/settings', {
@@ -1904,13 +1909,12 @@ test.describe('Notification Providers', () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await page.getByTestId('provider-name').fill(name);
         await page.getByTestId('provider-type').selectOption('gotify');
-        await page.getByTestId('provider-url').fill('https://example.com/message');
-        await page.getByTestId('provider-gotify-token').fill(GOTIFY_FIXTURE_TOKEN);
+        await page.getByTestId('provider-setting-base_url').fill('https://example.com');
+        await page.getByTestId('provider-setting-token').fill(GOTIFY_FIXTURE_TOKEN);
         await page.getByTestId('provider-save-btn').click();
       });
 
       await test.step('The list reports a stored token without its value', async () => {
-        let saved: Record<string, unknown> | undefined;
         await expect
           .poll(async () => {
             const response = await page.request.get('/api/v1/notifications/providers', {
@@ -1923,6 +1927,13 @@ test.describe('Notification Providers', () => {
           .toBe(true);
 
         expect(JSON.stringify(saved)).not.toContain(GOTIFY_FIXTURE_TOKEN);
+      });
+
+      await test.step('Remove the provider so no other spec sees it in the list', async () => {
+        const response = await page.request.delete(`/api/v1/notifications/providers/${String(saved?.id)}`, {
+          headers: { Authorization: `Bearer ${adminUser.token}` },
+        });
+        expect(response.ok()).toBeTruthy();
       });
     });
   });
@@ -1939,7 +1950,7 @@ test.describe('Notification Providers', () => {
         await page.route('**/api/v1/notifications/providers', async (route, request) => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
-            const created = { id: 'error-test-id', ...payload, enabled: true };
+            const created = { id: 'error-test-id', ...asStoredProvider(payload), enabled: true };
             providers.splice(0, providers.length, created);
             await route.fulfill({
               status: 201,
@@ -1974,7 +1985,7 @@ test.describe('Notification Providers', () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await page.getByTestId('provider-name').fill('Error Test Provider');
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/invalid');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/invalid');
         await page.getByTestId('provider-save-btn').click();
       });
 
@@ -2009,7 +2020,7 @@ test.describe('Notification Providers', () => {
       await test.step('Fill form with invalid JSON config', async () => {
         await page.getByTestId('provider-name').fill('Invalid Template Provider');
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await page.getByTestId('provider-url').fill('https://discord.com/api/webhooks/invalid/template');
+        await page.getByTestId('provider-setting-webhook_url').fill('https://discord.com/api/webhooks/invalid/template');
 
         const configTextarea = page.getByTestId('provider-config');
         if (await configTextarea.isVisible()) {

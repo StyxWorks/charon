@@ -1,21 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-
-import providerTypesFixture from '../../../../backend/internal/services/testdata/notification_provider_types.json'
 import client from '../client'
 import {
-  PROVIDER_TYPE_META,
-  isSupportedNotificationProviderType,
-  providerHasDedicatedFields,
-  providerSupportsJSONTemplates,
+  DEDICATED_PROVIDER_META,
+  isDedicatedProviderType,
+  providerCanRemoveToken,
+  providerHasTypedSettings,
   providerTokenLabelKey,
   providerTokenPlaceholderKey,
   providerUrlPlaceholder,
   providerUserEntersToken,
 } from '../notificationProviderMeta'
-import { createProvider, SUPPORTED_NOTIFICATION_PROVIDER_TYPES, testProvider } from '../notifications'
-
-import type { TFunction } from 'i18next'
+import { createProvider, testProvider } from '../notifications'
 
 vi.mock('../client', () => ({
   default: {
@@ -28,153 +24,45 @@ vi.mock('../client', () => ({
 
 const mockedClient = vi.mocked(client)
 
-const translate = ((key: string) => `translated:${key}`) as unknown as TFunction
+const DEDICATED_TYPES = ['apprise', 'email', 'pinglet', 'webpush']
+/** Types that have no metadata of their own: drawn from a description, unknown, missing or an object member name. */
+const OTHER_TYPES = ['discord', 'gotify', 'matrix', 'unknown', 'toString', '', undefined]
 
-// Shared with the Go suite (backend/internal/services/notification_provider_types_fixture_test.go).
-// One row per provider type: the attributes below must match on both sides.
-const sharedProviderTypes = providerTypesFixture
-
-const SUPPORTED_TYPES = sharedProviderTypes.map((row) => row.type)
-
-type MetaAttributes = {
-  jsonTemplates: boolean
-  userEntersToken: boolean
-  dedicatedFields?: boolean
-  removableToken?: boolean
-}
-
-describe('provider type metadata', () => {
-  beforeEach(() => {
-    vi.resetAllMocks()
+describe('dedicated provider type metadata', () => {
+  it('covers exactly the four types with fields of their own', () => {
+    expect(Object.keys(DEDICATED_PROVIDER_META).sort()).toEqual(DEDICATED_TYPES)
   })
 
-  it('matches the shared provider type fixture in both directions', () => {
-    const fromMeta = Object.fromEntries(
-      Object.entries(PROVIDER_TYPE_META as Record<string, MetaAttributes>).map(([type, meta]) => [
-        type,
-        {
-          json_templates: meta.jsonTemplates,
-          user_enters_token: meta.userEntersToken,
-          dedicated_fields: meta.dedicatedFields ?? false,
-          token_optional: meta.removableToken ?? false,
-        },
-      ]),
-    )
-    const fromFixture = Object.fromEntries(sharedProviderTypes.map(({ type, ...attributes }) => [type, attributes]))
-
-    // toEqual reports a type missing or extra on either side, and any differing attribute.
-    expect(fromMeta).toEqual(fromFixture)
-    expect([...SUPPORTED_NOTIFICATION_PROVIDER_TYPES].sort()).toEqual([...SUPPORTED_TYPES].sort())
+  it.each(DEDICATED_TYPES)('recognises %s in any case', (type) => {
+    expect(isDedicatedProviderType(type)).toBe(true)
+    expect(isDedicatedProviderType(type.toUpperCase())).toBe(true)
   })
 
-  it('expects lower-case input for the type guard', () => {
-    expect(isSupportedNotificationProviderType('ntfy')).toBe(true)
-    expect(isSupportedNotificationProviderType('NTFY')).toBe(false)
-    expect(isSupportedNotificationProviderType('pinglet')).toBe(true)
-    expect(isSupportedNotificationProviderType('PINGLET')).toBe(false)
-    expect(isSupportedNotificationProviderType(undefined)).toBe(false)
-    expect(isSupportedNotificationProviderType('toString')).toBe(false)
-  })
-
-  it.each(['gotify', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'apprise'])('%s lets the user enter a token', (type) => {
-    expect(providerUserEntersToken(type)).toBe(true)
-  })
-
-  it.each(['webpush', 'discord', 'email', 'webhook'])('%s does not show a token field', (type) => {
+  it.each(OTHER_TYPES)('says nothing about %s, and never borrows the texts of another type', (type) => {
+    expect(isDedicatedProviderType(type)).toBe(false)
     expect(providerUserEntersToken(type)).toBe(false)
+    expect(providerHasTypedSettings(type)).toBe(false)
+    expect(providerCanRemoveToken(type)).toBe(false)
+    expect(providerTokenLabelKey(type)).toBe('')
+    expect(providerTokenPlaceholderKey(type)).toBe('')
+    expect(providerUrlPlaceholder(type)).toBe('')
   })
 
-  it('treats unknown and missing types as having no token field', () => {
-    expect(providerUserEntersToken(undefined)).toBe(false)
-    expect(providerUserEntersToken('unknown')).toBe(false)
+  it.each([
+    ['apprise', true, true, true],
+    ['email', false, false, false],
+    ['pinglet', true, true, false],
+    ['webpush', false, false, false],
+  ])('knows how %s takes its credential and settings', (type, entersToken, typedSettings, removable) => {
+    expect(providerUserEntersToken(type)).toBe(entersToken)
+    expect(providerHasTypedSettings(type)).toBe(typedSettings)
+    expect(providerCanRemoveToken(type)).toBe(removable)
   })
 
-  it('matches token visibility case-insensitively', () => {
-    expect(providerUserEntersToken('GOTIFY')).toBe(true)
-    expect(providerUserEntersToken('Discord')).toBe(false)
-  })
-
-  it('marks pinglet and apprise as rendering their own dedicated fields', () => {
-    expect(providerHasDedicatedFields('pinglet')).toBe(true)
-    expect(providerHasDedicatedFields('PINGLET')).toBe(true)
-    expect(providerHasDedicatedFields('apprise')).toBe(true)
-    expect(providerHasDedicatedFields('APPRISE')).toBe(true)
-    for (const type of SUPPORTED_TYPES.filter((t) => t !== 'pinglet' && t !== 'apprise')) {
-      expect(providerHasDedicatedFields(type)).toBe(false)
-    }
-  })
-
-  it('treats unknown and missing types as having no dedicated fields', () => {
-    expect(providerHasDedicatedFields(undefined)).toBe(false)
-    expect(providerHasDedicatedFields('unknown')).toBe(false)
-    expect(providerHasDedicatedFields('toString')).toBe(false)
-  })
-
-  it('enables JSON templates for every type except email', () => {
-    for (const type of SUPPORTED_TYPES) {
-      expect(providerSupportsJSONTemplates(type)).toBe(type !== 'email')
-    }
-    expect(providerSupportsJSONTemplates(undefined)).toBe(false)
-    expect(providerSupportsJSONTemplates('unknown')).toBe(false)
-    expect(providerSupportsJSONTemplates('Slack')).toBe(true)
-  })
-
-  it('returns the per-type token label keys', () => {
-    expect(providerTokenLabelKey('gotify')).toBe('notificationProviders.gotifyToken')
-    expect(providerTokenLabelKey('telegram')).toBe('notificationProviders.telegramBotToken')
-    expect(providerTokenLabelKey('slack')).toBe('notificationProviders.slackWebhookUrl')
-    expect(providerTokenLabelKey('pushover')).toBe('notificationProviders.pushoverApiToken')
-    expect(providerTokenLabelKey('ntfy')).toBe('notificationProviders.ntfyAccessToken')
-  })
-
-  it('falls back to the Gotify token label for types without a token', () => {
-    expect(providerTokenLabelKey('discord')).toBe('notificationProviders.gotifyToken')
-    expect(providerTokenLabelKey('webhook')).toBe('notificationProviders.gotifyToken')
-    expect(providerTokenLabelKey('email')).toBe('notificationProviders.gotifyToken')
-    expect(providerTokenLabelKey('webpush')).toBe('notificationProviders.gotifyToken')
-    expect(providerTokenLabelKey(undefined)).toBe('notificationProviders.gotifyToken')
-  })
-
-  it('returns the per-type token placeholder keys', () => {
-    expect(providerTokenPlaceholderKey('gotify')).toBe('notificationProviders.gotifyTokenPlaceholder')
-    expect(providerTokenPlaceholderKey('telegram')).toBe('notificationProviders.telegramBotTokenPlaceholder')
-    expect(providerTokenPlaceholderKey('slack')).toBe('notificationProviders.slackWebhookUrlPlaceholder')
-    expect(providerTokenPlaceholderKey('pushover')).toBe('notificationProviders.pushoverApiTokenPlaceholder')
-    expect(providerTokenPlaceholderKey('ntfy')).toBe('notificationProviders.ntfyAccessTokenPlaceholder')
-  })
-
-  it('falls back to the Gotify token placeholder for types without a token', () => {
-    expect(providerTokenPlaceholderKey('webpush')).toBe('notificationProviders.gotifyTokenPlaceholder')
-    expect(providerTokenPlaceholderKey('unknown')).toBe('notificationProviders.gotifyTokenPlaceholder')
-    expect(providerTokenPlaceholderKey(undefined)).toBe('notificationProviders.gotifyTokenPlaceholder')
-  })
-
-  it('returns the URL placeholder literals and translated key for each type', () => {
-    expect(providerUrlPlaceholder(translate, 'discord')).toBe('https://discord.com/api/webhooks/...')
-    expect(providerUrlPlaceholder(translate, 'gotify')).toBe('https://gotify.example.com/message')
-    expect(providerUrlPlaceholder(translate, 'email')).toBe('user@example.com, admin@example.com')
-    expect(providerUrlPlaceholder(translate, 'telegram')).toBe('987654321')
-    expect(providerUrlPlaceholder(translate, 'slack')).toBe('#general')
-    expect(providerUrlPlaceholder(translate, 'ntfy')).toBe('https://ntfy.sh/my-topic')
-    expect(providerUrlPlaceholder(translate, 'pushover')).toBe('translated:notificationProviders.pushoverUserKeyPlaceholder')
-  })
-
-  it('uses no generic URL placeholder for apprise, which has its own server URL field', () => {
-    expect(providerUrlPlaceholder(translate, 'apprise')).toBe('')
-  })
-
-  it('gives apprise no token label or placeholder keys, because its Basic Auth fields have their own i18n keys', () => {
-    expect(PROVIDER_TYPE_META.apprise).not.toHaveProperty('tokenLabelKey')
-    expect(PROVIDER_TYPE_META.apprise).not.toHaveProperty('tokenPlaceholderKey')
-    expect(PROVIDER_TYPE_META.apprise.dedicatedFields).toBe(true)
-    expect(PROVIDER_TYPE_META.apprise.jsonTemplates).toBe(true)
-  })
-
-  it('falls back to the webhook URL placeholder for webhook, webpush, unknown and missing types', () => {
-    expect(providerUrlPlaceholder(translate, 'webhook')).toBe('https://example.com/webhook')
-    expect(providerUrlPlaceholder(translate, 'webpush')).toBe('https://example.com/webhook')
-    expect(providerUrlPlaceholder(translate, 'unknown')).toBe('https://example.com/webhook')
-    expect(providerUrlPlaceholder(translate, undefined)).toBe('https://example.com/webhook')
+  it('returns the texts of the Pinglet key and the email recipients', () => {
+    expect(providerTokenLabelKey('pinglet')).toBe('notificationProviders.pingletApiKey')
+    expect(providerTokenPlaceholderKey('pinglet')).toBe('notificationProviders.pingletApiKeyPlaceholder')
+    expect(providerUrlPlaceholder('email')).toBe('user@example.com, admin@example.com')
   })
 })
 
@@ -184,41 +72,39 @@ describe('provider write sanitizer', () => {
     mockedClient.post.mockResolvedValue({ data: { id: 'p1' } })
   })
 
-  it.each(['gotify', 'telegram', 'slack', 'pushover', 'ntfy'])('keeps the trimmed gotify_token as token for %s', async (type) => {
-    await createProvider({ name: 'n', type, gotify_token: '  secret  ' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type, token: 'secret' })
-  })
-
-  it.each(['discord', 'email', 'webhook', 'webpush'])('drops any token for %s', async (type) => {
+  it.each(['email', 'webpush'])('drops any token for %s', async (type) => {
     await createProvider({ name: 'n', type, gotify_token: 'secret', token: 'other' })
     expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type })
   })
 
   it('removes an empty token for a token type', async () => {
-    await createProvider({ name: 'n', type: 'gotify', gotify_token: '   ' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'gotify' })
+    await createProvider({ name: 'n', type: 'pinglet', gotify_token: '   ' })
+    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'pinglet' })
   })
 
-  it('sends the typed pinglet settings and token for pinglet, and never the display url', async () => {
+  it('sends the typed pinglet settings and trimmed token for pinglet, and never the display url or generated settings', async () => {
     const pinglet = { namespace: 'acme', topic: 'alerts', base_url: '', priority: 'urgent' as const, level: '' as const }
-    await createProvider({ name: 'n', type: 'pinglet', url: 'https://pinglet.dev/acme/alerts', gotify_token: ' pinglet_key ', pinglet })
+    await createProvider({
+      name: 'n',
+      type: 'Pinglet',
+      url: 'https://pinglet.dev/acme/alerts',
+      gotify_token: ' pinglet_key ',
+      pinglet,
+      settings: { url: 'x' },
+      clear_settings: [],
+    })
     expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'pinglet', token: 'pinglet_key', pinglet })
   })
 
   it('drops the pinglet settings for every other type', async () => {
     const pinglet = { namespace: 'acme', topic: 'alerts', base_url: '', priority: '' as const, level: '' as const }
-    await createProvider({ name: 'n', type: 'discord', url: 'https://discord.com/api/webhooks/x', pinglet })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'discord', url: 'https://discord.com/api/webhooks/x' })
+    await createProvider({ name: 'n', type: 'email', url: 'admin@example.com', pinglet })
+    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'email', url: 'admin@example.com' })
   })
 
   it('removes the pinglet url and token from a test request', async () => {
     const pinglet = { namespace: 'acme', topic: 'alerts', base_url: '', priority: '' as const, level: '' as const }
     await testProvider({ id: 'p1', name: 'n', type: 'pinglet', url: 'https://pinglet.dev/acme/alerts', token: 'pinglet_key', pinglet })
     expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers/test', { id: 'p1', name: 'n', type: 'pinglet', pinglet })
-  })
-
-  it('normalises the type case before applying the token rule', async () => {
-    await createProvider({ name: 'n', type: 'Ntfy', gotify_token: 'tok' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'ntfy', token: 'tok' })
   })
 })

@@ -14,7 +14,6 @@ import {
   updateExternalTemplate,
   deleteExternalTemplate,
   previewExternalTemplate,
-  SUPPORTED_NOTIFICATION_PROVIDER_TYPES,
   provisionWebPush,
   getWebPushVapidPublicKey,
   subscribeWebPush,
@@ -73,11 +72,11 @@ describe('notifications api', () => {
     mockedClient.put.mockResolvedValue({ data: { id: 'new', name: 'Slack v2' } })
 
     const created = await createProvider({ name: 'Slack' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'Slack', type: 'discord' })
+    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'Slack' })
     expect(created.id).toBe('new')
 
     const updated = await updateProvider('new', { enabled: false })
-    expect(mockedClient.put).toHaveBeenCalledWith('/notifications/providers/new', { enabled: false, type: 'discord' })
+    expect(mockedClient.put).toHaveBeenCalledWith('/notifications/providers/new', { enabled: false })
     expect(updated.name).toBe('Slack v2')
 
     await testProvider({ id: 'new', name: 'Slack', enabled: true })
@@ -85,7 +84,6 @@ describe('notifications api', () => {
       id: 'new',
       name: 'Slack',
       enabled: true,
-      type: 'discord',
     })
 
     mockedClient.delete.mockResolvedValue({})
@@ -93,83 +91,28 @@ describe('notifications api', () => {
     expect(mockedClient.delete).toHaveBeenCalledWith('/notifications/providers/new')
   })
 
-  it('supports discord, gotify, and webhook while enforcing token payload contract', async () => {
+  it('sends a generated type its settings, and never the older url and token fields', async () => {
     mockedClient.post.mockResolvedValue({ data: { id: 'ok' } })
     mockedClient.put.mockResolvedValue({ data: { id: 'ok' } })
+    const settings = { base_url: 'https://gotify.example.com', token: 'secret-token' }
 
-    await createProvider({ name: 'Gotify', type: 'gotify', gotify_token: 'secret-token' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', {
-      name: 'Gotify',
-      type: 'gotify',
-      token: 'secret-token',
-    })
+    await createProvider({ name: 'Gotify', type: 'Gotify', settings, url: 'https://old.example.com', token: 'old', gotify_token: 'old' })
+    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', { name: 'Gotify', type: 'gotify', settings })
 
-    await updateProvider('ok', { type: 'webhook', url: 'https://example.com/webhook', gotify_token: 'should-not-send' })
-    expect(mockedClient.put).toHaveBeenCalledWith('/notifications/providers/ok', {
-      type: 'webhook',
-      url: 'https://example.com/webhook',
-    })
-
-    await testProvider({ id: 'ok', type: 'gotify', gotify_token: 'should-not-send' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers/test', {
-      id: 'ok',
-      type: 'gotify',
-    })
-
-    await previewProvider({ id: 'ok', type: 'gotify', gotify_token: 'should-not-send' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers/preview', {
-      id: 'ok',
-      type: 'gotify',
-    })
-
-    await expect(createProvider({ name: 'Bad', type: 'sms' })).rejects.toThrow('Unsupported notification provider type: sms')
-    await expect(updateProvider('bad', { type: 'generic' })).rejects.toThrow('Unsupported notification provider type: generic')
+    await updateProvider('ok', { type: 'gotify', settings, clear_settings: ['token'], stored_secrets: ['token'], clear_token: true })
+    expect(mockedClient.put).toHaveBeenCalledWith('/notifications/providers/ok', { type: 'gotify', settings, clear_settings: ['token'] })
   })
 
-  it('supports telegram provider with token payload contract', async () => {
-    mockedClient.post.mockResolvedValue({ data: { id: 'tg1' } })
-    mockedClient.put.mockResolvedValue({ data: { id: 'tg1' } })
-
-    await createProvider({ name: 'Telegram', type: 'telegram', gotify_token: 'bot123:ABC' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', {
-      name: 'Telegram',
-      type: 'telegram',
-      token: 'bot123:ABC',
-    })
-
-    await updateProvider('tg1', { type: 'telegram', url: '987654321', gotify_token: 'newtoken' })
-    expect(mockedClient.put).toHaveBeenCalledWith('/notifications/providers/tg1', {
-      type: 'telegram',
-      url: '987654321',
-      token: 'newtoken',
-    })
-
-    await updateProvider('tg1', { type: 'telegram', url: '987654321' })
-    expect(mockedClient.put).toHaveBeenCalledWith('/notifications/providers/tg1', {
-      type: 'telegram',
-      url: '987654321',
-    })
+  it('tests a saved provider without sending its settings', async () => {
+    mockedClient.post.mockResolvedValue({ data: {} })
+    await testProvider({ id: 'ok', type: 'telegram', settings: { chat_id: '1' }, clear_settings: ['bot_token'], stored_secrets: ['bot_token'] })
+    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers/test', { id: 'ok', type: 'telegram' })
   })
 
-  it('telegram preserves token in sanitization and strips gotify_token key', async () => {
-    mockedClient.post.mockResolvedValue({ data: { id: 'tg2' } })
-
-    await createProvider({ name: 'TG', type: 'telegram', token: 'direct-token', gotify_token: '' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', {
-      name: 'TG',
-      type: 'telegram',
-      token: 'direct-token',
-    })
-  })
-
-  it('telegram test/preview strips token from read-like actions', async () => {
-    mockedClient.post.mockResolvedValue({ data: { id: 'tg3' } })
-
-    await testProvider({ id: 'tg3', type: 'telegram', gotify_token: 'should-not-send' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers/test', {
-      id: 'tg3',
-      type: 'telegram',
-    })
+  it('previews with settings but without the list of secrets to remove', async () => {
+    mockedClient.post.mockResolvedValue({ data: {} })
+    await previewProvider({ id: 'ok', type: 'telegram', settings: { chat_id: '1' }, clear_settings: ['bot_token'] })
+    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers/preview', { id: 'ok', type: 'telegram', settings: { chat_id: '1' } })
   })
 
   it('fetches templates and previews provider payloads with data', async () => {
@@ -184,7 +127,6 @@ describe('notifications api', () => {
     expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers/preview', {
       id: 'p1',
       name: 'Provider',
-      type: 'discord',
       data: { foo: 'bar' },
     })
     expect(preview).toEqual({ preview: 'ok' })
@@ -218,34 +160,6 @@ describe('notifications api', () => {
       data: { a: 1 },
     })
     expect(preview).toEqual({ preview: 'rendered' })
-  })
-
-  it('pushover is in SUPPORTED_NOTIFICATION_PROVIDER_TYPES', () => {
-    expect(SUPPORTED_NOTIFICATION_PROVIDER_TYPES).toContain('pushover')
-  })
-
-  it('sanitizeProviderForWriteAction preserves token for pushover type', async () => {
-    mockedClient.post.mockResolvedValue({ data: { id: 'po1' } })
-    mockedClient.put.mockResolvedValue({ data: { id: 'po1' } })
-
-    await createProvider({ name: 'Pushover', type: 'pushover', gotify_token: 'app-api-token', url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG' })
-    expect(mockedClient.post).toHaveBeenCalledWith('/notifications/providers', {
-      name: 'Pushover',
-      type: 'pushover',
-      token: 'app-api-token',
-      url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG',
-    })
-
-    await updateProvider('po1', { type: 'pushover', url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG', gotify_token: 'new-token' })
-    expect(mockedClient.put).toHaveBeenCalledWith('/notifications/providers/po1', {
-      type: 'pushover',
-      url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG',
-      token: 'new-token',
-    })
-  })
-
-  it('webpush is in SUPPORTED_NOTIFICATION_PROVIDER_TYPES', () => {
-    expect(SUPPORTED_NOTIFICATION_PROVIDER_TYPES).toContain('webpush')
   })
 
   it('provisions the Web Push provider', async () => {

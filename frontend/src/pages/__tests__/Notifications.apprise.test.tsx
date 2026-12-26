@@ -2,8 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { getProviderTypes } from '../../api/notificationProviderTypes'
 import * as notificationsApi from '../../api/notifications'
 import enTranslation from '../../locales/en/translation.json'
+import { providerTypesFixture } from '../../test-utils/notificationProviderTypes'
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import Notifications from '../Notifications'
 
@@ -13,6 +15,10 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
   }),
+}))
+
+vi.mock('../../api/notificationProviderTypes', () => ({
+  getProviderTypes: vi.fn(),
 }))
 
 vi.mock('../../api/notifications', () => ({
@@ -76,6 +82,7 @@ const storedApprise: NotificationProvider = {
 }
 
 const setupMocks = (providers: NotificationProvider[] = []) => {
+  vi.mocked(getProviderTypes).mockResolvedValue(providerTypesFixture)
   vi.mocked(notificationsApi.getProviders).mockResolvedValue(providers)
   vi.mocked(notificationsApi.getTemplates).mockResolvedValue([])
   vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
@@ -246,7 +253,7 @@ describe('Notifications page with an Apprise provider', () => {
     await user.type(screen.getByTestId('provider-apprise-auth-password'), 'secret')
 
     await user.selectOptions(screen.getByTestId('provider-type'), 'discord')
-    await user.type(screen.getByTestId('provider-url'), 'https://discord.com/api/webhooks/x')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'https://discord.com/api/webhooks/x')
     await user.click(screen.getByTestId('provider-save-btn'))
 
     await waitFor(() => expect(notificationsApi.createProvider).toHaveBeenCalledTimes(1))
