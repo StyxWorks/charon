@@ -13,6 +13,7 @@ import (
 	"golang.org/x/net/idna"
 
 	notify "github.com/styxworks/hermes"
+	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/models"
 )
@@ -314,7 +315,8 @@ const ntfyTopicRefusalPrefix = "ntfy topic"
 // topic is: a message whose send fails with a topic error gives no topic, and any other outcome counts as usable,
 // because the template checks, which run first on every save and send, own those failures. When no message gets a
 // usable topic, the error is answered with ntfyTopicMessage on the url field. A saved template that cannot be
-// resolved returns that error unchanged, so it keeps its own field. messages must not be empty.
+// resolved returns that error unchanged, so it keeps its own field. A stored row must be opened first: one that was not is
+// errProviderSettingsNotOpened, never a usable topic. messages must not be empty.
 func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvider, messages []notify.Message) error {
 	resolved, err := s.resolveSavedTemplate(provider)
 	if err != nil {
@@ -323,6 +325,9 @@ func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvide
 	w, _ := newPreviewCaptureWrapper()
 	sender, err := buildNotifySender(resolved, w)
 	if err != nil {
+		if errors.Is(err, errProviderSettingsNotOpened) {
+			return err
+		}
 		if isNtfyURLSettingError(err) {
 			return ntfyTopicRefusal()
 		}
@@ -349,12 +354,47 @@ func isNtfyURLSettingError(err error) bool {
 }
 
 // CheckProviderTopic checks the topic of an ntfy form before Preview renders it, with every real event type (E8.2,
-// E8.3). A form of another type, or one with a blank URL, is not checked here.
+// E8.3). A form with no address but with the ID of a stored ntfy provider is checked with the saved address, so a
+// preview does not hide a broken one. A form of another type, or one with no address at all, is not checked here.
 func (s *NotificationService) CheckProviderTopic(provider models.NotificationProvider) error {
-	if normalizeProviderType(provider.Type) != "ntfy" || strings.TrimSpace(provider.URL) == "" {
+	if normalizeProviderType(provider.Type) != "ntfy" {
 		return nil
 	}
-	return s.checkNtfyTopic(provider, realisticProbeMessages(provider.Type))
+	form, err := withRequestSettings(provider)
+	if err != nil {
+		return err
+	}
+	if requestAddress(form) == "" {
+		saved, err := s.savedNtfySettings(provider.ID)
+		if err != nil || saved == nil {
+			return err
+		}
+		form.OpenedSettings = saved
+	}
+	return s.checkNtfyTopic(form, realisticProbeMessages(form.Type))
+}
+
+// savedNtfySettings returns the opened settings of a stored ntfy provider. They are nil when there is no
+// such provider with an address.
+func (s *NotificationService) savedNtfySettings(id string) (map[string]any, error) {
+	if id == "" {
+		return nil, nil
+	}
+	var stored models.NotificationProvider
+	err := s.DB.Where("id = ?", id).First(&stored).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load notification provider: %w", err)
+	}
+	if normalizeProviderType(stored.Type) != "ntfy" || requestAddress(stored) == "" {
+		return nil, nil
+	}
+	if stored, err = s.providerWithCredential(stored); err != nil {
+		return nil, err
+	}
+	return stored.OpenedSettings, nil
 }
 
 // isNtfyTopicFailure reports whether a send error is one of Hermes's ntfy topic errors.
@@ -369,8 +409,12 @@ func (s *NotificationService) checkNtfyTopicOnSave(provider, previous *models.No
 	if normalizeProviderType(provider.Type) != "ntfy" {
 		return nil
 	}
-	if previous != nil && strings.TrimSpace(previous.URL) == strings.TrimSpace(provider.URL) && templateSelectionUnchanged(provider, previous) {
+	if previous != nil && requestAddress(*previous) == requestAddress(*provider) && templateSelectionUnchanged(provider, previous) {
 		return nil
 	}
-	return s.checkNtfyTopic(*provider, realisticProbeMessages(provider.Type))
+	form, err := withRequestSettings(*provider)
+	if err != nil {
+		return err
+	}
+	return s.checkNtfyTopic(form, realisticProbeMessages(form.Type))
 }

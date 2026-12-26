@@ -16,7 +16,7 @@ import (
 //   - generated: its form and settings come entirely from its description;
 //   - excluded: Charon cannot offer it, for the recorded reason.
 //
-// Production code does not read the catalogue yet. notificationProviderTypes is still the allowlist.
+// Production code reads the catalogue for provider settings only. notificationProviderTypes is still the allowlist.
 
 // catalogEntry is one provider type that Charon can offer. Entries share memory, so treat them as read-only.
 type catalogEntry struct {

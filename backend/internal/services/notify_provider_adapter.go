@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	notify "github.com/styxworks/hermes"
@@ -81,23 +82,8 @@ func resolveTemplateFields(provider models.NotificationProvider) (template, cust
 // snake_case name of their typed Config struct field). w is the
 // *transport.Wrapper for the dispatch (see wrapperFor in notification_service.go)
 //
-// Field mappings below. provider.Token is the opened credential, placed on the
-// row copy by providerWithCredential; the stored form is never read here.
-//   - discord: webhook_url <- provider.URL
-//   - slack: webhook_url <- provider.Token, the Slack webhook URL (provider.URL
-//     is an unused placeholder for Slack)
-//   - gotify: base_url <- provider.URL, token <- provider.Token (sent as the
-//     X-Gotify-Key header when non-empty). base_url is the server address,
-//     sub-path allowed; the module appends /message unless the path already
-//     ends in it, so a stored endpoint ending in /message is not doubled.
-//   - pushover: user_key <- provider.URL, api_token <- provider.Token;
-//     base_url left unset, so providers/pushover defaults to the production API
-//   - ntfy: url <- provider.URL, token <- provider.Token (sent as an
-//     "Authorization: Bearer <token>" header when non-empty)
-//   - telegram: bot_token <- provider.Token, chat_id <- provider.URL;
-//     base_url left unset, so providers/telegram defaults to the production Bot API
-//   - webhook / generic: url <- provider.URL, generic JSON passthrough, no
-//     provider-specific payload shape or host allowlist
+// Generated types take every setting from providerSettings, so a stored row must have been opened with
+// providerWithCredential. The dedicated types below read provider.Token, the opened credential:
 //   - pinglet: namespace, topic, base_url, priority and level <- the typed
 //     settings in ServiceConfig (an unreadable config is an error, so nothing
 //     is sent with partial settings); api_key <- provider.Token. provider.URL
@@ -107,12 +93,6 @@ func resolveTemplateFields(provider models.NotificationProvider) (template, cust
 //     first colon (an unsplittable credential is an error, so nothing is sent with half a credential). urls is
 //     never set: Charon only uses the Apprise server's saved configuration (stateful mode). provider.URL is a
 //     display value and is never read.
-//
-// This per-type field mapping is a Charon persistence-schema fact (which
-// GORM column means what for which provider type), not something the
-// registry can know — collapsing buildNotifySender's dispatch onto
-// notify.New (below) removes the "which Go constructor do I call" branch,
-// not this one (spec §3.6.1).
 func providerConfigMap(provider models.NotificationProvider, w *transport.Wrapper, template, customTemplate string) (map[string]any, error) {
 	config := map[string]any{
 		"transport":       w,
@@ -120,25 +100,16 @@ func providerConfigMap(provider models.NotificationProvider, w *transport.Wrappe
 		"custom_template": customTemplate,
 	}
 
+	if _, ok := lookupGeneratedEntry(provider.Type); ok {
+		settings, err := providerSettings(provider)
+		if err != nil {
+			return nil, fmt.Errorf("provider settings: %w", err)
+		}
+		maps.Copy(config, settings)
+		return config, nil
+	}
+
 	switch normalizeProviderType(provider.Type) {
-	case "discord":
-		config["webhook_url"] = provider.URL
-	case "slack":
-		config["webhook_url"] = provider.Token
-	case "gotify":
-		config["base_url"] = provider.URL
-		config["token"] = provider.Token
-	case "pushover":
-		config["user_key"] = provider.URL
-		config["api_token"] = provider.Token
-	case "ntfy":
-		config["url"] = provider.URL
-		config["token"] = provider.Token
-	case "telegram":
-		config["bot_token"] = provider.Token
-		config["chat_id"] = provider.URL
-	case "webhook", "generic":
-		config["url"] = provider.URL
 	case pingletProviderType:
 		cfg, err := parsePingletServiceConfig(provider.ServiceConfig)
 		if err != nil {
@@ -173,9 +144,9 @@ func providerConfigMap(provider models.NotificationProvider, w *transport.Wrappe
 	return config, nil
 }
 
-// providerDestinationURL returns the server URL a self-hosted provider row sends to: the admin-typed URL for
-// gotify, ntfy and webhook, the Pinglet server (the default when blank) and the stored Apprise base URL. It
-// returns false for public service types and for a Pinglet or Apprise row whose settings cannot be read.
+// providerDestinationURL returns the server URL an opened self-hosted provider row sends to: the address setting
+// of a generated type, the Pinglet server (the default when blank) and the stored Apprise base URL. It
+// returns false for public service types and for a row whose settings cannot be read.
 func providerDestinationURL(provider models.NotificationProvider) (string, bool) {
 	if !providerUsesSelfHostedServer(provider.Type) {
 		return "", false
@@ -194,7 +165,11 @@ func providerDestinationURL(provider models.NotificationProvider) (string, bool)
 		}
 		return cfg.BaseURL, true
 	}
-	return strings.TrimSpace(provider.URL), true
+	settings, err := providerSettings(provider)
+	if err != nil {
+		return "", false
+	}
+	return addressSetting(provider.Type, settings), true
 }
 
 // registryTypeForProvider resolves a Charon provider.Type discriminator to

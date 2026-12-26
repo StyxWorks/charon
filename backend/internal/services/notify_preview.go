@@ -51,6 +51,7 @@ func previewProviderFor(p models.NotificationProvider) models.NotificationProvid
 	p.Token = placeholder.Key
 	p.TokenEnc = ""
 	p.LegacyToken = ""
+	p.OpenedSettings = nil
 	return p
 }
 
@@ -59,8 +60,8 @@ func previewProviderFor(p models.NotificationProvider) models.NotificationProvid
 // the preview transport captures the request. Every other type, and a blank ntfy URL, keep the placeholder.
 func previewProviderForForm(p models.NotificationProvider) models.NotificationProvider {
 	preview := previewProviderFor(p)
-	if preview.Type == "ntfy" && strings.TrimSpace(p.URL) != "" {
-		preview.URL = strings.TrimSpace(p.URL)
+	if address := requestAddress(p); preview.Type == "ntfy" && address != "" {
+		preview.URL = address
 	}
 	return preview
 }

@@ -607,7 +607,7 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 
 	// The URL check uses the stored type: Slack and Web Push keep their destination elsewhere.
 	storedType := strings.ToLower(strings.TrimSpace(provider.Type))
-	if storedType != "slack" && storedType != "webpush" && strings.TrimSpace(provider.URL) == "" {
+	if storedType != "slack" && storedType != "webpush" && !services.ProviderAddressConfigured(provider) {
 		respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_CONFIG_MISSING", "validation", "Trusted provider configuration is incomplete")
 		return
 	}
@@ -687,6 +687,11 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondTemplateCheckFailure(c, "TEMPLATE_PREVIEW_FAILED", validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrProviderCredentialUnreadable) {
+			code, category, message := classifyProviderTestFailure(provider.Type, err)
+			respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
 			return
 		}
 		if errors.Is(err, services.ErrSavedTemplateUnreadable) {

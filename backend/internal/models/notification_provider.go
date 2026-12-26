@@ -36,6 +36,10 @@ type NotificationProvider struct {
 	// by the handler and never stored as a column.
 	Apprise *AppriseSettings `json:"apprise,omitempty" gorm:"-"`
 
+	// OpenedSettings holds the settings of a generated provider type, secrets included, once the stored
+	// credential has been opened. In memory only: never stored and never in a response.
+	OpenedSettings map[string]any `gorm:"-" json:"-"`
+
 	// Notification Preferences
 	NotifyProxyHosts    bool `json:"notify_proxy_hosts" gorm:"default:true"`
 	NotifyRemoteServers bool `json:"notify_remote_servers" gorm:"default:true"`

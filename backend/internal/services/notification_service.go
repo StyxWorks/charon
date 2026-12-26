@@ -632,6 +632,10 @@ func (s *NotificationService) TestProviderContext(ctx context.Context, provider 
 	if err := s.CheckProviderTemplateContext(ctx, provider); err != nil {
 		return err
 	}
+	provider, err := s.providerWithCredential(provider)
+	if err != nil {
+		return err
+	}
 	if normalizeProviderType(provider.Type) == "ntfy" {
 		// Send Test keeps the test event only (E8.4): the test is the send the user asked for.
 		if err := s.checkNtfyTopic(provider, []notify.Message{sendTestMessage(provider.Type)}); err != nil {
@@ -642,14 +646,10 @@ func (s *NotificationService) TestProviderContext(ctx context.Context, provider 
 	return s.testProviderViaNotify(provider)
 }
 
-// testProviderViaNotify sends a test notification through the extracted
-// notify module (buildNotifySender, notify_provider_adapter.go).
+// testProviderViaNotify sends a test notification for an opened provider through the
+// extracted notify module (buildNotifySender, notify_provider_adapter.go).
 func (s *NotificationService) testProviderViaNotify(provider models.NotificationProvider) error {
-	provider, err := s.providerWithCredential(provider)
-	if err != nil {
-		return err
-	}
-	provider, err = s.resolveSavedTemplate(provider)
+	provider, err := s.resolveSavedTemplate(provider)
 	if err != nil {
 		return err
 	}
@@ -852,9 +852,15 @@ func (s *NotificationService) checkSavedTemplateText(ctx context.Context, templa
 	}
 	// The topic comes from each ntfy provider's own URL, so it is checked per provider (E8.3). A type already refused
 	// above is not counted again. A provider that already has no usable topic under its stored template was broken
-	// before this edit, so the edit did not cause it and it does not block the edit.
-	for _, p := range linked {
-		if normalizeProviderType(p.Type) != "ntfy" || refusedTypes["ntfy"] {
+	// before this edit, so the edit did not cause it and it does not block the edit. Neither does a provider whose
+	// credential cannot be opened: it cannot send at all.
+	for _, row := range linked {
+		if normalizeProviderType(row.Type) != "ntfy" || refusedTypes["ntfy"] {
+			continue
+		}
+		p, err := s.providerWithCredential(row)
+		if err != nil {
+			logger.Log().WithError(err).WithField("provider_id", p.ID).Warn("Notification provider skipped in the template check: its stored credential could not be opened")
 			continue
 		}
 		messages := realisticProbeMessages(p.Type)
@@ -864,7 +870,7 @@ func (s *NotificationService) checkSavedTemplateText(ctx context.Context, templa
 		probe := p
 		probe.Template = "custom"
 		probe.Config = text
-		err := s.checkNtfyTopic(probe, messages)
+		err = s.checkNtfyTopic(probe, messages)
 		if err == nil {
 			continue
 		}
@@ -1675,7 +1681,7 @@ func (s *NotificationService) openProviderToken(p models.NotificationProvider) (
 }
 
 // providerWithCredential returns a copy of p with its stored credential opened into Token,
-// the in-memory field the notify adapters read. A credential that cannot be opened is
+// and, for a generated type, its settings into OpenedSettings. A credential that cannot be opened is
 // reported as ErrProviderCredentialUnreadable.
 func (s *NotificationService) providerWithCredential(p models.NotificationProvider) (models.NotificationProvider, error) {
 	token, err := s.openProviderToken(p)
@@ -1683,6 +1689,14 @@ func (s *NotificationService) providerWithCredential(p models.NotificationProvid
 		return p, fmt.Errorf("%w: %w", ErrProviderCredentialUnreadable, err)
 	}
 	p.Token = token
+	if _, ok := lookupGeneratedEntry(p.Type); !ok {
+		return p, nil
+	}
+	settings, err := readProviderSettings(p, token)
+	if err != nil {
+		return p, err
+	}
+	p.OpenedSettings = settings
 	return p, nil
 }
 
