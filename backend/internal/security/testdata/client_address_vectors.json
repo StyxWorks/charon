@@ -1,0 +1,58 @@
+{
+  "about": [
+    "Which visitor address the proxy decides on, for a list of X-Forwarded-For header lines (GitHub #2456).",
+    "trusted: the configured trusted proxies. Each consumer also trusts loopback and its own connection address.",
+    "forwarded_for: one string per header line, in order. An empty list means no header.",
+    "expect: an address, compared by value and not by spelling, or \"peer\" for the connection's address.",
+    "connection: optional. The address the request comes from, trusted only if the list above or loopback covers it. Rows with it can only be checked where the connection address can be chosen.",
+    "note: optional explanation."
+  ],
+  "trusted": ["10.77.0.0/16", "fd00:77::/48", "10.77.9.9/32", "fd00:77::9/128"],
+  "vectors": [
+    { "name": "no header", "forwarded_for": [], "expect": "peer" },
+    { "name": "one trusted entry", "forwarded_for": ["10.77.1.10"], "expect": "peer" },
+    { "name": "exactly listed middle proxy", "forwarded_for": ["10.77.1.10, 10.77.9.9"], "expect": "peer" },
+    { "name": "middle proxy not listed exactly", "forwarded_for": ["10.77.1.10, 10.77.9.8"], "expect": "peer" },
+    { "name": "forged trusted entry on the left", "forwarded_for": ["10.77.1.10, 10.77.1.50"], "expect": "peer" },
+    { "name": "forged trusted entry behind an exactly listed proxy", "forwarded_for": ["10.77.1.10, 10.77.1.50, 10.77.9.9"], "expect": "peer" },
+    { "name": "exactly listed gateway", "forwarded_for": ["10.77.1.20, 10.77.9.9"], "expect": "peer", "note": "known behaviour: here 10.77.9.9 is a gateway and not a proxy, and is treated like a proxy" },
+
+    { "name": "one untrusted entry", "forwarded_for": ["198.51.100.7"], "expect": "198.51.100.7" },
+    { "name": "untrusted entry right of a trusted one", "forwarded_for": ["10.77.1.10, 198.51.100.7"], "expect": "198.51.100.7" },
+    { "name": "untrusted entry left of a trusted one", "forwarded_for": ["198.51.100.7, 10.77.1.50"], "expect": "198.51.100.7" },
+    { "name": "forged untrusted entry on the left", "forwarded_for": ["203.0.113.66, 198.51.100.7"], "expect": "198.51.100.7" },
+
+    { "name": "unusable last entry", "forwarded_for": ["10.77.1.10, unknown"], "expect": "peer" },
+    { "name": "empty last entry", "forwarded_for": ["10.77.1.10,"], "expect": "peer" },
+    { "name": "unusable first entry", "forwarded_for": ["bogus, 10.77.1.50"], "expect": "peer" },
+    { "name": "unusable middle entry", "forwarded_for": ["10.77.1.10, bogus, 10.77.1.50"], "expect": "peer" },
+    { "name": "impossible IPv4 address", "forwarded_for": ["10.77.999.1"], "expect": "peer" },
+    { "name": "unusable entry right of an untrusted one", "forwarded_for": ["198.51.100.7, bogus"], "expect": "198.51.100.7" },
+    { "name": "spaces and empty entries around an untrusted one", "forwarded_for": [" , 198.51.100.7 ,  "], "expect": "198.51.100.7" },
+
+    { "name": "trusted IPv4 with a port", "forwarded_for": ["10.77.1.50:5555"], "expect": "peer" },
+    { "name": "trusted IPv4 with a port right of an untrusted entry", "forwarded_for": ["198.51.100.7, 10.77.1.50:80"], "expect": "198.51.100.7" },
+    { "name": "untrusted IPv4 with a port", "forwarded_for": ["198.51.100.7:5678"], "expect": "198.51.100.7" },
+
+    { "name": "bracketed trusted IPv6", "forwarded_for": ["10.77.1.10, [fd00:77::5]"], "expect": "peer" },
+    { "name": "exactly listed IPv6 proxy", "forwarded_for": ["fd00:77::5, fd00:77::9"], "expect": "peer" },
+    { "name": "exactly listed IPv6 proxy in upper case", "forwarded_for": ["fd00:77::5, FD00:77::9"], "expect": "peer" },
+    { "name": "exactly listed IPv6 proxy with brackets and a port", "forwarded_for": ["fd00:77::5, [fd00:77::9]:443"], "expect": "peer" },
+    { "name": "exactly listed IPv6 proxy in a longer form", "forwarded_for": ["fd00:77::5, fd00:77:0:0::9"], "expect": "peer" },
+    { "name": "untrusted IPv6 left of a trusted one", "forwarded_for": ["2001:db8::1, fd00:77::5"], "expect": "2001:db8::1" },
+    { "name": "untrusted IPv6 with brackets and a port", "forwarded_for": ["[2001:db8::1]:443"], "expect": "2001:db8::1" },
+    { "name": "untrusted IPv6 with a zone", "forwarded_for": ["fe80::1%eth0"], "expect": "fe80::1", "note": "the zone is removed" },
+
+    { "name": "loopback entry", "forwarded_for": ["127.0.0.1"], "expect": "peer" },
+    { "name": "IPv6 loopback behind an exactly listed proxy", "forwarded_for": ["::1, 10.77.9.9"], "expect": "peer" },
+    { "name": "loopback right of a trusted entry", "forwarded_for": ["10.77.1.10, 127.0.0.1"], "expect": "peer" },
+
+    { "name": "two header lines, both trusted", "forwarded_for": ["10.77.1.10", "10.77.1.50"], "expect": "peer" },
+    { "name": "two header lines, untrusted first", "forwarded_for": ["198.51.100.7", "10.77.1.50"], "expect": "198.51.100.7" },
+    { "name": "two header lines, untrusted last", "forwarded_for": ["203.0.113.66", "198.51.100.7"], "expect": "198.51.100.7" },
+
+    { "name": "untrusted connection", "connection": "198.51.100.9", "forwarded_for": ["203.0.113.5"], "expect": "peer", "note": "forwarded entries from an untrusted connection are not read" },
+    { "name": "IPv4 loopback connection", "connection": "127.0.0.1", "forwarded_for": ["10.77.1.10"], "expect": "peer" },
+    { "name": "IPv6 loopback connection", "connection": "::1", "forwarded_for": ["fd00:77::5"], "expect": "peer" }
+  ]
+}
