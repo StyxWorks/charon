@@ -7,6 +7,7 @@ Do NOT use worktrees.
 - **Chores and small fixes** (dependency bumps, CI tweaks, small bug fixes with no new user-facing behavior): commit directly on `development`.
 - **Medium/large fixes and anything introducing a new `feat`**: create a dedicated branch and open a PR into `development`. Never commit this scale of change directly to `development`.
 - **Hotfixes**: branch and PR directly into `main`.
+- **Specs stay on the working branch**: commit `docs/plans/current_spec.md` (and any spec archived along with it) on the feature, fix or hotfix branch it belongs to, never directly on `development`. Create that branch before committing the spec. Several people or agents may be working at once, and specs committed straight to `development` overwrite each other.
 
 ## Code Quality Guidelines
 
