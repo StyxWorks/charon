@@ -130,7 +130,9 @@ func TestClassifyPeer_UnreadableStateIsUnknown(t *testing.T) {
 	for name, breakTable := range map[string]func(*network.HostNetworks){
 		"IPv4 routes": func(n *network.HostNetworks) { n.IPv4RouteTable = func() ([]byte, error) { return nil, denied } },
 		"IPv6 routes": func(n *network.HostNetworks) { n.IPv6RouteTable = func() ([]byte, error) { return nil, denied } },
-		"addresses":   func(n *network.HostNetworks) { n.Addrs = func(net.Interface) ([]net.Addr, error) { return nil, denied } },
+		"addresses": func(n *network.HostNetworks) {
+			n.Addrs = func(net.Interface) ([]net.Addr, error) { return nil, denied }
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newPeerHost().classifier()
@@ -187,4 +189,26 @@ func TestClassifyPeer_CachesTheNetworkState(t *testing.T) {
 func TestClassifyPeer_RealHost(t *testing.T) {
 	c := NewProxyPeerClassifier(selfhop.NewLocalAddrs())
 	assert.Equal(t, PeerKindUnknown, c.Classify(netip.MustParseAddr("127.0.0.1")).Kind)
+}
+
+func TestNetworkGateways(t *testing.T) {
+	h := newPeerHost()
+	h.routes += "eth1\t00000000\t0100090A\t0003\t0\t0\t0\t00000000\t0\t0\t0\n" // also the first address of eth1
+	got := h.classifier().NetworkGateways()
+	want := []string{"10.9.0.254", "10.9.0.1", "172.18.0.1", "fd00:18::1"}
+	names := make([]string, 0, len(got))
+	for _, a := range got {
+		names = append(names, a.String())
+	}
+	assert.Equal(t, want, names, "each once, without the addresses of container runtimes")
+
+	h = newPeerHost()
+	h.addrs["eth0"] = []string{"172.18.0.1/16"}
+	assert.NotContains(t, h.classifier().NetworkGateways(), netip.MustParseAddr("172.18.0.1"), "Charon's own address")
+
+	h = newPeerHost()
+	h.err = errors.New("denied")
+	got = h.classifier().NetworkGateways()
+	assert.NotNil(t, got)
+	assert.Empty(t, got)
 }

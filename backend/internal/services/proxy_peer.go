@@ -99,6 +99,18 @@ func (c *ProxyPeerClassifier) Classify(addr netip.Addr) PeerClass {
 	return class
 }
 
+// NetworkGateways returns the gateways of Charon's own networks: those of its routes and the first address of each
+// network, without addresses of Charon itself. It is empty, never nil, while the network state cannot be read.
+func (c *ProxyPeerClassifier) NetworkGateways() []netip.Addr {
+	out := []netip.Addr{}
+	for _, gateway := range c.current().gateways {
+		if !slices.Contains(out, gateway) && !c.isOwn(gateway) {
+			out = append(out, gateway)
+		}
+	}
+	return out
+}
+
 // current returns the cached network state and reads it again when it is too old.
 func (c *ProxyPeerClassifier) current() *peerNetworks {
 	c.mu.Lock()
