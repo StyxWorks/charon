@@ -1,6 +1,6 @@
 # Wrong Visitor Address (#2456) and Frozen Stats and Logs (#2455): Implementation Spec
 
-Date: 2026-12-26. Status: **Rev 2.1. Supervisor approved Rev 2 with text changes, applied here. Section 6 (PR 3) needs a re-check before PR 3 starts. Five decisions in section 2 need the user's answer.**
+Date: 2026-12-26. Status: **Rev 3. PR 1 merged as #2468 and PR 2 as #2470. Section 6 (PR 3) revised after the supervisor's review against the merged code.**
 Issues: [#2456](https://github.com/styxworks/charon/issues/2456) (critical) and [#2455](https://github.com/styxworks/charon/issues/2455) (high), both reported on 2026-12-26 by PixelPusherDE. Latest release: v0.56.0.
 Previous spec: archived at `docs/plans/archive/2026-12-25_orthrus-write-rate-limit_spec.md` (merged as PR #2450).
 
@@ -164,7 +164,7 @@ Three defects confirmed with a temporary test against the real `LogWatcher`:
 
 `geoIP2Handlers()` replaces the request's `X-Forwarded-For` with the visitor address and never restores it. Tested live with `1.1.1.1, 8.8.8.8, 172.20.0.55` through a trusted peer: the app received `8.8.8.8, 172.20.0.2`. Without the rewrite it received the whole chain, and the country lookup gave the same answer, because caddy-geoip2 v1.4.0 reads `client_ip` directly.
 
-It is not a cause of #2456. PR 3 removes it, because detection reads that header from the access log.
+It is not a cause of #2456. No PR here removes it: detection does not need that (section 6.2), and apps would then also receive the entries a visitor sent, so it needs its own review. Tracked by [#2464](https://github.com/styxworks/charon/issues/2464).
 
 ---
 
@@ -439,95 +439,185 @@ One PR into `development`. It does not depend on PR 1.
 
 ## 6. PR 3: Detect an Untrusted Proxy
 
-After PR 1 and PR 2.
+PR 1 (#2468) and PR 2 (#2470) are merged. Branch: `feat/detect-untrusted-proxy`, one PR into `development`.
 
 ### 6.1 Requirements (EARS)
 
 | ID | Requirement |
 | --- | --- |
-| R1 | When most requests from an untrusted private address carry `X-Forwarded-For`, the system shall show that address to administrators. |
-| R2 | When such an address is classed as a proxy, the system shall offer to add it and state the consequence next to the button. It shall raise the bell alert only when the address belongs to a network the container is attached to. |
+| R1 | When an untrusted private address is *established* (6.2), the system shall show it to administrators. |
+| R2 | When such an address is classed as a proxy, the system shall offer to add it and state the consequence next to the button. It shall raise the bell alert only when the address is also *attached* (6.3). |
 | R3 | If the address is a network gateway or cannot be classed, then the system shall show information only: no button and no bell alert. |
 | R4 | The system shall never change the trust list without an administrator saving it. |
-| R5 | When the address becomes trusted, or 24 hours pass without such a request, the system shall clear the notice. |
-| R6 | The login protection card shall suggest adding an address only when it is classed as a proxy. |
+| R5 | When the address becomes trusted, is no longer established, or has sent no forwarded request for 24 hours, the system shall clear the notice and the alert. |
+| R6 | The login protection card shall suggest adding an address only when it is private and classed as a proxy. |
+| R7 | The system shall send detected addresses and gateways only to administrators. The alert shall carry no address. |
+| R8 | While the list in force covers one of Charon's network gateways, the system shall show administrators a caution. |
 
-### 6.2 How it works
+### 6.2 Observing peers
 
-`LogWatcher` already receives the connection address and request headers of every proxied request, so the proxy configuration needs no marker.
+Caddy logs a copy of the request taken before any handler runs (`caddyhttp/server.go`), so the access log holds the header as the peer sent it. The proxy configuration does not change.
 
-1. Remove the country-list rewrite (section 3.5), so the logged header is what the peer sent. Apps on those hosts then receive the full chain, like any other host.
-2. A new `services.ProxyObserver` gets each entry's peer and whether it carried the header.
-3. The card and the bell read from it, filtered by the trust list in force.
+New file `backend/internal/services/proxy_observer.go`:
 
-**Evidence needed:** at least 20 requests from the peer since its first forwarded one, and the header on at least 95% of them. A real proxy adds it every time. A gateway or a device that sends it now and then does not reach that share.
+```go
+// PeerObservation is what the observer needs from one access log line.
+type PeerObservation struct {
+    RemoteIP  string
+    Forwarded bool // at least one non-blank X-Forwarded-For value
+    Time      time.Time
+}
 
-**Memory:** private peers only, at most 64, in memory, dropped 24 hours after the last forwarded request. When full, a newcomer may replace only a peer that has not reached the evidence threshold, lowest count first. An established peer is never pushed out.
+func NewProxyObserver(now func() time.Time) *ProxyObserver
+func (o *ProxyObserver) Observe(p PeerObservation)
+func (o *ProxyObserver) SetTrusted(trusted []netip.Prefix)
+func (o *ProxyObserver) Established(trusted []netip.Prefix) []ObservedPeer
 
-**Kind** (one helper, also used by the login card):
-
-| Kind | When |
-| --- | --- |
-| `gateway` | The default gateway from `/proc/net/route` or `/proc/net/ipv6_route`, the first address of a network the container is attached to, or a known NAT address of a container runtime (Docker Desktop, rootless Docker, Podman), kept in one commented list |
-| `unknown` | Either route table or the interface list could not be read |
-| `proxy` | Anything else |
-
-### 6.3 API and interface
-
-`GET`, `PUT` and `DELETE /api/v1/security/trusted-proxies` gain one administrator-only field (added to `trustedProxyHiddenFields`), `[]` when empty:
-
-```json
-{ "detected_proxies": [{ "address": "172.18.0.5", "kind": "proxy", "attached": true, "requests": 415, "forwarded_requests": 412, "last_seen": "2026-12-26T10:00:00Z" }] }
+func (w *LogWatcher) RegisterPeerObserver(o peerObserver) // before Start
 ```
 
-The login protection status gains `last_peer_kind` beside `last_peer_scope`.
+**Log watcher.** `handleLine` decodes the line once into `models.CaddyAccessLog`, passes the observation to the observer, then builds and broadcasts the entry from the same decoded value. `ParseLogEntry(line)` stays as a thin wrapper over the same two helpers, because existing tests use it. `SecurityLogEntry` gets no new field, since every management user can read that stream.
 
-| Kind | Trusted proxies card | Bell |
+**Each observation**
+
+1. Normalise the peer with `netip.ParseAddr`, `WithZone("")` and `Unmap()`. Drop it if it does not parse.
+2. Drop it unless `ratelimit.ClassifyAddr` returns `ScopePrivate`.
+3. Drop it if the peer is in the observer's copy of the trust list. No database read happens per line.
+4. Start a record only on a forwarded request. After that, count every request and every forwarded one.
+5. When `requests` reaches 1,000, halve both counters, so recent traffic decides.
+
+**Established** means at least 20 counted requests, with the header on at least 95% of them. It is computed from the current counters, not stored. The threshold is a noise filter, not a security control. The protection is that an administrator decides and saves.
+
+**Trust copy.** `SetTrusted` replaces the copy and removes records that are now trusted, so trusted peers never hold a slot. It is called once at start, after every read of the list by the handler or the alert source, and so also after a save or reset. `Established` filters again with the list its caller just read.
+
+**Memory.** At most 64 records, in memory only. When full, a newcomer replaces the record with the fewest requests that is not established. If all are established, the newcomer is dropped.
+
+**Expiry.** Records are removed 24 hours after their last forwarded request, using the injected clock, on every read and before a full table refuses a newcomer. A log time in the future counts as now.
+
+### 6.3 Classifying a peer
+
+**Shared network helper.** New file `backend/internal/network/host_networks.go`, moved out of `orthrus/bind.go`. `orthrus` already depends on `internal/network`, so there is no import cycle.
+
+| Part | Behaviour |
+| --- | --- |
+| Interfaces | Name, address and prefix of every address on running interfaces. Returns an error when the list cannot be read |
+| Gateways | Every route with a gateway in `/proc/net/route` and `/proc/net/ipv6_route`, not only default routes. Returns an error when a table cannot be read |
+| Missing `ipv6_route` | An empty table when no non-loopback interface has an IPv6 address. Otherwise an error |
+| First address | The first address of each attached network, IPv4 and IPv6. Skipped for `/31`, `/32`, `/127` and `/128` |
+| Host network | `isDockerHostNetwork`, moved and exported |
+| Interface driver | Linux `ETHTOOL_GDRVINFO` through `golang.org/x/sys/unix`, already a dependency. Other systems return an error |
+
+`orthrus.HostSideAddrs` and the automatic bind call the helper. **Their results must stay the same.** `HostSideAddrs` also feeds the forward-target and dial checks in `services` (`isThisMachineAddr`), so it keeps today's selection: IPv4 default gateways and IPv4 first addresses, each source read independently. The wider set is used only by the classifier. Existing tests stay unchanged, and a test pins the result for a table with a non-default gateway, an IPv6 network and a `/32`.
+
+**Classifier.** New file `backend/internal/services/proxy_peer.go`. It reads the helper on demand and caches the result for 30 seconds, errors included. Injected sources make it testable.
+
+| Order | Kind | When |
 | --- | --- | --- |
-| `proxy` | "Requests arrive through 172.18.0.5, which is not trusted, so Charon shows its address instead of your visitors'." Button **Add to list**, with "Charon will then believe every visitor address that 172.18.0.5 sends. Add it only if it is your proxy." | Warning, without the address |
-| `proxy`, outside every attached network | As above, plus "If visitors reach Charon through it, do not add it." | None |
-| `gateway` | "Requests with a forwarded address arrive through 172.17.0.1, a network gateway. Trust it only if your proxy runs on the server itself and visitors cannot reach Charon another way." | None |
-| `unknown` | "Requests with a forwarded address arrive through 172.18.0.5. Charon could not tell whether it is a proxy." | None |
+| 1 | `unknown` | The address is one of Charon's own (`selfhop.LocalAddrs`) |
+| 2 | `unknown` | A route table or the interface list could not be read. This also covers `LocalAddrs`, which reports no error itself |
+| 3 | `gateway` | A gateway or first address from the helper, or a known NAT address of a container runtime (Docker Desktop, rootless Docker, Podman), kept in one commented list |
+| 4 | `proxy` | Anything else |
 
-- The API entry gains `"attached": true` or `false` for that second row.
-- **Add to list** fills the text box. The administrator still presses **Save**, so validation and the lock-out check apply.
-- The card also shows a caution when the list in force covers a gateway address.
-- The bell uses the existing `alerts.Source` pattern with the key `untrusted_proxy`, so it clears itself.
-- New text goes into all 28 locales. `notificationCenterLocales.test.ts` should require issue-link text only when `showIssueLink` is true.
+**Attached** is true only when all of these hold:
+
+- Charon is not on the host network.
+- An interface's network contains the peer.
+- That interface's driver is `veth`, the normal bridge connection of a container.
+
+Everything else, including an unreadable driver, is not attached. Checked on 2026-12-26 without privileges: the driver reads `veth`, `macvlan`, `ipvlan` or `tun` as expected. `/sys/class/net/<name>/uevent` does not tell macvlan from veth, so it is not used.
+
+### 6.4 API
+
+`GET`, `PUT` and `DELETE /api/v1/security/trusted-proxies` gain two fields. Both are added to `trustedProxyHiddenFields` and are `[]` when empty:
+
+```json
+{
+  "detected_proxies": [{ "address": "172.18.0.5", "kind": "proxy", "attached": true, "requests": 415, "forwarded_requests": 412, "last_seen": "2026-12-26T10:00:00Z" }],
+  "trusted_gateways": ["172.18.0.1"]
+}
+```
+
+- `detected_proxies` holds at most five entries: attached proxies first, then other proxies, gateways and unknown ones. Within a group the order is by `requests`, highest first, then by address. The counters are the current, possibly halved ones.
+- `trusted_gateways` lists the gateways and first addresses from the helper that the list in force covers, leaving out Charon's own addresses. The known NAT addresses are not included, because a wide range would match them on installs that do not use them. If the network state cannot be read, it is `[]`.
+
+`GET /api/v1/security/login-protection`: `ForwardedHeaderObservation` gains `last_peer_kind` on both the `local` and the `public` record. The middleware leaves it empty. `LoginProtectionHandler` fills it through an injected classifier: `proxy`, `gateway` or `unknown` for a private peer, and `""` for loopback, public or no peer.
+
+**Alert.** `TrustedProxyHandler.UntrustedProxyAlertSource()` returns an `alerts.Source` with the key `untrusted_proxy` and severity `warning`. It raises one alert, however many attached proxies are established, and carries no address or count. If the trust list cannot be read, it returns an error, so the service logs it and leaves the alert out.
+
+**Wiring in `routes.go`.** Create the observer and classifier, then the trusted proxy handler, before `alerts.NewService`. Today the handler is created after it, so it moves up. Give the observer to the handler with a setter, like `SetGeoIPService`, and to the log watcher with `RegisterPeerObserver` before `Start`. A handler without an observer answers `[]`.
+
+**Log line.** `logUntrustedForwardedHeaders` no longer says to add `<peer>/32`, because the middleware cannot class the peer. It still names the peer and `CHARON_TRUSTED_PROXIES`: "If this is your reverse proxy, and not a network gateway, list its exact address in CHARON_TRUSTED_PROXIES." The assertions in `auth_rate_limit_test.go` change with it.
 
 No database changes.
 
-**Known limit.** Charon cannot recognise every address that hides visitors. A NAT router or load balancer inside an attached network, a runtime with custom network settings, and a gateway that is not the first address of its network can still be classed as `proxy`. The evidence threshold, the text beside the button and the administrator's own decision are what remain.
+### 6.5 Interface
 
-### 6.4 Tests
+| Kind | Trusted proxies card | Bell |
+| --- | --- | --- |
+| `proxy`, attached | "Requests arrive through 172.18.0.5, which is not trusted, so Charon shows its address instead of your visitors'." Button **Add to list**, with "Charon will then believe every visitor address that 172.18.0.5 sends. Add it only if it is your proxy." | Warning |
+| `proxy`, not attached | As above, plus "If visitors reach Charon through it, do not add it." | None |
+| `gateway` | "Requests with a forwarded address arrive through 172.17.0.1, a network gateway. Trust it only if your proxy runs on the server itself and visitors cannot reach Charon another way." | None |
+| `unknown` | "Requests with a forwarded address arrive through 172.18.0.5. Charon could not tell whether it is a proxy." | None |
 
-- Observer: threshold, share, expiry, cap, replacement rule, public peers ignored, filter by trust, concurrent use.
-- Kind: IPv4 and IPv6 route tables, several networks, known NAT addresses, private peers outside every attached network, unreadable files.
-- Version guard: `Dockerfile` pins caddy-geoip2 v1.4.0 or newer, in the style of `caddy_version_guard_test.go`, because older versions may need the removed rewrite.
-- Handlers: field present for administrators only; alert only for `proxy`.
-- Country lists: decisions unchanged without the rewrite. The full chain is asserted on the built image in the PR 1 script.
-- Vitest: four card states, Add does not save, login card follows the kind.
-- Playwright (`tests/security/trusted-proxies.spec.ts`, `--project=security-tests`, Firefox engine locally): with a mocked reply, the notice appears and **Add to list** fills the box without saving.
+- **Gateway caution**, when `trusted_gateways` is not empty: "Your list includes a network gateway (172.18.0.1). Visitors who arrive through it can choose the address Charon records. Keep it only if your proxy runs on the server itself and visitors cannot reach Charon another way."
+- **Add to list** appends the address as a new line to the draft and keeps unsaved text. It is `type="button"` and does not submit. It is disabled while a save runs, and when the draft already has the address, with or without `/32` or `/128`. The administrator still presses **Save**, so validation and the lock-out check apply.
+- **Save and reset** also invalidate `ACTIVE_ALERTS_QUERY_KEY`, so the bell clears without waiting for its next poll.
+- **Bell text** must suit users who cannot change the list: "Charon may be showing a proxy's address instead of your visitors'. An administrator can check this under Security > Trusted proxies." It links to the trusted proxies page and has `showIssueLink: false`.
+- **`constants/alerts.ts` and `notificationCenterLocales.test.ts`** change together: `docsLink` is required for every alert, `issueHint` and `issueLink` only when `showIssueLink` is true. Update the comment that says all are required.
+- **Login protection card.** Only a private peer of kind `proxy` keeps the suggestion with `/32` or `/128`. A gateway, unknown or loopback peer gets a text without a suggestion, and the public text stays. The text keeps naming `CHARON_TRUSTED_PROXIES`, because this card is about Charon's own port, which the saved list does not govern.
+- New text goes into all 28 locales.
 
-### 6.5 Risks
+### 6.6 Known limits
+
+| Limit | Effect |
+| --- | --- |
+| A gateway that is not in Charon's routes and is not the first address of its network, for example a custom gateway on a second network | Shown as an attached proxy, with the button and the bell |
+| A NAT device, load balancer or container runtime with custom settings | Can also be classed as `proxy` |
+| Charon runs without a container, or on a network without `veth` | No bell alert. The card still works |
+| A container gets a new address, or its old one goes to another container | The saved entry no longer names the proxy. The docs link to [Keep the Address from Changing](../../configuration/trusted-proxies.md#keep-the-address-from-changing) |
+| The proxy also sends health checks or other requests without the header | On a quiet site they can lower the share, so the proxy is not shown |
+| Charon restarts | Counting starts again |
+
+The text beside the button and the administrator's decision cover the first two.
+
+### 6.7 Tests
+
+| Area | Cases |
+| --- | --- |
+| Observer | Threshold and share; halving keeps the share; cap and replacement; an established record is never replaced; trusted peers hold no slot; a peer that stops being trusted is counted afresh; expiry with the injected clock; blank and repeated headers; mapped and zoned addresses; loopback and public peers dropped; concurrent use with `-race` |
+| Log watcher | One decode per line; observer called for each parsed line; unregistered observer; the JSON of `SecurityLogEntry` is unchanged |
+| Network helper | IPv4 and IPv6 tables; non-default gateways; several networks; `/31`, `/32`, `/127`, `/128`; missing `ipv6_route` with and without IPv6; unreadable sources; `HostSideAddrs` and automatic bind unchanged |
+| Classifier | Order of the rules; own address on each interface; known NAT addresses; host network; `macvlan`, `ipvlan`, `tun` and unreadable drivers are not attached; cache expiry |
+| Handlers | Both fields for administrators and `[]` when empty; absent for other users on `GET`; order and cap of five; `trusted_gateways` with a range and an exact entry; `last_peer_kind` for private, loopback, public and no peer |
+| Alert | Attached proxy only; one alert for several; no address in the JSON; an unreadable trust list returns an error |
+| Vitest | Four card states and the caution; **Add to list** appends, keeps unsaved text, does not submit, is disabled when present; alerts invalidated on save and reset; login card per kind; locale test |
+| Playwright | `tests/security/trusted-proxies.spec.ts` (`--project=security-tests`), with a mocked reply: the notice appears, and **Add to list** fills the box without a `PUT`. Add `last_peer_kind` to the stubs in `tests/core/auth-rate-limit.spec.ts` (`--project=firefox`) |
+
+### 6.8 Risks
 
 | Risk | Handling |
 | --- | --- |
-| A device imitates a proxy to be offered for trust | Private peers only, high share needed, the consequence is shown, and an administrator must save |
+| An address that is not the user's proxy is offered | Private peers only, gateways and Charon's own addresses never offered, the consequence stands beside the button, and an administrator must save |
+| Moving the network code changes a forward-target check or a bind address | Results pinned by tests in commit 2, which has no behaviour change |
+| Extra work per log line | One decode as today, then a short in-memory update |
 | An administrator chooses not to trust a proxy | The warning stays. A dismiss option can follow if people ask |
-| Advanced host settings change the header before it is logged | Affects detection only |
 
-### 6.6 Commit Slicing Strategy (PR 3)
+### 6.9 Commit Slicing Strategy (PR 3)
+
+One PR. Each commit passes its own gate.
 
 | # | Commit | Files | Depends on | Gate |
 | --- | --- | --- | --- | --- |
 | 1 | `test: add specs for the untrusted proxy notice` | `trusted-proxies.spec.ts`, as `test.fixme` | none | Playwright lists them |
-| 2 | `fix: pass the full forwarded chain to apps with a country list` | `config.go`, `caddymatchtest`, the caddy-geoip2 version guard, tests, `ARCHITECTURE.md`, script | none | Scoped Go tests; script on the built image |
-| 3 | `feat: detect a proxy that is not trusted` | Observer, kind helper, `log_watcher.go`, `alerts.go`, handlers, `routes.go`, tests | 2 | Scoped Go tests with `-race`, `make lint-fast` |
-| 4 | `feat: show administrators which proxy to trust` | Both cards, API types, 28 locales, tests | 3 | Scoped Vitest, type check |
-| 5 | `docs: describe the untrusted proxy notice` | `trusted-proxies.md`, `login-protection.md`, `docs/api.md`, `docs/features.md`, `ARCHITECTURE.md`; enable the E2E specs | 4 | Targeted E2E, then the Definition of Done including `scripts/local-patch-report.sh` and local CodeQL and Trivy scans |
+| 2 | `refactor: share the network lookup helpers` | `network/host_networks.go`, `orthrus/bind.go`, tests | none | Go tests of `network`, `orthrus` and `services`; `make lint-fast` |
+| 3 | `feat: recognise a proxy that is not trusted` | `proxy_observer.go`, `proxy_peer.go`, `log_watcher.go`, tests | 2 | Scoped Go tests with `-race`; `make lint-fast` |
+| 4 | `feat: report an untrusted proxy to administrators` | `security_trust_handler.go`, `login_protection_handler.go`, `auth_rate_limit.go`, `alerts.go`, `routes.go`, tests | 3 | Go tests of `handlers`, `middleware`, `alerts` and `routes`; `make lint-fast` |
+| 5 | `feat: show administrators which proxy to trust` | Both cards, `useSecurity.ts`, `api/security.ts`, `constants/alerts.ts`, 28 locales, tests; stubs in `auth-rate-limit.spec.ts`; enable the specs of commit 1 | 4 | Scoped Vitest, type check, targeted E2E |
+| 6 | `docs: describe the untrusted proxy notice` | `trusted-proxies.md`, `login-protection.md`, `docs/api.md`, `docs/features.md`, `ARCHITECTURE.md` | 5 | Strict docs build |
 
-`./scripts/scan-gorm-security.sh --check` is a gate for any commit, in any of the PRs, that changes a file under `backend/internal/models/`, such as `log_entry.go`.
+Then `make lint-backend`, and after it the Definition of Done by QA, including `scripts/local-patch-report.sh` and local CodeQL and Trivy scans. Run `make lint-backend` again after any edit made during QA. The GORM scan is needed only if a file under `backend/internal/models/` changes; none is planned.
+
+**Wording.** User docs, the PR description and the release text say what the notice means and what to do. They do not give the thresholds or describe how an address comes to be offered. No commit uses the `(security)` scope.
 
 **Rollback.** Revert the PR; nothing is stored.
 
@@ -537,20 +627,20 @@ No database changes.
 
 | Order | Item | Severity | Why here |
 | --- | --- | --- | --- |
-| 1 | #2456, PR 1 | Critical, user-submitted | The wrong address feeds access lists, rate limits, bans and logs. The user also asked for it first |
-| 2 | #2455, PR 2 | High, user-submitted | Entries missed while it is frozen are lost for good |
-| 3 | #2459 (uploaded certificate overwritten) | High, own finding | Data loss, already filed, its own PR |
-| 4 | PR 3, detection | Follow-up to #2456 | Not needed for the fix. The upgrade note covers the gap |
+| 1 | #2456, PR 1 | Critical, user-submitted | Merged as #2468. The wrong address feeds access lists, rate limits, bans and logs. The user also asked for it first |
+| 2 | #2455, PR 2 | High, user-submitted | Merged as #2470. Entries missed while it is frozen are lost for good |
+| 3 | #2459 (uploaded certificate overwritten) | High, own finding | Fix merged as #2467. Data loss, already filed, its own PR |
+| 4 | PR 3, detection | Follow-up to #2456 | Next. Everything ranked above it is merged |
 
-PR 1 and PR 2 are independent and can be built at the same time. If the user wants PR 3 in the first release, it moves ahead of #2459.
+PR 3 starts now. #2464 follows it as its own change.
 
 **Other findings**
 
 | Finding | Severity | Action |
 | --- | --- | --- |
-| Country-list hosts pass a shortened forwarded chain to apps (3.5) | Low | Fixed in PR 3, commit 2. File an issue if PR 3 is dropped |
+| Country-list hosts pass a shortened forwarded chain to apps (3.5) | Low | Not part of PR 3. Tracked by #2464 |
 | The login protection card should class an address before suggesting it | Low | Part of PR 3 (R6) |
-| #2138, watcher ignores the shutdown context | Low | Closed by PR 2 |
+| #2138, watcher ignores the shutdown context | Low | Closed by PR 2 (#2470) |
 | #1572, misleading warning when the log file is created | Low | Stays open |
 
 ---
@@ -602,9 +692,12 @@ Not posted. For the user to review and send.
 **PR 3**
 
 - [ ] A steady untrusted proxy is shown to administrators and can be added; saving it clears the notice and the alert.
-- [ ] A gateway or unknown address never gets a button, a bell alert or a suggestion to add it. A proxy outside every attached network gets no bell alert.
-- [ ] Non-administrators never receive the address.
-- [ ] Country-list hosts pass on the full forwarded chain, and country decisions are unchanged.
+- [ ] A gateway, an unknown address or one of Charon's own addresses never gets a button, a bell alert or a suggestion to add it. A proxy that is not attached gets no bell alert.
+- [ ] Non-administrators never receive `detected_proxies` or `trusted_gateways`, and the alert contains no address. `SecurityLogEntry` has no new field.
+- [ ] A trusted gateway gives administrators a caution.
+- [ ] The login protection card and the log line suggest no exact entry for a peer that is not classed as a proxy.
+- [ ] Forward-target checks and the automatic bind address give the same results as before.
+- [ ] User docs and the PR description contain no thresholds.
 - [ ] All 28 locales have the new text.
 
 **All**
