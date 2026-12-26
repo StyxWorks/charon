@@ -188,7 +188,7 @@ func lookupProviderType(providerType string) (providerTypeSpec, bool)
 | `FlagKey` | The ten existing keys stay as they are. **Every other type**, so Discord, Matrix, Notifiarr and all future ones, uses `feature.notifications.provider_type.<type>.enabled` |
 | `DefaultEnabled` | The 11 types supported today |
 | `LegacyDetailed` | discord, slack, gotify, webhook, telegram, pushover, ntfy |
-| Reviewed recipient settings | `telegram.chat_id`, `pushover.user_key`, `matrix.room_id`, `notifiarr.channel_id` |
+| Reviewed recipient settings | `telegram.chat_id`, `pushover.user_key`, `matrix.room_id`, `notifiarr.channel_id`, `gotify.token`. Added during commit 2: Hermes v0.12.1 marks `gotify.token` as a destination even though it is a secret, not a URL; without review it would fail closed into "address" and get URL/origin-change treatment it was never designed for |
 | Dedicated rows, with today's token and template values | email, webpush, apprise, pinglet |
 
 The recipient list makes R5 fail closed. A future `server` or `region` setting that is text or a select, and that Hermes marks as a destination, counts as an address until someone reviews it.
