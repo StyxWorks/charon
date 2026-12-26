@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,11 +27,17 @@ type LogWatcher struct {
 	done        chan struct{}      // closed when the read loop has returned; nil until Start
 	ingester    *StatsIngester     // optional fan-out to StatsIngester; nil when not registered
 	notifier    securityLogNotifier
+	observer    peerObserver // told about the peer of each parsed line; nil when not registered
 }
 
 // securityLogNotifier is told about each blocked proxied-host entry. *SecurityEventNotifier satisfies it.
 type securityLogNotifier interface {
 	NotifyLogEntry(entry models.SecurityLogEntry)
+}
+
+// peerObserver is told which peer sent each logged request. *ProxyObserver satisfies it.
+type peerObserver interface {
+	Observe(p PeerObservation)
 }
 
 // NewLogWatcher creates a new LogWatcher instance for the given log file path.
@@ -103,6 +110,14 @@ func (w *LogWatcher) RegisterSecurityNotifier(n securityLogNotifier) {
 	w.notifier = n
 }
 
+// RegisterPeerObserver wires an observer for the peers of logged requests.
+// This must be called before Start for the observer to see all entries.
+func (w *LogWatcher) RegisterPeerObserver(o peerObserver) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.observer = o
+}
+
 // Subscribe adds a new subscriber and returns a channel for receiving log entries.
 // The caller is responsible for calling Unsubscribe when done.
 func (w *LogWatcher) Subscribe() <-chan models.SecurityLogEntry {
@@ -170,29 +185,66 @@ func (w *LogWatcher) broadcast(entry models.SecurityLogEntry) {
 	}
 }
 
-// handleLine parses one access log line and broadcasts the entry. Blank and unparsable lines are skipped.
+// handleLine parses one access log line, tells the peer observer about it and broadcasts the entry. Blank and
+// unparsable lines are skipped.
 func (w *LogWatcher) handleLine(line string) {
 	line = strings.TrimSpace(line)
 	if line == "" {
 		return
 	}
-	if entry := w.ParseLogEntry(line); entry != nil {
-		w.broadcast(*entry)
+	caddyLog, ok := decodeAccessLog(line)
+	if !ok {
+		return
 	}
+	w.observePeer(caddyLog)
+	w.broadcast(*w.buildLogEntry(caddyLog))
+}
+
+// observePeer passes the peer of a logged request to the observer, if one is registered.
+func (w *LogWatcher) observePeer(caddyLog *models.CaddyAccessLog) {
+	w.mu.RLock()
+	observer := w.observer
+	w.mu.RUnlock()
+	if observer == nil {
+		return
+	}
+	observer.Observe(PeerObservation{
+		RemoteIP: caddyLog.Request.RemoteIP,
+		Forwarded: slices.ContainsFunc(caddyLog.Request.Headers["X-Forwarded-For"], func(v string) bool {
+			return strings.TrimSpace(v) != ""
+		}),
+		Time: accessLogTime(caddyLog),
+	})
 }
 
 // ParseLogEntry converts a Caddy JSON log line into a SecurityLogEntry.
 // Returns nil if the line cannot be parsed.
 func (w *LogWatcher) ParseLogEntry(line string) *models.SecurityLogEntry {
+	caddyLog, ok := decodeAccessLog(line)
+	if !ok {
+		return nil
+	}
+	return w.buildLogEntry(caddyLog)
+}
+
+// decodeAccessLog decodes one Caddy JSON log line. It returns false if the line is not valid.
+func decodeAccessLog(line string) (*models.CaddyAccessLog, bool) {
 	var caddyLog models.CaddyAccessLog
 	if err := json.Unmarshal([]byte(line), &caddyLog); err != nil {
 		logger.Log().WithError(err).WithField("line", line[:minInt(100, len(line))]).Debug("Failed to parse log line as JSON")
-		return nil
+		return nil, false
 	}
+	return &caddyLog, true
+}
 
-	// Convert Caddy timestamp (Unix float) to RFC3339
-	timestamp := time.Unix(int64(caddyLog.Ts), int64((caddyLog.Ts-float64(int64(caddyLog.Ts)))*1e9))
+// accessLogTime converts the timestamp of a log line (Unix seconds with a fraction).
+func accessLogTime(caddyLog *models.CaddyAccessLog) time.Time {
+	seconds := int64(caddyLog.Ts)
+	return time.Unix(seconds, int64((caddyLog.Ts-float64(seconds))*1e9))
+}
 
+// buildLogEntry converts a decoded log line into a SecurityLogEntry.
+func (w *LogWatcher) buildLogEntry(caddyLog *models.CaddyAccessLog) *models.SecurityLogEntry {
 	// Extract User-Agent from headers
 	userAgent := ""
 	if ua, ok := caddyLog.Request.Headers["User-Agent"]; ok && len(ua) > 0 {
@@ -200,7 +252,7 @@ func (w *LogWatcher) ParseLogEntry(line string) *models.SecurityLogEntry {
 	}
 
 	entry := &models.SecurityLogEntry{
-		Timestamp: timestamp.Format(time.RFC3339),
+		Timestamp: accessLogTime(caddyLog).Format(time.RFC3339),
 		Level:     caddyLog.Level,
 		Logger:    caddyLog.Logger,
 		ClientIP:  visitorAddress(caddyLog.Request.ClientIP, caddyLog.Request.RemoteIP),
@@ -218,7 +270,7 @@ func (w *LogWatcher) ParseLogEntry(line string) *models.SecurityLogEntry {
 	}
 
 	// Detect security events based on status codes and response headers
-	w.detectSecurityEvent(entry, &caddyLog)
+	w.detectSecurityEvent(entry, caddyLog)
 
 	return entry
 }
