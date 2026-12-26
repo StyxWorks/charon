@@ -2,12 +2,9 @@
 package services
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"io"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -57,7 +54,7 @@ func (w *LogWatcher) Start(ctx context.Context) error {
 	w.started = true
 	w.mu.Unlock()
 
-	go w.tailFile()
+	go newFileFollower(w.logPath).Run(w.ctx, w.handleLine)
 	logger.Log().WithField("path", w.logPath).Info("LogWatcher started")
 	return nil
 }
@@ -161,78 +158,14 @@ func (w *LogWatcher) broadcast(entry models.SecurityLogEntry) {
 	}
 }
 
-// tailFile continuously reads new entries from the log file.
-// It handles file rotation and missing files gracefully.
-func (w *LogWatcher) tailFile() {
-	for {
-		select {
-		case <-w.ctx.Done():
-			return
-		default:
-		}
-
-		// Wait for file to exist
-		if _, err := os.Stat(w.logPath); os.IsNotExist(err) {
-			logger.Log().WithField("path", w.logPath).Debug("Log file not found, waiting...")
-			time.Sleep(time.Second)
-			continue
-		}
-
-		// Open the file
-		file, err := os.Open(w.logPath)
-		if err != nil {
-			logger.Log().WithError(err).WithField("path", w.logPath).Error("Failed to open log file for tailing")
-			time.Sleep(time.Second)
-			continue
-		}
-
-		// Seek to end of file (we only want new entries)
-		if _, err := file.Seek(0, io.SeekEnd); err != nil {
-			logger.Log().WithError(err).Warn("Failed to seek to end of log file")
-		}
-
-		w.readLoop(file)
-		if err := file.Close(); err != nil {
-			logger.Log().WithError(err).Warn("Failed to close log file")
-		}
-
-		// Brief pause before reopening (handles log rotation)
-		time.Sleep(time.Second)
+// handleLine parses one access log line and broadcasts the entry. Blank and unparsable lines are skipped.
+func (w *LogWatcher) handleLine(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
 	}
-}
-
-// readLoop reads lines from the file until EOF or error.
-func (w *LogWatcher) readLoop(file *os.File) {
-	reader := bufio.NewReader(file)
-	for {
-		select {
-		case <-w.ctx.Done():
-			return
-		default:
-		}
-
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			if err == io.EOF {
-				// No new data, wait and retry
-				time.Sleep(100 * time.Millisecond)
-				continue
-			}
-			// File may have been rotated or truncated
-			logger.Log().WithError(err).Debug("Error reading log file, will reopen")
-			return
-		}
-
-		// Skip empty lines
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		entry := w.ParseLogEntry(line)
-		if entry != nil {
-			w.broadcast(*entry)
-		}
+	if entry := w.ParseLogEntry(line); entry != nil {
+		w.broadcast(*entry)
 	}
 }
 
