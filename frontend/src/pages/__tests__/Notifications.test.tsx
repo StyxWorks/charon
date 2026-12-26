@@ -553,7 +553,7 @@ describe('Notifications', () => {
     const typeSelect = screen.getByTestId('provider-type') as HTMLSelectElement
     expect(typeSelect.value).toBe('discord')
     expect(screen.getByTestId('provider-setting-webhook_url')).toHaveAttribute('placeholder', 'https://discord.com/api/webhooks/000/not-a-real-token')
-    expect(screen.queryByRole('link')).toBeNull()
+    expect(within(screen.getByTestId('provider-form')).queryByRole('link')).toBeNull()
   })
 
   it('fills the generic starter texts with toJSON values and shows a placeholder that escapes them', async () => {
@@ -1040,6 +1040,23 @@ describe('Notifications', () => {
       expect(await screen.findByTestId('provider-type')).toHaveValue('gotify')
     })
 
+    it('always links an administrator to the provider types screen', async () => {
+      renderWithQueryClient(<Notifications />)
+
+      expect(await screen.findByRole('link', { name: 'notificationProviders.manageProviderTypes' })).toHaveAttribute(
+        'href',
+        '/settings/notifications/provider-types',
+      )
+    })
+
+    it('does not link a standard user to the administrator-only screen', async () => {
+      mockUseAuth.mockReturnValue({ user: { id: 'u2', username: 'user', role: 'user' } })
+      renderWithQueryClient(<Notifications />)
+
+      await screen.findByRole('heading', { name: 'notificationProviders.title' })
+      expect(screen.queryByTestId('manage-provider-types-link')).not.toBeInTheDocument()
+    })
+
     it('links to the provider types screen when only Web Push is on', async () => {
       vi.mocked(getProviderTypes).mockResolvedValue(
         providerTypesFixture.map((type) => ({ ...type, enabled: type.type === 'webpush' })),
@@ -1047,7 +1064,8 @@ describe('Notifications', () => {
       renderWithQueryClient(<Notifications />)
 
       await user.click(await screen.findByTestId('add-provider-btn'))
-      expect(await screen.findByRole('link', { name: 'notificationProviders.manageProviderTypes' })).toHaveAttribute(
+      const notice = await screen.findByTestId('provider-types-none')
+      expect(within(notice).getByRole('link', { name: 'notificationProviders.manageProviderTypes' })).toHaveAttribute(
         'href',
         '/settings/notifications/provider-types',
       )

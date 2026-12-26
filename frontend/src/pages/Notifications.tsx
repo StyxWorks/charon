@@ -4,12 +4,14 @@ import { Bell, BellRing, Plus, Trash2, Edit2, Send } from 'lucide-react';
 import { useEffect, useState, type FC, type FormEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
+import { PROVIDER_TYPES_PATH } from '../api/notificationProviderMeta';
 import { getProviders, createProvider, updateProvider, deleteProvider, testProvider, type NotificationProvider, getExternalTemplates, previewExternalTemplate, type ExternalTemplate, createExternalTemplate, updateExternalTemplate, deleteExternalTemplate, provisionWebPush, getWebPushVapidPublicKey, subscribeWebPush, listWebPushSubscriptions, unsubscribeWebPush, type WebPushSubscription } from '../api/notifications';
 import { isBlankSetting } from '../components/notifications/generatedSettings';
 import { PrivateNetworkCard } from '../components/notifications/PrivateNetworkCard';
 import { ProviderForm } from '../components/notifications/ProviderForm';
-import { Button } from '../components/ui/Button';
+import { Button, buttonVariants } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { useAuth } from '../hooks/useAuth';
 import { findProviderType, useNotificationProviderTypes } from '../hooks/useNotificationProviderTypes';
@@ -411,10 +413,15 @@ const Notifications: FC = () => {
           {t('notificationProviders.title')}
         </h1>
         {isAdmin && (
-          <Button onClick={() => setIsAdding(true)} data-testid="add-provider-btn">
-            <Plus className="w-4 h-4 mr-2" />
-            {t('notificationProviders.addProvider')}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Link to={PROVIDER_TYPES_PATH} className={buttonVariants({ variant: 'secondary' })} data-testid="manage-provider-types-link">
+              {t('notificationProviders.manageProviderTypes')}
+            </Link>
+            <Button onClick={() => setIsAdding(true)} data-testid="add-provider-btn">
+              <Plus className="w-4 h-4 mr-2" />
+              {t('notificationProviders.addProvider')}
+            </Button>
+          </div>
         )}
       </div>
 

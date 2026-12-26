@@ -6,7 +6,7 @@ import { Controller, useForm, useWatch, type FieldErrors } from 'react-hook-form
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import { providerCanRemoveToken, providerUserEntersToken } from '../../api/notificationProviderMeta';
+import { PROVIDER_TYPES_PATH, providerCanRemoveToken, providerUserEntersToken } from '../../api/notificationProviderMeta';
 import {
   getExternalTemplates,
   getTemplates,
@@ -38,7 +38,6 @@ import { EMPTY_PINGLET_SETTINGS, PINGLET_TEMPLATE_PRESETS } from './pingletSetti
 
 import type { NotificationProviderType } from '../../api/notificationProviderTypes';
 
-const PROVIDER_TYPES_PATH = '/settings/notifications/provider-types';
 const PREFERRED_PROVIDER_TYPE = 'discord';
 const SETTING_FIELD_PREFIX = 'settings.';
 

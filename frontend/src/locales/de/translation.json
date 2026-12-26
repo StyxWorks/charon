@@ -1363,7 +1363,37 @@
     "settingWholeNumber": "Gib eine ganze Zahl ein.",
     "settingListHelp": "Ein Eintrag pro Zeile.",
     "settingChooseOne": "Fülle eines davon aus",
-    "previewUsesExamples": "Gespeicherte Geheimnisse werden in der Vorschau nicht verwendet. Sie zeigt stattdessen Beispielwerte."
+    "previewUsesExamples": "Gespeicherte Geheimnisse werden in der Vorschau nicht verwendet. Sie zeigt stattdessen Beispielwerte.",
+    "providerTypes": {
+      "title": "Typen von Benachrichtigungsanbietern",
+      "description": "Wähle, welche Anbietertypen hinzugefügt werden und senden können.",
+      "listLabel": "Anbietertypen",
+      "search": "Anbietertypen suchen",
+      "resultCount": "{{count}} Typen",
+      "resultCount_one": "{{count}} Typ",
+      "resultCount_other": "{{count}} Typen",
+      "noMatchesTitle": "Keine passenden Anbietertypen",
+      "noMatchesDescription": "Versuche es mit einem anderen Namen, Typ oder einer anderen Kategorie.",
+      "savedCount": "{{count}} gespeicherte Anbieter",
+      "savedCount_one": "{{count}} gespeicherter Anbieter",
+      "savedCount_other": "{{count}} gespeicherte Anbieter",
+      "switchOffTitle": "{{name}} ausschalten?",
+      "switchOffMessage": "{{count}} gespeicherte Anbieter senden dann nicht mehr. Sie bleiben erhalten und können wieder senden, wenn du den Typ wieder einschaltest.",
+      "switchOffMessage_one": "{{count}} gespeicherter Anbieter sendet dann nicht mehr. Er bleibt erhalten und kann wieder senden, wenn du den Typ wieder einschaltest.",
+      "switchOffMessage_other": "{{count}} gespeicherte Anbieter senden dann nicht mehr. Sie bleiben erhalten und können wieder senden, wenn du den Typ wieder einschaltest.",
+      "switchOffConfirm": "Ausschalten",
+      "categories": {
+        "automation": "Automatisierung",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "E-Mail",
+        "media": "Medien",
+        "other": "Sonstige",
+        "push": "Push",
+        "sms": "SMS",
+        "social": "Soziale Netzwerke"
+      }
+    }
   },
   "users": {
     "title": "Benutzerverwaltung",

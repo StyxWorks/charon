@@ -10,6 +10,7 @@ import { getSettings } from '../api/settings'
 import { GITHUB_REPO_URL } from '../constants/links'
 import { useAuth } from '../hooks/useAuth'
 import { useMediaQuery } from '../hooks/useMediaQuery'
+import { isPathActive } from '../utils/isPathActive'
 import { settingString } from '../utils/settingsMap'
 import { toast } from '../utils/toast'
 import WhatsNewModal from './dialogs/WhatsNewModal'
@@ -325,7 +326,10 @@ export default function Layout({ children }: LayoutProps) {
                               </div>
                             )
                           }
-                          const isChildActive = location.pathname === child.path
+                          // A child that shares its group's path (Security > Dashboard) is active on that exact page only.
+                          const isChildActive = child.path === item.path
+                            ? location.pathname === child.path
+                            : isPathActive(location.pathname, child.path!)
                           return (
                             <Link
                               key={child.path}

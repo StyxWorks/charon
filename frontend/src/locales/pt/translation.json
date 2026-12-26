@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Digite um número inteiro.",
     "settingListHelp": "Uma entrada por linha.",
     "settingChooseOne": "Preencha um destes",
-    "previewUsesExamples": "Os segredos salvos não são usados na prévia. São exibidos valores de exemplo."
+    "previewUsesExamples": "Os segredos salvos não são usados na prévia. São exibidos valores de exemplo.",
+    "providerTypes": {
+      "title": "Tipos de provedor de notificações",
+      "description": "Escolha quais tipos de provedor podem ser adicionados e podem enviar.",
+      "listLabel": "Tipos de provedor",
+      "search": "Pesquisar tipos de provedor",
+      "resultCount": "{{count}} tipos",
+      "resultCount_one": "{{count}} tipo",
+      "resultCount_other": "{{count}} tipos",
+      "noMatchesTitle": "Nenhum tipo de provedor corresponde",
+      "noMatchesDescription": "Tente outro nome, tipo ou categoria.",
+      "savedCount": "{{count}} provedores salvos",
+      "savedCount_one": "{{count}} provedor salvo",
+      "savedCount_other": "{{count}} provedores salvos",
+      "switchOffTitle": "Desativar {{name}}?",
+      "switchOffMessage": "{{count}} provedores salvos deixarão de enviar. Eles são mantidos e poderão enviar novamente quando você reativar o tipo.",
+      "switchOffMessage_one": "{{count}} provedor salvo deixará de enviar. Ele é mantido e poderá enviar novamente quando você reativar o tipo.",
+      "switchOffMessage_other": "{{count}} provedores salvos deixarão de enviar. Eles são mantidos e poderão enviar novamente quando você reativar o tipo.",
+      "switchOffConfirm": "Desativar",
+      "categories": {
+        "automation": "Automação",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "E-mail",
+        "media": "Mídia",
+        "other": "Outros",
+        "push": "Notificações push",
+        "sms": "SMS",
+        "social": "Redes sociais"
+      }
+    }
   },
   "users": {
     "title": "User Management",

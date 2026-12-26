@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Wprowadź liczbę całkowitą.",
     "settingListHelp": "Jeden wpis w wierszu.",
     "settingChooseOne": "Wypełnij jedno z tych pól",
-    "previewUsesExamples": "Zapisane dane poufne nie są używane w podglądzie. Zamiast nich widać wartości przykładowe."
+    "previewUsesExamples": "Zapisane dane poufne nie są używane w podglądzie. Zamiast nich widać wartości przykładowe.",
+    "providerTypes": {
+      "title": "Typy dostawców powiadomień",
+      "description": "Wybierz, które typy dostawców można dodawać i mogą wysyłać.",
+      "listLabel": "Typy dostawców",
+      "search": "Szukaj typów dostawców",
+      "resultCount": "Liczba typów: {{count}}",
+      "resultCount_one": "{{count}} typ",
+      "resultCount_other": "Liczba typów: {{count}}",
+      "noMatchesTitle": "Brak pasujących typów dostawców",
+      "noMatchesDescription": "Spróbuj innej nazwy, typu lub kategorii.",
+      "savedCount": "Zapisani dostawcy: {{count}}",
+      "savedCount_one": "{{count}} zapisany dostawca",
+      "savedCount_other": "Zapisani dostawcy: {{count}}",
+      "switchOffTitle": "Wyłączyć {{name}}?",
+      "switchOffMessage": "Zapisani dostawcy przestaną wysyłać (liczba: {{count}}). Zostaną zachowani i będą mogli znów wysyłać po ponownym włączeniu typu.",
+      "switchOffMessage_one": "{{count}} zapisany dostawca przestanie wysyłać. Zostanie zachowany i będzie mógł znów wysyłać po ponownym włączeniu typu.",
+      "switchOffMessage_other": "Zapisani dostawcy przestaną wysyłać (liczba: {{count}}). Zostaną zachowani i będą mogli znów wysyłać po ponownym włączeniu typu.",
+      "switchOffConfirm": "Wyłącz",
+      "categories": {
+        "automation": "Automatyzacja",
+        "chat": "Czat",
+        "devops": "DevOps",
+        "email": "E-mail",
+        "media": "Multimedia",
+        "other": "Inne",
+        "push": "Powiadomienia push",
+        "sms": "SMS",
+        "social": "Media społecznościowe"
+      }
+    }
   },
   "users": {
     "title": "User Management",

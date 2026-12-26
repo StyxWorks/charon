@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Introduïu un nombre enter.",
     "settingListHelp": "Una entrada per línia.",
     "settingChooseOne": "Ompliu un d'aquests camps",
-    "previewUsesExamples": "Els secrets desats no s'utilitzen a la previsualització. S'hi mostren valors d'exemple."
+    "previewUsesExamples": "Els secrets desats no s'utilitzen a la previsualització. S'hi mostren valors d'exemple.",
+    "providerTypes": {
+      "title": "Tipus de proveïdor de notificacions",
+      "description": "Trieu quins tipus de proveïdor es poden afegir i poden enviar.",
+      "listLabel": "Tipus de proveïdor",
+      "search": "Cerca tipus de proveïdor",
+      "resultCount": "{{count}} tipus",
+      "resultCount_one": "{{count}} tipus",
+      "resultCount_other": "{{count}} tipus",
+      "noMatchesTitle": "Cap tipus de proveïdor coincideix",
+      "noMatchesDescription": "Proveu un altre nom, tipus o categoria.",
+      "savedCount": "{{count}} proveïdors desats",
+      "savedCount_one": "{{count}} proveïdor desat",
+      "savedCount_other": "{{count}} proveïdors desats",
+      "switchOffTitle": "Voleu desactivar {{name}}?",
+      "switchOffMessage": "{{count}} proveïdors desats deixaran d'enviar. Es conserven i podran tornar a enviar quan ho torneu a activar.",
+      "switchOffMessage_one": "{{count}} proveïdor desat deixarà d'enviar. Es conserva i podrà tornar a enviar quan ho torneu a activar.",
+      "switchOffMessage_other": "{{count}} proveïdors desats deixaran d'enviar. Es conserven i podran tornar a enviar quan ho torneu a activar.",
+      "switchOffConfirm": "Desactiva",
+      "categories": {
+        "automation": "Automatització",
+        "chat": "Xat",
+        "devops": "DevOps",
+        "email": "Correu electrònic",
+        "media": "Multimèdia",
+        "other": "Altres",
+        "push": "Notificacions push",
+        "sms": "SMS",
+        "social": "Xarxes socials"
+      }
+    }
   },
   "users": {
     "title": "User Management",

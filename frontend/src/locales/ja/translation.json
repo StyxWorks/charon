@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "整数を入力してください。",
     "settingListHelp": "1 行に 1 件ずつ入力してください。",
     "settingChooseOne": "次のいずれか 1 つを入力",
-    "previewUsesExamples": "プレビューでは保存済みの秘密の値は使われず、代わりに例の値が表示されます。"
+    "previewUsesExamples": "プレビューでは保存済みの秘密の値は使われず、代わりに例の値が表示されます。",
+    "providerTypes": {
+      "title": "通知プロバイダーの種類",
+      "description": "追加と送信を許可するプロバイダーの種類を選びます。",
+      "listLabel": "プロバイダーの種類",
+      "search": "プロバイダーの種類を検索",
+      "resultCount": "{{count}} 種類",
+      "resultCount_one": "{{count}} 種類",
+      "resultCount_other": "{{count}} 種類",
+      "noMatchesTitle": "一致するプロバイダーの種類がありません",
+      "noMatchesDescription": "別の名前、種類、カテゴリをお試しください。",
+      "savedCount": "保存済みプロバイダー {{count}} 件",
+      "savedCount_one": "保存済みプロバイダー {{count}} 件",
+      "savedCount_other": "保存済みプロバイダー {{count}} 件",
+      "switchOffTitle": "{{name}} をオフにしますか？",
+      "switchOffMessage": "保存済みプロバイダー {{count}} 件が送信を停止します。プロバイダーは保持され、もう一度オンにすると再び送信できます。",
+      "switchOffMessage_one": "保存済みプロバイダー {{count}} 件が送信を停止します。プロバイダーは保持され、もう一度オンにすると再び送信できます。",
+      "switchOffMessage_other": "保存済みプロバイダー {{count}} 件が送信を停止します。プロバイダーは保持され、もう一度オンにすると再び送信できます。",
+      "switchOffConfirm": "オフにする",
+      "categories": {
+        "automation": "自動化",
+        "chat": "チャット",
+        "devops": "DevOps",
+        "email": "メール",
+        "media": "メディア",
+        "other": "その他",
+        "push": "プッシュ通知",
+        "sms": "SMS",
+        "social": "ソーシャル"
+      }
+    }
   },
   "users": {
     "title": "User Management",

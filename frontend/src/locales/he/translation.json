@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "הזינו מספר שלם.",
     "settingListHelp": "רשומה אחת בכל שורה.",
     "settingChooseOne": "מלאו אחד מאלה",
-    "previewUsesExamples": "סודות שמורים אינם משמשים בתצוגה מקדימה. במקומם מוצגים ערכים לדוגמה."
+    "previewUsesExamples": "סודות שמורים אינם משמשים בתצוגה מקדימה. במקומם מוצגים ערכים לדוגמה.",
+    "providerTypes": {
+      "title": "סוגי ספקי התראות",
+      "description": "בחרו אילו סוגי ספקים ניתן להוסיף ויכולים לשלוח.",
+      "listLabel": "סוגי ספקים",
+      "search": "חיפוש סוגי ספקים",
+      "resultCount": "{{count}} סוגים",
+      "resultCount_one": "סוג {{count}}",
+      "resultCount_other": "{{count}} סוגים",
+      "noMatchesTitle": "אין סוגי ספקים תואמים",
+      "noMatchesDescription": "נסו שם, סוג או קטגוריה אחרים.",
+      "savedCount": "{{count}} ספקים שמורים",
+      "savedCount_one": "ספק שמור {{count}}",
+      "savedCount_other": "{{count}} ספקים שמורים",
+      "switchOffTitle": "לכבות את {{name}}?",
+      "switchOffMessage": "{{count}} ספקים שמורים יפסיקו לשלוח. הם נשמרים ויוכלו לשלוח שוב כשתפעילו מחדש את הסוג.",
+      "switchOffMessage_one": "ספק שמור {{count}} יפסיק לשלוח. הוא נשמר ויוכל לשלוח שוב כשתפעילו מחדש את הסוג.",
+      "switchOffMessage_other": "{{count}} ספקים שמורים יפסיקו לשלוח. הם נשמרים ויוכלו לשלוח שוב כשתפעילו מחדש את הסוג.",
+      "switchOffConfirm": "כיבוי",
+      "categories": {
+        "automation": "אוטומציה",
+        "chat": "צ'אט",
+        "devops": "DevOps",
+        "email": "דוא\"ל",
+        "media": "מדיה",
+        "other": "אחר",
+        "push": "התראות פוש",
+        "sms": "SMS",
+        "social": "רשתות חברתיות"
+      }
+    }
   },
   "users": {
     "title": "User Management",

@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Inserisci un numero intero.",
     "settingListHelp": "Una voce per riga.",
     "settingChooseOne": "Compila uno di questi campi",
-    "previewUsesExamples": "I segreti salvati non vengono usati nell'anteprima. Vengono mostrati valori di esempio."
+    "previewUsesExamples": "I segreti salvati non vengono usati nell'anteprima. Vengono mostrati valori di esempio.",
+    "providerTypes": {
+      "title": "Tipi di provider di notifiche",
+      "description": "Scegli quali tipi di provider possono essere aggiunti e possono inviare.",
+      "listLabel": "Tipi di provider",
+      "search": "Cerca tipi di provider",
+      "resultCount": "{{count}} tipi",
+      "resultCount_one": "{{count}} tipo",
+      "resultCount_other": "{{count}} tipi",
+      "noMatchesTitle": "Nessun tipo di provider corrisponde",
+      "noMatchesDescription": "Prova un altro nome, tipo o categoria.",
+      "savedCount": "{{count}} provider salvati",
+      "savedCount_one": "{{count}} provider salvato",
+      "savedCount_other": "{{count}} provider salvati",
+      "switchOffTitle": "Disattivare {{name}}?",
+      "switchOffMessage": "{{count}} provider salvati smetteranno di inviare. Vengono conservati e potranno inviare di nuovo quando riattivi il tipo.",
+      "switchOffMessage_one": "{{count}} provider salvato smetterà di inviare. Viene conservato e potrà inviare di nuovo quando riattivi il tipo.",
+      "switchOffMessage_other": "{{count}} provider salvati smetteranno di inviare. Vengono conservati e potranno inviare di nuovo quando riattivi il tipo.",
+      "switchOffConfirm": "Disattiva",
+      "categories": {
+        "automation": "Automazione",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "Email",
+        "media": "Contenuti multimediali",
+        "other": "Altro",
+        "push": "Notifiche push",
+        "sms": "SMS",
+        "social": "Social"
+      }
+    }
   },
   "users": {
     "title": "User Management",

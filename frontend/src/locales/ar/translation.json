@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "أدخل عددًا صحيحًا.",
     "settingListHelp": "إدخال واحد في كل سطر.",
     "settingChooseOne": "املأ واحدًا من هذه",
-    "previewUsesExamples": "لا تُستخدم الأسرار المحفوظة في المعاينة. تظهر قيم توضيحية بدلًا منها."
+    "previewUsesExamples": "لا تُستخدم الأسرار المحفوظة في المعاينة. تظهر قيم توضيحية بدلًا منها.",
+    "providerTypes": {
+      "title": "أنواع مزودي الإشعارات",
+      "description": "اختر أنواع المزودين التي يمكن إضافتها ويمكنها الإرسال.",
+      "listLabel": "أنواع المزودين",
+      "search": "البحث في أنواع المزودين",
+      "resultCount": "عدد الأنواع: {{count}}",
+      "resultCount_one": "نوع واحد ({{count}})",
+      "resultCount_other": "عدد الأنواع: {{count}}",
+      "noMatchesTitle": "لا توجد أنواع مزودين مطابقة",
+      "noMatchesDescription": "جرّب اسمًا أو نوعًا أو فئة أخرى.",
+      "savedCount": "المزودون المحفوظون: {{count}}",
+      "savedCount_one": "مزود محفوظ واحد ({{count}})",
+      "savedCount_other": "المزودون المحفوظون: {{count}}",
+      "switchOffTitle": "إيقاف {{name}}؟",
+      "switchOffMessage": "سيتوقف المزودون المحفوظون عن الإرسال (العدد: {{count}}). سيتم الاحتفاظ بهم ويمكنهم الإرسال مجددًا عند إعادة التفعيل.",
+      "switchOffMessage_one": "سيتوقف مزود محفوظ واحد ({{count}}) عن الإرسال. سيتم الاحتفاظ به ويمكنه الإرسال مجددًا عند إعادة التفعيل.",
+      "switchOffMessage_other": "سيتوقف المزودون المحفوظون عن الإرسال (العدد: {{count}}). سيتم الاحتفاظ بهم ويمكنهم الإرسال مجددًا عند إعادة التفعيل.",
+      "switchOffConfirm": "إيقاف",
+      "categories": {
+        "automation": "الأتمتة",
+        "chat": "الدردشة",
+        "devops": "DevOps",
+        "email": "البريد الإلكتروني",
+        "media": "الوسائط",
+        "other": "أخرى",
+        "push": "الإشعارات الفورية",
+        "sms": "الرسائل النصية القصيرة",
+        "social": "الشبكات الاجتماعية"
+      }
+    }
   },
   "users": {
     "title": "User Management",

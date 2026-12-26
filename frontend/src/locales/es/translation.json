@@ -1363,7 +1363,37 @@
     "settingWholeNumber": "Introduce un número entero.",
     "settingListHelp": "Una entrada por línea.",
     "settingChooseOne": "Rellena uno de estos",
-    "previewUsesExamples": "Los secretos guardados no se usan en la vista previa. En su lugar se muestran valores de ejemplo."
+    "previewUsesExamples": "Los secretos guardados no se usan en la vista previa. En su lugar se muestran valores de ejemplo.",
+    "providerTypes": {
+      "title": "Tipos de proveedor de notificaciones",
+      "description": "Elige qué tipos de proveedor se pueden añadir y pueden enviar.",
+      "listLabel": "Tipos de proveedor",
+      "search": "Buscar tipos de proveedor",
+      "resultCount": "{{count}} tipos",
+      "resultCount_one": "{{count}} tipo",
+      "resultCount_other": "{{count}} tipos",
+      "noMatchesTitle": "Ningún tipo de proveedor coincide",
+      "noMatchesDescription": "Prueba con otro nombre, tipo o categoría.",
+      "savedCount": "{{count}} proveedores guardados",
+      "savedCount_one": "{{count}} proveedor guardado",
+      "savedCount_other": "{{count}} proveedores guardados",
+      "switchOffTitle": "¿Desactivar {{name}}?",
+      "switchOffMessage": "{{count}} proveedores guardados dejarán de enviar. Se conservan y podrán volver a enviar cuando lo actives de nuevo.",
+      "switchOffMessage_one": "{{count}} proveedor guardado dejará de enviar. Se conserva y podrá volver a enviar cuando lo actives de nuevo.",
+      "switchOffMessage_other": "{{count}} proveedores guardados dejarán de enviar. Se conservan y podrán volver a enviar cuando lo actives de nuevo.",
+      "switchOffConfirm": "Desactivar",
+      "categories": {
+        "automation": "Automatización",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "Correo electrónico",
+        "media": "Multimedia",
+        "other": "Otros",
+        "push": "Notificaciones push",
+        "sms": "SMS",
+        "social": "Redes sociales"
+      }
+    }
   },
   "users": {
     "title": "Gestión de Usuarios",

@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Indtast et helt tal.",
     "settingListHelp": "Én post pr. linje.",
     "settingChooseOne": "Udfyld én af disse",
-    "previewUsesExamples": "Gemte hemmeligheder bruges ikke i en forhåndsvisning. Der vises eksempelværdier i stedet."
+    "previewUsesExamples": "Gemte hemmeligheder bruges ikke i en forhåndsvisning. Der vises eksempelværdier i stedet.",
+    "providerTypes": {
+      "title": "Typer af notifikationsudbydere",
+      "description": "Vælg, hvilke udbydertyper der kan tilføjes og kan sende.",
+      "listLabel": "Udbydertyper",
+      "search": "Søg i udbydertyper",
+      "resultCount": "{{count}} typer",
+      "resultCount_one": "{{count}} type",
+      "resultCount_other": "{{count}} typer",
+      "noMatchesTitle": "Ingen udbydertyper matcher",
+      "noMatchesDescription": "Prøv et andet navn, en anden type eller kategori.",
+      "savedCount": "{{count}} gemte udbydere",
+      "savedCount_one": "{{count}} gemt udbyder",
+      "savedCount_other": "{{count}} gemte udbydere",
+      "switchOffTitle": "Slå {{name}} fra?",
+      "switchOffMessage": "{{count}} gemte udbydere holder op med at sende. De bevares og kan sende igen, når du slår typen til igen.",
+      "switchOffMessage_one": "{{count}} gemt udbyder holder op med at sende. Den bevares og kan sende igen, når du slår typen til igen.",
+      "switchOffMessage_other": "{{count}} gemte udbydere holder op med at sende. De bevares og kan sende igen, når du slår typen til igen.",
+      "switchOffConfirm": "Slå fra",
+      "categories": {
+        "automation": "Automatisering",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "E-mail",
+        "media": "Medier",
+        "other": "Andet",
+        "push": "Push",
+        "sms": "SMS",
+        "social": "Sociale medier"
+      }
+    }
   },
   "users": {
     "title": "User Management",

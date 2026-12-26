@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Introduceți un număr întreg.",
     "settingListHelp": "Câte o intrare pe linie.",
     "settingChooseOne": "Completați unul dintre acestea",
-    "previewUsesExamples": "Secretele salvate nu sunt folosite în previzualizare. Se afișează în schimb valori de exemplu."
+    "previewUsesExamples": "Secretele salvate nu sunt folosite în previzualizare. Se afișează în schimb valori de exemplu.",
+    "providerTypes": {
+      "title": "Tipuri de furnizori de notificări",
+      "description": "Alegeți ce tipuri de furnizori pot fi adăugate și pot trimite.",
+      "listLabel": "Tipuri de furnizori",
+      "search": "Căutați tipuri de furnizori",
+      "resultCount": "Tipuri: {{count}}",
+      "resultCount_one": "{{count}} tip",
+      "resultCount_other": "Tipuri: {{count}}",
+      "noMatchesTitle": "Niciun tip de furnizor nu corespunde",
+      "noMatchesDescription": "Încercați alt nume, tip sau altă categorie.",
+      "savedCount": "Furnizori salvați: {{count}}",
+      "savedCount_one": "{{count}} furnizor salvat",
+      "savedCount_other": "Furnizori salvați: {{count}}",
+      "switchOffTitle": "Dezactivați {{name}}?",
+      "switchOffMessage": "Furnizorii salvați nu vor mai trimite (număr: {{count}}). Sunt păstrați și pot trimite din nou când reactivați tipul.",
+      "switchOffMessage_one": "{{count}} furnizor salvat nu va mai trimite. Este păstrat și poate trimite din nou când reactivați tipul.",
+      "switchOffMessage_other": "Furnizorii salvați nu vor mai trimite (număr: {{count}}). Sunt păstrați și pot trimite din nou când reactivați tipul.",
+      "switchOffConfirm": "Dezactivați",
+      "categories": {
+        "automation": "Automatizare",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "E-mail",
+        "media": "Media",
+        "other": "Altele",
+        "push": "Notificări push",
+        "sms": "SMS",
+        "social": "Rețele sociale"
+      }
+    }
   },
   "users": {
     "title": "User Management",

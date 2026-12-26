@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Zadejte celé číslo.",
     "settingListHelp": "Jedna položka na řádek.",
     "settingChooseOne": "Vyplňte jednu z těchto možností",
-    "previewUsesExamples": "Uložené tajné údaje se v náhledu nepoužívají. Místo nich se zobrazují ukázkové hodnoty."
+    "previewUsesExamples": "Uložené tajné údaje se v náhledu nepoužívají. Místo nich se zobrazují ukázkové hodnoty.",
+    "providerTypes": {
+      "title": "Typy poskytovatelů oznámení",
+      "description": "Zvolte, které typy poskytovatelů lze přidat a mohou odesílat.",
+      "listLabel": "Typy poskytovatelů",
+      "search": "Hledat typy poskytovatelů",
+      "resultCount": "Počet typů: {{count}}",
+      "resultCount_one": "{{count}} typ",
+      "resultCount_other": "Počet typů: {{count}}",
+      "noMatchesTitle": "Neodpovídá žádný typ poskytovatele",
+      "noMatchesDescription": "Zkuste jiný název, typ nebo kategorii.",
+      "savedCount": "Uložení poskytovatelé: {{count}}",
+      "savedCount_one": "{{count}} uložený poskytovatel",
+      "savedCount_other": "Uložení poskytovatelé: {{count}}",
+      "switchOffTitle": "Vypnout {{name}}?",
+      "switchOffMessage": "Uložení poskytovatelé přestanou odesílat (počet: {{count}}). Zůstanou zachováni a po opětovném zapnutí mohou znovu odesílat.",
+      "switchOffMessage_one": "{{count}} uložený poskytovatel přestane odesílat. Zůstane zachován a po opětovném zapnutí může znovu odesílat.",
+      "switchOffMessage_other": "Uložení poskytovatelé přestanou odesílat (počet: {{count}}). Zůstanou zachováni a po opětovném zapnutí mohou znovu odesílat.",
+      "switchOffConfirm": "Vypnout",
+      "categories": {
+        "automation": "Automatizace",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "E-mail",
+        "media": "Média",
+        "other": "Ostatní",
+        "push": "Push",
+        "sms": "SMS",
+        "social": "Sociální sítě"
+      }
+    }
   },
   "users": {
     "title": "User Management",

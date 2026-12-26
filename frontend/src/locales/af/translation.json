@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Voer 'n heelgetal in.",
     "settingListHelp": "Een inskrywing per reël.",
     "settingChooseOne": "Vul een van hierdie in",
-    "previewUsesExamples": "Gestoorde geheime word nie in 'n voorskou gebruik nie. Dit wys eerder voorbeeldwaardes."
+    "previewUsesExamples": "Gestoorde geheime word nie in 'n voorskou gebruik nie. Dit wys eerder voorbeeldwaardes.",
+    "providerTypes": {
+      "title": "Kennisgewingverskaffertipes",
+      "description": "Kies watter verskaffertipes bygevoeg kan word en kan stuur.",
+      "listLabel": "Verskaffertipes",
+      "search": "Soek verskaffertipes",
+      "resultCount": "{{count}} tipes",
+      "resultCount_one": "{{count}} tipe",
+      "resultCount_other": "{{count}} tipes",
+      "noMatchesTitle": "Geen verskaffertipes stem ooreen nie",
+      "noMatchesDescription": "Probeer 'n ander naam, tipe of kategorie.",
+      "savedCount": "{{count}} gestoorde verskaffers",
+      "savedCount_one": "{{count}} gestoorde verskaffer",
+      "savedCount_other": "{{count}} gestoorde verskaffers",
+      "switchOffTitle": "Skakel {{name}} af?",
+      "switchOffMessage": "{{count}} gestoorde verskaffers sal ophou stuur. Hulle word behou en kan weer stuur wanneer jy dit weer aanskakel.",
+      "switchOffMessage_one": "{{count}} gestoorde verskaffer sal ophou stuur. Dit word behou en kan weer stuur wanneer jy dit weer aanskakel.",
+      "switchOffMessage_other": "{{count}} gestoorde verskaffers sal ophou stuur. Hulle word behou en kan weer stuur wanneer jy dit weer aanskakel.",
+      "switchOffConfirm": "Skakel af",
+      "categories": {
+        "automation": "Outomatisering",
+        "chat": "Klets",
+        "devops": "DevOps",
+        "email": "E-pos",
+        "media": "Media",
+        "other": "Ander",
+        "push": "Stootkennisgewings",
+        "sms": "SMS",
+        "social": "Sosiaal"
+      }
+    }
   },
   "users": {
     "title": "User Management",

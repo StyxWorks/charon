@@ -1363,7 +1363,37 @@
     "settingWholeNumber": "Enter a whole number.",
     "settingListHelp": "One entry per line.",
     "settingChooseOne": "Fill in one of these",
-    "previewUsesExamples": "Saved secrets are not used in a preview. It shows example values instead."
+    "previewUsesExamples": "Saved secrets are not used in a preview. It shows example values instead.",
+    "providerTypes": {
+      "title": "Notification provider types",
+      "description": "Choose which provider types can be added and can send.",
+      "listLabel": "Provider types",
+      "search": "Search provider types",
+      "resultCount": "{{count}} types",
+      "resultCount_one": "{{count}} type",
+      "resultCount_other": "{{count}} types",
+      "noMatchesTitle": "No provider types match",
+      "noMatchesDescription": "Try another name, type or category.",
+      "savedCount": "{{count}} saved providers",
+      "savedCount_one": "{{count}} saved provider",
+      "savedCount_other": "{{count}} saved providers",
+      "switchOffTitle": "Switch off {{name}}?",
+      "switchOffMessage": "{{count}} saved providers will stop sending. They are kept and can send again when you switch this back on.",
+      "switchOffMessage_one": "{{count}} saved provider will stop sending. It is kept and can send again when you switch this back on.",
+      "switchOffMessage_other": "{{count}} saved providers will stop sending. They are kept and can send again when you switch this back on.",
+      "switchOffConfirm": "Switch off",
+      "categories": {
+        "automation": "Automation",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "Email",
+        "media": "Media",
+        "other": "Other",
+        "push": "Push",
+        "sms": "SMS",
+        "social": "Social"
+      }
+    }
   },
   "users": {
     "title": "User Management",

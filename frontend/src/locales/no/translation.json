@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Skriv inn et heltall.",
     "settingListHelp": "Én oppføring per linje.",
     "settingChooseOne": "Fyll ut én av disse",
-    "previewUsesExamples": "Lagrede hemmeligheter brukes ikke i en forhåndsvisning. Eksempelverdier vises i stedet."
+    "previewUsesExamples": "Lagrede hemmeligheter brukes ikke i en forhåndsvisning. Eksempelverdier vises i stedet.",
+    "providerTypes": {
+      "title": "Typer varslingsleverandører",
+      "description": "Velg hvilke leverandørtyper som kan legges til og kan sende.",
+      "listLabel": "Leverandørtyper",
+      "search": "Søk i leverandørtyper",
+      "resultCount": "{{count}} typer",
+      "resultCount_one": "{{count}} type",
+      "resultCount_other": "{{count}} typer",
+      "noMatchesTitle": "Ingen leverandørtyper samsvarer",
+      "noMatchesDescription": "Prøv et annet navn, en annen type eller kategori.",
+      "savedCount": "{{count}} lagrede leverandører",
+      "savedCount_one": "{{count}} lagret leverandør",
+      "savedCount_other": "{{count}} lagrede leverandører",
+      "switchOffTitle": "Slå av {{name}}?",
+      "switchOffMessage": "{{count}} lagrede leverandører slutter å sende. De beholdes og kan sende igjen når du slår typen på igjen.",
+      "switchOffMessage_one": "{{count}} lagret leverandør slutter å sende. Den beholdes og kan sende igjen når du slår typen på igjen.",
+      "switchOffMessage_other": "{{count}} lagrede leverandører slutter å sende. De beholdes og kan sende igjen når du slår typen på igjen.",
+      "switchOffConfirm": "Slå av",
+      "categories": {
+        "automation": "Automatisering",
+        "chat": "Chat",
+        "devops": "DevOps",
+        "email": "E-post",
+        "media": "Medier",
+        "other": "Annet",
+        "push": "Push-varsler",
+        "sms": "SMS",
+        "social": "Sosiale medier"
+      }
+    }
   },
   "users": {
     "title": "User Management",

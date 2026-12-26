@@ -1,6 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { getProviderTypes, type NotificationProviderType } from '../api/notificationProviderTypes';
+import {
+  getProviderTypes,
+  setProviderTypeEnabled,
+  type NotificationProviderType,
+  type ProviderTypeSwitch,
+} from '../api/notificationProviderTypes';
+import { toast } from '../utils/toast';
 
 export const NOTIFICATION_PROVIDER_TYPES_QUERY_KEY = ['notificationProviderTypes'] as const;
 
@@ -12,6 +18,24 @@ export function useNotificationProviderTypes() {
   return useQuery({
     queryKey: NOTIFICATION_PROVIDER_TYPES_QUERY_KEY,
     queryFn: getProviderTypes,
+  });
+}
+
+/**
+ * Switches a provider type on or off (admin only). The mutation stays pending until the types are read again, so a
+ * switch never falls back to its old state in between.
+ */
+export function useSetProviderTypeEnabled() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ type, enabled }: ProviderTypeSwitch) => setProviderTypeEnabled(type, enabled),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: NOTIFICATION_PROVIDER_TYPES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ['notificationProviders'] }),
+      ]),
+    onError: (err: Error) => toast.error(err.message),
   });
 }
 

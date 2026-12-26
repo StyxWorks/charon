@@ -1363,7 +1363,37 @@
     "settingWholeNumber": "请输入整数。",
     "settingListHelp": "每行一个条目。",
     "settingChooseOne": "填写其中一项",
-    "previewUsesExamples": "预览不会使用已保存的机密值，而是显示示例值。"
+    "previewUsesExamples": "预览不会使用已保存的机密值，而是显示示例值。",
+    "providerTypes": {
+      "title": "通知提供商类型",
+      "description": "选择哪些提供商类型可以添加并可以发送。",
+      "listLabel": "提供商类型",
+      "search": "搜索提供商类型",
+      "resultCount": "{{count}} 个类型",
+      "resultCount_one": "{{count}} 个类型",
+      "resultCount_other": "{{count}} 个类型",
+      "noMatchesTitle": "没有匹配的提供商类型",
+      "noMatchesDescription": "请尝试其他名称、类型或类别。",
+      "savedCount": "{{count}} 个已保存的提供商",
+      "savedCount_one": "{{count}} 个已保存的提供商",
+      "savedCount_other": "{{count}} 个已保存的提供商",
+      "switchOffTitle": "关闭 {{name}}？",
+      "switchOffMessage": "{{count}} 个已保存的提供商将停止发送。它们会被保留，重新开启后可以再次发送。",
+      "switchOffMessage_one": "{{count}} 个已保存的提供商将停止发送。它会被保留，重新开启后可以再次发送。",
+      "switchOffMessage_other": "{{count}} 个已保存的提供商将停止发送。它们会被保留，重新开启后可以再次发送。",
+      "switchOffConfirm": "关闭",
+      "categories": {
+        "automation": "自动化",
+        "chat": "聊天",
+        "devops": "DevOps",
+        "email": "电子邮件",
+        "media": "媒体",
+        "other": "其他",
+        "push": "推送通知",
+        "sms": "短信",
+        "social": "社交"
+      }
+    }
   },
   "users": {
     "title": "用户管理",

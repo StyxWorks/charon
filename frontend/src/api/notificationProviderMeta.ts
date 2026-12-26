@@ -7,6 +7,9 @@
  * still get the real metadata.
  */
 
+/** The admin screen on which provider types are switched on and off. */
+export const PROVIDER_TYPES_PATH = '/settings/notifications/provider-types';
+
 interface DedicatedTypeMeta {
   /** The form shows a credential field. False for webpush, whose key is server-generated. */
   userEntersToken: boolean;

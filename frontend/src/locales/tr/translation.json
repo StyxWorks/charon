@@ -1222,7 +1222,37 @@
     "settingWholeNumber": "Bir tam sayı girin.",
     "settingListHelp": "Her satıra bir girdi.",
     "settingChooseOne": "Bunlardan birini doldurun",
-    "previewUsesExamples": "Kaydedilen gizli değerler önizlemede kullanılmaz. Bunun yerine örnek değerler gösterilir."
+    "previewUsesExamples": "Kaydedilen gizli değerler önizlemede kullanılmaz. Bunun yerine örnek değerler gösterilir.",
+    "providerTypes": {
+      "title": "Bildirim sağlayıcı türleri",
+      "description": "Hangi sağlayıcı türlerinin eklenebileceğini ve gönderebileceğini seçin.",
+      "listLabel": "Sağlayıcı türleri",
+      "search": "Sağlayıcı türlerinde ara",
+      "resultCount": "{{count}} tür",
+      "resultCount_one": "{{count}} tür",
+      "resultCount_other": "{{count}} tür",
+      "noMatchesTitle": "Eşleşen sağlayıcı türü yok",
+      "noMatchesDescription": "Başka bir ad, tür veya kategori deneyin.",
+      "savedCount": "{{count}} kayıtlı sağlayıcı",
+      "savedCount_one": "{{count}} kayıtlı sağlayıcı",
+      "savedCount_other": "{{count}} kayıtlı sağlayıcı",
+      "switchOffTitle": "{{name}} kapatılsın mı?",
+      "switchOffMessage": "{{count}} kayıtlı sağlayıcı göndermeyi durduracak. Sağlayıcılar korunur ve türü yeniden açtığınızda tekrar gönderebilir.",
+      "switchOffMessage_one": "{{count}} kayıtlı sağlayıcı göndermeyi durduracak. Sağlayıcı korunur ve türü yeniden açtığınızda tekrar gönderebilir.",
+      "switchOffMessage_other": "{{count}} kayıtlı sağlayıcı göndermeyi durduracak. Sağlayıcılar korunur ve türü yeniden açtığınızda tekrar gönderebilir.",
+      "switchOffConfirm": "Kapat",
+      "categories": {
+        "automation": "Otomasyon",
+        "chat": "Sohbet",
+        "devops": "DevOps",
+        "email": "E-posta",
+        "media": "Medya",
+        "other": "Diğer",
+        "push": "Anlık bildirimler",
+        "sms": "SMS",
+        "social": "Sosyal medya"
+      }
+    }
   },
   "users": {
     "title": "User Management",

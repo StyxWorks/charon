@@ -32,6 +32,7 @@ const renderWithRoute = (route: string) =>
         <Route path="/settings" element={<Settings />}>
           <Route path="system" element={<div>System Page</div>} />
           <Route path="notifications" element={<div>Notifications Page</div>} />
+          <Route path="notifications/provider-types" element={<div>Provider Types Page</div>} />
           <Route path="smtp" element={<div>SMTP Page</div>} />
           <Route path="users" element={<div>Users Page</div>} />
         </Route>
@@ -50,6 +51,14 @@ describe('Settings page', () => {
     expect(activeLink).toHaveClass('text-content-primary')
     expect(inactiveLink).toHaveClass('text-content-secondary')
     expect(screen.getByText('System Page')).toBeInTheDocument()
+  })
+
+  it('keeps the section highlighted on a page below it', () => {
+    renderWithRoute('/settings/notifications/provider-types')
+
+    expect(screen.getByText('Provider Types Page')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'System' })).not.toHaveAttribute('aria-current')
   })
 
   it('keeps navigation order consistent for admin', () => {

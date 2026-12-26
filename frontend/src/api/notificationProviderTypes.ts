@@ -55,3 +55,22 @@ export const getProviderTypes = async (): Promise<NotificationProviderType[]> =>
   const response = await client.get<{ types: NotificationProviderType[] }>('/notifications/provider-types');
   return response.data.types;
 };
+
+/** What the server confirms after a provider type is switched on or off. */
+export interface ProviderTypeSwitch {
+  type: string;
+  enabled: boolean;
+}
+
+/**
+ * Switches a provider type on or off (admin only). Saved providers of a switched-off type are kept but do not send.
+ * @returns Promise resolving to the type and its new state
+ * @throws {AxiosError} If the type is unknown or the request fails
+ */
+export const setProviderTypeEnabled = async (type: string, enabled: boolean): Promise<ProviderTypeSwitch> => {
+  const response = await client.put<ProviderTypeSwitch>(
+    `/notifications/provider-types/${encodeURIComponent(type)}`,
+    { enabled },
+  );
+  return response.data;
+};
