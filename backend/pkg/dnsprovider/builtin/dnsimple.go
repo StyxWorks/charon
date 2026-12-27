@@ -41,23 +41,24 @@ func (p *DNSimpleProvider) RequiredCredentialFields() []dnsprovider.CredentialFi
 			Placeholder: "Enter your DNSimple API token",
 			Hint:        "OAuth token or Account API token",
 		},
-	}
-}
-
-func (p *DNSimpleProvider) OptionalCredentialFields() []dnsprovider.CredentialFieldSpec {
-	return []dnsprovider.CredentialFieldSpec{
 		{
 			Name:        "account_id",
 			Label:       "Account ID",
 			Type:        "text",
 			Placeholder: "12345",
-			Hint:        "Optional: Your DNSimple account ID",
+			Hint:        "The number after /a/ in the address bar when you are signed in to DNSimple",
 		},
 	}
 }
 
+func (p *DNSimpleProvider) OptionalCredentialFields() []dnsprovider.CredentialFieldSpec {
+	return []dnsprovider.CredentialFieldSpec{}
+}
+
+// ValidateCredentials requires the Account ID because the Caddy module can panic when it has to
+// look the ID up from the token (GitHub #2496).
 func (p *DNSimpleProvider) ValidateCredentials(creds map[string]string) error {
-	return requireCredentials(creds, "api_token")
+	return requireCredentials(creds, "api_token", "account_id")
 }
 
 func (p *DNSimpleProvider) TestCredentials(creds map[string]string) error {
@@ -69,14 +70,11 @@ func (p *DNSimpleProvider) SupportsMultiCredential() bool {
 }
 
 func (p *DNSimpleProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
-	config := map[string]any{
+	return map[string]any{
 		"name":             "dnsimple",
 		"api_access_token": credential(creds, "api_token"),
+		"account_id":       credential(creds, "account_id"),
 	}
-	if accountID := credential(creds, "account_id"); accountID != "" {
-		config["account_id"] = accountID
-	}
-	return config
 }
 
 func (p *DNSimpleProvider) BuildCaddyConfigForZone(baseDomain string, creds map[string]string) map[string]any {

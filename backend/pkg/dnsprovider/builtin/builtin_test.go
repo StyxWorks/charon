@@ -649,13 +649,13 @@ func TestDNSimpleProvider(t *testing.T) {
 	}
 
 	required := p.RequiredCredentialFields()
-	if len(required) != 1 {
-		t.Errorf("expected 1 required field, got %d", len(required))
+	if len(required) != 2 || required[0].Name != "api_token" || required[1].Name != "account_id" {
+		t.Errorf("required fields = %v, want api_token and account_id", required)
 	}
 
 	optional := p.OptionalCredentialFields()
-	if optional == nil {
-		t.Error("optional fields should not be nil")
+	if optional == nil || len(optional) != 0 {
+		t.Errorf("optional fields = %v, want an empty list", optional)
 	}
 
 	err := p.ValidateCredentials(map[string]string{})
@@ -663,7 +663,13 @@ func TestDNSimpleProvider(t *testing.T) {
 		t.Error("expected validation error for empty credentials")
 	}
 
-	creds := map[string]string{"api_token": "test-token"}
+	// Without an Account ID the Caddy module can panic (GitHub #2496).
+	err = p.ValidateCredentials(map[string]string{"api_token": "test-token"})
+	if err == nil || err.Error() != "account_id is required" {
+		t.Errorf("error without an Account ID = %v, want account_id is required", err)
+	}
+
+	creds := map[string]string{"api_token": "test-token", "account_id": "12345"}
 
 	err = p.ValidateCredentials(creds)
 	if err != nil {
