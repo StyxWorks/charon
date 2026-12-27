@@ -688,7 +688,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # renovate: datasource=go depName=github.com/emersion/go-smtp
         _retry go get github.com/emersion/go-smtp@v0.26.0; \
         # renovate: datasource=go depName=github.com/russellhaering/goxmldsig
-        _retry go get github.com/russellhaering/goxmldsig@v1.6.1; \
+        _retry go get github.com/russellhaering/goxmldsig@v1.6.2; \
         # CVE-2026-32952: go-ntlmssp DoS via malicious NTLM challenge response
         # Affects /usr/bin/caddy (transitive dependency). Fix available at v0.1.1.
         # renovate: datasource=go depName=github.com/smallstep/certificates
