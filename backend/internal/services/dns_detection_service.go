@@ -46,6 +46,13 @@ var BuiltInNameservers = map[string]string{
 
 	// DNSimple
 	"dnsimple.com": "dnsimple",
+
+	// Tencent Cloud DNSPod
+	"dnspod.net": "tencentcloud",
+	"dnsv2.com":  "tencentcloud",
+	"dnsv3.com":  "tencentcloud",
+	"dnsv4.com":  "tencentcloud",
+	"dnsv5.com":  "tencentcloud",
 }
 
 // DetectionResult represents the result of DNS provider auto-detection.

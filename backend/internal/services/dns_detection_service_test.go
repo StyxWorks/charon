@@ -146,6 +146,15 @@ func TestMatchNameservers(t *testing.T) {
 			expectedConf: "high",
 		},
 		{
+			name: "Tencent Cloud DNSPod - high confidence",
+			nameservers: []string{
+				"ns3.dnsv5.com",
+				"ns4.dnsv5.com",
+			},
+			expectedType: "tencentcloud",
+			expectedConf: "high",
+		},
+		{
 			name: "Mixed nameservers - medium confidence",
 			nameservers: []string{
 				"ns1.cloudflare.com",
@@ -388,6 +397,7 @@ func TestBuiltInNameserversCompleteness(t *testing.T) {
 		"hetzner",
 		"vultr",
 		"dnsimple",
+		"tencentcloud",
 	}
 
 	foundProviders := make(map[string]bool)
@@ -399,8 +409,15 @@ func TestBuiltInNameserversCompleteness(t *testing.T) {
 		assert.True(t, foundProviders[expected], "Missing provider: %s", expected)
 	}
 
-	// Verify at least 10 unique providers
-	assert.GreaterOrEqual(t, len(foundProviders), 10, "Should have at least 10 providers")
+	// Verify at least 11 unique providers
+	assert.GreaterOrEqual(t, len(foundProviders), 11, "Should have at least 11 providers")
+}
+
+// DNSPod serves its plans from different domains, and each must be recognised on its own.
+func TestTencentCloudNameserverPatterns(t *testing.T) {
+	for _, pattern := range []string{"dnspod.net", "dnsv2.com", "dnsv3.com", "dnsv4.com", "dnsv5.com"} {
+		assert.Equal(t, "tencentcloud", BuiltInNameservers[pattern], pattern)
+	}
 }
 
 func TestCaseInsensitiveMatching(t *testing.T) {

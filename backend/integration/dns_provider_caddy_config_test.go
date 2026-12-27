@@ -120,6 +120,10 @@ var contractRows = map[string]contractRow{
 		creds: map[string]string{"api_token": "fake-token", "account_id": "12345"},
 		want:  map[string]any{"name": "dnsimple", "api_access_token": "fake-token", "account_id": "12345"},
 	},
+	"tencentcloud": {
+		creds: map[string]string{"secret_id": "fake-id", "secret_key": "fake-key"},
+		want:  map[string]any{"name": "tencentcloud", "SecretId": "fake-id", "SecretKey": "fake-key"},
+	},
 	"rfc2136": {
 		creds: map[string]string{
 			"nameserver": "ns1.example.org", "port": "5353", "tsig_key_name": "acme.example.org",
@@ -200,6 +204,14 @@ var contractVariants = []struct {
 		row: contractRow{
 			creds:       map[string]string{"service_account_json": testutil.GoogleServiceAccountKey(map[string]any{"project_id": nil})},
 			unavailable: true,
+		},
+	},
+	{
+		name:     "tencentcloud with a saved region",
+		provider: "tencentcloud",
+		row: contractRow{
+			creds: map[string]string{"secret_id": "fake-id", "secret_key": "fake-key", "region": "ap-guangzhou"},
+			want:  map[string]any{"name": "tencentcloud", "SecretId": "fake-id", "SecretKey": "fake-key"},
 		},
 	},
 	{

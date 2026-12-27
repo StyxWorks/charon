@@ -787,9 +787,10 @@ func TestAllProviderTypes(t *testing.T) {
 			"subscription_id": "sub",
 			"resource_group":  "rg",
 		},
-		"hetzner":  {"api_token": "key"},
-		"vultr":    {"api_key": "key"},
-		"dnsimple": {"api_token": "token", "account_id": "12345"},
+		"hetzner":      {"api_token": "key"},
+		"vultr":        {"api_key": "key"},
+		"dnsimple":     {"api_token": "token", "account_id": "12345"},
+		"tencentcloud": {"secret_id": "fake-id", "secret_key": "fake-key"},
 	}
 
 	for providerType, creds := range testCases {

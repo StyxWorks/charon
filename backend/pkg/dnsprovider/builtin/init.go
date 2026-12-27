@@ -18,6 +18,7 @@ func init() {
 		&HetznerProvider{},
 		&VultrProvider{},
 		&DNSimpleProvider{},
+		&TencentCloudProvider{},
 	}
 
 	for _, provider := range providers {
