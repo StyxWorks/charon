@@ -71,3 +71,18 @@ scripts/tests/prune-dockerhub.bats :: DOCKERHUB_USERNAME=wikid82
 scripts/tests/prune-ghcr.bats :: Wikid82
 scripts/tests/prune-ghcr.bats :: wikid82
 scripts/tests/supply-chain-workflow.bats :: github.repository_owner is "Wikid82"
+
+# Personal GitHub handle assigned as reviewer/assignee on automated PRs.
+renovate.json :: "reviewers": ["Wikid82"]
+renovate.json :: "assignees": ["Wikid82"]
+.github/workflows/propagate-changes.yml :: assignees: ['Wikid82']
+.github/workflows/propagate-changes.yml :: reviewers: ['Wikid82']
+.github/workflows/release-please.yml :: assignees: ['Wikid82']
+.github/workflows/release-please.yml :: reviewers: ['Wikid82']
+.github/workflows/toolchain-image.yml :: assignees: Wikid82
+.github/workflows/toolchain-image.yml :: const reviewer = 'Wikid82';
+.github/workflows/toolchain-image.yml :: TOOLCHAIN_BOT_TOKEN is a PAT owned by Wikid82
+.github/workflows/update-geolite2.yml :: assignees: Wikid82
+.github/workflows/update-geolite2.yml :: reviewers: Wikid82
+.github/workflows/weekly-nightly-promotion.yml :: assignees: ['Wikid82']
+.github/workflows/weekly-nightly-promotion.yml :: reviewers: ['Wikid82']
