@@ -344,6 +344,8 @@ Rollback for each PR is a revert of its merge commit. There are no database chan
 
 ## 10. Decisions for the owner
 
+All recommendations approved by the user on 2026-12-27, with the spec.
+
 1. **Target of PRs 1 and 2:** `development` (recommended, both bugs are old), or hotfixes to `main`.
 2. **#2500 on existing installs:** honour the setting and put the staging case in the release notes (recommended), or add a one-time migration that keeps Let's Encrypt production for them.
 3. **"Auto" and ZeroSSL:** make the documented fallback work (recommended), or limit "Auto" to Let's Encrypt.
