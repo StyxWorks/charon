@@ -134,8 +134,8 @@ ARG CADDY_RATELIMIT_VERSION=0.1.0
 # Curated set of 28 DNS provider modules compiled into xcaddy so
 # backend/pkg/dnsprovider/builtin/*.go's BuildCaddyConfig() output (module ID
 # "dns.providers.<name>") actually resolves at Caddy admin-API /load time.
-# Fixes GitHub #1361. 10 have full Charon backend/UI support (existing
-# built-in providers); 18 are Caddy-module-only, tracked for backend/UI in
+# Fixes GitHub #1361. 11 have full Charon backend/UI support (existing
+# built-in providers); 17 are Caddy-module-only, tracked for backend/UI in
 # GitHub #1374. Notes below cover an upstream import-path gotcha (hetzner /v2 path) and five
 # modules pinned to pseudo-versions (no upstream tags). Three modules from
 # the original 30-module curated set — civo, exoscale, transip — are
