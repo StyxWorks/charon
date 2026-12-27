@@ -1663,7 +1663,7 @@ image build. Instead:
 - **Freshness guard:** `scripts/toolchain-key.sh` derives a content-addressed tag
   (`caddy-crowdsec-<hex>`) from the two inline stage bodies + every consumed
   version ARG (incl. the pinned xcaddy plugins — 2 security/observability
-  plugins plus the 27 `caddy-dns/*` DNS-01 provider modules and 2 forced
+  plugins plus the 28 `caddy-dns/*` DNS-01 provider modules and 2 forced
   transitive `libdns/*` pins, documented beside the xcaddy stage in `Dockerfile`) + the
   digest-pinned `golang`/`xx` bases + a `SCHEMA_VERSION`. Scan ignore lists
   (`.trivyignore`, `.grype.yaml`) are intentionally **not** inputs: they are
