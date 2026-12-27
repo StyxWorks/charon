@@ -85,7 +85,7 @@ Need to secure `*.example.com` with a single certificate? Charon now supports DN
 
 **Supported Providers:**
 
-- Cloudflare, AWS Route 53, DigitalOcean, Google Cloud DNS, Azure DNS
+- Cloudflare, AWS Route 53, DigitalOcean, Google Cloud DNS, Azure DNS, Tencent Cloud DNSPod
 - Namecheap, GoDaddy, Hetzner, Vultr, DNSimple
 - Your own DNS server through RFC 2136, or the PowerDNS plugin
 

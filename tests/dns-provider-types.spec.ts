@@ -511,7 +511,7 @@ test.describe('DNS Provider Types - automation support and fields', () => {
 
   // Tencent Cloud DNSPod (GitHub #2438). Never press Test Connection here: it would contact Tencent.
   test.describe('Tencent Cloud DNSPod', () => {
-    test.fixme('should list tencentcloud with its two required key fields', async ({ page }) => {
+    test('should list tencentcloud with its two required key fields', async ({ page }) => {
       const response = await page.request.get('/api/v1/dns-providers/types', {
         headers: getAuthHeaders(),
       });
@@ -539,7 +539,7 @@ test.describe('DNS Provider Types - automation support and fields', () => {
       ]);
     });
 
-    test.fixme('should ask only for a SecretId and a masked SecretKey', async ({ page }) => {
+    test('should ask only for a SecretId and a masked SecretKey', async ({ page }) => {
       const dialog = await openAddProviderDialog(page);
       await selectProviderType(page, dialog, /tencent cloud dnspod/i);
 

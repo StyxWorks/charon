@@ -39,7 +39,7 @@ Charon bridges the gap between simple solutions (like Nginx Proxy Manager) and c
 
 - **Web-Based Proxy Management:** No config file editing required
 - **Automatic HTTPS:** Let's Encrypt and ZeroSSL integration with auto-renewal
-- **DNS Challenge Support:** 11 DNS providers for wildcard certificates out of the box (10 built-in plus RFC 2136), plus external plugins
+- **DNS Challenge Support:** 12 DNS providers for wildcard certificates out of the box (11 built-in plus RFC 2136), plus external plugins
 - **Docker Auto-Discovery:** One-click proxy setup for Docker containers
 - **Cerberus Security Suite:** WAF, ACL, CrowdSec, Rate Limiting
 - **Login Protection:** Always-on per-client throttle for sign-in and password-verifying routes, plus a per-account budget for password checks made while signed in
@@ -2404,7 +2404,7 @@ curl -X POST https://your-charon-instance/api/v1/backups/backup_2026-01-27_03-00
 
 1. **DNS Providers:**
    - Interface-based design for DNS-01 challenge providers
-   - Current: 10 built-in providers (Cloudflare, Route53, etc.), plus RFC 2136 and external plugins
+   - Current: 11 built-in providers (Cloudflare, Route53, etc.), plus RFC 2136 and external plugins
    - External plugins: loaded as described above
 
 2. **Notification Channels:**

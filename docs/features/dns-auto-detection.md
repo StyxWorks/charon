@@ -164,6 +164,7 @@ The system recognizes the following DNS providers by their nameserver patterns:
 | **Hetzner** | `*.hetzner.com`, `*.hetzner.de` | `helium.ns.hetzner.com` |
 | **Vultr** | `*.vultr.com` | `ns1.vultr.com` |
 | **DNSimple** | `*.dnsimple.com` | `ns1.dnsimple.com` |
+| **Tencent Cloud DNSPod** | `*.dnspod.net`, `*.dnsv2.com` to `*.dnsv5.com` | `ns1.dnspod.net` |
 
 ### Provider-Specific Examples
 

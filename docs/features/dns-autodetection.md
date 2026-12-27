@@ -82,6 +82,7 @@ Charon has built-in detection for these major DNS providers:
 | **Hetzner** | `hetzner.com`, `hetzner.de` | ns1.hetzner.com |
 | **Vultr** | `vultr.com` | ns1.vultr.com |
 | **DNSimple** | `dnsimple.com` | ns1.dnsimple.com |
+| **Tencent Cloud DNSPod** | `dnspod.net`, `dnsv2.com` to `dnsv5.com` | ns1.dnspod.net |
 
 **Note:** If your DNS provider isn't automatically detected, you can still select it manually from the dropdown. Detection is a convenience feature, not a requirement.
 
@@ -1104,7 +1105,7 @@ curl https://charon.example.com/api/v1/dns-providers/detection-patterns \
 
 ### 1. Built-in Providers Only
 
-**Limitation:** Currently supports 10 major DNS providers
+**Limitation:** Currently supports 11 major DNS providers
 
 **Impact:**
 
@@ -1563,6 +1564,7 @@ var BuiltInNameservers = map[string]string{
 - Hetzner
 - Vultr
 - DNSimple
+- Tencent Cloud DNSPod
 
 **Technical Details:**
 

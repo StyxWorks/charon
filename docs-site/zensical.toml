@@ -34,7 +34,7 @@ nav = [
     "guides/podman-usage.md",
     "guides/crowdsec-setup.md",
     "guides/dns-providers.md",
-    { "DNS provider setup" = ["guides/dns-providers/cloudflare.md", "guides/dns-providers/route53.md", "guides/dns-providers/digitalocean.md", "guides/dns-providers/azure-dns.md", "guides/dns-providers/google-cloud-dns.md"] },
+    { "DNS provider setup" = ["guides/dns-providers/cloudflare.md", "guides/dns-providers/route53.md", "guides/dns-providers/digitalocean.md", "guides/dns-providers/azure-dns.md", "guides/dns-providers/google-cloud-dns.md", "guides/dns-providers/tencent-cloud-dnspod.md"] },
     "guides/manual-dns-provider.md",
     "guides/s3-object-storage.md",
     "guides/local-key-management.md",
