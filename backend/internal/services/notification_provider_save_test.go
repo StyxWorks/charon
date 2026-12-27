@@ -2,7 +2,10 @@ package services
 
 import (
 	"context"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
@@ -400,6 +403,45 @@ func TestMatrixSend_ReservedPortIsRefused(t *testing.T) {
 
 	assert.Error(t, svc.TestProvider(reloadProvider(t, svc, row.ID)))
 	assert.Zero(t, hits.Load())
+}
+
+// A Matrix provider saved from its settings delivers the test message through the real guarded transport.
+func TestMatrixSend_DeliversToHomeserver(t *testing.T) {
+	useTestExactLoopback(t)
+	type delivery struct{ method, path, authorization, contentType, body string }
+	deliveries := make(chan delivery, 4)
+	homeserver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		deliveries <- delivery{r.Method, r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Content-Type"), string(body)}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"event_id":"$event"}`)
+	}))
+	t.Cleanup(homeserver.Close)
+	svc := newSettingsService(t)
+	require.NoError(t, svc.DB.AutoMigrate(&models.OrthrusAgent{}))
+	storePrivateDestinationsSetting(t, svc, "true")
+	settings := maps.Clone(settingsCases["matrix"])
+	settings["base_url"] = homeserver.URL
+	provider := models.NotificationProvider{Name: "m", Type: "matrix", Template: "minimal", Enabled: true, Settings: settings}
+	require.NoError(t, svc.CreateProviderContext(context.Background(), &provider))
+
+	require.NoError(t, svc.TestProviderContext(context.Background(), reloadProvider(t, svc, provider.ID)))
+
+	require.Len(t, deliveries, 1)
+	got := <-deliveries
+	assert.Equal(t, http.MethodPut, got.method)
+	// The last path segment is a transaction ID chosen for each send.
+	assert.Regexp(t, `^/_matrix/client/v3/rooms/!room:example\.test/send/m\.room\.message/[^/]+$`, got.path)
+	assert.Equal(t, "Bearer fake-matrix-secret", got.authorization)
+	assert.Equal(t, "application/json", got.contentType)
+	assert.JSONEq(t, `{
+		"msgtype": "m.text",
+		"body": "Test Notification\nThis is a test notification from Charon",
+		"format": "org.matrix.custom.html",
+		"formatted_body": "<strong>Test Notification</strong><br>This is a test notification from Charon",
+		"m.mentions": {}
+	}`, got.body)
 }
 
 func TestProviderConfigMap_StoredTransportIsIgnored(t *testing.T) {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/netip"
 
-
 	"github.com/styxworks/charon/backend/internal/network"
 	"github.com/styxworks/charon/backend/internal/security"
 )
