@@ -1054,7 +1054,7 @@
       ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps",
-      "automerge": true,
+      "automerge": false,
       "dependencyDashboardApproval": false
     },
     {
@@ -1085,7 +1085,7 @@
       ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps",
-      "automerge": true,
+      "automerge": false,
       "dependencyDashboardApproval": false
     },
     {
@@ -1110,7 +1110,7 @@
       ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps",
-      "automerge": true,
+      "automerge": false,
       "dependencyDashboardApproval": false
     },
     {
@@ -1138,7 +1138,7 @@
       ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps",
-      "automerge": true,
+      "automerge": false,
       "dependencyDashboardApproval": false
     },
     {
