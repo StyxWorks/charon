@@ -1979,9 +1979,59 @@ The probe gives up after 2 seconds. A timeout reports `available: true` with rea
 
 Notification provider tokens, the mail server password and Web Push subscription secrets are never returned by the API. Provider responses show `has_token` instead, and the mail server password is shown as `********`.
 
+For a generated-type provider (every type except `email`, `webpush`, `apprise` and `pinglet`), settings are carried in `settings` (non-secret values) and `stored_secrets` (secret key names only, never values) instead of `url`/`token`. **`url` and `legacy_url` are always empty in a response for these types**, even for a provider created before this change — a client that reads one of these fields for its address should read `settings` instead.
+
+- **Creating or updating a generated-type provider** accepts `settings` (an object of setting keys to values) and `clear_settings` (an array of secret keys to remove). The older `url`/`token`/`clear_token` shape is still accepted when `settings` is absent, for the seven provider types that predate this change (`discord`, `slack`, `gotify`, `webhook`, `telegram`, `pushover`, `ntfy`) — but sending both shapes in the same request is refused with `400`. A blank or absent secret key means "keep the stored value"; to remove an optional secret, list its key in `clear_settings` instead.
+- **`POST /notifications/providers`** answers `400` with `error_code` `PROVIDER_TYPE_DISABLED` if the provider's type has been switched off by an admin (see Provider Types below).
 - **`POST /notifications/providers/test`** answers `400` with `error_code` `PROVIDER_CREDENTIAL_UNREADABLE` when a saved credential cannot be opened with the keys Charon is set up with. Enter the credential again on the provider, then test again.
 - **The mail server password** is changed only through `/settings/smtp`. The general settings endpoints (`POST /settings` and `PATCH /config`) answer `400` with `error_code` `use_typed_smtp_settings_endpoint` when asked to change `smtp_password` or `smtp_password_enc`.
 - **`GET /crowdsec/console/status`** does not include a key field. The Console enrollment key is used once, to enroll, and is not kept.
+
+#### Provider Types
+
+```http
+GET /notifications/provider-types
+```
+
+Any signed-in management user. Lists every provider type Charon offers, sorted by display name. Contains no saved setting values.
+
+**Response 200:**
+
+```json
+{
+  "types": [
+    {
+      "type": "matrix",
+      "display_name": "Matrix",
+      "categories": ["chat"],
+      "form": "generated",
+      "enabled": false,
+      "saved_count": 0,
+      "self_hosted": true,
+      "settings": [
+        { "key": "access_token", "label": "Access token", "type": "string", "required": true, "secret": true }
+      ]
+    }
+  ]
+}
+```
+
+- `form` is `generated` or `dedicated`. A dedicated type's `settings` is always empty — it keeps its own existing screen and request shape.
+- `settings` lists only the settings this provider type currently offers; a setting Hermes marks as host-provided is never included here, and is refused if sent on create or update.
+
+```http
+PUT /notifications/provider-types/:type
+```
+
+Admin only. Body: `{"enabled": true}`.
+
+| Case | Response |
+| --- | --- |
+| Saved, or already that value | `200`, `{"type", "enabled"}` |
+| `enabled` missing or not a boolean | `400`, `error_code` `INVALID_REQUEST` |
+| Unknown type | `404`, `error_code` `UNSUPPORTED_PROVIDER_TYPE` |
+
+Switching a type off keeps its saved providers and stops them from sending; it does not delete anything, and switching it back on resumes sending. A change writes one audit entry; saving the same value again does not.
 
 ### Live Logs & Notifications
 

@@ -127,7 +127,7 @@ Changing a room, chat or channel ID does not ask again, because your secret stil
 
 ### Before You Go Back to an Older Version
 
-Charon can only read the newer protected settings with a version that knows about them. If you update Charon and later roll back to an older version, expect this:
+Charon can only read the newer protected settings with a version that knows about them. **Take a backup before you update, and keep it until you are sure you will not roll back** — if you do need to go back to an older version, restoring that backup is the quickest way to get every provider sending again, rather than re-entering each one by hand. If you update Charon and later roll back to an older version without a backup to restore, expect this:
 
 - **Seven older provider types may stop sending.** Discord, Slack, Gotify, Custom Webhook, Telegram, Pushover and ntfy use the new protected form. The older version cannot read it, so those providers stop sending. They are not deleted. Upgrading again, or entering their details again on the older version, starts them sending.
 - **Matrix and Notifiarr providers stop sending** on the older version, because it does not know those types.
@@ -138,7 +138,7 @@ Charon can only read the newer protected settings with a version that knows abou
 
 ### Backups Made Before the Update
 
-A backup taken **before** this update still stores your old addresses and passwords in the old, unprotected form. Backups made after the update store them protected.
+A backup taken **before** this update still stores your old addresses and passwords in the old, unprotected form. A backup made after the update stores them protected only if an encryption key is set (see [Keeping Your Tokens and Passwords Safe](#keeping-your-tokens-and-passwords-safe)) — without one, a newly saved value is stored as entered until a key is configured.
 
 - Store old backups somewhere safe, such as an encrypted drive or a locked cabinet.
 - Delete a backup you no longer need.
