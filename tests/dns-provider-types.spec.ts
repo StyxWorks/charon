@@ -508,4 +508,60 @@ test.describe('DNS Provider Types - automation support and fields', () => {
 
     await expect(dialog.getByRole('textbox', { name: /account id/i })).toHaveAttribute('required');
   });
+
+  // Tencent Cloud DNSPod (GitHub #2438). Never press Test Connection here: it would contact Tencent.
+  test.describe('Tencent Cloud DNSPod', () => {
+    test.fixme('should list tencentcloud with its two required key fields', async ({ page }) => {
+      const response = await page.request.get('/api/v1/dns-providers/types', {
+        headers: getAuthHeaders(),
+      });
+      expect(response.ok()).toBeTruthy();
+      const { types } = (await response.json()) as {
+        types: Array<{
+          type: string;
+          name: string;
+          supports_automatic_certificates: boolean;
+          fields: Array<{ name: string; label: string; type: string; required: boolean }>;
+        }>;
+      };
+
+      const tencent = types.find((t) => t.type === 'tencentcloud');
+
+      expect(tencent).toMatchObject({
+        name: 'Tencent Cloud DNSPod',
+        supports_automatic_certificates: true,
+      });
+      expect(
+        tencent?.fields.map(({ name, label, type, required }) => ({ name, label, type, required }))
+      ).toEqual([
+        { name: 'secret_id', label: 'SecretId', type: 'text', required: true },
+        { name: 'secret_key', label: 'SecretKey', type: 'password', required: true },
+      ]);
+    });
+
+    test.fixme('should ask only for a SecretId and a masked SecretKey', async ({ page }) => {
+      const dialog = await openAddProviderDialog(page);
+      await selectProviderType(page, dialog, /tencent cloud dnspod/i);
+
+      await test.step('Both key fields are required and the SecretKey is masked', async () => {
+        const secretId = dialog.getByLabel(/^secretid/i);
+        const secretKey = dialog.getByLabel(/^secretkey/i);
+
+        await expect(secretId).toHaveAttribute('type', 'text');
+        await expect(secretId).toHaveAttribute('required');
+        await expect(secretKey).toHaveAttribute('type', 'password');
+        await expect(secretKey).toHaveAttribute('required');
+        await expect(dialog).toMatchAriaSnapshot(`
+          - dialog:
+            - textbox /SecretId/
+            - textbox /SecretKey/
+        `);
+      });
+
+      await test.step('No Region field and no missing-automation notice', async () => {
+        await expect(dialog.getByLabel(/region/i)).toHaveCount(0);
+        await expect(dialog.getByText(NO_AUTOMATION_NOTICE)).toHaveCount(0);
+      });
+    });
+  });
 });

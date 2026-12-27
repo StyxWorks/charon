@@ -23,6 +23,7 @@ export const mockProviderTypes = {
     'hetzner',
     'vultr',
     'dnsimple',
+    'tencentcloud',
   ],
   /** Custom providers from Phase 2 */
   custom: ['manual', 'webhook', 'rfc2136', 'script'],
@@ -182,7 +183,7 @@ export async function deleteTestProvider(
 /**
  * DNS provider type options
  */
-export type DnsProviderType = 'cloudflare' | 'manual' | 'route53' | 'webhook' | 'rfc2136' | 'script' | 'digitalocean' | 'googleclouddns' | 'azuredns' | 'godaddy' | 'namecheap' | 'hetzner' | 'vultr' | 'dnsimple';
+export type DnsProviderType = 'cloudflare' | 'manual' | 'route53' | 'webhook' | 'rfc2136' | 'script' | 'digitalocean' | 'googleclouddns' | 'azuredns' | 'godaddy' | 'namecheap' | 'hetzner' | 'vultr' | 'dnsimple' | 'tencentcloud';
 
 /**
  * DNS provider configuration interface
