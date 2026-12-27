@@ -1,78 +1,65 @@
-# QA Report: Untrusted Proxy Notice (`feat/detect-untrusted-proxy`)
+# QA Report: Notification Providers Drawn From Hermes Descriptions (`feat/described-notification-providers`)
 
-- **Date:** 2026-12-26
-- **Branch:** `feat/detect-untrusted-proxy`, 10 commits, `c819edf1e` to `e5e1e5c36`, compared with `f5edbb9a6`
-- **Issue:** GitHub #2456 (PR 3)
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for a `feat:` change to the backend and frontend, plus a check on an image built from the branch
+- **Date:** 2026-12-27
+- **Branch:** `feat/described-notification-providers`, 11 commits, `0a1e1353a` to `f69cbcecc` (HEAD), diffed against `origin/development`
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for the backend catalogue/encryption/migration, the frontend generated forms and admin provider-types screen, E2E specs, and docs — GitHub #2439
 - **Tested by:** The automated QA agent (Claude Code)
 
-## Verdict: PASS
+## Verdict: PASS, with two test-only fixes made during this gate
 
-Every check that was run passed, and no code was changed during QA. The open points in section 4 are low severity and do not block the pull request.
+Every Definition of Done check passed. Two frontend/E2E test defects were found and fixed as part of this QA pass (both are test-only — no application code was changed). No blocking issues remain. The full browser suite and the other browsers are left to CI, per policy.
 
 ## 1. Definition of Done
 
 | Step | Result | Numbers / notes |
 | --- | --- | --- |
-| Backend tests with `-race` and coverage | PASS | 0 failed, no data race reported. 94.7% statements, 93.8% lines (minimum 87%) |
-| Frontend tests and coverage | PASS | 448 files, 5711 passed, 2 todo. 93.74% lines, 87.88% branches |
-| Patch coverage, baseline `f5edbb9a6...HEAD` | PASS | 99.4% (483 of 486). Backend 99.3%, frontend 100% |
-| `make lint-backend` | PASS | 0 issues |
-| `go build ./...`, frontend type check and build | PASS | |
-| Lefthook pre-commit on all changed files | PASS | Semgrep 0 findings, no files modified. ESLint shows existing `no-skipped-test` warnings in the E2E tests |
-| Playwright, `trusted-proxies` (security-tests project, Firefox) | PASS | 18 passed, including 2 setup steps |
-| Playwright, `auth-rate-limit` (Firefox) | PASS | 8 passed, including the sign-in step |
-| CodeQL Go and JavaScript | PASS | 0 blocking. JavaScript: 0 results. Go: 1 result that was already suppressed before this branch |
-| Trivy, repository (vulnerabilities and secrets) | PASS | 0 high or critical |
-| Trivy, built image (vulnerabilities and secrets, `.trivyignore` applied) | PASS | 0 high or critical |
-| Documentation site, strict build | PASS | No issues found |
+| E2E image rebuild | DONE | Backend/frontend changed substantially across 11 commits; rebuilt rather than reused the pre-existing 52-minute-old container |
+| Playwright, new specs (Firefox) | PASS | `notification-provider-types.spec.ts` + `notification-generated-form.spec.ts`: 15/15 passed |
+| Playwright, updated existing specs (Firefox) | PASS after fix | `slack/telegram/ntfy/pushover/notifications/notifications-payload/notifications-provider-save/notification-templates`: 91 passed, 1 failed on first run; fixed and reverified passing (see §2) |
+| Playwright, dedicated-type regression specs (Firefox) | PASS | `email/pinglet/apprise-notification-provider.spec.ts` + `notifications-webpush.spec.ts`: 59/59 passed — confirms email/webpush/apprise/pinglet are untouched |
+| GORM security scan | PASS | `./scripts/scan-gorm-security.sh --check`: 0 critical/high (3 pre-existing INFO-level index suggestions, unrelated to this feature) |
+| Backend tests (`-race`) | PASS | 0 failed across all packages |
+| Backend coverage | PASS | 94.7% statements, 93.8% lines (minimum 87%) |
+| Frontend tests | PASS after fix | 455/455 files, 5751 passed + 2 todo, after fixing one pre-existing test file broken by this feature (see §2) |
+| Frontend coverage | PASS | 93.88% lines, 92.78% statements (minimum 87%) |
+| Local patch coverage preflight | PASS | Overall 97.8% (≥90%), backend 97.5% (≥85%), frontend 98.8% (≥85%), agent 100% (no changes) — `test-results/local-patch-report.md` / `.json` |
+| Lefthook pre-commit (staged diff) | PASS | 10 passed, 13 skipped (no matching files); e2e-lint warnings are pre-existing (`.skip()`/`waitForTimeout` in unrelated files), 0 errors; semgrep 0 findings; frontend-lint 0 warnings |
+| CodeQL, Go and JavaScript (`lefthook run codeql`) | PASS | 0 blocking; 1 pre-existing Go finding with a documented, dated suppression (`go/cookie-secure-not-set`, unrelated to this feature) |
+| Trivy, image built from this branch | PASS | 1 HIGH (`CVE-2026-116587`, go-jose v3 DoS in bundled Caddy) — already tracked in `SECURITY.md` and `.trivyignore`; not introduced by this feature; 0 new findings |
+| `go build ./...` | PASS | |
+| `npm run build` | PASS | Chunk-size check passed |
+| `npm run type-check` | PASS | |
+| `make lint-backend` (run last, after QA's own test edits) | PASS | 0 issues, full `backend/.golangci.yml` (gosec included, all files) |
+| Debug/dead-code sweep of the full diff | PASS | No `fmt.Println`/`console.log`/`debugger`/`TODO`/`FIXME` introduced; `go vet ./...` clean |
 
-- Backend tests ran in three runs, split with `scripts/ci/shard-go-packages.sh` as CI does. The profiles were merged with `scripts/ci/merge-go-coverage.sh` and checked with `scripts/ci/go-coverage-gate.sh`.
-- Uncovered changed lines: `interface_driver_linux.go` 14-15 and `host_networks.go` 191.
-- Playwright ran against a throwaway container from an image of this branch, on loopback ports 18456 to 18458, because port 8080 is in use. The matching Firefox build was installed first.
+## 2. Defects found and fixed during this QA pass (test-only)
 
-## 2. Behaviour check on the built image
+Both are pre-existing test files that assumed a fixed, smaller catalogue of provider types and a static set of form field test-ids — assumptions this feature's catalogue-driven design broke. Both fixes are test-only; no application code changed.
 
-Throwaway containers on their own network. A second nginx container, not on the trusted list, forwarded requests with `X-Forwarded-For` to a proxy host.
+1. **`tests/settings/notifications.spec.ts`** — `should offer supported provider type options in form` asserted exactly 10 `<option>` elements. The new catalogue adds `matrix` and `notifiarr` (both default off), but other specs in the suite (`notification-provider-types.spec.ts`, `notification-generated-form.spec.ts`) deliberately leave them switched on for the rest of their own run (by design — see the comments in `notification-provider-types.spec.ts`), and those flags are global, unscoped settings shared across the whole E2E container. When those specs ran first, this assertion's fixed-count check failed under real cross-spec execution order.
+   - **Fix:** added a step that explicitly PUTs `matrix` and `notifiarr` back to `enabled: false` via the API before asserting the option list, so the test is self-contained regardless of run order. File: `tests/settings/notifications.spec.ts`, around the test at line 282.
 
-| Step | Detected proxies | Bell alert |
-| --- | --- | --- |
-| Start | None | None |
-| 10 requests through the proxy (below the threshold of 20) | None | None |
-| 40 requests in total | Proxy address, kind `proxy`, attached, 40 of 40 forwarded | `untrusted_proxy`, warning, with no address |
-| 30 more requests from the host through the published port | The proxy, then the network gateway, kind `gateway` | Unchanged |
-| Proxy address saved as trusted | Gateway only | Cleared |
-| 25 more requests through the trusted proxy | Gateway only | None |
-| Gateway also saved as trusted | None; `trusted_gateways` lists it | Not checked |
+2. **`frontend/src/components/__tests__/SecurityNotificationSettingsModal.test.tsx`** — mocked `../../api/notifications` but not the new `../../api/notificationProviderTypes` module that `ProviderForm` now depends on via `useNotificationProviderTypes`. With no mock, the real `getProviderTypes()` ran against an unmocked HTTP client, so the query's data stayed effectively unusable and the form never progressed past its loading state — causing `shows provider security event checkboxes in add-provider flow` to fail with "Unable to find element `notify-security-waf-blocks`". A second test in the same file (`defaults to Discord webhook flow...`) also had two stale assumptions: the pre-catalogue hardcoded option order/list, and a reference to a `provider-url` test-id that only exists on the dedicated Email form now (Discord's webhook URL field is generated and carries `provider-setting-webhook_url`), plus a page-wide `queryByRole('link')` check that now also matches the always-present "Manage provider types" header link added by this same feature.
+   - **Fix:** mocked `getProviderTypes` to resolve `providerTypesFixture` (the same fixture `Notifications.test.tsx` already uses), updated the expected option list to the alphabetical 10-type list, updated the field reference to `provider-setting-webhook_url`, and scoped the "no external link" assertion to `within(screen.getByTestId('provider-form'))` so it checks what it originally meant (Discord's generated form has no doc link, unlike Apprise) rather than the whole page. File: `frontend/src/components/__tests__/SecurityNotificationSettingsModal.test.tsx`.
 
-After the proxy was trusted, the access log showed the visitor's address as `client_ip` and the proxy as `remote_ip`.
+Both fixes were verified by rerunning the affected test files individually (pass), then rerunning the full targeted E2E batch and the full frontend coverage suite (pass, see §1).
 
-## 3. Security review
+## 3. `SECURITY.md` audit
 
-- No model, query or migration changes, so the GORM scan was not triggered.
-- No suppression files changed, so no suppression audit was needed.
-- Charon never adds an address to the trusted list on its own. Saving remains an administrator action.
-- `detected_proxies` and `trusted_gateways` are removed from replies to non-administrators. The bell alert carries no address or count.
-- The observer keeps at most 64 addresses in memory, only private ones, and drops them after 24 hours without a forwarded request.
-- No Gotify token handling is touched.
+- Reviewed `SECURITY.md`'s "Known Vulnerabilities" section against this feature. Nothing in it needs a new entry: the one Trivy HIGH surfaced (go-jose v3 DoS) is pre-existing, unrelated to notifications, and already tracked with a 2027-01-01 review date.
+- Checked whether this feature's new encryption work (commit `e14aca41a`, "encrypt more notification provider settings at rest") incidentally closes the open Apprise config-key-in-plaintext gap (GHSA-g8qc-3mfg-vq4g) referenced in this session's prior work. **It does not.** The commit message and the code both confirm Apprise is explicitly excluded: `AppriseSettings.ConfigKey` (`backend/internal/models/notification_provider.go`) is still carried in the plaintext `service_config` JSON column, not through the new sealed-credential path — only the seven *generated*-type providers (slack, telegram, ntfy, pushover, discord, webhook, gotify, plus new matrix/notifiarr) move to encrypted storage. Apprise, email, webpush and pinglet (the four "dedicated" types) are unaffected by design, per the commit body: *"Dedicated types (email, webpush, apprise, pinglet) are unaffected."* If GHSA-g8qc-3mfg-vq4g is still open, it remains open after this PR and should not be marked resolved by it.
 
-## 4. Open points
+## 4. Advisory note
 
-| Severity | Point | Suggested action |
-| --- | --- | --- |
-| Low, predates this branch | Three entries in `.github/codeql/codeql-suppressions.yml` have a review date of 2027-01-01, six days after this run (one of them is the `go/cookie-secure-not-set` result above) | Re-review and re-date them before that day |
-| Low, accepted design | Established entries are not evicted, so 64 private addresses that each send forwarded requests would fill the observer and hide a real proxy until they expire. The list is only a notice, and the documentation says it may not show every proxy | None required |
+- This PR's last commit (`f69cbcecc`) is `docs!:` with a `BREAKING CHANGE:` footer (user-approved per prior session context): `url` is now always empty in API responses for the seven pre-existing generated provider types. No action needed from QA; flagging only so the orchestrator remembers it when drafting the PR description/changelog entry.
 
-`origin/development` has moved past `f5edbb9a6` with dependency and image pin updates that only change the `Dockerfile`. This run did not include them.
+## 5. Artifacts
 
-## 5. Not run
+- `test-results/local-patch-report.md`, `test-results/local-patch-report.json`
+- `backend/coverage.txt`, `frontend/coverage/lcov.info`, `frontend/coverage/coverage-summary.json`
+- `codeql-results-go.sarif`, `codeql-results-js.sarif` (from `lefthook run codeql`)
 
-- Chromium, WebKit and the rest of the Playwright suite: left to CI.
-- The `docker-rebuild-e2e` skill: it needs port 8080. The image was built with `docker build`.
-- `make lint-agent`, `make lint-plugins` and agent tests: those directories are unchanged.
-- Grype, `govulncheck` and `npm audit`.
-- The behaviour check did not cover Podman, host networking, a proxy on a network that is not attached, or the 24-hour expiry.
+## 6. Files changed by QA (uncommitted, left for orchestrator review)
 
-## 6. Clean-up
-
-All test containers, networks and the test image were removed. Nothing was pruned, so the Docker build cache remains. The test runs rewrote git-ignored files: coverage output, `test-results/`, CodeQL databases and results, `docs-site/docs/` and the sign-in state in `playwright/.auth/`.
+- `tests/settings/notifications.spec.ts` — see §2.1
+- `frontend/src/components/__tests__/SecurityNotificationSettingsModal.test.tsx` — see §2.2

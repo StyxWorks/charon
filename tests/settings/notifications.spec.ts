@@ -279,7 +279,21 @@ test.describe('Notification Providers', () => {
      * Test: Form offers supported provider types
      * Priority: P0
      */
-    test('should offer supported provider type options in form', async ({ page }) => {
+    test('should offer supported provider type options in form', async ({ page, adminUser }) => {
+
+      await test.step('Reset Matrix and Notifiarr to their off-by-default state', async () => {
+        // These two types default to off and are only switched on by other specs
+        // (notification-generated-form.spec.ts, notification-provider-types.spec.ts) that
+        // deliberately leave them on for the rest of their own run. Pin them back off here
+        // so this assertion does not depend on cross-file test execution order.
+        for (const type of ['matrix', 'notifiarr']) {
+          const response = await page.request.put(`/api/v1/notifications/provider-types/${type}`, {
+            headers: { Authorization: `Bearer ${adminUser.token}` },
+            data: { enabled: false },
+          });
+          expect(response.ok()).toBeTruthy();
+        }
+      });
 
       await test.step('Click Add Provider button', async () => {
         const addButton = page.getByRole('button', { name: /add.*provider/i });
