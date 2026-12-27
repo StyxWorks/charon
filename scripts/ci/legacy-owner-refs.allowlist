@@ -86,3 +86,6 @@ renovate.json :: "assignees": ["Wikid82"]
 .github/workflows/update-geolite2.yml :: reviewers: Wikid82
 .github/workflows/weekly-nightly-promotion.yml :: assignees: ['Wikid82']
 .github/workflows/weekly-nightly-promotion.yml :: reviewers: ['Wikid82']
+
+# CODEOWNERS 
+.github/CODEOWNERS :: * @Wikid82
