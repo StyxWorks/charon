@@ -26,6 +26,7 @@ func (m *Manager) loadDNSProviders(hosts []models.ProxyHost, redirectHosts []mod
 	}
 
 	cands := newTLSCandidates(hosts, redirectHosts)
+	inUse := wildcardProviders(cands)
 	configs := make([]DNSProviderConfig, 0, len(providers))
 	for i := range providers {
 		provider := &providers[i]
@@ -34,6 +35,7 @@ func (m *Manager) loadDNSProviders(hosts []models.ProxyHost, redirectHosts []mod
 			ProviderType:        provider.ProviderType,
 			PropagationTimeout:  provider.PropagationTimeout,
 			UseMultiCredentials: provider.UseMultiCredentials,
+			Unused:              !inUse[provider.ID],
 		}
 		switch {
 		case !provider.Enabled:
@@ -51,6 +53,18 @@ func (m *Manager) loadDNSProviders(hosts []models.ProxyHost, redirectHosts []mod
 		configs = append(configs, config)
 	}
 	return providers, configs
+}
+
+// wildcardProviders returns the IDs of the providers that a host with a wildcard selects. Only those can get a DNS-01
+// policy.
+func wildcardProviders(cands []*tlsCandidate) map[uint]bool {
+	inUse := make(map[uint]bool)
+	for _, c := range cands {
+		if c.dnsProviderID != nil && hasWildcard(tlsDomains(c.domainNames)) {
+			inUse[*c.dnsProviderID] = true
+		}
+	}
+	return inUse
 }
 
 // resolveZoneCredentials fills config with the zone credential of every domain of the enabled proxy and redirection hosts

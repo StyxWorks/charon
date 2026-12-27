@@ -3,6 +3,7 @@ package builtin
 import (
 	"testing"
 
+	"github.com/styxworks/charon/backend/internal/testutil"
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
 )
 
@@ -249,7 +250,9 @@ func TestGoogleCloudDNSProvider(t *testing.T) {
 		t.Error("expected validation error for empty credentials")
 	}
 
-	creds := map[string]string{"service_account_json": "{}"}
+	creds := map[string]string{
+		"service_account_json": testutil.GoogleServiceAccountKey(nil), googleKeyPath: "/data/key.json",
+	}
 
 	err = p.ValidateCredentials(creds)
 	if err != nil {

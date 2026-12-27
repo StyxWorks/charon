@@ -781,7 +781,7 @@ func TestAllProviderTypes(t *testing.T) {
 		"cloudflare":     {"api_token": testutil.CloudflareToken("token")},
 		"route53":        {"access_key_id": "key", "secret_access_key": "secret", "region": "us-east-1"},
 		"digitalocean":   {"api_token": "token"},
-		"googleclouddns": {"service_account_json": "{}", "project": "test-project"},
+		"googleclouddns": {"service_account_json": testutil.GoogleServiceAccountKey(nil), "project_id": "test-project"},
 		"namecheap":      {"api_user": "user", "api_key": "key", "client_ip": "1.2.3.4"},
 		"godaddy":        {"api_key": "key", "api_secret": "secret"},
 		"azure": {
@@ -812,6 +812,48 @@ func TestAllProviderTypes(t *testing.T) {
 			assert.Equal(t, creds, decrypted)
 		})
 	}
+}
+
+// Charon sets the path of a key file itself. A path from a request could make the proxy read any file.
+func TestDNSProviderService_RefusesCredentialPath(t *testing.T) {
+	db, encryptor := setupDNSProviderTestDB(t)
+	service := NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(service.Close)
+	ctx := context.Background()
+
+	require.NoError(t, db.AutoMigrate(&models.DNSProviderCredential{}))
+	good := map[string]string{"service_account_json": testutil.GoogleServiceAccountKey(nil)}
+	withPath := map[string]string{
+		"service_account_json":                                testutil.GoogleServiceAccountKey(nil),
+		dnsprovider.CredentialPathKey("service_account_json"): "/etc/passwd",
+	}
+	refused := func(err error) {
+		t.Helper()
+		require.ErrorIs(t, err, ErrInvalidCredentials)
+		require.NotContains(t, err.Error(), "/etc/passwd")
+	}
+	request := CreateDNSProviderRequest{Name: "Google", ProviderType: "googleclouddns", Credentials: withPath}
+	_, err := service.Create(ctx, request)
+	refused(err)
+	result, err := service.TestCredentials(ctx, request)
+	require.NoError(t, err)
+	require.False(t, result.Success)
+
+	request.Credentials = good
+	provider, err := service.Create(ctx, request)
+	require.NoError(t, err)
+	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{Credentials: withPath})
+	refused(err)
+
+	require.NoError(t, db.Model(provider).Update("use_multi_credentials", true).Error)
+	zones := NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(zones.Close)
+	_, err = zones.Create(ctx, provider.ID, CreateCredentialRequest{Label: "Zone", Credentials: withPath})
+	refused(err)
+	zone, err := zones.Create(ctx, provider.ID, CreateCredentialRequest{Label: "Zone", Credentials: good})
+	require.NoError(t, err)
+	_, err = zones.Update(ctx, provider.ID, zone.ID, UpdateCredentialRequest{Credentials: withPath})
+	refused(err)
 }
 
 func TestDNSProviderService_UpdateInvalidCredentials(t *testing.T) {
@@ -1167,7 +1209,7 @@ func TestDNSProviderService_TestCredentials_AllProviders(t *testing.T) {
 		"cloudflare":     {"api_token": testutil.CloudflareToken("token")},
 		"route53":        {"access_key_id": "key", "secret_access_key": "secret", "region": "us-east-1"},
 		"digitalocean":   {"api_token": "token"},
-		"googleclouddns": {"service_account_json": "{}", "project": "test-project"},
+		"googleclouddns": {"service_account_json": testutil.GoogleServiceAccountKey(nil), "project_id": "test-project"},
 		"namecheap":      {"api_user": "user", "api_key": "key", "client_ip": "1.2.3.4"},
 		"godaddy":        {"api_key": "key", "api_secret": "secret"},
 		"azure": {

@@ -21,6 +21,7 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"github.com/robfig/cron/v3"
+	"github.com/styxworks/charon/backend/internal/caddy"
 	"github.com/styxworks/charon/backend/internal/config"
 	"github.com/styxworks/charon/backend/internal/crypto"
 	"github.com/styxworks/charon/backend/internal/database"
@@ -1523,13 +1524,17 @@ func (s *BackupService) addDirToZip(w *zip.Writer, srcDir, zipBase string) error
 
 // addDirToZipTracked walks srcDir, adding every regular file into the
 // archive under zipBase, tracking manifest entries when entries is non-nil
-// (see addToZipTracked).
+// (see addToZipTracked). It leaves out the DNS credential files of the caddy folder.
 func (s *BackupService) addDirToZipTracked(w *zip.Writer, srcDir, zipBase string, entries *[]ManifestEntry) error {
 	return filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 		if info.IsDir() {
+			// These key files hold decrypted DNS credentials, and the next apply writes them again (GitHub #2488).
+			if zipBase == "caddy" && path == filepath.Join(srcDir, caddy.CredentialFilesDir) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 

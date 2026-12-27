@@ -129,6 +129,7 @@ func TestValidateCredentials_BlankRequiredFields(t *testing.T) {
 	providers := []dnsprovider.ProviderPlugin{
 		&CloudflareProvider{}, &Route53Provider{}, &DigitalOceanProvider{}, &AzureProvider{},
 		&NamecheapProvider{}, &GoDaddyProvider{}, &HetznerProvider{}, &VultrProvider{}, &DNSimpleProvider{},
+		&GoogleCloudDNSProvider{},
 	}
 
 	for _, provider := range providers {
@@ -202,6 +203,11 @@ func TestProviderHints(t *testing.T) {
 		if !strings.Contains(cloudflareHint, permission) {
 			t.Errorf("Cloudflare hint %q does not mention %s", cloudflareHint, permission)
 		}
+	}
+
+	// A save replaces the whole credential set, so a Project ID cannot be added on its own.
+	if hint := (&GoogleCloudDNSProvider{}).OptionalCredentialFields()[0].Hint; !strings.Contains(hint, "paste the JSON key again") {
+		t.Errorf("Google Project ID hint %q does not say to paste the key again", hint)
 	}
 
 	hetzner := &HetznerProvider{}

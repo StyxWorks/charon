@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"math/big"
 	"os"
 	"os/exec"
@@ -51,10 +52,9 @@ type contractRow struct {
 	creds map[string]string // stored credentials, by their saved field names
 	want  map[string]any    // exact module config
 
-	// refusal is set instead of want while Caddy still refuses the provider, and holds the
-	// text of that refusal. Such a row fails as soon as the provider starts to work, so it
-	// has to be corrected (GitHub #2488).
-	refusal string
+	// keyFile names the field of the module config that must hold the path of a private file. Its path differs in
+	// every run, so the test adds it to want.
+	keyFile string
 
 	// unavailable marks a provider without a Caddy module. Charon leaves it out, and Caddy must
 	// accept the rest of the config.
@@ -83,9 +83,10 @@ var contractRows = map[string]contractRow{
 	},
 	"googleclouddns": {
 		creds: map[string]string{
-			"service_account_json": `{"type":"service_account"}`, "project_id": "fake-project", // nosemgrep: generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account -- fake fixture, holds no key
+			"service_account_json": testutil.GoogleServiceAccountKey(nil), "project_id": "fake-project",
 		},
-		refusal: `unknown field "project_id"`,
+		want:    map[string]any{"name": "googleclouddns", "gcp_project": "fake-project"},
+		keyFile: "gcp_application_default",
 	},
 	"azure": {
 		creds: map[string]string{
@@ -188,8 +189,17 @@ var contractVariants = []struct {
 		name:     "googleclouddns without a project ID",
 		provider: "googleclouddns",
 		row: contractRow{
-			creds:   map[string]string{"service_account_json": `{"type":"service_account"}`}, // nosemgrep: generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account -- fake fixture, holds no key
-			refusal: `unknown field "service_account_json"`,
+			creds:   map[string]string{"service_account_json": testutil.GoogleServiceAccountKey(nil)},
+			want:    map[string]any{"name": "googleclouddns", "gcp_project": "key-project"},
+			keyFile: "gcp_application_default",
+		},
+	},
+	{
+		name:     "googleclouddns saved without any project",
+		provider: "googleclouddns",
+		row: contractRow{
+			creds:       map[string]string{"service_account_json": testutil.GoogleServiceAccountKey(map[string]any{"project_id": nil})},
+			unavailable: true,
 		},
 	},
 	{
@@ -445,14 +455,8 @@ func checkContractRows(t *testing.T) {
 // checkContractRow compares the generated provider config with the row, then asks Caddy.
 func checkContractRow(t *testing.T, image string, plugin dnsprovider.ProviderPlugin, row contractRow) {
 	t.Helper()
-	expectations := 0
-	for _, set := range []bool{row.want != nil, row.refusal != "", row.unavailable} {
-		if set {
-			expectations++
-		}
-	}
-	if expectations != 1 {
-		t.Fatal("a row needs exactly one of want, refusal and unavailable")
+	if (row.want != nil) == row.unavailable {
+		t.Fatal("a row needs exactly one of want and unavailable")
 	}
 	if row.want != nil {
 		if err := plugin.ValidateCredentials(row.creds); err != nil {
@@ -478,18 +482,37 @@ func checkContractRow(t *testing.T, image string, plugin dnsprovider.ProviderPlu
 				t.Fatalf("DNS challenge set for issuers %v, want %v", issuers, mode.issuers)
 			}
 
-			if row.refusal != "" {
-				requireRefused(t, image, config, row.refusal)
-				return
-			}
 			for issuer, challenge := range challenges {
-				if !reflect.DeepEqual(challenge["provider"], any(row.want)) {
-					t.Errorf("%s provider config = %v, want %v", issuer, challenge["provider"], row.want)
+				want := maps.Clone(row.want)
+				if row.keyFile != "" {
+					want[row.keyFile] = requireKeyFile(t, jsonObject(t, challenge["provider"])[row.keyFile])
+				}
+				if !reflect.DeepEqual(challenge["provider"], any(want)) {
+					t.Errorf("%s provider config = %v, want %v", issuer, challenge["provider"], want)
 				}
 			}
 			requireAccepted(t, image, config)
 		})
 	}
+}
+
+// requireKeyFile checks that value is the absolute path of a file only its owner can read, and returns it.
+func requireKeyFile(t *testing.T, value any) string {
+	t.Helper()
+	path, _ := value.(string)
+	if !filepath.IsAbs(path) {
+		t.Fatalf("key file = %v, want an absolute path", value)
+	}
+	for name, want := range map[string]os.FileMode{path: 0o600, filepath.Dir(path): os.ModeDir | 0o700} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatalf("check the key file: %v", err)
+		}
+		if info.Mode() != want {
+			t.Errorf("mode of %s = %v, want %v", name, info.Mode(), want)
+		}
+	}
+	return path
 }
 
 // requireLeftOut checks that the wildcard has no policy and is not requested, and that the sibling is.
@@ -598,6 +621,11 @@ func (in contractInput) generate(t *testing.T) map[string]any {
 		wildcard.DNSProviderID = &in.provider.ID
 		wildcard.DNSProvider = &models.DNSProvider{ID: in.provider.ID, ProviderType: in.provider.ProviderType}
 		providers = append(providers, *in.provider)
+
+		// Caddy does not read the file while it validates, so the container does not need it.
+		if files := caddy.MaterializeCredentialFiles(t.TempDir(), providers); len(files.Failures) > 0 {
+			t.Fatalf("write the credential files: %v", files.Failures)
+		}
 	}
 	hosts := []models.ProxyHost{
 		wildcard,

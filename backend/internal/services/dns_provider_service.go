@@ -659,6 +659,13 @@ func validateCredentials(providerType string, credentials map[string]string) err
 		return ErrInvalidProviderType
 	}
 
+	// Charon sets the path of a key file itself; one from a request could make the proxy read another file.
+	for field := range credentials {
+		if dnsprovider.IsCredentialPathKey(field) {
+			return fmt.Errorf("%w: a file path cannot be set", ErrInvalidCredentials)
+		}
+	}
+
 	// Use provider's validation method
 	if err := provider.ValidateCredentials(credentials); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidCredentials, err)

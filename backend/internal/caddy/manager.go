@@ -62,6 +62,9 @@ type DNSProviderConfig struct {
 	ProviderType       string
 	PropagationTimeout int
 
+	// Unused is set when no enabled host with a wildcard selects the provider. It then gets no key file.
+	Unused bool
+
 	// Issue says why the provider cannot be used. The provider is then left out of the config.
 	Issue string
 
@@ -462,6 +465,14 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 	genOpts = append(genOpts, WithForwardAuth(m.forwardAuthIsReady()))
 	genOpts = append(genOpts, WithForwardAuthCookieDomain(m.forwardAuthCookieDomainValue()))
 
+	credentialFiles := MaterializeCredentialFiles(m.configDir, dnsProviderConfigs)
+	for ref, fileErr := range credentialFiles.Failures {
+		logger.Log().WithError(fileErr).WithFields(map[string]any{
+			"provider_id":     ref.ProviderID,
+			"credential_uuid": ref.CredentialUUID,
+		}).Warn("failed to write the key file of a DNS provider")
+	}
+
 	generatedConfig, err := generateConfigFunc(hosts, filepath.Join(m.configDir, "data"), acmeEmail, m.frontendDir, effectiveProvider, effectiveStaging, crowdsecEnabled, wafEnabled, rateLimitEnabled, aclEnabled, adminWhitelist, rulesets, rulesetPaths, decisions, &secCfg, dnsProviderConfigs, genOpts...)
 	if err != nil {
 		return fmt.Errorf("generate config: %w", err)
@@ -530,6 +541,10 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 	leftOut := droppedHostUUIDs(fetched, hosts)
 	m.leftOut.Store(&leftOut)
 	m.recordDNSIssues(dnsProviders, dnsIssues)
+	// Only now does no config that Caddy may run need the older key files.
+	if pruneErr := pruneCredentialFiles(m.configDir, credentialFiles.Active); pruneErr != nil {
+		logger.Log().WithError(pruneErr).Warn("failed to remove unused DNS provider key files")
+	}
 
 	// Cleanup old snapshots (keep last 10)
 	if err := m.rotateSnapshots(10); err != nil {

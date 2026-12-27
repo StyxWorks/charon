@@ -26,6 +26,7 @@ const (
 	issueNoConfig       = "The saved credentials do not give a usable configuration."
 	issueTypeMissing    = "The provider type %q is not available. If it comes from a plugin, check that the plugin is loaded."
 	issueInvalid        = "The saved credentials are not valid: %v."
+	issueKeyFile        = "The key file for Caddy could not be written. Check the permissions and the free space of the data folder."
 	issueNoZoneMatch    = "No zone credential matches %s."
 	issueZoneUnusable   = "Zone credential %q: %s"
 )
