@@ -22,7 +22,8 @@
   "dependencyDashboard": {
     "enabled": true
   },
-  "dependencyDashboardApproval": true,
+  "dependencyDashboardApproval": false,
+  "prCreation": "immediate",
   "labels": [
     "dependencies"
   ],
