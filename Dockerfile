@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-324cbd824f16bb70
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:ca8a3a716af435bb87e3226006eebb92c7df2f127b79fb9be6919e72abd624cb
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-23b7539fcbbbb1ea
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:adf4dbd964d36033fe5625eee74f50dd55ecfaec9a62736952b4dc0d565be02f
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -688,7 +688,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # renovate: datasource=go depName=github.com/emersion/go-smtp
         _retry go get github.com/emersion/go-smtp@v0.26.0; \
         # renovate: datasource=go depName=github.com/russellhaering/goxmldsig
-        _retry go get github.com/russellhaering/goxmldsig@v1.6.1; \
+        _retry go get github.com/russellhaering/goxmldsig@v1.6.2; \
         # CVE-2026-32952: go-ntlmssp DoS via malicious NTLM challenge response
         # Affects /usr/bin/caddy (transitive dependency). Fix available at v0.1.1.
         # renovate: datasource=go depName=github.com/smallstep/certificates
