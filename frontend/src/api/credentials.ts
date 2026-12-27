@@ -9,7 +9,6 @@ export interface DNSProviderCredential {
   zone_filter?: string
   enabled: boolean
   propagation_timeout: number
-  polling_interval: number
   key_version: number
   last_used_at?: string
   success_count: number
@@ -25,8 +24,8 @@ export interface CredentialRequest {
   label: string
   zone_filter: string
   credentials: Record<string, string>
+  /** Seconds, 30 to 600. 0 takes the value of the provider. */
   propagation_timeout?: number
-  polling_interval?: number
   enabled?: boolean
 }
 

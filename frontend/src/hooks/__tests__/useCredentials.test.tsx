@@ -216,6 +216,39 @@ describe('useCredentials', () => {
     })
   })
 
+  // Each of these applies the proxy config, which can change the provider's config_issue (GitHub #2490).
+  describe('provider refresh', () => {
+    const ids = { providerId: 'provider-uuid-1', credentialId: 'cred-uuid-1' }
+    const data = { label: 'Zone', zone_filter: '', credentials: {} }
+
+    // Drops the rejections set by the error tests above.
+    beforeEach(() => {
+      vi.resetAllMocks()
+    })
+
+    it.each([
+      ['create', () => { const { mutateAsync } = useCreateCredential(); return () => mutateAsync({ ...ids, data }) }],
+      ['update', () => { const { mutateAsync } = useUpdateCredential(); return () => mutateAsync({ ...ids, data }) }],
+      ['delete', () => { const { mutateAsync } = useDeleteCredential(); return () => mutateAsync(ids) }],
+      ['enable', () => { const { mutateAsync } = useEnableMultiCredentials(); return () => mutateAsync(ids.providerId) }],
+    ])('refreshes the provider and its credentials after %s', async (_, useRunner) => {
+      const queryClient = new QueryClient()
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+      const { result } = renderHook<() => Promise<unknown>, unknown>(useRunner, {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      })
+      await result.current()
+
+      expect(invalidateSpy.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+        ['dns-providers', 'list'],
+        ['dns-providers', 'detail', 'provider-uuid-1'],
+        ['credentials', 'provider', 'provider-uuid-1'],
+      ])
+    })
+  })
+
   describe('useEnableMultiCredentials', () => {
     it('enables multi-credentials and invalidates queries', async () => {
       vi.mocked(credentialsApi.enableMultiCredentials).mockResolvedValue()

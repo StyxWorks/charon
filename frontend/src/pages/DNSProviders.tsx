@@ -2,6 +2,7 @@ import { Plus, Cloud } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { withServerReason } from '../api/errorBody'
 import { getChallenge, type ManualChallenge } from '../api/manualChallenge'
 import { ManualDNSChallenge } from '../components/dns-providers'
 import DNSProviderCard from '../components/DNSProviderCard'
@@ -77,12 +78,7 @@ export default function DNSProviders() {
       await deleteMutation.mutateAsync(id)
       toast.success(t('dnsProviders.deleteSuccess'))
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: string } }; message?: string }
-      toast.error(
-        t('dnsProviders.deleteFailed') +
-          ': ' +
-          (err.response?.data?.error || err.message)
-      )
+      toast.error(withServerReason(t('dnsProviders.deleteFailed'), error))
     }
   }
 
@@ -96,12 +92,7 @@ export default function DNSProviders() {
         toast.error(result.error || t('dnsProviders.testFailed'))
       }
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: string } }; message?: string }
-      toast.error(
-        t('dnsProviders.testFailed') +
-          ': ' +
-          (err.response?.data?.error || err.message)
-      )
+      toast.error(withServerReason(t('dnsProviders.testFailed'), error))
     } finally {
       setTestingProviderId(null)
     }

@@ -30,6 +30,7 @@ vi.mock('../../hooks/useCertificates', () => ({
 }))
 
 vi.mock('../../hooks/useDNSProviders', () => ({
+  useDNSProviderTypes: vi.fn(() => ({ data: [] })),
   useDNSProviders: vi.fn(() => ({ data: [], isLoading: false })),
 }))
 

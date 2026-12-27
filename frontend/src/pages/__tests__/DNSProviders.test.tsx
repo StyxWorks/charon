@@ -53,9 +53,19 @@ vi.mock('../../components/ui', () => ({
 }))
 
 vi.mock('../../components/DNSProviderCard', () => ({
-  default: ({ provider }: { provider: DNSProvider }) => (
+  default: ({
+    provider,
+    onDelete,
+    onTest,
+  }: {
+    provider: DNSProvider
+    onDelete: (uuid: string) => void
+    onTest: (uuid: string) => void
+  }) => (
     <article data-testid="provider-card">
       <h3>{provider.name}</h3>
+      <button type="button" onClick={() => onDelete(provider.uuid)}>card-delete</button>
+      <button type="button" onClick={() => onTest(provider.uuid)}>card-test</button>
     </article>
   ),
 }))
@@ -90,7 +100,8 @@ const buildProvider = (overrides: Partial<DNSProvider> = {}): DNSProvider => ({
   is_default: false,
   has_credentials: true,
   propagation_timeout: 60,
-  polling_interval: 5,
+  use_multi_credentials: false,
+  zone_credential_count: 0,
   success_count: 0,
   failure_count: 0,
   created_at: '2026-02-15T00:00:00Z',
@@ -215,6 +226,31 @@ describe('DNSProviders page state behavior', () => {
 
     expect(toast.error).toHaveBeenCalledWith('dnsProviders.noProviders')
     expect(getChallenge).not.toHaveBeenCalled()
+  })
+})
+
+describe('DNSProviders page failures', () => {
+  it.each([
+    { action: 'card-delete', text: 'dnsProviders.deleteFailed' },
+    { action: 'card-test', text: 'dnsProviders.testFailed' },
+  ])('shows the server reason when $action fails', async ({ action, text }) => {
+    vi.clearAllMocks()
+    roleState.role = 'admin'
+    const refused = { mutateAsync: vi.fn().mockRejectedValue({ response: { data: { error: 'in use by 2 hosts' } } }) }
+    vi.mocked(useDNSProviderMutations).mockReturnValue({
+      deleteMutation: refused,
+      testMutation: refused,
+    } as unknown as ReturnType<typeof useDNSProviderMutations>)
+    vi.mocked(useDNSProviders).mockReturnValue({
+      data: [buildProvider()],
+      isLoading: false,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useDNSProviders>)
+
+    renderWithQueryClient(<DNSProviders />)
+    await userEvent.click(screen.getByRole('button', { name: action }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(`${text}: in use by 2 hosts`))
   })
 })
 

@@ -1,7 +1,7 @@
 import { Star } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { useDNSProviders } from '../hooks/useDNSProviders'
+import { useDNSProviders, useDNSProviderTypes, type DNSProvider } from '../hooks/useDNSProviders'
 import {
   Select,
   SelectContent,
@@ -33,10 +33,20 @@ export default function DNSProviderSelector({
   const { t } = useTranslation()
   const { data: providers = [], isLoading } = useDNSProviders()
 
-  // Filter to only enabled providers with credentials
-  const availableProviders = providers.filter(
-    (p) => p.enabled && p.has_credentials
+  const { data: types = [] } = useDNSProviderTypes()
+
+  // Enabled providers with credentials, and the current one, so a host never seems to have no provider.
+  const listedProviders = providers.filter(
+    (p) => (p.enabled && p.has_credentials) || p.uuid === value
   )
+
+  /** Why a provider cannot be chosen, or undefined when it can. */
+  const unusableReason = (provider: DNSProvider): string | undefined => {
+    if (!provider.enabled) return t('common.disabled')
+    if (!provider.has_credentials) return t('dnsProviders.unconfigured')
+    const type = types.find((info) => info.type === provider.provider_type)
+    return type && !type.supports_automatic_certificates ? t('dnsProviders.cannotAutomate') : undefined
+  }
 
   const handleValueChange = (value: string) => {
     if (value === 'none') {
@@ -73,24 +83,28 @@ export default function DNSProviderSelector({
               {t('common.loading')}
             </SelectItem>
           )}
-          {!isLoading && availableProviders.length === 0 && (
+          {!isLoading && listedProviders.length === 0 && (
             <SelectItem value="empty" disabled>
               {t('dnsProviders.noProvidersAvailable')}
             </SelectItem>
           )}
-          {availableProviders.map((provider) => (
-            <SelectItem key={provider.uuid} value={provider.uuid}>
-              <div className="flex items-center gap-2">
-                {provider.name}
-                {provider.is_default && (
-                  <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />
-                )}
-                <span className="text-content-muted text-xs">
-                  ({t(`dnsProviders.types.${provider.provider_type}`, provider.provider_type)})
-                </span>
-              </div>
-            </SelectItem>
-          ))}
+          {listedProviders.map((provider) => {
+            const reason = unusableReason(provider)
+            return (
+              <SelectItem key={provider.uuid} value={provider.uuid} disabled={reason !== undefined}>
+                <div className="flex items-center gap-2">
+                  {provider.name}
+                  {provider.is_default && (
+                    <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />
+                  )}
+                  <span className="text-content-muted text-xs">
+                    ({t(`dnsProviders.types.${provider.provider_type}`, provider.provider_type)})
+                  </span>
+                  {reason && <span className="text-content-muted text-xs">{reason}</span>}
+                </div>
+              </SelectItem>
+            )
+          })}
         </SelectContent>
       </Select>
       {error && (

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-import { useDNSProviders } from '../../hooks/useDNSProviders'
+import { useDNSProviders, useDNSProviderTypes } from '../../hooks/useDNSProviders'
 import DNSProviderSelector from '../DNSProviderSelector'
 
 import type { DNSProvider } from '../../api/dnsProviders'
@@ -70,7 +70,8 @@ const mockProviders: DNSProvider[] = [
     is_default: true,
     has_credentials: true,
     propagation_timeout: 120,
-    polling_interval: 2,
+    use_multi_credentials: false,
+    zone_credential_count: 0,
     success_count: 10,
     failure_count: 0,
     created_at: '2025-01-01T00:00:00Z',
@@ -84,7 +85,8 @@ const mockProviders: DNSProvider[] = [
     is_default: false,
     has_credentials: true,
     propagation_timeout: 60,
-    polling_interval: 2,
+    use_multi_credentials: false,
+    zone_credential_count: 0,
     success_count: 5,
     failure_count: 1,
     created_at: '2025-01-01T00:00:00Z',
@@ -98,7 +100,8 @@ const mockProviders: DNSProvider[] = [
     is_default: false,
     has_credentials: true,
     propagation_timeout: 90,
-    polling_interval: 2,
+    use_multi_credentials: false,
+    zone_credential_count: 0,
     success_count: 0,
     failure_count: 0,
     created_at: '2025-01-01T00:00:00Z',
@@ -112,7 +115,8 @@ const mockProviders: DNSProvider[] = [
     is_default: false,
     has_credentials: false,
     propagation_timeout: 120,
-    polling_interval: 2,
+    use_multi_credentials: false,
+    zone_credential_count: 0,
     success_count: 0,
     failure_count: 0,
     created_at: '2025-01-01T00:00:00Z',
@@ -138,6 +142,12 @@ describe('DNSProviderSelector', () => {
       isError: false,
       error: null,
     } as unknown as ReturnType<typeof useDNSProviders>)
+    vi.mocked(useDNSProviderTypes).mockReturnValue({
+      data: [
+        { type: 'cloudflare', name: 'Cloudflare', fields: [], supports_automatic_certificates: true },
+        { type: 'manual', name: 'Manual', fields: [], supports_automatic_certificates: false },
+      ],
+    } as unknown as ReturnType<typeof useDNSProviderTypes>)
   })
 
   describe('Rendering', () => {
@@ -199,69 +209,36 @@ describe('DNSProviderSelector', () => {
   })
 
   describe('Provider Filtering', () => {
-    it('only shows enabled providers', () => {
-      renderWithClient(
-        <DNSProviderSelector value={undefined} onChange={mockOnChange} />
-      )
+    const option = (name: RegExp) => screen.queryByRole('option', { name })
 
-      // Component filters providers internally, verify filtering logic
-      // by checking that only enabled providers with credentials are available
-      const providers = mockProviders.filter((p) => p.enabled && p.has_credentials)
-      expect(providers).toHaveLength(2)
-      expect(providers[0].name).toBe('Cloudflare Prod')
-      expect(providers[1].name).toBe('Route53 Staging')
-    })
-
-    it('only shows providers with credentials', () => {
+    it('lists only enabled providers with credentials', () => {
       renderWithClient(<DNSProviderSelector value={undefined} onChange={mockOnChange} />)
 
-      // Verify filtering logic: providers must have both enabled=true and has_credentials=true
-      const availableProviders = mockProviders.filter((p) => p.enabled && p.has_credentials)
-      expect(availableProviders.every((p) => p.has_credentials)).toBe(true)
+      expect(option(/Cloudflare Prod/)).toBeInTheDocument()
+      expect(option(/Route53 Staging/)).toBeInTheDocument()
+      expect(option(/Disabled Provider/)).not.toBeInTheDocument()
+      expect(option(/No Credentials/)).not.toBeInTheDocument()
     })
 
-    it('filters out disabled providers', () => {
-      const disabledProvider: DNSProvider = {
-        ...mockProviders[0],
-        uuid: 'uuid-5',
-        enabled: false,
-        name: 'Another Disabled',
-      }
+    it.each([
+      { uuid: 'uuid-3', name: /Disabled Provider.*(common\.disabled|Disabled)$/ },
+      { uuid: 'uuid-4', name: /No Credentials.*unconfigured/i },
+    ])('still shows the unusable provider $uuid when the host uses it, but does not offer it', ({ uuid, name }) => {
+      renderWithClient(<DNSProviderSelector value={uuid} onChange={mockOnChange} />)
+
+      expect(option(name)).toHaveAttribute('data-disabled', 'true')
+    })
+
+    it('lists a provider that cannot issue certificates automatically as disabled, with the reason', () => {
       vi.mocked(useDNSProviders).mockReturnValue({
-        data: [...mockProviders, disabledProvider],
+        data: [mockProviders[0], { ...mockProviders[1], name: 'By hand', provider_type: 'manual' }],
         isLoading: false,
-        isError: false,
-        error: null,
       } as unknown as ReturnType<typeof useDNSProviders>)
 
       renderWithClient(<DNSProviderSelector value={undefined} onChange={mockOnChange} />)
 
-      // Verify the disabled provider is filtered out
-      const allProviders = [...mockProviders, disabledProvider]
-      const availableProviders = allProviders.filter((p) => p.enabled && p.has_credentials)
-      expect(availableProviders.find((p) => p.name === 'Another Disabled')).toBeUndefined()
-    })
-
-    it('filters out providers without credentials', () => {
-      const noCredProvider: DNSProvider = {
-        ...mockProviders[0],
-        uuid: 'uuid-6',
-        has_credentials: false,
-        name: 'Missing Creds',
-      }
-      vi.mocked(useDNSProviders).mockReturnValue({
-        data: [...mockProviders, noCredProvider],
-        isLoading: false,
-        isError: false,
-        error: null,
-      } as unknown as ReturnType<typeof useDNSProviders>)
-
-      renderWithClient(<DNSProviderSelector value={undefined} onChange={mockOnChange} />)
-
-      // Verify the provider without credentials is filtered out
-      const allProviders = [...mockProviders, noCredProvider]
-      const availableProviders = allProviders.filter((p) => p.enabled && p.has_credentials)
-      expect(availableProviders.find((p) => p.name === 'Missing Creds')).toBeUndefined()
+      expect(option(/By hand.*(cannotAutomate|Cannot issue certificates automatically)/)).toHaveAttribute('data-disabled', 'true')
+      expect(option(/Cloudflare Prod/)).toHaveAttribute('data-disabled', 'false')
     })
   })
 
@@ -513,7 +490,8 @@ describe('DNSProviderSelector', () => {
           is_default: true,
           has_credentials: true,
           propagation_timeout: 120,
-          polling_interval: 2,
+          use_multi_credentials: false,
+          zone_credential_count: 0,
           success_count: 10,
           failure_count: 0,
           created_at: '2025-01-01T00:00:00Z',
