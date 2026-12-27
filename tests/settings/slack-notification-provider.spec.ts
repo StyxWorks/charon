@@ -68,19 +68,19 @@ test.describe('Slack Notification Provider', () => {
 
       await test.step('Verify discord is default and asks for a Discord webhook', async () => {
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await expect(webhookInput).toHaveAttribute('placeholder', /discord\.com/);
+        await expect.poll(() => webhookInput.getAttribute('placeholder')).toContain('discord.com');
         await webhookInput.fill('https://discord.com/api/webhooks/1/typed-before-switching');
       });
 
       await test.step('Switch to slack and verify an empty Slack webhook field appears', async () => {
         await page.getByTestId('provider-type').selectOption('slack');
-        await expect(webhookInput).toHaveAttribute('placeholder', /hooks\.slack\.com/);
+        await expect.poll(() => webhookInput.getAttribute('placeholder')).toContain('hooks.slack.com');
         await expect(webhookInput).toHaveValue('');
       });
 
       await test.step('Switch back to discord and verify the Discord field returns', async () => {
         await page.getByTestId('provider-type').selectOption('discord');
-        await expect(webhookInput).toHaveAttribute('placeholder', /discord\.com/);
+        await expect.poll(() => webhookInput.getAttribute('placeholder')).toContain('discord.com');
       });
     });
 

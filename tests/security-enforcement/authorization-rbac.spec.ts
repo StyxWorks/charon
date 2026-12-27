@@ -969,7 +969,7 @@ test.describe('Standard user management permissions (PR 32)', () => {
       await test.step('Standard user provider list hides the URL and reports that one is set', async () => {
         const entry = (await listBy(userApi, '/api/v1/notifications/providers')).find((p) => p.name === name);
         expect(entry).toBeDefined();
-        for (const hidden of ['url', 'config', 'service_config', 'legacy_url']) {
+        for (const hidden of ['url', 'config', 'service_config', 'legacy_url', 'settings', 'stored_secrets']) {
           expect(entry).not.toHaveProperty(hidden);
         }
         expect(entry?.has_url).toBe(true);
@@ -977,7 +977,9 @@ test.describe('Standard user management permissions (PR 32)', () => {
 
       await test.step('Administrator provider list includes the URL', async () => {
         const entry = (await listBy(adminApi, '/api/v1/notifications/providers')).find((p) => p.name === name);
-        expect(entry?.url).toBe(url);
+        // webhook is a generated type: its address now lives under settings.webhook_url, not the legacy url column.
+        expect(entry?.url).toBe('');
+        expect((entry?.settings as JsonObject | undefined)?.webhook_url).toBe(url);
       });
     });
   });

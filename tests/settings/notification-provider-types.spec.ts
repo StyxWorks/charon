@@ -237,7 +237,7 @@ test.describe('Notification Provider Types screen', () => {
       });
 
       await test.step('The RequireRole guard redirects away rather than rendering the screen', async () => {
-        await expect(page).not.toHaveURL(new RegExp(PROVIDER_TYPES_PATH.replace(/\//g, '\\/')));
+        await expect.poll(() => page.url()).not.toContain(PROVIDER_TYPES_PATH);
         await expect(page.getByRole('heading', { name: /provider types/i })).toHaveCount(0);
       });
     });
