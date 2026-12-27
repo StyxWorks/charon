@@ -1,783 +1,809 @@
-# Notification Providers Drawn From Hermes Descriptions
+# DNS Provider Configuration Fixes: Implementation Spec
 
-**Status:** Draft 3, approved by the supervisor and by the user (2026-12-26, A1-A7 all accepted as recommended); ready for implementation. #2459 ships first as its own PR per A6.
-**Type:** `feat`
-**Branch:** `feat/described-notification-providers`, one PR into `development`
-**Closes:** #2439
-**Priority:** Ahead of all other work, by explicit user instruction (see section 6)
-**Related:** Hermes #198 (provider descriptions), #116 (provider epic)
+Date: 2026-12-27. Status: **Approved by the user 2026-12-27, yes to all decisions in section 9.**
+Branch: `fix/dns-provider-caddy-config`, cut from `development`. One PR into `development`.
+Closes: #2488, #2489, #2490, #2491, #2492, #2493, #2494, #2495, #2496, #2497, #2498, #2499, #2501.
+
+The previous spec is archived at `docs/plans/archive/2026-12-27_described-notification-providers_spec.md`. The copy archived here matches the one on `feat/tencentcloud-dnspod`, but PR #2481 carries a later revision. Whichever branch merges second takes the PR #2481 version.
+
+Code, tests and CI must not cite this file (`scripts/ci/check-no-current-spec-refs.sh`). Cite the issue or PR number.
 
 ---
 
 ## 1. Introduction
 
-### 1.1 Goal
+Charon sends Caddy field names that most DNS provider modules refuse. Caddy loads a configuration all or nothing, so one wildcard host using such a provider makes **every** proxy apply fail and roll back, including changes to unrelated hosts.
 
-Hermes v0.12.1, already pinned in `backend/go.mod`, publishes a `Description` for every provider: its settings, their input types, and which are secret. Charon ignores this today and hand-wires every provider in Go and TypeScript. After this work:
+**Goals**
 
-- Charon draws the settings form for ordinary providers from the description.
-- Admins choose which provider types are offered, on a searchable screen.
-- A provider added by a Hermes update appears on that screen, switched off, without Charon application code.
-- Every setting Hermes marks as secret is write-only and encrypted at rest.
+- Every provider Charon offers either produces a config Caddy accepts, or is clearly marked as unable to issue certificates automatically.
+- One unusable provider never blocks other hosts, or takes away their certificates.
+- Saved credentials keep working without re-entry wherever the needed value is already stored.
+- A test against the shipped Caddy binary fails when a provider is wrong or has no test row.
+- Users see why a save was refused, and the settings they save take effect.
 
-### 1.2 Decisions already made (not reopened here)
+**Not in this PR:** making Webhook, Script and Manual issue certificates (section 3.4), and adding providers (#1374, #2438).
 
-| # | Decision |
+### Requirements (EARS)
+
+| ID | Requirement |
 | --- | --- |
-| D1 | The form is plain and generated. Custom screens are Charon's job, only where needed. |
-| D2 | Email, Web Push, Apprise and Pinglet keep their screens, storage and send paths. |
-| D3 | Admin screen: a searchable list of provider types. Current ones start on. Only enabled types appear in "Add provider". |
-| D4 | A new type arrives switched off. |
-| D5 | Switching a type off keeps its saved providers and stops them sending. |
-
-### 1.3 Terms
-
-- **Dedicated type:** `email`, `webpush`, `apprise`, `pinglet`.
-- **Generated type:** every other type Charon can offer. Today `discord`, `slack`, `gotify`, `webhook`, `telegram`, `pushover`, `ntfy`, plus two that become available: `matrix` and `notifiarr`.
-- **Address setting:** a setting with `Destination == true` that is not on Charon's reviewed list of recipient settings (3.1). It can decide which server gets the request or a credential. All of today's are of type `url`.
-- **Version 0 / version 1 row:** settings in the old `url` and `token` columns / settings in the new form (3.2).
-
-### 1.4 Requirements
-
-| # | Requirement |
-| --- | --- |
-| R1 | WHEN an admin adds a provider, THE SYSTEM SHALL offer only types that are switched on. Web Push stays in its own card. |
-| R2 | WHEN a generated type is chosen, THE SYSTEM SHALL draw one field per offered setting. |
-| R3 | WHEN a setting is `Secret`, THE SYSTEM SHALL store it with the existing credential encryption and never return it in a response, to any role. |
-| R4 | IF a setting is `HostProvided`, THEN THE SYSTEM SHALL NOT show it, and SHALL refuse it in a request. |
-| R5 | IF an update moves an address setting to another origin, THEN THE SYSTEM SHALL require each other stored secret to be entered again or removed. |
-| R6 | WHEN any provider sends, THE SYSTEM SHALL use the existing guarded transport for its type. |
-| R7 | WHEN a type is switched off, THE SYSTEM SHALL keep its saved providers, stop sending to them, and refuse new ones. |
-| R8 | WHEN Charon starts after the update, THE SYSTEM SHALL move saved generated-type providers to the new storage with no user action and no change in what is delivered. |
-
-### 1.5 Non-goals
-
-- Any Hermes change.
-- New dedicated screens, or changes to the four existing ones.
-- Matrix end-to-end encryption. It needs an `Encryptor` that Charon does not have.
-- Translating the texts Hermes supplies (see 3.6.4).
+| R1 | When Charon builds a config for a provider that supports automation, the system shall emit only fields the pinned Caddy module accepts, for ACME and ZeroSSL. |
+| R2 | The system shall read credentials saved by earlier versions under their existing field names. |
+| R3 | If a provider cannot be used (no Caddy module, or invalid credentials), then the system shall leave it out, record why, and still apply the rest of the config. Other hosts shall keep getting certificates. When an ACME email is set, requests for public names shall go only to the certificate authority the user chose. |
+| R4 | When a Google Cloud DNS provider is in use, the system shall give Caddy a path to an owner-only key file, and remove the file once no running config needs it. |
+| R5 | If a wildcard host is created with, or switched to, a provider that cannot issue automatically, then the system shall refuse with `400` and say why. |
+| R6 | If credentials are refused, then the API shall answer `400` with the field-level reason, for providers and zone credentials. |
+| R7 | If saving a DNS provider fails, then the form shall show the server's message and stay open. |
+| R8 | When a saved propagation timeout exists, the system shall use it. Upgrading shall not shorten any wait in effect today. |
+| R9 | If a registered provider has no contract test row, then CI shall fail. |
+| R10 | In multi-credential mode, the system shall match every domain of every proxy and redirection host. |
+| R11 | When a change alters how a provider in use is configured, the system shall re-apply the proxy config, and undo the change if Caddy refuses it. |
+| R12 | When an admin turns off multi-credential mode and saves, the system shall save it, and use the provider's own credentials for all its domains. |
+| R13 | If a wildcard has no way to get a certificate (no DNS provider, or no ACME email), then the system shall keep requesting certificates for all other names, keep serving a stored certificate for the wildcard until it expires, and stop requesting the wildcard when there is none. |
+| R14 | While multi-credential mode is on, the provider form shall neither show nor send the provider's own credentials. |
 
 ---
 
 ## 2. Research Findings
 
-### 2.1 How a provider type is wired today
+### 2.1 How a config is built
 
-| Layer | Where | What it holds |
-| --- | --- | --- |
-| Go allowlist | `backend/internal/services/notification_provider_types.go:29` | Static table of 11 types with token, template, self-hosted and flag policy |
-| Linking | `notify_providers_import.go` | One blank import per type, deliberately not `providers/all` |
-| Settings mapping | `notify_provider_adapter.go:113` (`providerConfigMap`) | A `switch` that maps the `url` and `token` columns to Hermes keys |
-| Preview | `notify_preview.go:28` (`previewPlaceholders`) | Fake destination per type |
-| Save checks | `notification_service.go` (`CreateProviderContext`, `UpdateProviderContext`) | Per-type branches for Discord, Slack, Pinglet, Apprise, ntfy |
-| Frontend | `frontend/src/api/notificationProviderMeta.ts`, `pages/Notifications.tsx` | A second static table, a hardcoded `<option>` list and per-type labels |
-| Parity | `testdata/notification_provider_types.json` | Shared fixture that keeps the two tables equal |
-
-Adding a type means editing all of these. That is what this work removes for ordinary providers.
-
-### 2.2 Storage
-
-`models.NotificationProvider` has one plain `url` column, one encrypted credential (`token_enc`, `token_key_version`, or `token` when no key is configured), and `service_config`, a JSON text column. Pinglet, Apprise and Web Push already use `service_config` for typed settings. No other type may write it.
-
-Two columns cannot hold an arbitrary set of settings, but `service_config` and the encrypted credential column can (section 3.2).
-
-### 2.3 Secrets
-
-The mechanism to reuse already exists:
-
-- `sealValue` / `openValue` (`stored_secret.go`), built on `encryptSecret` / `decryptSecret` (`secret_cipher.go`).
-- `sealProviderToken`, `openProviderToken`, `providerWithCredential` (`notification_service.go:1659-1687`).
-- `crypto.EncryptedStores` (`backend/internal/crypto/stores.go`) registers `notification_provider_tokens`, so key rotation, key status and the backup key check cover the column.
-- `SealStoredSecrets` (`stored_secret_seal.go`) encrypts values that were saved before a key was configured. It runs at start-up and after a restore.
-
-Compared with Hermes' `Secret` flags, these generated-type values are stored in `url` today, unencrypted and visible to admins:
-
-| Type | Setting | Encrypted and write-only today |
-| --- | --- | --- |
-| discord | `webhook_url` | No |
-| webhook | `url` | No |
-| ntfy | `url` (the topic works as a password) | No |
-| pushover | `user_key` | No |
-| slack | `webhook_url` | Yes |
-| gotify, ntfy, telegram, pushover | token | Yes |
-
-`ReconcileNotificationProviderStates` also copies `url` into `legacy_url`, so that column must be cleared too. Nothing else in Charon reads `legacy_url`.
-
-This answers the open question from the decision session: the four "No" rows are the gap, and `Setting.Secret` closes it.
-
-### 2.4 The feature flags fit, with three gaps
-
-`GET/PUT /api/v1/feature-flags` holds `feature.notifications.service.<type>.enabled` in the `settings` table. Its meaning today: when off, `providerReceives` skips the type and Send Test refuses, while saved rows are untouched. **That is exactly D5**, so a second store would only duplicate it and could disagree with it.
-
-| Gap | Fix |
+| Step | Where |
 | --- | --- |
-| Discord has no flag | Add one, on by default, **under a new key** (see below) |
-| Creating a provider ignores the flag | Refuse creation while the type is off |
-| Defaults are all "on", and changes are not audited | New types default to off. The new endpoint writes an audit entry |
+| Save and encrypt | `services/dns_provider_service.go`, `credential_service.go` |
+| Decrypt, resolve zone credentials | `caddy/manager.go` `ApplyConfig` |
+| Build policies (single and multi-credential paths, duplicated code) | `caddy/config.go:224-374` |
+| Wrap for the issuer | `buildACMEIssuer` (`challenges.dns`), `buildZeroSSLIssuer` (`cname_validation`), `config.go:1969-2005` |
+| Load, and roll back on refusal | `manager.go` `load`, `rollback` |
 
-**The old Discord key must not come back.** `feature.notifications.service.discord.enabled` existed through v0.55.0, with a reported default of `false`, but sending always ignored it. Commit `de03912db` removed it in v0.56.0. An installation can still hold a stored `false` row. Using that key again would silently switch Discord off on update. `TestFeatureFlags_RemovedSwitchesAreNotStoredOrListed` guards this and must keep passing unedited. The stale row is left alone, not deleted.
+### 2.2 Method
 
-**Conclusion:** build the admin screen on the existing flags, with a purpose-built endpoint in front.
+Configs came from the real `GenerateConfig`. They were checked with `caddy validate` from the digest-pinned toolchain image in `Dockerfile` (Caddy 2.11.9), for ACME and ZeroSSL. Both issuers gave the same result in every case. Module and `libdns` sources were read at the pinned versions. Entries marked "run" below called the `libdns` package directly.
 
-### 2.5 Hermes facts, checked against v0.12.1
+### 2.3 Results per provider
 
-- `providers/all` adds only `matrix` and `notifiarr` and brings in no third-party module.
-- For all nine generated types, `notify.New` accepts a config built from each required setting's `Example`, and `Send` posts a body through a capturing transport. Descriptions can therefore replace `previewPlaceholders`.
-- `notify.New` checks settings offline and returns `*notify.SettingError` with the setting key and a message that never holds the value. It includes the Slack URL pattern and the Discord host list, so Charon's copies are redundant.
-- Hermes' `SelfHosted` equals Charon's `SelfHostedServer` for every current generated type.
-- `ExactlyOne` is used only by Apprise. No generated type has a setting of type `list`, `number` or `bool` that Charon can offer. The form supports them because upcoming providers will use them.
-- `matrix.encrypt` needs the host-provided `encryptor`, so it is not offered.
-- `telegram`, `pushover` and `notifiarr` have an optional `base_url` that redirects a public service "for testing" and sends the credential there. Charon does not expose it today for Telegram and Pushover.
-- Notifiarr's docs say delivery has not been confirmed against a live account.
+| Provider | Today | Fix (stored key to module key) | Verified with the fix | User must act |
+| --- | --- | --- | --- | --- |
+| Cloudflare | Pass. **Refused** with a Zone ID (`zone_id`) or a token that fails the module's format check | Drop `zone_id` | Pass | Only if the token lacks `Zone.Zone:Read`, which the module needs to find the zone |
+| Route 53 | Pass | Send `us-east-1` when region is empty | Pass | No |
+| DigitalOcean | Refused | `api_token` to `auth_token` | Pass | No |
+| Google Cloud DNS | Refused | Key file path to `gcp_application_default`, project to `gcp_project` (3.3) | Pass | No, unless the stored JSON is not a service account key or has no project |
+| Azure | Refused | `resource_group` to `resource_group_name` | Pass | No. Tenant, client and subscription values are already required by Charon |
+| Namecheap | Refused | `api_user` to `user` | Pass | No |
+| GoDaddy | Refused | `api_key` + `:` + `api_secret` to `api_token` | Pass | No. The library sends `sso-key <api_token>`, and GoDaddy expects `key:secret` there |
+| Hetzner | Pass | None | Pass | **If** the token is from the old DNS Console: the module only uses the Hetzner Cloud API |
+| Vultr | Refused | `api_key` to `api_token` | Pass | No |
+| DNSimple | Refused | `api_token` to `api_access_token` | Pass | **If** no Account ID is saved (3.1) |
+| RFC 2136 | Refused | `nameserver` + `port` to `server`, `tsig_key_name` to `key_name`, `tsig_algorithm` to `key_alg`, `tsig_key_secret` to `key`, drop `zone` | Pass | Only for `hmac-md5` (2.4) |
+| PowerDNS plugin | Refused | `api_url` to `server_url`, `api_key` to `api_token` | Pass | Must install the rebuilt plugin and update its signature entry, like every external plugin (3.3) |
+| Webhook, Script, Manual | Refused: `unknown module` | No module exists (3.4) | Pass when left out | Yes, use another provider |
 
-### 2.6 Patterns to reuse
+Every value the modules need is already on the form. The only field that changes from optional to required is DNSimple's Account ID.
 
-- `DNSProviderForm.tsx:227-300` already draws fields from backend metadata (`DNSProviderField`). It uses `useState` and has no concept of stored secrets, dependencies or lists. Reuse the idea, not the component: the notification form is built on `react-hook-form`.
-- `components/ui/Input.tsx` has a show/hide toggle for `type="password"`.
-- `PrivateNetworkCard.tsx`, `useNotificationNetworkSettings.ts` and `notification_settings_handler.go` are the model for an admin-only switch with an audit entry.
+### 2.4 Passing validation is not enough
 
-### 2.7 Earlier specs
+`caddy validate` checks field names and module start-up. It does not catch these:
 
-`docs/plans/notify_provider_registry_spec.md` section 3.6 made the static allowlist the gate for what Charon offers. This spec replaces that part. Its registry and `buildNotifySender` remain. No partial spec from the 2026-12-24 session exists in `docs/plans/archive/`.
+| Case | Validates | At issuance |
+| --- | --- | --- |
+| GoDaddy or RFC 2136 with every field empty | Yes | Fails |
+| Google with inline JSON instead of a path | Yes | `open {"type":"service_account"}: no such file` (run) |
+| Google with no project | Yes | Every API call needs it. Charon calls it optional and "auto-detected"; nothing detects it |
+| RFC 2136 server without a port | Yes | `missing port in address` (run) |
+| RFC 2136 with `hmac-md5` | Yes | `bad key algorithm`: the DNS library dropped MD5 (run) |
+| DNSimple with no Account ID | Yes | The module panics and the certificate job is lost (source, #2496) |
+| Route 53 with no region | Yes | `Invalid Configuration: Missing Region` (run). The form promises a `us-east-1` default |
+
+So the contract test also asserts the exact emitted fields and values (3.7), and Charon's own validation covers these cases.
+
+### 2.5 Claims checked
+
+| Claim | Result |
+| --- | --- |
+| #2488 provider table | Confirmed for all rows, both issuers |
+| PowerDNS plugin mismatch | Confirmed by running, no longer from source only |
+| Webhook, Script, Manual not compiled in | Confirmed: `unknown module` for each |
+| Google treats its value as a path | Confirmed by source and by running |
+| Azure may need fields Charon never collects | Refuted: all five are required and stored |
+| GoDaddy needs credentials re-entered | Refuted: the two stored values can be joined |
+| RFC 2136 needs new `key_name`/`key_alg` fields | Refuted: they map from existing fields |
+| #1374: ten providers have "full" support | Refuted: on `development` only Cloudflare without a Zone ID, Route 53 and Hetzner produce an accepted config |
+| #2489: local E2E never builds provider config | Confirmed. CI uses `CHARON_ENV=test`, but no spec sets an ACME email, so CI does not build it either |
+| Leaving out only the policy is safe | **Refuted** (2.6) |
+| External plugins keep loading after an additive change to `pkg/dnsprovider` | **Refuted.** The plugin smoke test passed on an unchanged host and failed once one function was added to the package |
+
+### 2.6 What happens when only the policy is left out
+
+Caddy manages certificates for every host name in the routes, with or without a policy. Test config: a `*.example.org` host with no policy, plus `app.example.org` and `other.test` on the user's staging policy.
+
+| Variant | `*.example.org` | `app.example.org` |
+| --- | --- | --- |
+| No policy (what Charon does today for an unregistered type) | Requested from **Let's Encrypt production**, ignoring the staging setting | **Never requested.** Caddy assumes the wildcard covers it |
+| `skip_certificates: ["*.example.org"]` | Not requested | Requested from staging |
+| `certificates.automate: ["app.example.org"]` | Still requested from production | Requested from staging |
+
+`skip_certificates` fixes both problems, but **only when there is no stored certificate to lose**. Caddy does not load a stored certificate for a skipped name, and names served by it lose HTTPS at once.
+
+The same sibling problem has two more causes. Each was run with `*.example.org`, `example.org` and `app.example.org`:
+
+| Cause | Today | With `skip_certificates` |
+| --- | --- | --- |
+| #2498: no DNS provider, so the wildcard sits in the HTTP-01 policy | `app.example.org` never requested | Both plain names requested, from staging |
+| No ACME email, so there are no policies at all | `app.example.org` never requested | Both plain names requested |
+
+A skipped wildcard with a custom certificate still serves that certificate (run, with a real TLS connection).
+
+**With a stored wildcard certificate.** Each row was run in Caddy 2.11.9 with a certificate placed in its storage, no outside network, and a TLS connection to `foo.` and `app.example.org`:
+
+| Stored certificate | Config | Result |
+| --- | --- | --- |
+| Valid, same CA | Skip | **Both names fail TLS** until `app` gets its own certificate. `foo` never does |
+| Valid, same CA | Wildcard in the HTTP-01 policy | Both served. `app` never requested |
+| Valid, same CA | As above, plus `automate: ["app.example.org"]` | Both served, and `app` requested from staging |
+| Valid ZeroSSL one, policy lists ACME and ZeroSSL | As above | Same good result |
+| Valid production one, no email, no policy | `automate` only | Same good result, from Let's Encrypt production |
+| Expired | Skip | `app` requested, nothing served meanwhile |
+| Valid, but from another CA | Wildcard in the policy | Not loaded. Caddy also requests the wildcard, which cannot succeed |
+
+**Two exceptions found in the same runs:**
+
+- `automate` ignores custom certificates. It requested `app.example.org` although a custom certificate for it was loaded; without `automate`, Caddy did not.
+- Caddy issues internal names itself (`.localhost`, `.local`, `.internal`, `.home.arpa`), wildcards included. `*.home.arpa` with no policy gets a certificate from Caddy's local authority. Skipping it, or listing it in the ACME policy, breaks HTTPS. The same goes for **a wildcard with a single dot**, such as `*.lan`, `*.home` or `*.corp`: with no policy `*.lan` was served by the local authority, and skipping it removed HTTPS (run). A plain `app.lan` is not internal to Caddy.
 
 ---
 
-## 3. Technical Specification
+## 3. Technical Specifications
 
-### 3.1 Provider catalogue (backend)
+### 3.1 Field mapping
 
-New file `backend/internal/services/notification_provider_catalog.go`. `notify_providers_import.go` imports `providers/all` instead of a list. The catalogue is built once from `notify.RegisteredTypes()` and `notify.Describe()`, plus a small Charon policy table. This is its final shape; section 5 says which fields exist at which commit.
+Change `BuildCaddyConfig` in `backend/pkg/dnsprovider/builtin/*.go`, `custom/rfc2136_provider.go` and `plugins/powerdns/main.go` as in 2.3. **Stored keys do not change**, so there is no credential migration and older databases keep working.
+
+- **Removed form fields:** `zone_id` (Cloudflare) and `zone` (RFC 2136). The modules have no such setting. Saved values stay stored and are ignored.
+- **RFC 2136 server:** use `net.JoinHostPort`, so IPv6 works. If `nameserver` already contains a port, keep it, because the old fallback form told users to enter `ns1.example.com:53`. An explicit `port` value wins.
+- **RFC 2136 `BuildCaddyConfigForZone`:** no longer adds `zone`.
+- **RFC 2136 algorithms:** drop `hmac-md5` from the options and refuse it with a message naming the alternatives. Sort the names in that message; today's order is random.
+- **Hetzner:** change the hint and link to the Hetzner Cloud Console.
+- **Cloudflare:** hint asks for `Zone:Read` and `DNS:Edit`.
+- **DNSimple (#2496):** the Account ID becomes a required field. Without it, `libdns/dnsimple` v0.5.0 (`provider.go:42-43`) ignores the lookup error and reads through a null account, which panics for a rejected token and for any user token.
+- **External plugins:** see 3.3 for the rebuild every plugin needs.
+
+**Validation additions** (`ValidateCredentials`). Each only refuses values that cannot work today, except that a DNSimple account token without an Account ID could work once the field name is fixed. Requiring the ID is the safe choice, because Charon cannot tell the token types apart. No message may contain a credential value.
+
+| Provider | Rule |
+| --- | --- |
+| Cloudflare | Token matches one of the module's two formats: `^[A-Za-z0-9_-]{35,50}$` or `^cf(ut\|at)_[A-Za-z0-9_-]{32,256}$` |
+| DNSimple | `account_id` required |
+| RFC 2136 | `hmac-md5` refused |
+| Google | Service account JSON rules in 3.3 |
+
+Trim surrounding whitespace from built-in credentials when building and validating, as RFC 2136 already does.
+
+### 3.2 One place that decides if a provider is usable
+
+Replace the duplicated single and multi-credential code in `config.go` with shared helpers (DRY):
 
 ```go
-type providerTypeSpec struct {
-    Type, DisplayName  string
-    Categories         []notify.Category
-    Dedicated          bool             // email, webpush, apprise, pinglet
-    SelfHosted         bool             // decides the outbound address policy
-    JSONTemplates      bool
-    FlagKey            string
-    DefaultEnabled     bool
-    LegacyDetailed     bool             // keeps the flat "detailed" payload shape
-    Settings           []notify.Setting // offered settings only; empty for dedicated types
-    ExactlyOne         [][]string
-    HasToken, TokenOptional, TypedSettings bool // dedicated types only
-}
+// buildDNSChallenge returns the module config, or a reason why the provider cannot be used.
+func buildDNSChallenge(p dnsprovider.ProviderPlugin, domain string, creds map[string]string) (cfg map[string]any, reason string)
 
-func lookupProviderType(providerType string) (providerTypeSpec, bool)
+func buildDNSIssuers(sslProvider, acmeEmail string, staging bool, cfg map[string]any, timeoutSeconds int64) []any
 ```
 
-**A type is a generated type only if all of these hold.** Otherwise it is left out, logged once at info level, and recorded with its reason in the golden file:
+`buildDNSChallenge` refuses when the provider does not support automation, `ValidateCredentials` fails, or `BuildCaddyConfig` returns nil.
 
-1. It has a description and is not dedicated.
-2. `Connection` is `http` and `HostCode` is empty.
-3. `transport` is its only setting that is both `Required` and `HostProvided`.
-4. Every offered setting has a known `InputType` other than `object`, and a key matching `^[a-z0-9_]+$`.
-5. Hiding settings does not leave an `ExactlyOne` group without a choice.
+**Every left-out case takes the same path.** Today they are separate `continue` statements, or fall through with empty credentials:
 
-**A setting is offered only if all of these hold:**
-
-1. It is not `HostProvided`.
-2. `Needs` is empty or names something Charon supplies (`transport` only).
-3. It is not `template` or `custom_template`. Charon's own template controls cover those, including saved templates.
-4. It is not a public-service address override: an address setting that is not required, has a `Default`, and belongs to a type that is not `SelfHosted`. This hides `base_url` for Telegram, Pushover and Notifiarr.
-
-**Charon policy that Hermes does not know:**
-
-| Policy | Value |
+| Case | Today |
 | --- | --- |
-| `FlagKey` | The ten existing keys stay as they are. **Every other type**, so Discord, Matrix, Notifiarr and all future ones, uses `feature.notifications.provider_type.<type>.enabled` |
-| `DefaultEnabled` | The 11 types supported today |
-| `LegacyDetailed` | discord, slack, gotify, webhook, telegram, pushover, ntfy |
-| Reviewed recipient settings | `telegram.chat_id`, `pushover.user_key`, `matrix.room_id`, `notifiarr.channel_id`, `gotify.token`. Added during commit 2: Hermes v0.12.1 marks `gotify.token` as a destination even though it is a secret, not a URL; without review it would fail closed into "address" and get URL/origin-change treatment it was never designed for |
-| Dedicated rows, with today's token and template values | email, webpush, apprise, pinglet |
+| Type not registered (plugin missing) | `continue`, no policy |
+| Provider disabled, or its credentials cannot be decrypted | "not found" `continue` (`config.go:272-276`) |
+| No zone credential matches any domain | Falls back to the single path with empty credentials. Cloudflare refuses that, so every apply fails |
+| No zone credential matches one domain | No policy and no warning |
+| Type cannot automate, invalid credentials, key file failure | New |
+| Wildcard on a host with no DNS provider, or one that no longer exists (#2498) | Joins the HTTP-01 policy, which can never issue it |
+| Any wildcard while no ACME email is set | No policy is built |
 
-The recipient list makes R5 fail closed. A future `server` or `region` setting that is text or a select, and that Hermes marks as a destination, counts as an address until someone reviews it.
+**What the path does**, per domain:
 
-Dedicated types keep their security policy from Charon's table, not from Hermes. For example, Pinglet stays self-hosted for the address policy although Hermes says `false`.
+1. A name without a wildcard goes to the HTTP-01 policy, which carries the user's certificate authority, email and staging settings. This includes `example.com` on a mixed `example.com, *.example.com` host. IP addresses are skipped, as now. If the host's provider was left out, plain names with an internal suffix (2.6) are not listed either: an unregistered type gets them from Caddy's local authority today, and the policy would break that.
+2. A wildcard is handled by the first matching row:
 
-**Guard against silent changes.** A golden test, `testdata/notification_provider_catalog.json`, records:
+| Wildcard | Policy | `skip_certificates` | Names it covers |
+| --- | --- | --- | --- |
+| Internal wildcard: an internal suffix, or a single dot (2.6) | Not listed, so Caddy's local authority issues it | No | Nothing to do |
+| Stored, unexpired certificate from a CA in use | HTTP-01 policy with an email. Without one, not listed, as today | No | Added to `certificates.automate` |
+| No such certificate | Not listed | Yes | Nothing to do: Caddy requests them itself |
 
-| Recorded | Catches |
-| --- | --- |
-| Every registered type: `generated`, `dedicated`, or `excluded` with the reason | A new type that is silently left out |
-| `self_hosted` | A wider network policy |
-| Every setting, offered or hidden with the reason: key, type, `secret`, `required`, `destination`, and whether it counts as address or recipient | A changed secret flag, or a non-URL setting that redirects a credential |
-| `default` of every address setting, **including hidden ones** | A new default address that redirects a stored credential |
-| `former_keys` | A renamed setting |
+3. The reason is recorded.
 
-A Hermes update that changes any of this fails until the file is updated in the same PR, so a person sees it.
+`ApplyConfig` drops providers it cannot decrypt or parse, and all of them when no encryption key is set (`manager.go:255-292`), so `GenerateConfig` only sees them as missing. `ApplyConfig` must pass the reason on.
 
-**Renamed settings.** `notify.New` refuses a former key. If a Hermes update renames a setting of a generated type, the PR that takes the update must also migrate stored values, following `FormerKey.Note`. There is no automatic renaming, because a rename can change the value's meaning, as Gotify's `url` to `base_url` did.
+This must run before the HTTP-01 policy is built. Sort all lists, so the output does not change between applies.
 
-### 3.2 Storage
+**Types.** `AutoHTTPSConfig` (`types.go:135`) gets `SkipCertificates []string`, tag `skip_certificates,omitempty`. `CertificatesConfig` (`types.go:318`) gets `Automate []string`, tag `automate,omitempty`. The code that sets `load_pem` must add to `Certificates`, not replace it.
 
-**One new column, no new table and no new encrypted store.**
+**Internal names.** Two small helpers, one using the other. The comment names the CertMagic rules they copy, since CertMagic is not a dependency:
 
 ```go
-// SettingsVersion is 0 while settings are in url/token, and 1 when they are in service_config and the sealed credential.
-SettingsVersion int `gorm:"not null;default:0" json:"-"`
+// hasInternalSuffix mirrors the suffix rule of CertMagic's SubjectIsInternal. Use it for plain names.
+func hasInternalSuffix(name string) bool
 
-OpenedSettings map[string]any `gorm:"-" json:"-"`                       // in memory only, holds secrets
-Settings      map[string]any `gorm:"-" json:"settings,omitempty"`       // non-secret values, for responses
-StoredSecrets []string       `gorm:"-" json:"stored_secrets,omitempty"` // keys only
-ClearSettings []string       `gorm:"-" json:"-"`                        // request only
+// isInternalWildcard mirrors CertMagic's SubjectQualifiesForPublicCert: a wildcard with an internal suffix, or with
+// only one dot (*.lan), gets no public certificate, so Caddy's local authority issues it.
+func isInternalWildcard(name string) bool
 ```
 
-For generated types:
+**Finding a stored certificate.** Pass `GenerateConfig` a lookup through an option, so tests need no files:
 
-| Data | Column | Content |
+- Look only in `<storageDir>/certificates/<issuer>/wildcard_.<domain>/`, for the issuers the config would use:
+
+| Settings | Issuer folder |
+| --- | --- |
+| Let's Encrypt | `acme-v02.api.letsencrypt.org-directory` |
+| Let's Encrypt staging | `acme-staging-v02.api.letsencrypt.org-directory` |
+| ZeroSSL | `zerossl` |
+| Both | The Let's Encrypt one in force, then `zerossl` |
+| No email | `acme-v02.api.letsencrypt.org-directory`, Caddy's default, whatever the settings say |
+
+- It counts when the `.crt`, `.key` and `.json` files exist, the certificate names the wildcard, and now is within its dates. Read only the certificate, never the key.
+- A missing file means none. If a file exists but cannot be read, treat it as present: keeping is the harmless mistake, skipping could remove HTTPS.
+- Do not use the certificates table. It holds one row per domain, prefers production over staging, and can be out of date.
+- Do not load these files with `load_files` or `load_pem`. Caddy would stop managing the names they cover.
+
+**The `automate` list** contains only plain names exactly one label below a kept wildcard, from all enabled proxy and redirection hosts. Leave out names covered by a loaded custom certificate, exactly or by its wildcard. Never list wildcards or IP addresses.
+
+**No DNS provider (#2498).** `claimTLSDomains` marks such a host as not DNS, so its wildcard lands in `httpChallengeDomains`. Split those names with the same helper: plain names stay, wildcards follow the table above. This also applies to redirection hosts, whose form only asks for a provider when DNS challenge is on.
+
+- Only names the host owns count, as today. A wildcard owned by another host with a working provider keeps its policy.
+- Custom certificates need no exception (2.6).
+- There is no provider row to flag, so log a warning naming the host's domains, at most once per apply. The proxy host form already asks for a provider when such a host is edited. The API does not start refusing these hosts, because they are valid for plain HTTP or with a custom certificate.
+
+**No ACME email.** Charon builds no policies today, so Caddy uses Let's Encrypt production and ignores the staging and ZeroSSL settings. **This stays, as the stated exception in R3.** Building the policy without an email would switch the certificate authority on every such install, and by default add ZeroSSL, which is too much for this PR (#2500). Wildcards still follow the table above, and a provider in use gets the reason "no ACME email is set" in `config_issue`.
+
+**E2E mode** is unchanged: the internal issuer can issue wildcards, so nothing is skipped or added to `automate`.
+
+**Trade-off.** A kept wildcard cannot be renewed. Caddy tries by HTTP-01 near expiry and logs failures. When it expires, plain names already have their own certificate, but names routed only through the wildcard lose HTTPS. If a provider is involved, `config_issue` on its card gives the warning before that. A host with no provider has only the log warning. After the expiry, the next apply moves the wildcard to `skip_certificates`. Requesting each covered name also counts towards the certificate authority's rate limits.
+
+**Telling the user: a new column, `config_issue`.** Provider table, text, `json:"config_issue,omitempty"`. The API does not return the model, so also add it to `DNSProviderResponse`, `NewDNSProviderResponse` and the TypeScript type.
+
+| Column | Owner | Meaning |
 | --- | --- | --- |
-| Non-secret settings | `service_config` | `{"values":{"base_url":"https://gotify.example.com"},"secret_keys":["token"]}` |
-| Secret settings | `token_enc` + `token_key_version`, or `token` without a key | One sealed JSON object with a marker: `{"v":1,"settings":{"token":"..."}}` |
-| `url`, `legacy_url` | | Always empty |
-| `template`, `config` | | Unchanged |
+| `last_error` | The Test action, unchanged | Result of the last test |
+| `config_issue` | `ApplyConfig` only | Why the provider was left out of the running config |
 
-- Reusing the credential column brings sealing, key rotation, backup handling, the `ErrSecretNotSealed` guard and the conflict check in `writeProviderUpdate` along unchanged. Values saved without an encryption key behave as today: stored as entered, one start-up warning, encrypted once a key is set.
-- `secret_keys` lets the list endpoint report stored secrets without decrypting anything. It holds names, never values.
-- Placement always follows `Setting.Secret`. No generated-type code names a secret setting.
-- The marker tells the new form apart from a plain credential written by an older version (3.2.2).
-- When building a response, keys the current description marks secret are filtered out of `settings`, whatever is stored.
-- Dedicated types keep `settings_version = 0` and their current columns.
+A separate column is chosen over a prefix in `last_error`, because `Test` overwrites and clears that field (`dns_provider_service.go:544-551`), and a passing test does not make a left-out provider work.
 
-New file `notification_provider_settings.go`:
+- `GenerateConfig` reports reasons through an option, like `WithEnforcementSink`. The manager writes them only **after a successful load**, and clears the column for providers no longer left out.
+- For a zone credential, the text names its label or the unmatched domain. It never contains a value.
+- A disabled provider that an enabled wildcard host still uses gets a reason too: "This provider is disabled, so its wildcard certificates will not be renewed." The inactive badge alone does not say that. A disabled provider that no such host uses gets none.
+- The write changes only this column, does not touch `updated_at`, and a failure is logged without failing the apply.
+- `DNSProviderCard` shows it separately from the last test error.
+
+**Tests:** a sibling `app.example.org` keeps its place in the HTTP-01 policy; a mixed host splits; the staging setting and email are kept; each row of the case table; a stored certificate that is valid, expired, absent, from another CA, and unreadable, each with and without an email; the `automate` list, including a custom certificate for the exact name and for a wildcard; internal wildcards (`*.home.arpa` and `*.lan`, never skipped or listed) beside a public one (`*.example.lan`); a disabled provider with and without a wildcard host; custom certificates and `automate` together. For #2498: a proxy host and a redirection host without a provider, a deleted provider, a custom certificate, two hosts claiming one wildcard, no ACME email, and E2E mode unchanged.
+
+### 3.3 Google Cloud DNS
+
+**Chosen: a private key file per credential.** Rejected alternatives:
+
+| Alternative | Why not |
+| --- | --- |
+| Inline JSON | The module opens the value as a path. Caddy's placeholder pass would also mangle the braces |
+| `GOOGLE_APPLICATION_CREDENTIALS` | One key for the whole process, set only at start-up |
+| Patch the module | A fork to maintain and a toolchain rebuild |
+
+**Interface.** Optional, so existing plugin source compiles unchanged:
 
 ```go
-func legacyProviderSettings(providerType, url, token string) map[string]any
-// readProviderSettings merges service_config, the opened credential (either form) and url. No I/O, no writes.
-func readProviderSettings(p models.NotificationProvider, credential string) (map[string]any, error)
-// providerWithCredential (existing) also fills OpenedSettings.
-func providerSettings(p models.NotificationProvider) (map[string]any, error)
-func (s *NotificationService) storeProviderSettings(p *models.NotificationProvider, values map[string]any) error
-func normalizeProviderSettings(spec providerTypeSpec, raw map[string]any) (map[string]any, error)
+// FileCredentialProvider is implemented by providers whose Caddy module reads a credential from a file.
+type FileCredentialProvider interface {
+    // CredentialFiles returns file content keyed by credential field name.
+    CredentialFiles(creds map[string]string) (map[string][]byte, error)
+}
+
+// CredentialPathKey is the reserved credential key that carries the path for field.
+func CredentialPathKey(field string) string
 ```
 
-#### 3.2.1 One way to read settings
+New file `backend/internal/caddy/credential_files.go`:
 
-Several paths read `URL` or `Token` straight from the row. On a version 1 row they would see an empty address and fail quietly or wrongly. **For generated types, every reader goes through `providerSettings`**, which returns `OpenedSettings`. For a version 0 row that was not opened it maps the row's `URL` and in-memory `Token`. For a version 1 row that was not opened it returns an error, so a forgotten call fails in tests.
+```go
+type CredentialFileResult struct {
+    Active   map[string]struct{}     // paths the new config may use
+    Failures map[CredentialRef]error // CredentialRef: provider ID plus zone credential UUID, empty in single mode
+}
 
-This is every production reader of `URL`, `Token` and `ServiceConfig`:
+func MaterializeCredentialFiles(configDir string, cfgs []DNSProviderConfig) CredentialFileResult
+func pruneCredentialFiles(configDir string, active map[string]struct{}) error
+```
 
-| Reader | Change for generated types | If the secret cannot be opened |
-| --- | --- | --- |
-| `dispatchViaNotify` | Already opens the row first | Not sent, warning logged, as today |
-| `TestProviderContext` | Open the row **before** the ntfy topic check. Remove the Discord check (commit 4), since `notify.New` covers it | `PROVIDER_CREDENTIAL_UNREADABLE`, nothing sent |
-| `testProviderViaNotify` | Uses the row already opened above | Same |
-| `providerDestinationURL`, `diagnosePrivateTestDestination` | Address setting from `providerSettings`, so the "turn on private networks" hint stays | Not reached |
-| `providerConfigMap`, `buildNotifySender` | Loop over offered settings | Not reached |
-| `checkNtfyTopic`, `checkNtfyTopicOnSave` | `url` from `providerSettings`. Must return the "row was not opened" error (see below) | See the callers |
-| `checkSavedTemplateText` (template edit) | Open each linked ntfy row before its topic check | Skip that provider and log its ID. It cannot send, so it must not block the edit |
-| `startupTemplateFailure` | Open ntfy rows before the topic check | No topic warning. Log the fixed reason "saved settings cannot be read" |
-| `CheckProviderTopic` (preview) | Typed address, otherwise the saved one (3.3.4) | `PROVIDER_CREDENTIAL_UNREADABLE` |
-| `previewProviderFor`, `previewProviderForForm` | Examples plus the request's settings | Not opened |
-| `CreateProviderContext`, `UpdateProviderContext`, `checkProviderDestination` | New save flow (3.4) | 3.4, rule 3 |
-| `writeProviderUpdate` | Still compares the raw columns, which is correct for conflicts. Adds `settings_version` | Not opened |
-| Handler `Test`, "is it configured" | Required settings from `settings` and `stored_secrets` | Not opened |
-| `presentProvider`, `has_url` | 3.3.3 | Not opened |
-| `ReconcileNotificationProviderStates` | No longer copies `url` to `legacy_url` for generated types | Not opened |
-| `SealStoredSecrets`, key rotation | None. They treat the credential as opaque | Unchanged |
-| `ListProviders` row text in `Notifications.tsx` | Uses `settings` | Not opened |
-
-**`checkNtfyTopic` must not hide a forgotten open.** Today it returns `nil` for every build error that is not an ntfy URL error, so an unopened row would read as "topic is fine". Give the unopened-row error its own sentinel (`errProviderSettingsNotOpened`), and return it from `checkNtfyTopic` before that fallback. Other build errors keep today's behaviour.
-
-**The `generic` alias.** `buildNotifySender` treats `generic` as Hermes' `webhook`, and `TestBuildNotifySenderWebhookGeneric` covers it. Both `legacyProviderSettings` and the loop over offered settings resolve `generic` to the `webhook` description. `lookupProviderType` does **not** resolve it: `generic` stays an unsupported type with the strict address policy, so it is not offered, not sent and not migrated. `presentProvider` blanks its address like a webhook's.
-
-Email recipients (`URL`) and the Pinglet, Apprise and Web Push readers of `ServiceConfig` and `Token` belong to dedicated types and do not change.
-
-#### 3.2.2 Migrating saved providers
-
-`MigrateProviderSettings(ctx, db, cipher)` runs right after `sealStoredSecrets` in `routes.go`, and is added to `credentialRestoreFixups` after `stored_secrets` so a restored older backup is converted too. It uses `database.WithSecureDelete` and `database.WithWriteLock`.
-
-| Type | From `url` | From a plain credential |
-| --- | --- | --- |
-| discord | `webhook_url` | |
-| webhook | `url` | |
-| slack | dropped (an unused channel label, never sent) | `webhook_url` |
-| gotify | `base_url` | `token` |
-| ntfy | `url` | `token` |
-| telegram | `chat_id` | `bot_token` |
-| pushover | `user_key` | `api_token` |
-
-**Which rows are converted.** Every generated-type row is examined at each start. It is rewritten if any of these hold:
-
-1. `settings_version` is 0.
-2. `url` or `legacy_url` is not empty.
-3. The opened credential is not empty and lacks the new-form marker.
-4. A value in `service_config` is now marked secret, or `secret_keys` does not match the sealed object.
-
-**Why version 1 rows are examined.** An older Charon does not know `settings_version`. If a provider is edited there after a downgrade, plain values are written but the row still says version 1. `readProviderSettings` resolves this in one order: start with the new-form values if the row is version 1, then let a non-empty `url` and a plain credential override them, because an older version can only have written those later.
-
-| Edited on the older version | Row found on re-upgrade | Result |
-| --- | --- | --- |
-| Gotify, ntfy | `url` and a plain token | Both used |
-| Slack | Plain credential only, perhaps a label in `url` | New webhook address used, label dropped |
-| Telegram or Pushover, with "keep saved token" | `url` set, credential still in the new form | New chat ID or user key, token kept from the sealed object |
-| Discord, webhook | `url` set, credential column cleared | New address used |
-
-Sending uses the same function, so these rows work even before the rewrite succeeds.
-
-**Rules:**
-
-1. Values are copied exactly, without validation. A provider that fails today fails the same way afterwards.
-2. `url` and `legacy_url` are cleared in the same row update.
-3. An unreadable credential leaves the row untouched, logs a warning with the row ID only, and is retried at the next start.
-4. One bad row never stops the others, start-up or a restore. Each row is written in its own savepoint; a failure is logged and the loop continues. **Do not copy the loop from `SealStoredSecrets`**, which stops at the first write error. The function returns an error only if the table cannot be read or the transaction cannot be committed.
-5. Rows are written with `UpdateColumns` and a `WHERE` on the ID and every column that was read. **Every nullable column is compared through `COALESCE`** (`COALESCE(token_enc, '') = ?`, `COALESCE(token_key_version, 0) = ?`), as `writeProviderUpdate` does. Columns added later by `ALTER TABLE` are NULL on older rows. GORM reads NULL as `""`, but `token_enc = ''` does not match it in SQL, so a bare comparison would skip old Discord and webhook rows at every start and leave them unencrypted. A row that still matches nothing was changed meanwhile: it is skipped, logged with its ID, and retried at the next start. Leaving `updated_at` alone matters because `repairStartUpDisable` compares it with `last_migrated_at` within two seconds.
-6. The pass is idempotent: a second run writes nothing.
-7. Stored keys the provider's type does not offer are never used.
-
-#### 3.2.3 Going back to an older version
-
-An older Charon does not understand the new form. The latest release, v0.56.0, uses Hermes v0.7.2.
-
-| Type | What the older version does |
+| Concern | Rule |
 | --- | --- |
-| Gotify, ntfy, webhook, Discord, Pushover | Nothing is sent: `url`, which held the address or user key, is empty |
-| Slack | Nothing is sent: the sealed object is not a valid webhook address |
-| Telegram | A request does go out. That version does not check the chat ID, so it puts the sealed object where the bot token belongs, and `api.telegram.org` refuses it. The credential goes only to the service it belongs to |
-| Matrix, Notifiarr | Skipped when sending, as an unsupported type. The row normally stays enabled. A provider created after the last restart has no state recorded yet and is disabled instead |
+| Location | `<configDir>/dns-credentials/`, absolute path. Caddy runs as the same user in the container |
+| Name | `<type>-<first 32 hex of SHA-256 of the content>.json`. No user input in the path |
+| Permissions | Directory `0700`, file `0600`, corrected on every apply |
+| Writing | Temporary file in the same directory, sync, rename |
+| Input | Works on copies of the credential maps, so the path is never stored |
+| When written | In `ApplyConfig` before generation, for single and zone credentials, inside the existing lock |
+| When removed | After a **successful** load, delete files the new config does not use. A failed apply removes nothing, because rollback reloads the previous config and its files |
+| Reserved key | Always set or cleared by Charon. The service layer refuses it in API credentials, so a user cannot supply a path |
+| Write failure | Reported per provider and zone credential. Only that one is left out (3.2); others still apply |
+| Missing path | Google's `BuildCaddyConfig` returns nil, and nil means unusable. Never send an empty path: the library would fall back to the host's own identity |
+| Backups | `addDirToZipTracked` returns `filepath.SkipDir` for `caddy/dns-credentials`. The restore already re-applies the config, which rewrites the files |
 
-No alert arrives for the seven ordinary types until a backup is restored or each provider's details are entered again. Decision A7 asks the user to accept this. After entering them again, a later update keeps the new details (3.2.2). The docs tell users to take a backup before updating.
+The directory gives the same exposure as today's config snapshots, which are `0600` files there and already hold other providers' credentials.
 
-**A migrated webhook can be lost on the older version.** On v0.56.0, an API update that sends a blank `url` for a migrated webhook provider passes the address check, because blank equals blank, and then clears the credential columns. The saved address is gone, and only a backup can bring it back. The older version cannot be fixed, so the docs warn about it.
+**What is accepted.** Parse the JSON and require `type` = `service_account`, `client_email`, `private_key` and a project ID, from the JSON or the Project ID field. Refuse other credential types. `token_uri` must be absent or `https` on a `googleapis.com` host. Write a new document containing only the known service account fields, never the raw input.
 
-### 3.3 API
+**Project.** Use the Project ID field, or else `project_id` from the JSON.
 
-All routes are in the existing `management` group.
+**Editing.** An update replaces the whole credential set (`dns_provider_service.go`, `len(req.Credentials) > 0`). A Google user who adds a Project ID must paste the JSON again. The form's hint says so, and the refusal now names the missing field.
 
-#### 3.3.1 `GET /api/v1/notifications/provider-types`
+**External plugins must be rebuilt.** Go refuses a plugin when a package it shares with the host has changed at all. This PR changes `pkg/dnsprovider`, so **every** external plugin needs a rebuild and a new signature entry, even though no required method changes. Moving the new interfaces to another package would not remove that need for long: a new Go version or shared dependency has the same effect. State it in the release notes and the plugin docs.
 
-Any management user. Contains no saved setting value. Sorted by `display_name`. Replaces a "descriptions" endpoint: the list, the switches and the form metadata are needed together.
+### 3.4 Webhook, Script and Manual
 
-```json
-{
-  "types": [
-    {
-      "type": "matrix",
-      "display_name": "Matrix",
-      "categories": ["chat"],
-      "form": "generated",
-      "enabled": false,
-      "saved_count": 0,
-      "self_hosted": true,
-      "supports_templates": true,
-      "legacy_detailed": false,
-      "settings": [
-        {
-          "key": "access_token",
-          "label": "Access token",
-          "type": "string",
-          "required": true,
-          "secret": true,
-          "destination": false,
-          "advanced": false,
-          "help": "Access token of the sending user. It is not refreshed.",
-          "example": "not-a-real-access-token",
-          "default": "",
-          "choices": []
-        }
-      ],
-      "exactly_one": []
-    },
-    { "type": "pinglet", "form": "dedicated", "settings": [], "exactly_one": [] }
-  ]
+There is no Caddy module for these. Nothing in Charon receives a challenge from Caddy: the manual screens only show challenges created through the API with a caller-supplied value, and no UI code calls that. **These types have never been able to issue a certificate**, although the docs present Manual as the way out for any provider.
+
+Making them work is a feature. It needs a Caddy module that calls back into Charon (for example `caddy-dns/acmeproxy`), a new authenticated endpoint, a security review for script execution, and a toolchain rebuild. **Recommendation: not in this PR.** This PR contains the damage and tells the truth:
+
+1. Optional interface `AutomationReporter { SupportsAutomaticCertificates() bool }`, with helper `dnsprovider.SupportsAutomaticCertificates(p)` that defaults to `true`. The three return `false`.
+2. `buildDNSChallenge` leaves them out, so they no longer block other hosts.
+3. `GET /dns-providers/types` adds `supports_automatic_certificates`.
+4. The provider form shows a notice for these types. The host form's provider selector (proxy and redirection hosts) lists them disabled with the reason. If a host already uses one, the selector still shows its name; only choosing it anew is blocked.
+5. Host saves refuse them (R5) in both `checkHostWrite` functions, only when a wildcard host is created or its domains or provider change. Existing hosts can still be edited.
+6. The types stay available, so saved rows and the manual screens keep working.
+
+File the feature issue and update #1374 later; not part of this PR.
+
+### 3.5 API errors (#2491)
+
+- `services.ErrInvalidCredentials` becomes `errors.New("invalid credentials")`. Messages then read `invalid credentials: port must be between 1 and 65535`.
+- `credential_handler.go`: replace every `==` with `errors.Is`. `ErrInvalidCredentials` and `ErrInvalidProviderType` answer `400` with the message; `ErrEncryptionFailed` keeps its fixed text.
+- `dns_provider_handler.go`: turn `switch err` into `switch { case errors.Is(...) }`. For invalid credentials return the wrapped message, not "missing required fields".
+- **Wrapped `ErrEncryptionFailed` in `dns_provider_handler.go`.** The service always wraps it: `dns_provider_service.go:254` and `:373`, and `encryptSecret` (`secret_cipher.go:16`, `:20`), which covers a missing encryption key. `switch err` compares with `==`, so the existing case never matches. The error falls to the default, which answers `400` with the wrapped detail. Create and update must both answer `500` with the fixed text "Failed to encrypt credentials" and no wrapped detail. Use `respondInternalError`, which logs the cause.
+
+Update `dns_provider_handler_test.go:372` and `:1053`, and add wrapped-error cases for create and update in both handlers.
+
+The existing encryption tests (`dns_provider_handler_test.go:903`, `:933`) return the bare sentinel, which the service never does, so they miss this bug. Make them return a wrapped error. For **create and update**, assert `500`, the exact fixed text, and that the wrapped detail is not in the body.
+
+### 3.6 Propagation timeout and polling interval (#2490)
+
+**Timeout: honour it.** It is the longest Caddy keeps checking for the record, so a larger value costs time only on failure.
+
+| Part | Rule |
+| --- | --- |
+| Config | Zone credential's timeout, else the provider's, else the plugin default. The zone value travels with the matched credential (3.12) |
+| No value, or 0, on create or update | The server stores the plugin default. A zone credential takes the provider's value |
+| Bounds | 30 to 600 s, or `400`. Checked only when the value is sent and differs from the stored one |
+| Form | Empty for a new provider, with a hint that blank uses the recommended value. Clearing it on edit resets to that value |
+
+**Upgrade.** `services.MigrateDNSPropagationTimeouts(db)`, one time, marker `migration.dns_propagation_timeouts`:
+
+- Raise each provider and zone credential row below its plugin default to that default. This covers the 120 s rows and any lower value, because neither has ever had an effect.
+- Keep higher values; they start to apply.
+- Leave rows of unregistered types alone.
+
+Every wait is then equal to or longer than before. A user may set a shorter one afterwards. Run it next to `MigrateForwardSchemes` in `routes.go`, after plugins load and before the first apply, and as a restore fix-up like `ForwardSchemeRestoreFixup`.
+
+**Polling interval: remove it.** Caddy checks every 2 s with no setting for it, so relabelling would keep a control that does nothing.
+
+- Remove from both models, request and response types, the two forms, `DNSProviderCard`, API clients, all 28 locales, test helpers and docs.
+- Requests that still send `polling_interval` are accepted and the field is ignored. The database column stays; no destructive migration.
+- Keep `ProviderPlugin.PollingInterval()`, since removing it breaks external plugins. Correct its comment. The Manual type's own `polling_interval_seconds` is separate and stays.
+
+**Making saves take effect (D2).** Provider and zone credential saves do not re-apply the proxy config today (`routes.go:877,901` give those handlers no Caddy manager). A new timeout or token waits for an unrelated change or a restart.
+
+| Action | Applies when | Undo if Caddy refuses |
+| --- | --- | --- |
+| Update a provider | Credentials, timeout, enabled state or multi-credential mode changed | Restore the row, and the previous default provider if `is_default` was set |
+| Create a zone credential | Always | Delete it |
+| Update a zone credential | Credentials, `zone_filter`, timeout or enabled state changed | Restore the row |
+| Delete a zone credential | Always | Re-insert the same row with `insertKeepingValues` (`host_restore.go`) |
+| `EnableMultiCredentials` | It changed something | Clear the flag and delete the created credential, in one transaction. Commit 11 adds restoring an updated catch-all (3.13) |
+
+- Only when an enabled proxy or redirection host uses the provider. Creating or deleting a provider needs no apply: a new one has no host, and one in use cannot be deleted.
+- Use `applyOrRestore`, and answer a refusal with `respondProxyApplyFailed`, as the host handlers do.
+- **Restore every changed row.** Setting `is_default` clears it on the previous default provider (`dns_provider_service.go:392`). Take that row into the snapshot, and restore both in one transaction.
+- **A plain insert is not enough** to undo a delete. GORM replaces a stored `false` or `0` with the column default, so a disabled credential would come back enabled. `insertKeepingValues` writes every column back. Test with a disabled credential.
+- **Restore ciphertext and key version together**, from one snapshot taken before the write. Restoring one alone makes the credential unreadable after a key rotation.
+- **Build the response after the apply**, from a fresh read, so it includes the new `config_issue`.
+- A left-out provider is not a refusal. The save succeeds and the response says why the provider is not in use.
+
+### 3.7 Contract test
+
+`backend/integration/dns_provider_caddy_config_test.go`, build tag `integration`.
+
+1. Import the `builtin` and `custom` packages and loop over `dnsprovider.Global().List()`. A provider without a row fails the test. So does a row without a provider.
+2. For each row, run the credential file step and `caddy.GenerateConfig` for a wildcard host, for ACME, ZeroSSL and multi-credential mode.
+3. Assert the provider object equals the row's expected map exactly (for Google, also that the path exists with mode `0600`). This catches what validation cannot (2.4).
+4. Pipe the config to `docker run -i --rm --network none --entrypoint /usr/bin/caddy <image> validate --config -`. The final image runs as `USER charon`, which could not read a mounted `0600` file. Checked as a non-root user: a good config passes and an unknown field fails.
+
+```go
+type contractRow struct {
+    creds       map[string]string // every field, required and optional
+    want        map[string]any    // exact module config
+    unavailable bool              // Webhook, Script, Manual: expect no DNS policy, a skipped wildcard and a valid config
 }
 ```
 
-- `form` is `generated` or `dedicated`. Dedicated entries carry the same top-level fields and an empty `settings`.
-- `settings` contains offered settings only, so `host_provided` and `needs` are never sent. The frontend cannot get them wrong.
-- An unknown category is reported as `other`.
-- `saved_count` comes from one grouped query.
+- **Negative control:** a config with an unknown field must fail, so the test cannot pass without checking anything.
+- **Extra rows:** Cloudflare with a saved `zone_id`, Google with and without a Project ID, RFC 2136 with IPv6, and stored credentials in the old form for each mapped provider.
+- **PowerDNS** is a separate module and is not in the registry. Its unit test compares `BuildCaddyConfig` with `plugins/powerdns/testdata/caddy_config.json`, and the contract test validates the same file.
+- **Image:** `CHARON_CONTRACT_IMAGE`, default `charon:local`. A missing Docker or image is a failure, not a skip.
+- `CHARON_ENV` is cleared in the test, so the `e2e` branch cannot hide the provider config.
+- **Left-out certificates:** one extra config with `automate` and one with `skip_certificates` must validate.
+- **Temporary files:** the storage directory in the config is a path the `charon` user can write inside the container, such as `/tmp`.
 
-#### 3.3.2 `PUT /api/v1/notifications/provider-types/:type`
+**CI.** Add job `dns-provider-config` to `integration-tests.yml`: `needs: build`, download and load the image, `actions/setup-go` pinned as in `quality-checks.yml`, then
 
-Admin only (`middleware.RequireRole` plus `requireAdmin`), body `{"enabled": true}`.
+```bash
+set -o pipefail
+cd backend && go test -v -tags=integration -count=1 -run '^TestDNSProviderCaddyConfig$' ./integration | tee contract.txt
+grep -q '^--- PASS: TestDNSProviderCaddyConfig ' contract.txt
+```
 
-| Case | Status | Code |
-| --- | --- | --- |
-| Saved, or already that value | 200, returns `{"type","enabled"}` | |
-| `enabled` missing or not a boolean | 400 | `INVALID_REQUEST` |
-| Unknown type | 404 | `UNSUPPORTED_PROVIDER_TYPE` |
+The `grep` matters: `go test` exits 0 with "no tests to run" if the test is renamed.
 
-It upserts the flag row and writes one audit entry (`notifications_provider_type`, type and new value) when the value changed. `GET/PUT /feature-flags` keeps working on the same rows and now also lists the new keys for Discord, Matrix and Notifiarr (2.4). The old Discord key stays unlisted and unread.
+Fork pull requests are covered, because `build` compiles inline for them. Add the same command to `scripts/integration-test-all.sh`. Whether the job becomes a required check is a repository setting (D4).
 
-#### 3.3.3 Provider create and update
+**Reuse.** `feat/tencentcloud-dnspod` adds one row. Its spec plans a fallback schema entry, which 3.8 makes unnecessary, and needs updating after this merges.
 
-The existing endpoints stay. Generated types use `settings`:
+### 3.8 Frontend (#2492, #2494)
 
-```json
-{
-  "name": "Home Gotify",
-  "type": "gotify",
-  "settings": { "base_url": "https://gotify.example.com", "token": "..." },
-  "clear_settings": [],
-  "template": "minimal",
-  "enabled": true
+| Issue | Change |
+| --- | --- |
+| #2494 | `DNSProviderForm.tsx`: keep a `saveError`, show it in an `Alert` with `role="alert"` above the buttons, and clear it on submit, type change and reopen. Use the server's message, else a translated fallback. Do the same for the failed multi-credential toggle, which also only logs. Remove both `console.error` calls |
+| #2492 | Delete `src/data/dnsProviderSchemas.ts`. It is wrong for DigitalOcean, Google, Hetzner, DNSimple, RFC 2136, Script and Webhook, and only appears when the types request fails. Show an error with a Retry button instead |
+| #2497 | Save the cleared multi-credential box (3.13) |
+| #2499 | While multi-credential mode is on, hide the credential fields and the Test button in the form (3.13) |
+| #2501 | `DNSProviderCard`: hide Test when `use_multi_credentials` is true, because it checks credentials that mode never uses. Each zone credential has its own test in Manage Credentials. The backend Test does not change |
+| #2490 | Remove polling from `DNSProviderForm`, `CredentialManager` and `DNSProviderCard`; allow a blank timeout |
+| 3.2, 3.4 | `config_issue` on the card; notice on the form; disabled options in `DNSProviderSelector` that still show a host's current provider |
+
+Put the repeated `err.response?.data?.error || err.message` logic of the DNS form into one shared helper. New and changed strings go into all 28 locales, with a locale test using `missingLocaleKeys`. Changing the type also clears old credential values, so a hidden field from another type is not sent.
+
+### 3.9 E2E regression spec (#2489)
+
+**Narrow the claim.** Building the real provider config in E2E would need a production-like environment with an ACME email, and Caddy would then contact a real certificate authority. The contract test covers the config directly and for all providers.
+
+- Reword the header, title and steps of `wildcard-dns01-certificate-save-regression.spec.ts`: it covers choosing a provider and saving a wildcard host. Point to the contract test for provider config.
+- Add a refused-save case with a Manual provider (R5), which runs the same in every environment.
+
+### 3.10 Data flow after the change
+
+```text
+save --> validate (400 with reason) --> encrypt --> apply if in use --> fresh read --> response
+                                                      |
+decrypt --> match domains --> write key files --> buildDNSChallenge
+                                                      +--> usable: DNS-01 policy
+                                                      +--> left out: plain names to HTTP-01,
+                                                           wildcards kept (valid stored
+                                                           certificate) or skipped
+                  Caddy load ok --> remove unused key files, write config_issue
+                  Caddy refuses --> roll back, keep files, undo the save
+```
+
+### 3.11 Edge cases
+
+| Case | Behaviour |
+| --- | --- |
+| Two providers share one Google key | Same content, same file; removed when neither is used |
+| Google key replaced, apply refused | Old row restored; old file was never removed |
+| Restart after a crash between write and load | The next successful apply removes unused files |
+| Backup restored to a new install | Migration fix-up runs, then the apply rewrites key files |
+| Stored Cloudflare token fails the format check, or DNSimple has no Account ID | The provider is left out and flagged; other hosts apply |
+| External plugin without the optional interfaces, after its rebuild | Treated as supporting automation, as before |
+
+### 3.12 Multi-credential matching (#2495)
+
+Confirmed in source: `manager.go:328` loops over proxy hosts only, and `extractBaseDomain` keeps only the first domain. For `foo.example.com, *.example.com` the key is `foo.example.com`, so the wildcard gets no policy.
+
+- **Collect** every domain of every enabled proxy **and** redirection host that uses the provider, parsed with `tlsDomains`, as the policy builder does.
+- **Match** each domain, without its `*.`, using the existing order: exact, `*.` filter, catch-all. The documented rules do not change: filter `example.com` still does not match `foo.example.com`.
+- **Carry** the match, not a copy per base domain:
+
+```go
+type ZoneCredential struct {
+    Credentials        map[string]string
+    PropagationTimeout int
+}
+
+// On DNSProviderConfig, replacing ZoneCredentials map[baseDomain]credentials:
+ZoneCredentials   map[string]ZoneCredential // by credential UUID
+DomainCredentials map[string]ZoneMatch      // by normalized domain
+
+type ZoneMatch struct {
+    CredentialUUID string
+    Zone           string
 }
 ```
 
-| Input on update | Meaning |
-| --- | --- |
-| Non-secret key absent or blank | Unset. `settings` replaces all non-secret values. |
-| Secret key absent or blank | Keep the stored value |
-| Key in `clear_settings` | Remove the stored secret. Refused if it is required, or also sent. A swap inside an `ExactlyOne` group is allowed. |
-| `settings` absent | Keep everything |
+- **Zone:** the filter entry that matched, without `*.`. For a catch-all, the domain itself without `*.`, as today.
+- **Emit** policies in sorted order. If `SupportsMultiCredential()` is true, one per credential **and zone**, because `BuildCaddyConfigForZone` takes one zone. Otherwise one per credential, holding all its owned domains. RFC 2136 is the only bundled provider that returns true; external plugins may. Today's order follows map iteration and can change between applies.
+- **No match** for a domain: the left-out path in 3.2, with the domain named in `config_issue`.
+- **One matcher.** `caddy.matchesZoneFilter` and `services.matchesDomain` duplicate the rule, and only the service version converts international names. Move it to `internal/domainname` and use it in both. `extractBaseDomain` then has no callers; delete it.
 
-**Older clients.** For the seven existing generated types, `url`, `token` and `clear_token` are still accepted when `settings` is absent, and mapped with `legacyProviderSettings`. Blank means "not sent", so a client that reads a provider and writes it back does not erase anything. Sending both shapes is a 400. Matrix and Notifiarr accept only `settings`. This reuses the migration mapping and protects scripts using API keys.
+**Tests (#2495):** first, middle and last domain; mixed plain and wildcard; two credentials on one host; one credential with two zones, for both values of `SupportsMultiCredential()`; redirection host only; a domain owned by another host; an international name; no match; the same output on repeated runs.
 
-**Responses** for generated types carry `settings`, `stored_secrets` and `has_token` (true if any secret is stored).
+### 3.13 Multi-credential mode in the form (#2497, #2499)
 
-- `presentProvider` **blanks `url`, `legacy_url` and `service_config`** for every generated type at any `settings_version`, and for any row at version 1. Without this, the raw columns would bypass the secret filter, an update would echo the submitted `url`, and a row whose migration failed would still show its address.
-- Create and update build the answer from what was stored, never from the request.
-- For a version 0 row, `settings` and `stored_secrets` come from the same mapping, without opening the credential.
-- Add `settings` and `stored_secrets` to `notificationProviderRedactedFields`, so non-admins see neither. `has_url` is computed before blanking and is true if any address or recipient is stored.
+Confirmed in source: enabling calls its own endpoint at once, but clearing the checkbox only changes form state. `handleSubmit` does not send it, and `UpdateDNSProviderRequest` has no field for it.
 
-This is a visible change for API clients too: `url` is now always empty for all seven existing generated types.
+The UI warning and the docs also disagree. The warning says all zone credentials will be removed. `docs/features/multi-credential.md` says they are kept and can be used again.
 
-#### 3.3.4 Test and preview
+**API.** `PUT /dns-providers/:id` accepts an optional `use_multi_credentials`:
 
-- **Test** still sends the stored row by ID. Its "is it configured" check uses required settings instead of `url`.
-- **Preview** accepts `settings`. It refuses a non-blank secret with `TOKEN_WRITE_ONLY`, except an address setting, which is accepted today as `url` and is never dialled. Values not supplied come from each setting's `Example`.
-- **Editing a saved ntfy provider** leaves the address blank, so the example topic would hide a broken saved one. When the form has an ID and no typed address, the topic check uses the saved address of the stored row. The preview itself still shows the example topic, because showing the real one would reveal a secret. A short note under the preview says so. If the type in the request differs from the stored type, the request is refused.
-- `rejectCredentialInBody` is extended accordingly, using the stored or claimed type's description. If the type is unknown, any `settings` content is refused.
-
-#### 3.3.5 Errors
-
-Existing envelope and codes. `field` is `settings.<key>` for a setting.
-
-| Situation | Status | Code / field |
+| Value | Stored mode | Result |
 | --- | --- | --- |
-| Unknown, host-provided or not offered key | 400 | `PROVIDER_VALIDATION_FAILED`, `settings.<key>` |
-| Wrong JSON type, or value not in `choices` | 400 | same |
-| Required setting missing, or `ExactlyOne` violated | 400 | same, first key of the group |
-| Hermes refuses the setting | 400 | same, using the Hermes text |
-| Address refused by the network policy | 400 | same, existing messages |
-| Secret must be entered again (R5) | 400 | same, on the secret |
-| Type switched off, on create | 400 | `PROVIDER_TYPE_DISABLED` |
-| Row changed while saving | 409 | `PROVIDER_CHANGED` |
+| Missing | Any | No change |
+| `false` | On | Turn off, in the same write as the other fields |
+| `true` | Off | `400`, naming the enable endpoint, which does the migration |
+| Same as stored | Any | No change |
 
-`providerTypeDisabledError` must stop telling users to call the feature flag API. New text: `Notifications to <name> are switched off. An admin can switch them on under Settings > Notifications > Provider types.`
+**Turning off** reverses the enable step:
 
-### 3.4 Save flow
+1. Zone credentials are **kept** but unused (D6). They are deleted with the provider, as now.
+2. The provider uses, in order: credentials sent in the same request; else the enabled catch-all credential, copied as ciphertext, key version and timeout together; else its own saved credentials. The catch-all comes first because it is the one in use. The provider's own copy dates from when the mode was turned on and may hold a revoked token.
+3. Validate the chosen credentials. If they cannot be decrypted or are invalid, answer `400` asking for new ones, and change nothing.
+4. Check the timeout bounds as usual (3.6). Audit event `multi_credential_disabled`, without values.
 
-For generated types this replaces the per-type branches:
+**Turning on again.** `EnableMultiCredentials` always creates a new "Default (migrated)" row, which would now add a second catch-all. If an enabled catch-all exists, update it from the provider's own credentials instead. Create one only if none exists.
 
-```mermaid
-flowchart TD
-    A[Request] --> B{Create and type off?}
-    B -- yes --> X[400 PROVIDER_TYPE_DISABLED]
-    B -- no --> C[Normalise and type-check settings]
-    C --> D[Merge with stored settings]
-    D --> E{Settings changed?}
-    E -- no --> J[Template checks]
-    E -- yes --> F[Required and ExactlyOne]
-    F --> G[notify.New: offline check]
-    G --> H[Address check]
-    H --> I[Origin change: secrets again?]
-    I --> J
-    J --> K[Split by Secret, seal, write]
-```
+**Warn before enabling.** Zone credentials kept from earlier are used again **at once**. They may be old or revoked, and then those domains cannot get certificates. When any exist, ask for confirmation, say this, and add: "Review them in Manage Credentials right after turning this on." They cannot be reviewed before, because listing them answers `400` while the mode is off (`credential_handler.go:86`). Add the same warning to the docs.
 
-1. **Normalise.** Trim strings except `multiline`. Lists drop blank items. Numbers must be whole. Blank means unset. Compare with `Choices` exactly.
-2. **Skip when unchanged.** A rename, or switching a provider off, does not re-check settings. This keeps today's rule that a provider with an old invalid value can still be edited.
-3. **Unreadable stored secrets.** An edit that does not change settings is allowed and leaves the sealed value alone. A settings change must account for **every** stored secret, required or optional: each key in `secret_keys` is either sent again or listed in `clear_settings`. Otherwise the save is refused on that field, with a message that the saved value could not be read. An optional Gotify or ntfy token is therefore never dropped silently.
-4. **Template checks** are unchanged (`validateCustomProviderTemplate`, the ntfy topic check), now fed from settings.
+For the same reason the form cannot count them itself. Add `zone_credential_count` to `DNSProviderResponse` (commit 11): the number of stored zone credentials, enabled or not, in either mode. List, get, create and update all return it. The list uses one grouped query, not one per provider. The form shows the warning when it is above 0 (commit 12).
 
-Step `notify.New` closes #2439: a bad Telegram token or blank chat ID is refused on save. The Web Push part of that issue needs nothing, because the server creates those keys and already checks the contact address.
+**Form.** Send `use_multi_credentials: false` on save when the box was cleared. Closing the dialog without saving changes nothing. The warning becomes: zone credentials are kept but not used, and one credential will serve all domains. It is hard-coded English today, so add it to the 28 locales. Refresh the provider and credential queries after saving.
 
-### 3.5 Sending and network safety
+**Hide unused fields (#2499, frontend only).** With the mode on, the provider's own credentials are saved but never used.
 
-`buildNotifySender` stays. For generated types `providerConfigMap` becomes one loop over the **offered** settings. Dedicated types keep their branches.
-
-- `transport` always comes from `wrapperFor(p.Type)`. A stored or requested key can never replace it, because only offered keys are copied.
-- `wrapperFor` → `addressPolicyFor` → `newNotifyTransportWrapper` is untouched. URL validation, the dial guard, the private-only rule for plain HTTP, the reserved-port guard, `resolveNotifyAllowHTTP`, retries and redirects therefore apply to every generated type, including Matrix.
-- The policy comes from `SelfHosted`. Only self-hosted types can use the private-network opt-in. Unknown types get the strict policy.
-
-**On save**, every address setting of type `url` is checked:
-
-| Check | Applies to |
-| --- | --- |
-| Structure: host present, no user name, no `#`, no credential in the query (`validateProviderDestination`) | All |
-| Scheme, DNS and address policy | Self-hosted types, as today for webhook, Gotify and ntfy, now also Matrix |
-| Fixed host rules (Discord, Slack) | Hermes, through `notify.New` |
-
-`validateProviderDestination` and `normalizeProviderBaseURL` keep their messages. The former gains a `field` parameter.
-
-**Origin change (R5).** The trigger is a different origin for a `url` address setting (`originChanged`, using `Default` when unset), or any changed value for an address setting of another type. Then every *other* stored secret that is neither sent nor cleared is refused. This generalises the Gotify/ntfy rule and covers Matrix's access token. A changed room, chat or channel ID does not trigger it, because the credential still goes to the same server.
-
-**Failure messages.** Hermes scrubs configured secrets from its own errors. Existing log helpers never log settings; new code logs setting keys only.
-
-### 3.6 Frontend
-
-#### 3.6.1 Data
-
-- `api/notificationProviderTypes.ts`: types plus `getProviderTypes`, `setProviderTypeEnabled`.
-- `hooks/useNotificationProviderTypes.ts`: query and mutation. On success, invalidate `notificationProviderTypes`.
-- `notificationProviderMeta.ts` keeps only the four dedicated types. `resolveProviderTypeOrThrow` and the silent fallback to `discord` go away.
-- An unknown-type label is shown only after the types query succeeded and the type is missing. While loading, or on error, rows show no such label.
-
-#### 3.6.2 `GeneratedProviderFields`
-
-New `components/notifications/GeneratedProviderFields.tsx`, on the page's `react-hook-form` instance. Fields are named `settings.<key>`, with test ID `provider-setting-<key>`.
-
-| `type` | Control | Value sent |
+| State of the box | Credential fields and Test button | Sent on save |
 | --- | --- | --- |
-| `string` | Text input | string |
-| `url` | Text input, `inputMode="url"` | string |
-| `multiline` | Textarea | string, not trimmed |
-| `select` | Native select. "Default" option if not required | string |
-| `list` | Textarea, one entry per line | string array |
-| `number` | Number input, `step=1` | number |
-| `bool` | Checkbox | boolean |
+| Checked | Hidden. Text points to Manage Credentials | No `credentials` |
+| Just turned on | Hidden, and typed values and the test result are cleared | No `credentials` |
+| Just cleared, not saved | Shown, optional, with a hint that blank keeps the credential in use | Only if filled in |
+| Off | As today | Only if filled in |
 
-| Property | Behaviour |
-| --- | --- |
-| `required` | Marked with `*` and checked before submit. A stored secret satisfies it. |
-| `secret` | `type="password"` with the show/hide toggle and `autocomplete="new-password"`. Never filled in. When stored: "Saved. Leave blank to keep it." Optional secrets get a "Remove the saved value" checkbox. Secret `multiline` and `list` fields are plain textareas that stay empty after saving. |
-| `advanced` | Inside a closed `<details>`, as on the Pinglet form. It opens by itself if a field in it has an error. |
-| Address setting of type `url` | Client-side check for `http`/`https`. If the origin changes from the stored non-secret value, the form shows that other secrets are needed again. For a secret address the server decides. |
-| `exactly_one` | Radio group choosing which setting to fill in. Only that one is shown and sent. A stored secret of the other goes into `clear_settings`. |
-| `help`, `example`, `default` | Help text, placeholder, and "Default: ..." text |
-
-Labels are tied to inputs, errors use `aria-describedby`, and a server error with `field: settings.<key>` is set on that field and focused. Other errors stay a toast.
-
-Changing the type clears the previous type's settings, so nothing typed for one provider reaches another.
-
-#### 3.6.3 `Notifications.tsx`
-
-- The type `<select>` lists enabled types from the API, sorted by name, without Web Push. The type cannot be changed when editing.
-- Preselect Discord if enabled, otherwise the first type. If none is enabled, show one line with a link to the provider types screen.
-- Move `ProviderForm` to its own file in `components/notifications/`. The page is 1,167 lines and this work rewrites most of the form.
-- `PingletProviderFields`, `AppriseProviderFields`, the email fields and `WebPushCard` render exactly as before, chosen by `form === 'dedicated'`.
-- A provider row shows the display name and the first non-secret destination value (for example a chat ID), otherwise "Address saved". A row whose type is off shows "Type switched off, not sending".
-- For types without `legacy_detailed`, choosing Minimal or Detailed does not fill the custom text box, because Charon's flat preset is not valid for them.
-
-#### 3.6.4 Texts
-
-Keep the existing translations for the seven current types through a map such as `telegram.chat_id` → `notificationProviders.telegramChatId`. Other labels and all help and choice texts are Hermes' English. New screen texts go into all 28 locale files.
-
-#### 3.6.5 Provider types screen
-
-New `pages/NotificationProviderTypes.tsx` at `/settings/notifications/provider-types`, wrapped in `RequireRole allowed={['admin']}`, and reached by a "Manage provider types" button on the Notifications page.
-
-- Search box over name, type and category, with an accessible result count and an empty state.
-- Rows grouped by first category: name, number of saved providers, switch.
-- Switching off a type with saved providers asks first: "2 saved providers will stop sending. They are kept and can send again when you switch this back on."
-- No badges or prompts about new types. The page only informs.
-- Settings navigation keeps "Notifications" highlighted on this sub-page.
-
-### 3.7 The four dedicated types
-
-| Aspect | Guarantee |
-| --- | --- |
-| Screens, request shape (`url`, `token`, `pinglet`, `apprise`), columns, send paths | Unchanged |
-| Migration and generated-form code | Skipped, by `Dedicated` in the catalogue |
-| Template checks, transport profile, error texts | Unchanged |
-| Type switch | Same flag keys and defaults, now also shown on the new screen |
-| **New:** creating one while its type is off | Refused, including Web Push set-up, which maps the error to a 400 with the new text |
-
-A test asserts that a dedicated type is never classified as generated, whatever Hermes describes.
-
-### 3.8 Code removed
-
-`previewPlaceholders`, `providerConfigMap` branches for generated types, `requiredTokenMessages`, `providerTokenRequired`, `providerTokenRemovable`, `providerBindsTokenToOrigin`, `providerChecksDestinationOnSave`, the Discord and Slack validators with their test hooks (`validateDiscordProviderURLFunc`, `WithSlackURLValidator`), the per-type `Flag...ServiceEnabled` constants, the shared provider type fixture, and the seven frontend metadata rows. Section 5 gives the commit for each.
+**Tests:** each row of the form table, with typed values never sent while the box is checked; the enable warning, only when `zone_credential_count` is above 0; the count in list, get and update, with the mode on and off; each row of the API table; each credential source; copied ciphertext still decrypts after a key rotation; unusable credentials refused with nothing changed; Caddy refuses and the row is restored; off, edit, on again gives one catch-all with the new value; config uses the single path; the form sends the field, shows a refusal, and reopens with the box clear.
 
 ---
 
-## 4. Implementation Plan
+## 4. Priorities & Ordering
 
-### Phase 1: Playwright
+Issue #2488 is high severity and comes first. The others ship in the same PR because the user put them in scope and they touch the same code. #2490 and #2492 depend on the final field names, and #2495 on the rewritten policy code.
 
-New specs in `tests/settings/` (already in the CI shard paths), project `firefox`, first as `test.fixme`:
+| Order | Item | Severity | Reason |
+| --- | --- | --- | --- |
+| 1 | #2488 | High | Blocks all proxy changes, not only certificates |
+| 2 | #2491, sentinel text | Medium | New validation is unhelpful until its message reaches the user |
+| 3 | #2496 | Medium | Small, and part of the final field list |
+| 4 | #2495 | Medium | Needs the left-out path from 1 |
+| 5 | #2490 | Medium | Needs the matched credential from 4 |
+| 6 | #2498 | Medium | Reuses the left-out path from 1 |
+| 7 | #2497 | Medium | Needs apply on save from 5 |
+| 8 | #2494, #2492, #2499, #2501 | Medium, low | Need the final fields and messages |
+| 9 | #2489, #2493 | Medium, low | Describe the finished behaviour |
 
-- `notification-provider-types.spec.ts`: search; switch on makes a type available; switch off with confirmation; non-admin has no access.
-- `notification-generated-form.spec.ts`: add Matrix; stored secret stays hidden on edit; changing the server asks for the token; server error lands on the field; Advanced section.
+The Tencent Cloud feature (#2438) stays blocked until this merges.
 
-The specs for Slack, Telegram, ntfy, Pushover and the shared `notifications*.spec.ts` files use `provider-url` and `provider-gotify-token` about 65 times. Update them with the form commit. The email, Pinglet, Apprise and Web Push specs must pass **without edits**. That is the regression check for section 3.7.
+**New findings**
 
-### Phase 2: Backend tests
+| ID | Severity | Finding | Handling |
+| --- | --- | --- | --- |
+| N1 | High | An unusable provider or malformed token blocks every proxy apply. Leaving it out the way unregistered types are today would take certificates from sibling hosts and use the wrong certificate authority | Fixed here (3.2) |
+| N2 | High | Webhook, Script and Manual cannot issue certificates | Contained here; feature issue later (D1) |
+| N3 | Medium | Provider and zone credential saves are not applied | Fixed here (D2) |
+| N4 | Medium | Route 53 without a region fails at issuance | Fixed here |
+| N5 | Medium | RFC 2136 `hmac-md5` cannot work | Fixed here |
+| N6 | Medium | Hetzner hint points to the wrong token type | Fixed here |
+| N7 | Medium | Multi-credential matching | #2495, fixed here |
+| N8 | Medium | DNSimple panic without an Account ID | #2496, fixed here. Upstream: `libdns/dnsimple` should check the lookup error and the null account. Note only; the user decides whether to report it |
+| N9 | Low | `codecov.yml` ignores `backend/pkg/dnsprovider/builtin/**`, claiming integration tests that did not exist | Remove the exclusion here |
+| N10 | Low | Docs offer a Cloudflare Global API Key with email, which Charon does not support | Fixed here (docs) |
+| N11 | Medium | Turning off multi-credential mode is not saved | #2497, fixed here (3.13) |
+| N12 | Medium | A wildcard host with no DNS provider blocks sibling certificates | #2498, fixed here (3.2) |
+| N13 | Medium | The sibling problem also occurs for every wildcard when no ACME email is set (run in Caddy) | Fixed here with #2498: same cause, same code |
+| N14 | Low | The form accepts credentials that multi-credential mode never uses | #2499, fixed here (3.13) |
+| N15 | Medium | With no ACME email, Charon ignores the staging and ZeroSSL settings and Caddy uses Let's Encrypt production (run in Caddy) | #2500. Stays out: fixing it changes the certificate authority on existing installs, so it gets its own PR |
+| N16 | Low | With multi-credential mode on, Test on the provider card checks the provider's own, unused credentials (`DNSProviderCard.tsx:182`, `dnsProviderService.Test`). From source, not run | #2501, fixed here (3.8) |
+
+---
+
+## 5. Implementation Plan
+
+### Phase 1: Playwright (Firefox, targeted)
+
+Add as `test.fixme`, enabled in commit 13.
+
+| Spec | Cases |
+| --- | --- |
+| `tests/dns-provider-crud.spec.ts` | A refused save shows the server's message and keeps the dialog open; no polling field; multi-credential mode stays off after saving and reopening |
+| `tests/dns-provider-types.spec.ts` | Types API returns `supports_automatic_certificates`; the Manual notice shows; no Zone ID field for Cloudflare; DNSimple's Account ID is required. Check that the RFC 2136 cases still match |
+| `tests/integration/wildcard-dns01-certificate-save-regression.spec.ts` | Section 3.9 |
+| `tests/a11y/dns-providers.a11y.spec.ts` | The form with the error visible |
+
+Also remove `polling_interval` from `tests/utils/TestDataManager.ts` and `tests/manual-dns-provider.spec.ts`.
+
+### Phase 2 to 5
+
+| Component | Complexity |
+| --- | --- |
+| Field mapping, validation | Low |
+| Contract test and CI job | Medium |
+| Left-out path, `config_issue`, host guard | High (changes certificate policies) |
+| Multi-credential matching | Medium |
+| Turning off multi-credential mode | Medium |
+| Google key files | High (secrets on disk, rollback) |
+| Handler errors | Low |
+| Timeout, migration, apply on save | Medium |
+| Frontend, 28 locales | Medium |
+| Docs | Low |
+
+**Unit tests that must exist**
 
 | Area | Cases |
 | --- | --- |
-| Catalogue | Golden file; every exclusion rule using fake descriptions; dedicated never generated; public `base_url` hidden; an unreviewed non-URL destination counts as an address |
-| Storage | Round trip for each of the nine types; every `Secret` setting absent from `url`, `legacy_url`, `service_config`, logs and responses, tested in a loop over descriptions |
-| Migration | Each type; second run writes nothing; no key; key added later; unreadable credential; old backup restored; newly secret setting; delivered request identical before and after; a write error on one row leaves the others converted; `updated_at` unchanged; **a row whose nullable columns are really NULL**, created with raw SQL because GORM would write empty strings; a row that matches nothing is logged by ID |
-| Downgrade and return | For each of the seven types: migrate, apply the exact column writes of an older `UpdateProviderContext`, migrate again, compare the delivered request. Includes the Slack credential-only case, and Telegram and Pushover with the token kept |
-| Migrated rows, per reader in 3.2.1 | Send Test for ntfy and Discord; template edit still refused when it breaks a linked ntfy provider; no false ntfy start-up warning, and a true one still logged; private-network hint for Gotify, ntfy, webhook and Matrix; each path with an unreadable secret; `checkNtfyTopic` on an unopened version 1 row returns an error; the `generic` alias still builds a webhook sender |
-| Responses | Create, update, list and an unmigrated row: no secret in the body, and `url`, `legacy_url`, `service_config` blank. Loop over every type |
-| Key rotation | A generated provider still sends after rotation |
-| Update | Keep, replace, clear, both sent and cleared, unreadable required and optional secrets, rename with an old invalid value, concurrent edit |
-| Security | Host-provided and unknown keys refused; `transport` in `service_config` ignored; private, loopback and reserved-port addresses refused at save and send for Matrix; origin change |
-| Compatibility | Old request shape for the seven types; read then write back changes nothing; both shapes refused |
-| Switches | Defaults; **a stored `false` under the old Discord key leaves Discord on and listed as on**; create refused; dispatch skipped; both endpoints agree; audit entry only on change |
+| Mapping | Exact map per provider from old stored credentials; whitespace; GoDaddy join; RFC 2136 port, IPv6 and embedded port |
+| Validation | Each new rule; messages never contain the value |
+| Left out | The list in 3.2; `config_issue` set, unchanged, cleared, not written after a refused load, and not cleared by Test |
+| Multi-credential | The lists in 3.12 and 3.13 |
+| Key files | Modes, atomic replace, one failed write leaves out only that provider or zone credential, missing path gives nil, directory absent from a backup, prune only after success, kept after refusal, reserved key refused, other credential types and foreign `token_uri` refused, unknown fields dropped |
+| Timeout | Precedence; bounds; migration raises, keeps, skips, and runs once; restore fix-up; no row ends up shorter |
+| Apply on save | Each row of the table in 3.6, applied and refused; not applied when unused; ciphertext and key version restored together; response shows `config_issue` |
+| Handlers | Wrapped errors in create and update; a wrapped `ErrEncryptionFailed` answers `500` with the fixed text only, in both |
+| Frontend | Server and fallback message, cleared on retry; types error and Retry; notice; disabled option still shown when selected; blank timeout; `config_issue`; no Test button on the card in multi-credential mode; no polling value sent |
 
-Existing service tests build rows through `url` and `Token`. They still work through the version 0 path. Convert those that assert stored columns.
+Existing tests that assert the old field names (`builtin_test.go`, `rfc2136_provider_test.go`, `plugins/powerdns/main_test.go`, caddy config tests) are corrected, not removed.
 
-### Phase 3: Frontend tests
+**Docs**
 
-Each input type and property from 3.6.2, using invented metadata so `list`, `number`, `bool` and `exactly_one` are covered. Payload building, type switching, loading and error states, the types screen, and locale completeness.
-
-### Phase 4: Manual check
-
-Update a copy of a database that has one provider of each type, send a test from each, rotate the key, restore an old backup. Then run v0.56.0 on it, enter the details of each provider again, update once more, and test each. Test Matrix against a real homeserver.
-
-### Phase 5: Documentation
-
-- `docs/features/notifications.md`: supported services, basic set-up, "Keeping Your Tokens and Passwords Safe", address changes, downgrade note. State that **backups made before this update still hold the old unencrypted addresses**, so they should be stored safely or deleted. The downgrade note also warns that, on the older version, saving a webhook provider with a blank address through the API permanently erases its saved address. Replace the terminal steps under "Turning a Provider Type On or Off" (lines 756-863) with the new screen. Add short Matrix and Notifiarr sections; the Matrix one says messages are not end-to-end encrypted.
-- `docs/features.md`: one line.
-- `ARCHITECTURE.md`: module version (says v0.12.0), provider list, storage, redaction table.
-
-No new docs page, so no navigation change. No change expected to `.gitignore`, `.dockerignore` or `codecov.yml`.
-
-### Complexity
-
-| Component | Size |
-| --- | --- |
-| Catalogue | Medium |
-| Storage, migration, save flow | **Large**, highest risk |
-| Types endpoint and switches | Small |
-| Form renderer and page refactor | Large |
-| Types screen | Medium |
-| E2E updates | Medium |
+- `docs/features/dns-challenge.md`, `README.md:268`: replace "15+ DNS providers" with the **11** that work out of the box (10 built-in plus RFC 2136), and mention the PowerDNS plugin. Remove Linode, OVH and NS1. Drop the Cloudflare Global API Key.
+- `docs/features/dns-providers.md`, `docs/guides/manual-dns-provider.md`, `docs/guides/dns-providers.md`: state that Webhook, Script and Manual cannot issue certificates yet. Drop "you're never fully blocked". Remove RFC 2136 `zone` and `hmac-md5`.
+- `docs/guides/dns-providers/*.md`, `docs/features/custom-plugins.md`: remove polling interval, correct timeouts, add the Cloudflare `Zone:Read` permission and the Hetzner Cloud token.
+- `docs/development/plugin-development.md`: the optional interfaces, nil from `BuildCaddyConfig`, that field names must match the Caddy module, and that plugins must be rebuilt for each Charon release.
+- `docs/features/multi-credential.md`: timeouts, and that every domain and redirection host is matched. Rewrite how to turn the mode off, warn that turning it on uses kept credentials at once, and replace the `disable-multi-credential` endpoint, which does not exist. The documented enable path is also wrong: it is `enable-multi-credentials`. `ARCHITECTURE.md`: key file directory and lifecycle.
+- `docs/troubleshooting/dns-challenges.md`: a short upgrade note listing who must act.
 
 ---
 
-## 5. Commit Slicing Strategy
+## 6. Who Must Act After Upgrading
 
-**Decision:** one PR, eight ordered commits. Every subject is published in the changelog, so internal steps use `refactor`, `test` or `docs`.
-
-| # | Commit | Scope | Depends on |
-| --- | --- | --- | --- |
-| 1 | `test: add specs for described notification providers` | The two new specs as `test.fixme` | none |
-| 2 | `refactor: build a notification provider catalogue from provider descriptions` | Catalogue and golden file, **beside** the existing table. Nothing in production uses it yet. Same imports | none |
-| 3 | `refactor: read notification provider settings in one place` | `legacyProviderSettings`, `providerSettings`, `OpenedSettings`, and every reader in 3.2.1 moved to them. Still version 0 storage. One small behaviour change, listed below | 2 |
-| 4 | `feat(security): encrypt more notification provider settings at rest` | Column, sealed form, migration, save flow, request/response shape, blanked columns, old request mapping, removal of the old policy fields. **Landed early, because the save flow needed them:** the read-only `GET provider-types` endpoint, refusing to create a provider while its type is off (all types, including dedicated and Web Push set-up), and Discord's new switch key (already in the catalogue policy since commit 2) | 3 |
-| 5 | `feat: let admins choose which notification provider types are offered` | Production `providers/all` import (brings Matrix and Notifiarr into the running app; the golden file has covered them since commit 2's test-only import), `PUT provider-types/:type` switch endpoint and its audit entry, flags for all types. `GET provider-types` and create-refusal already shipped in commit 4 | 4 |
-| 6 | `feat: draw notification provider forms from provider descriptions` | API client, hook, `GeneratedProviderFields`, `ProviderForm` extraction, page, existing E2E specs updated | 5 |
-| 7 | `feat: add a screen to switch notification provider types on and off` | Page, route, link, locale files | 5, 6 |
-| 8 | `docs: explain notification provider types and saved settings` | Enable the new specs, documentation | 1-7 |
-
-Commit 3 is split out of the storage change so the highest-risk commit is easier to review.
-
-**Behaviour change in commit 3.** It affects only a saved ntfy provider whose token cannot be read. Today its topic is still checked. From commit 3:
-
-- a template edit skips it and logs its ID;
-- the start-up check logs "saved settings cannot be read" instead of a topic warning;
-- Send Test reports the unreadable credential first.
-
-Such a provider cannot send either way. Commit 3 adds tests for all three.
-
-**Names.** `providerTypeSpec` and `lookupProviderType` already exist in `notification_provider_types.go`. Commits 2 and 3 therefore call the new ones `catalogEntry` and `lookupCatalogEntry`. Commit 4 removes the old type and function and renames the new ones to the names used in 3.1.
-
-**Validation gates**
-
-| # | Gate |
+| Who | Action |
 | --- | --- |
-| 1 | Playwright lists the new specs |
-| 2, 3 | `go test ./internal/services/... ./internal/api/...` with **no existing test edited**, plus `make lint-fast` |
-| 4 | Same packages, `./scripts/scan-gorm-security.sh --check`, `make lint-fast`. Existing frontend unit tests still pass unedited |
-| 5 | Same packages, route and role tests, `make lint-fast` |
-| 6 | Scoped Vitest, `npm run type-check`, touched E2E specs; dedicated-type E2E specs unedited |
-| 7 | Scoped Vitest, type-check |
-| 8 | New specs pass, docs build |
+| Cloudflare users who set a Zone ID because the token cannot read zones | Add `Zone:Read` to the token |
+| Hetzner users with an old DNS Console token | Create a Hetzner Cloud API token |
+| RFC 2136 users on `hmac-md5` | Create a key with `hmac-sha256` |
+| DNSimple users with no Account ID saved | Enter the token again together with the Account ID |
+| Google users whose saved JSON is not a service account key, or has no project | Paste a service account key. To add a Project ID, paste the JSON again too |
+| Webhook, Script or Manual users | Choose a supported provider for wildcard hosts |
+| Users of any external plugin, PowerDNS included | Install a rebuilt plugin and update its signature entry |
 
-**What stays until when**
-
-| Item | Lives until |
-| --- | --- |
-| `notificationProviderTypes` table with all current fields (`HasToken`, `OriginBoundToken`, `SelfHostedServer` and so on) | Commit 4. It then becomes the policy table, keeping `FlagKey`, its default and the dedicated rows |
-| `previewPlaceholders`, Discord and Slack validators with their hooks | Commit 4 |
-| Discord without a switch (`FlagKey: ""`) | Commit 5 |
-| `Flag...ServiceEnabled` constants | Commit 5 |
-| `testdata/notification_provider_types.json` | Content unchanged through commit 5, because `notificationProviderMeta.test.ts` reads it. Deleted in commit 6 |
-
-**Existing tests that change**
-
-| Commit | Tests |
-| --- | --- |
-| 2, 3 | None |
-| 4 | `notification_provider_types_fixture_test.go` is deleted; the golden test replaces its Go half. `TestPreviewPlaceholders_BuildUnderHermesConstructionChecks` loops over the catalogue. Tests of removed helpers and hooks: `notification_provider_types_test.go`, `notification_provider_discord_only_test.go`, `notification_provider_blocker3_test.go`, `notification_service_json_test.go`, `notify_destination_save_test.go`, parts of `notification_service_test.go`. Tests that assert stored `url` or `token` columns, or `url` in a response |
-| 5 | `notification_feature_flags_test.go`, the type switch tests, and `TestFeatureFlags_EndpointAgreesWithDispatchWhenEnvFalseAndNoRow`, which derives keys from the old pattern. **`TestFeatureFlags_RemovedSwitchesAreNotStoredOrListed` stays unedited** |
-| 6 | `notificationProviderMeta.test.ts`, `Notifications*.test.tsx`, and the seven types' E2E specs |
-
-After commit 4 the old form still saves, through the old request mapping, but no longer pre-fills addresses. That state exists only inside the PR.
-
-Then the full Definition of Done once, by `qa-security`, including CodeQL and Trivy because this is a feature.
-
-**Rollback:** revert the merge **before** it reaches users. Once an instance has migrated, reverting the code alone leaves its generated providers unable to send (3.2.3). Fix forward, or restore a backup taken before the update.
-
-**Contingency:** if migration problems appear in review, commits 1 to 3 stand alone. The feature still merges only when complete.
+Everyone else keeps their saved credentials. Editing any credential field means entering all of that provider's fields again, as today.
 
 ---
 
-## 6. Priorities & Ordering
+## 7. Commit Slicing Strategy
 
-**This work comes first**, by explicit user instruction on 2026-12-26.
+**Decision:** one PR, fourteen ordered commits. Merge when all are done.
 
-**Paused:** the approved certificate clean-up feature (#2357), at `docs/plans/archive/2026-12-26_delete-unused-certificates_spec.md`. It is ready to resume unchanged, except for its removal deadline and code line references, which need a fresh check. Its prerequisites #2459 and #2460 are paused with it unless the user decides otherwise.
+| # | Example message | Scope | Depends on | Gate |
+| --- | --- | --- | --- | --- |
+| 1 | `test: add DNS provider error and notice specs` | Phase 1 as `test.fixme` | | Specs list and lint |
+| 2 | `fix: return DNS credential validation errors to the user` | 3.5 (#2491) | | Handler and service tests |
+| 3 | `fix: send DNS provider settings in the format Caddy expects` | 3.1 except Google and DNSimple's Account ID, `plugins/powerdns`, `codecov.yml` (#2488) | 2 | Provider and plugin tests; `make lint-plugins`; `make plugin-powerdns-smoke` |
+| 4 | `test: check every DNS provider config against the built Caddy` | 3.7, CI job, script. Google, Webhook, Script and Manual rows expect refusal for now | 3 | Contract test on the pinned image |
+| 5 | `fix: require an Account ID for DNSimple` | #2496 | 3 | Provider tests, contract test |
+| 6 | `fix: keep one unusable DNS provider from affecting other hosts` | 3.2, 3.4 backend, host guard. Kept and skipped wildcards, `automate`. Flips three rows | 4, 5 | Caddy tests including valid, expired, absent and different-CA certificates; service tests, contract test, GORM scan |
+| 7 | `fix: request certificates for hosts beside a wildcard that cannot get one` | #2498 and no ACME email, in 3.2 | 6 | The same four certificate cases with no provider and with no email; contract test |
+| 8 | `fix: match every host domain to its DNS zone credential` | 3.12 (#2495). Moves the contract test to the new `ZoneCredentials` shape | 6 | Caddy and service tests, contract test |
+| 9 | `fix: give Caddy the Google Cloud DNS key as a file` | 3.3, backup exclusion. Flips the Google row | 8 | Caddy and backup tests, contract test |
+| 10 | `fix: apply saved DNS provider settings and timeouts` | 3.6 backend, migration, restore fix-up, apply on save (#2490). Undoing the enable step only deletes the created row | 8 | Scoped tests, GORM scan |
+| 11 | `fix: accept turning off multiple DNS credentials` | 3.13 backend (#2497). Reuses the catch-all when turned on again, and its undo restores that row. Adds `zone_credential_count` | 10 | Service and handler tests, GORM scan |
+| 12 | `fix: show DNS provider save errors and save every setting` | 3.8, 3.13 form, 28 locales (#2492, #2494, #2497, #2499, #2501) | 6, 10, 11 | Vitest, type-check |
+| 13 | `test: enable DNS provider specs and narrow the wildcard spec` | 3.9 (#2489) | 12 | Firefox run of the four specs |
+| 14 | `docs: correct DNS provider support and setup` | Docs in section 5 (#2493) | 5 to 12 | Markdown lint, docs sync and strict build |
 
-> **Needs a user decision: #2459 is open and rated high.** An uploaded certificate can be overwritten when an automatic one exists for the same domain. `CLAUDE.md` puts high-severity fixes ahead of work in progress. The instruction to put this feature first overrides that, but it may not have been given with #2459 in mind. **Recommendation:** ship #2459 as its own small PR first. It shares no files with this work and does not need the rest of the certificate feature. They must not be implemented at the same time in one working tree.
+After QA, archive this spec on the branch.
 
-| Order | Item | Severity | Decision |
-| --- | --- | --- | --- |
-| 1 | #2459, uploaded certificate overwritten | **High** | Own PR. Recommended first; user decides |
-| 2 | This feature | | One PR |
-| 2 | N1: some provider addresses are not treated as secret (2.3) | Medium | In this PR, commit 4 |
-| 2 | N2 = #2439, invalid settings accepted on save | Low | In this PR, commit 4. Closes it |
-| 2 | N3: provider type switches can be changed only by API call, unaudited | Low | In this PR, commit 5. `/feature-flags` itself stays unaudited, see N5 |
-| 2 | N4: `ARCHITECTURE.md` names an older module version | Low | In this PR, commit 8 |
-| Later | N5: `PUT /feature-flags` writes no audit entry for flags other than Cerberus | Low | Out of scope. File as an issue |
-| Later | N6: hardening for one setting on a dedicated screen | Low | Out of scope because of D2. Track in a private advisory, not a public issue |
-| Later | #2440, #2370, #2365, #2140 | Low | Already open. Take #2140 along if the moved form code touches those labels |
-| Later | #2357 with #2460 | Medium | Resume after this PR |
+**Between commits 10 and 12:** the server ignores `polling_interval`, so the old UI keeps saving. The card shows an empty value until commit 12.
 
-No new critical or high finding came out of this research. #2376 (possible data races) is also labelled high; it was already open and does not affect this work.
+**PR body** (no session links):
+
+```text
+The bundled Caddy now accepts the settings Charon sends for all built-in DNS providers and
+RFC 2136. A provider that cannot be used, or a wildcard without one, no longer stops
+changes to other hosts or their certificates. Adds a CI check of every provider against the built image.
+
+Live certificate issuance was not tested with these providers.
+
+External DNS provider plugins must be rebuilt for this version.
+
+Closes #2488
+Closes #2489
+Closes #2490
+Closes #2491
+Closes #2492
+Closes #2493
+Closes #2494
+Closes #2495
+Closes #2496
+Closes #2497
+Closes #2498
+Closes #2499
+Closes #2501
+```
+
+**Rollback.** Revert the merge commit. Stored credentials keep their names, so an older version reads them. The migration only raised timeouts and the new column is unused, so older versions ignore both. External plugins need their older build again. A leftover `dns-credentials/` directory should be deleted by hand; say so in the PR.
+
+**Contingency.** If Google (commit 9) runs into trouble, keep its row as `unavailable`, mark the type as not automatic, and ask the user before merging. #2488 would then stay open for Google.
 
 ---
 
-## 7. Risks
+## 8. Acceptance Criteria
+
+- [ ] `caddy validate` accepts the config of every registered provider, for ACME, ZeroSSL and multi-credential mode, with exact field checks.
+- [ ] Removing a contract row, or adding a provider without one, fails CI. The negative control fails as expected.
+- [ ] Credentials saved by v0.56.0 produce a valid config for every mapped provider, apart from the cases in section 6.
+- [ ] With any left-out case on `*.example.org`, other changes apply, and with an ACME email set `app.example.org` is requested from the user's certificate authority.
+- [ ] If a valid certificate for `*.example.org` is stored, it is still served after the provider is left out. If none is, the wildcard is not requested.
+- [ ] A name with a custom certificate is never in `automate`. `*.home.arpa` and `*.lan` keep their certificates from Caddy.
+- [ ] The same holds for a wildcard host with no DNS provider. With no ACME email it also holds, except that Caddy uses Let's Encrypt production, as today. A custom wildcard certificate is still served.
+- [ ] Turning off multi-credential mode survives a reopen and a restart, keeps the zone credentials, and turning it on again creates no second catch-all.
+- [ ] While the mode is on, the form shows and sends no provider credentials, and the card has no Test button.
+- [ ] A refused save leaves the default provider and a disabled zone credential exactly as they were.
+- [ ] A left-out reason stays visible after a passing Test, and clears once the provider is used.
+- [ ] Google key files are `0600` in a `0700` directory, survive a refused apply, are removed when unused, and are not in backups.
+- [ ] No API error, log line, `last_error` or `config_issue` contains a credential value.
+- [ ] An encryption failure while creating or updating a provider answers `500` without internal detail.
+- [ ] Zone credential errors answer `400` and name the field. The form shows them.
+- [ ] After upgrading, no wait is shorter than before. Each action in the 3.6 table takes effect without a restart, or is fully undone.
+- [ ] No polling interval in the UI, API responses, locales or docs, except the Manual type's own setting.
+- [ ] No page claims support for Linode, OVH, NS1 or "15+" providers.
+
+**Definition of Done** (QA runs the full gates once)
+
+- [ ] `npx playwright test <the four specs> --project=firefox`
+- [ ] `./scripts/scan-gorm-security.sh --check`
+- [ ] `bash scripts/local-patch-report.sh`, both artifacts, every changed line covered
+- [ ] Backend and frontend coverage at 85% or higher
+- [ ] CodeQL and Trivy: deferred to CI for `fix:` work. Run CodeQL Go locally anyway for commit 9, because it writes secrets to files
+- [ ] `lefthook run pre-commit`, `make lint-fast`, `make lint-backend`, `make lint-plugins`
+- [ ] `npm run type-check`, frontend and backend builds
+- [ ] CI green, including `dns-provider-config`
+
+No real certificate has been issued with these providers. We have no accounts for most of them, so state in the PR that live issuance is unconfirmed, and offer the RFC 2136 path as the one that can be tried locally.
+
+---
+
+## 9. Decisions for the User
+
+These are recommendations. None is approved yet.
+
+| ID | Question | Recommendation |
+| --- | --- | --- |
+| D1 | Webhook, Script, Manual: build the feature here, hide the types, or mark them? | **Mark them and refuse them on wildcard hosts.** Feature issue later |
+| D2 | Re-apply the proxy when a change affects a provider in use? | **Yes.** Otherwise a saved timeout or new token does nothing until something else changes |
+| D4 | Make `dns-provider-config` a required check? | **Yes:** on `development` after it is green there, then on `main` once the job has reached it |
+| D5 | Is removing `polling_interval` from responses a breaking change? | **No.** It never had an effect and requests that send it still work. Mention it in the release notes |
+| D6 | When multi-credential mode is turned off, keep or delete the zone credentials? The docs say keep, the UI warning says delete | **Keep them, unused.** Nothing is lost and the change can be reversed. The cost is that stored tokens stay in the database, encrypted, until the provider is deleted or the mode is turned on again to remove them |
+
+D3 was settled and removed: #2491 is part of this PR.
+
+---
+
+## 10. Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| Migration breaks saved providers | Exact copy, no validation, per-row failure, in-memory reading of old rows, request-equality tests |
-| A code path still reads the old columns | Full reader list (3.2.1); an unopened version 1 row is an error; tests on migrated rows |
-| Downgrade stops providers | Documented; backup advised; edits made on the older version survive a later update. Needs acceptance (A7) |
-| Admins miss seeing the saved address | The name identifies a provider. Slack's webhook address is already hidden today; its optional channel label is removed, so its name is the only identifier left |
-| A Hermes update changes security behaviour | Golden catalogue test; new types arrive off |
-| Generic code weakens network safety | No new transport; self-hosted flag pinned; Matrix covered by address tests |
-| Dedicated types affected | Unedited E2E specs as the regression check |
-| Mixed-language forms | Existing translations kept; English only for new providers |
-| Notifiarr delivery unconfirmed upstream | Off by default; docs say so |
-
----
-
-## 8. Decisions for Approval
-
-| # | Question | Recommendation |
-| --- | --- | --- |
-| A1 | Move the seven existing ordinary types to the generated form too, not only new ones? | **Yes.** It is the only way to close the secret gap and to retire the static list. |
-| A2 | Stop showing these saved values to admins, in the UI and the API: **Discord webhook URLs, custom webhook URLs, the full ntfy URL including server and topic, and the Pushover user key**? | **Yes.** Follows from `Setting.Secret`. To change one, it must be entered again in full. API clients get an empty `url` for all seven existing ordinary types. Gotify's address and Telegram's chat ID stay visible, now under `settings`. **Slack's optional channel name is removed**; it was only a label and was never sent. |
-| A3 | "Current ones start on": the 11 types supported today, or only those with a saved provider? | **All 11.** Same as today, so nothing disappears from "Add provider" after an update. |
-| A4 | Hide the "for testing" address of Telegram, Pushover and Notifiarr? | **Yes.** Not exposed for Telegram and Pushover today, and it receives the credential. |
-| A5 | Offer Matrix and Notifiarr now? | **Yes, switched off.** Notifiarr was deferred earlier. To keep deferring it, exclude it in the policy table. |
-| A6 | Fix #2459 before starting? | **Yes** (section 6). |
-| A7 | Accept that **going back to an older version stops alerts from all seven ordinary types** until a backup from before the update is restored, or every provider is entered again? | **Yes**, with a clear note in the docs. Keeping the old columns filled would avoid it, but would keep the secrets unencrypted. |
-
----
-
-## 9. Acceptance Criteria
-
-1. "Add provider" lists exactly the enabled types. After an update from the current version, those are today's types.
-2. Matrix can be switched on, added, tested and edited without a Matrix-specific form or send branch.
-3. For every generated type, no `Secret` value appears in any API response, log line or unencrypted column when an encryption key is set.
-4. Host-provided and hidden settings are absent from the API and refused in requests.
-5. All seven existing types send identical requests before and after migration, and after restoring an older backup.
-6. Changing a server address never sends a stored secret to the new server unless it is entered again.
-7. Private, loopback and reserved-port destinations are refused for generated types exactly as for existing ones.
-8. Switching a type off stops sending, keeps its providers, and blocks new ones. Switching it on again resumes sending.
-9. Email, Web Push, Apprise and Pinglet E2E specs pass unedited.
-10. A Hermes update that changes the catalogue fails the golden test.
-11. #2439's example (a Telegram token with invalid characters) is refused on save, on the right field.
-12. A leftover `false` row under the old Discord key does not switch Discord off.
-13. A provider repaired on an older version after a downgrade sends to its new details after updating again.
-14. Send Test, template edits, the start-up template check, preview and the private-network hint work on migrated providers, and behave as listed in 3.2.1 when a secret cannot be read.
-15. The Definition of Done passes: targeted E2E, GORM scan, patch coverage, CodeQL, Trivy, lint including `make lint-backend`, at least 85% coverage, type-check and builds.
+| Renovate bumps a module that renames a field | The contract test fails on that PR |
+| A config that validates still fails at issuance | Exact value checks, and the runtime cases in 2.4 have unit tests |
+| Tighter validation refuses a working value | Rules copy the module's own checks |
+| Leaving a provider out hides a problem | `config_issue` on the card and in the save response, and a log warning. The host save refusal only covers types that cannot automate, not bad credentials |
+| A kept wildcard expires, and names served only through it lose HTTPS | `config_issue` on the provider card says so, including for a disabled provider still in use. A host with no provider gets only a log warning. The docs cover both. Plain names already have their own certificate (3.2) |
+| Caddy changes its storage layout or issuer folder names, so stored certificates are not found | A unit test pins the folder names. Re-check them when Caddy or CertMagic is updated |
+| Many covered names are requested at once | Only names under a kept wildcard. Mention rate limits in the docs |
+| Turning off multi-credential mode leaves one credential without access to every zone | The warning says one credential will serve all domains; turning it on again uses the zone credentials at once, after a warning that they may be old |
+| A changed policy layout makes Caddy re-issue certificates | Certificates are stored by issuer and name, and neither changes for working providers. QA compares policies before and after for a mixed setup |
+| External plugins stop loading after the upgrade | Release note and docs; Charon logs the reason and leaves those providers out |
+| Caddy runs on a different file system from Charon (custom setups) | Google needs a shared path. Document it; the container is not affected |
