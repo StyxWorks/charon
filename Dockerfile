@@ -98,7 +98,7 @@ ARG KLAUSPOST_COMPRESS_VERSION=1.21.0
 # Shared buger/jsonparser pin — consumed by BOTH the caddy-builder and the
 # crowdsec-builder stages so the two never drift (GHSA-6g7g-w4f8-9c9x).
 # renovate: datasource=go depName=github.com/buger/jsonparser
-ARG JSONPARSER_VERSION=1.7.0
+ARG JSONPARSER_VERSION=1.8.0
 # renovate: datasource=go depName=google.golang.org/grpc
 ARG GRPC_VERSION=1.83.2
 # renovate: datasource=npm depName=npm
