@@ -1,11 +1,13 @@
 package builtin
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
 )
+
+// route53DefaultRegion is sent when no region is saved: the module fails at issuance without one.
+const route53DefaultRegion = "us-east-1"
 
 // Route53Provider implements the ProviderPlugin interface for AWS Route53.
 type Route53Provider struct{}
@@ -58,8 +60,8 @@ func (p *Route53Provider) OptionalCredentialFields() []dnsprovider.CredentialFie
 			Name:        "region",
 			Label:       "AWS Region",
 			Type:        "text",
-			Placeholder: "us-east-1",
-			Hint:        "AWS region (default: us-east-1)",
+			Placeholder: route53DefaultRegion,
+			Hint:        "AWS region (default: " + route53DefaultRegion + ")",
 		},
 		{
 			Name:        "hosted_zone_id",
@@ -72,13 +74,7 @@ func (p *Route53Provider) OptionalCredentialFields() []dnsprovider.CredentialFie
 }
 
 func (p *Route53Provider) ValidateCredentials(creds map[string]string) error {
-	if creds["access_key_id"] == "" {
-		return fmt.Errorf("access_key_id is required")
-	}
-	if creds["secret_access_key"] == "" {
-		return fmt.Errorf("secret_access_key is required")
-	}
-	return nil
+	return requireCredentials(creds, "access_key_id", "secret_access_key")
 }
 
 func (p *Route53Provider) TestCredentials(creds map[string]string) error {
@@ -90,15 +86,17 @@ func (p *Route53Provider) SupportsMultiCredential() bool {
 }
 
 func (p *Route53Provider) BuildCaddyConfig(creds map[string]string) map[string]any {
+	region := credential(creds, "region")
+	if region == "" {
+		region = route53DefaultRegion
+	}
 	config := map[string]any{
 		"name":              "route53",
-		"access_key_id":     creds["access_key_id"],
-		"secret_access_key": creds["secret_access_key"],
+		"access_key_id":     credential(creds, "access_key_id"),
+		"secret_access_key": credential(creds, "secret_access_key"),
+		"region":            region,
 	}
-	if region := creds["region"]; region != "" {
-		config["region"] = region
-	}
-	if zoneID := creds["hosted_zone_id"]; zoneID != "" {
+	if zoneID := credential(creds, "hosted_zone_id"); zoneID != "" {
 		config["hosted_zone_id"] = zoneID
 	}
 	return config

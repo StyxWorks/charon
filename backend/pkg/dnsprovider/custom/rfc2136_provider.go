@@ -3,7 +3,11 @@ package custom
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"maps"
+	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,16 +31,15 @@ const (
 	TSIGAlgorithmHMACSHA384 = "hmac-sha384"
 	TSIGAlgorithmHMACSHA512 = "hmac-sha512"
 	TSIGAlgorithmHMACSHA1   = "hmac-sha1"
-	TSIGAlgorithmHMACMD5    = "hmac-md5"
 )
 
-// ValidTSIGAlgorithms contains all supported TSIG algorithms.
+// ValidTSIGAlgorithms contains all supported TSIG algorithms. HMAC-MD5 is absent because the
+// DNS library of the Caddy module no longer supports it.
 var ValidTSIGAlgorithms = map[string]bool{
 	TSIGAlgorithmHMACSHA256: true,
 	TSIGAlgorithmHMACSHA384: true,
 	TSIGAlgorithmHMACSHA512: true,
 	TSIGAlgorithmHMACSHA1:   true,
-	TSIGAlgorithmHMACMD5:    true,
 }
 
 // RFC2136Provider implements the ProviderPlugin interface for RFC 2136 Dynamic DNS Updates.
@@ -130,15 +133,7 @@ func (p *RFC2136Provider) OptionalCredentialFields() []dnsprovider.CredentialFie
 				{Value: TSIGAlgorithmHMACSHA384, Label: "HMAC-SHA384"},
 				{Value: TSIGAlgorithmHMACSHA512, Label: "HMAC-SHA512"},
 				{Value: TSIGAlgorithmHMACSHA1, Label: "HMAC-SHA1 (Legacy)"},
-				{Value: TSIGAlgorithmHMACMD5, Label: "HMAC-MD5 (Deprecated)"},
 			},
-		},
-		{
-			Name:        "zone",
-			Label:       "Zone",
-			Type:        "text",
-			Placeholder: "example.com",
-			Hint:        "DNS zone to update (auto-detected from domain if empty)",
 		},
 	}
 }
@@ -146,8 +141,8 @@ func (p *RFC2136Provider) OptionalCredentialFields() []dnsprovider.CredentialFie
 // ValidateCredentials checks if the provided credentials are valid.
 func (p *RFC2136Provider) ValidateCredentials(creds map[string]string) error {
 	// Validate required fields
-	nameserver := strings.TrimSpace(creds["nameserver"])
-	if nameserver == "" {
+	host, portStr := serverAddress(creds)
+	if host == "" {
 		return fmt.Errorf("nameserver is required")
 	}
 
@@ -166,26 +161,19 @@ func (p *RFC2136Provider) ValidateCredentials(creds map[string]string) error {
 		return fmt.Errorf("tsig_key_secret must be valid base64: %w", err)
 	}
 
-	// Validate port if provided
-	if portStr := strings.TrimSpace(creds["port"]); portStr != "" {
-		port, err := strconv.Atoi(portStr)
-		if err != nil {
-			return fmt.Errorf("port must be a number: %w", err)
-		}
-		if port < RFC2136MinPort || port > RFC2136MaxPort {
-			return fmt.Errorf("port must be between %d and %d", RFC2136MinPort, RFC2136MaxPort)
-		}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return errors.New("port must be a number")
+	}
+	if port < RFC2136MinPort || port > RFC2136MaxPort {
+		return fmt.Errorf("port must be between %d and %d", RFC2136MinPort, RFC2136MaxPort)
 	}
 
 	// Validate algorithm if provided
 	if algorithm := strings.TrimSpace(creds["tsig_algorithm"]); algorithm != "" {
 		algorithm = strings.ToLower(algorithm)
 		if !ValidTSIGAlgorithms[algorithm] {
-			validAlgorithms := make([]string, 0, len(ValidTSIGAlgorithms))
-			for alg := range ValidTSIGAlgorithms {
-				validAlgorithms = append(validAlgorithms, alg)
-			}
-			return fmt.Errorf("tsig_algorithm must be one of: %s", strings.Join(validAlgorithms, ", "))
+			return fmt.Errorf("tsig_algorithm must be one of: %s", strings.Join(slices.Sorted(maps.Keys(ValidTSIGAlgorithms)), ", "))
 		}
 	}
 
@@ -205,43 +193,20 @@ func (p *RFC2136Provider) SupportsMultiCredential() bool {
 
 // BuildCaddyConfig constructs the Caddy DNS challenge configuration.
 func (p *RFC2136Provider) BuildCaddyConfig(creds map[string]string) map[string]any {
-	config := map[string]any{
-		"name":            "rfc2136",
-		"nameserver":      strings.TrimSpace(creds["nameserver"]),
-		"tsig_key_name":   strings.TrimSpace(creds["tsig_key_name"]),
-		"tsig_key_secret": strings.TrimSpace(creds["tsig_key_secret"]),
+	host, port := serverAddress(creds)
+	return map[string]any{
+		"name":     "rfc2136",
+		"server":   net.JoinHostPort(host, port),
+		"key_name": strings.TrimSpace(creds["tsig_key_name"]),
+		"key_alg":  p.GetAlgorithm(creds),
+		"key":      strings.TrimSpace(creds["tsig_key_secret"]),
 	}
-
-	// Add port with default
-	port := strings.TrimSpace(creds["port"])
-	if port == "" {
-		port = RFC2136DefaultPort
-	}
-	config["port"] = port
-
-	// Add algorithm with default
-	algorithm := strings.TrimSpace(creds["tsig_algorithm"])
-	if algorithm == "" {
-		algorithm = RFC2136DefaultAlgorithm
-	}
-	config["tsig_algorithm"] = strings.ToLower(algorithm)
-
-	// Add zone if specified (optional - Caddy can auto-detect)
-	if zone := strings.TrimSpace(creds["zone"]); zone != "" {
-		config["zone"] = zone
-	}
-
-	return config
 }
 
-// BuildCaddyConfigForZone constructs config for a specific zone.
-func (p *RFC2136Provider) BuildCaddyConfigForZone(baseDomain string, creds map[string]string) map[string]any {
-	config := p.BuildCaddyConfig(creds)
-	// If zone is not explicitly set, use the base domain
-	if _, hasZone := config["zone"]; !hasZone {
-		config["zone"] = baseDomain
-	}
-	return config
+// BuildCaddyConfigForZone constructs config for a specific zone. The Caddy module has
+// no zone setting: it derives the zone from the domain.
+func (p *RFC2136Provider) BuildCaddyConfigForZone(_ string, creds map[string]string) map[string]any {
+	return p.BuildCaddyConfig(creds)
 }
 
 // PropagationTimeout returns the recommended DNS propagation wait time.
@@ -254,12 +219,21 @@ func (p *RFC2136Provider) PollingInterval() time.Duration {
 	return p.pollingInterval
 }
 
-// GetPort returns the configured port or the default.
-func (p *RFC2136Provider) GetPort(creds map[string]string) string {
-	if port := strings.TrimSpace(creds["port"]); port != "" {
-		return port
+// serverAddress returns the DNS server host and port. A port typed into the nameserver
+// field counts, because earlier versions asked for "host:port" there, but an explicit port wins.
+func serverAddress(creds map[string]string) (host, port string) {
+	nameserver := strings.TrimSpace(creds["nameserver"])
+	host, port, err := net.SplitHostPort(nameserver)
+	if err != nil {
+		host, port = strings.Trim(nameserver, "[]"), ""
 	}
-	return RFC2136DefaultPort
+	if explicit := strings.TrimSpace(creds["port"]); explicit != "" {
+		port = explicit
+	}
+	if port == "" {
+		port = RFC2136DefaultPort
+	}
+	return host, port
 }
 
 // GetAlgorithm returns the configured algorithm or the default.

@@ -2,6 +2,7 @@
 package custom
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -94,7 +95,7 @@ func (p *ManualProvider) ValidateCredentials(creds map[string]string) error {
 	if timeoutStr := creds["timeout_minutes"]; timeoutStr != "" {
 		timeout, err := strconv.Atoi(timeoutStr)
 		if err != nil {
-			return fmt.Errorf("timeout_minutes must be a number: %w", err)
+			return errors.New("timeout_minutes must be a number")
 		}
 		if timeout < MinTimeoutMinutes || timeout > MaxTimeoutMinutes {
 			return fmt.Errorf("timeout_minutes must be between %d and %d", MinTimeoutMinutes, MaxTimeoutMinutes)
@@ -105,7 +106,7 @@ func (p *ManualProvider) ValidateCredentials(creds map[string]string) error {
 	if intervalStr := creds["polling_interval_seconds"]; intervalStr != "" {
 		interval, err := strconv.Atoi(intervalStr)
 		if err != nil {
-			return fmt.Errorf("polling_interval_seconds must be a number: %w", err)
+			return errors.New("polling_interval_seconds must be a number")
 		}
 		if interval < MinPollingIntervalSeconds || interval > MaxPollingIntervalSeconds {
 			return fmt.Errorf("polling_interval_seconds must be between %d and %d", MinPollingIntervalSeconds, MaxPollingIntervalSeconds)
@@ -123,6 +124,11 @@ func (p *ManualProvider) TestCredentials(creds map[string]string) error {
 
 // SupportsMultiCredential indicates if the provider can handle zone-specific credentials.
 func (p *ManualProvider) SupportsMultiCredential() bool {
+	return false
+}
+
+// SupportsAutomaticCertificates is false: the bundled Caddy has no module for this type (GitHub #2488).
+func (p *ManualProvider) SupportsAutomaticCertificates() bool {
 	return false
 }
 

@@ -1,6 +1,7 @@
 package custom
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -120,7 +121,6 @@ func TestRFC2136Provider_OptionalCredentialFields(t *testing.T) {
 	expectedFields := map[string]bool{
 		"port":           false,
 		"tsig_algorithm": false,
-		"zone":           false,
 	}
 
 	if len(fields) != len(expectedFields) {
@@ -429,12 +429,11 @@ func TestRFC2136Provider_BuildCaddyConfig(t *testing.T) {
 				"tsig_key_secret": validSecret,
 			},
 			expected: map[string]any{
-				"name":            "rfc2136",
-				"nameserver":      "ns1.example.com",
-				"tsig_key_name":   "acme-key",
-				"tsig_key_secret": validSecret,
-				"port":            "53",
-				"tsig_algorithm":  "hmac-sha256",
+				"name":     "rfc2136",
+				"server":   "ns1.example.com:53",
+				"key_name": "acme-key",
+				"key_alg":  "hmac-sha256",
+				"key":      validSecret,
 			},
 		},
 		{
@@ -448,13 +447,11 @@ func TestRFC2136Provider_BuildCaddyConfig(t *testing.T) {
 				"zone":            "example.com",
 			},
 			expected: map[string]any{
-				"name":            "rfc2136",
-				"nameserver":      "ns1.example.com",
-				"tsig_key_name":   "acme-key",
-				"tsig_key_secret": validSecret,
-				"port":            "5353",
-				"tsig_algorithm":  "hmac-sha512",
-				"zone":            "example.com",
+				"name":     "rfc2136",
+				"server":   "ns1.example.com:5353",
+				"key_name": "acme-key",
+				"key_alg":  "hmac-sha512",
+				"key":      validSecret,
 			},
 		},
 		{
@@ -466,12 +463,11 @@ func TestRFC2136Provider_BuildCaddyConfig(t *testing.T) {
 				"tsig_algorithm":  "HMAC-SHA384",
 			},
 			expected: map[string]any{
-				"name":            "rfc2136",
-				"nameserver":      "ns1.example.com",
-				"tsig_key_name":   "acme-key",
-				"tsig_key_secret": validSecret,
-				"port":            "53",
-				"tsig_algorithm":  "hmac-sha384",
+				"name":     "rfc2136",
+				"server":   "ns1.example.com:53",
+				"key_name": "acme-key",
+				"key_alg":  "hmac-sha384",
+				"key":      validSecret,
 			},
 		},
 		{
@@ -484,13 +480,11 @@ func TestRFC2136Provider_BuildCaddyConfig(t *testing.T) {
 				"zone":            "  example.com  ",
 			},
 			expected: map[string]any{
-				"name":            "rfc2136",
-				"nameserver":      "ns1.example.com",
-				"tsig_key_name":   "acme-key",
-				"tsig_key_secret": validSecret,
-				"port":            "5353",
-				"tsig_algorithm":  "hmac-sha256",
-				"zone":            "example.com",
+				"name":     "rfc2136",
+				"server":   "ns1.example.com:5353",
+				"key_name": "acme-key",
+				"key_alg":  "hmac-sha256",
+				"key":      validSecret,
 			},
 		},
 	}
@@ -510,7 +504,7 @@ func TestRFC2136Provider_BuildCaddyConfig(t *testing.T) {
 				}
 			}
 
-			// Check no unexpected keys (except for zone which is optional)
+			// Check no unexpected keys
 			for key := range config {
 				if _, ok := tt.expected[key]; !ok {
 					t.Errorf("BuildCaddyConfig() unexpected key %q", key)
@@ -522,52 +516,84 @@ func TestRFC2136Provider_BuildCaddyConfig(t *testing.T) {
 
 func TestRFC2136Provider_BuildCaddyConfigForZone(t *testing.T) {
 	provider := NewRFC2136Provider()
-
-	// #nosec G101 -- Test fixture for RFC2136 provider testing, not a real credential
-	validSecret := "c2VjcmV0a2V5MTIzNDU2Nzg5MA=="
-
-	tests := []struct {
-		name         string
-		baseDomain   string
-		creds        map[string]string
-		expectedZone string
-	}{
-		{
-			name:       "zone auto-set from baseDomain",
-			baseDomain: "example.org",
-			creds: map[string]string{
-				"nameserver":      "ns1.example.com",
-				"tsig_key_name":   "acme-key",
-				"tsig_key_secret": validSecret,
-			},
-			expectedZone: "example.org",
-		},
-		{
-			name:       "explicit zone takes precedence",
-			baseDomain: "example.org",
-			creds: map[string]string{
-				"nameserver":      "ns1.example.com",
-				"tsig_key_name":   "acme-key",
-				"tsig_key_secret": validSecret,
-				"zone":            "custom.zone.com",
-			},
-			expectedZone: "custom.zone.com",
-		},
+	// #nosec G101 -- Test fixture with a non-functional credential
+	creds := map[string]string{
+		"nameserver":      "ns1.example.com",
+		"tsig_key_name":   "acme-key",
+		"tsig_key_secret": "c2VjcmV0a2V5MTIzNDU2Nzg5MA==",
+		"zone":            "custom.zone.com",
 	}
 
+	// The Caddy module has no zone setting (GitHub #2488).
+	got := provider.BuildCaddyConfigForZone("example.org", creds)
+	if want := provider.BuildCaddyConfig(creds); !reflect.DeepEqual(got, want) {
+		t.Errorf("BuildCaddyConfigForZone() = %v, want %v", got, want)
+	}
+}
+
+func TestRFC2136Provider_ServerAddress(t *testing.T) {
+	provider := NewRFC2136Provider()
+
+	tests := []struct {
+		name, nameserver, port, want string
+	}{
+		{"host name, default port", "ns1.example.com", "", "ns1.example.com:53"},
+		{"IPv4 with a port", "192.0.2.1", "5353", "192.0.2.1:5353"},
+		{"embedded port", "ns1.example.com:5353", "", "ns1.example.com:5353"},
+		{"explicit port wins", "ns1.example.com:5353", "8053", "ns1.example.com:8053"},
+		{"IPv6", "2001:db8::1", "", "[2001:db8::1]:53"},
+		{"IPv6 with a port", "2001:db8::1", "5353", "[2001:db8::1]:5353"},
+		{"bracketed IPv6", "[2001:db8::1]", "", "[2001:db8::1]:53"},
+		{"bracketed IPv6 with an embedded port", "[2001:db8::1]:5353", "", "[2001:db8::1]:5353"},
+		{"trailing colon", "ns1.example.com:", "", "ns1.example.com:53"},
+		{"whitespace", "  ns1.example.com:5353 ", " ", "ns1.example.com:5353"},
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			config := provider.BuildCaddyConfigForZone(tt.baseDomain, tt.creds)
-
-			zone, ok := config["zone"]
-			if !ok {
-				t.Error("BuildCaddyConfigForZone() missing 'zone' key")
-				return
+			// #nosec G101 -- Test fixture with a non-functional credential
+			creds := map[string]string{
+				"nameserver": tt.nameserver, "port": tt.port,
+				"tsig_key_name": "acme-key", "tsig_key_secret": "c2VjcmV0",
 			}
-			if zone != tt.expectedZone {
-				t.Errorf("BuildCaddyConfigForZone() zone = %v, want %v", zone, tt.expectedZone)
+			if got := provider.BuildCaddyConfig(creds)["server"]; got != tt.want {
+				t.Errorf("server = %v, want %v", got, tt.want)
+			}
+			if err := provider.ValidateCredentials(creds); err != nil {
+				t.Errorf("ValidateCredentials() refused %q: %v", tt.nameserver, err)
 			}
 		})
+	}
+}
+
+func TestRFC2136Provider_RefusesUnusableNameserver(t *testing.T) {
+	provider := NewRFC2136Provider()
+
+	for nameserver, want := range map[string]string{
+		":53":                   "nameserver is required",
+		"ns1.example.com:70000": "port must be between 1 and 65535",
+		"ns1.example.com:dns-x": "port must be a number",
+	} {
+		// #nosec G101 -- Test fixture with a non-functional credential
+		err := provider.ValidateCredentials(map[string]string{
+			"nameserver": nameserver, "tsig_key_name": "acme-key", "tsig_key_secret": "c2VjcmV0",
+		})
+		if err == nil || err.Error() != want {
+			t.Errorf("nameserver %q: error = %v, want %q", nameserver, err, want)
+		}
+	}
+}
+
+func TestRFC2136Provider_RefusesMD5AndListsAlternatives(t *testing.T) {
+	// #nosec G101 -- Test fixture with a non-functional credential
+	err := NewRFC2136Provider().ValidateCredentials(map[string]string{
+		"nameserver": "ns1.example.com", "tsig_key_name": "acme-key",
+		"tsig_key_secret": "c2VjcmV0", "tsig_algorithm": "hmac-md5",
+	})
+	if err == nil {
+		t.Fatal("hmac-md5 accepted")
+	}
+	if want := "tsig_algorithm must be one of: hmac-sha1, hmac-sha256, hmac-sha384, hmac-sha512"; err.Error() != want {
+		t.Errorf("error = %q, want %q", err, want)
 	}
 }
 
@@ -588,46 +614,6 @@ func TestRFC2136Provider_PollingInterval(t *testing.T) {
 
 	if interval != 2*time.Second {
 		t.Errorf("PollingInterval() = %v, want %v", interval, 2*time.Second)
-	}
-}
-
-func TestRFC2136Provider_GetPort(t *testing.T) {
-	provider := NewRFC2136Provider()
-
-	tests := []struct {
-		name     string
-		creds    map[string]string
-		expected string
-	}{
-		{
-			name:     "default port when not set",
-			creds:    map[string]string{},
-			expected: "53",
-		},
-		{
-			name:     "default port when empty",
-			creds:    map[string]string{"port": ""},
-			expected: "53",
-		},
-		{
-			name:     "custom port",
-			creds:    map[string]string{"port": "5353"},
-			expected: "5353",
-		},
-		{
-			name:     "custom port with whitespace",
-			creds:    map[string]string{"port": "  5353  "},
-			expected: "5353",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			port := provider.GetPort(tt.creds)
-			if port != tt.expected {
-				t.Errorf("GetPort() = %q, want %q", port, tt.expected)
-			}
-		})
 	}
 }
 
@@ -682,7 +668,6 @@ func TestRFC2136Provider_ValidTSIGAlgorithms(t *testing.T) {
 		"hmac-sha384",
 		"hmac-sha512",
 		"hmac-sha1",
-		"hmac-md5",
 	}
 
 	for _, alg := range expectedAlgorithms {

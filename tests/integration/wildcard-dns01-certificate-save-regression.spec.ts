@@ -1,29 +1,21 @@
 /**
- * Wildcard DNS-01 Certificate Save — Regression Test (GitHub #1361)
+ * Wildcard host save with a DNS provider (regression for GitHub #1361)
  *
- * Repro: saving a wildcard proxy host with a built-in DNS provider (e.g.
- * Cloudflare) attached fails because the root `Dockerfile`'s xcaddy build
- * never compiles in any `github.com/caddy-dns/*` module — Caddy's admin API
- * rejects the resulting config with `unknown module: dns.providers.cloudflare`
- * (400), and because `ApplyConfig` does an atomic `/load`,
- * `internal/caddy/manager.go` rolls back the *entire* config, poisoning
- * unrelated saves too. See GitHub #1361 for the full
- * root-cause analysis.
+ * Covers choosing a DNS provider in the proxy host form and saving a wildcard
+ * host, plus the refusal of a provider that cannot issue certificates
+ * automatically (GitHub #2489).
  *
- * Written as `test.fixme` initially (GitHub #1361) since
- * the fix (Commit 2: Dockerfile `--with` additions) hasn't landed on this
- * branch yet — this spec is expected to fail against the current toolchain
- * image. Un-`fixme`'d in Commit 4 once Commits 2/2b/3 have landed and the
- * `dns.providers.*` module IDs actually resolve.
- *
- * See GitHub #1361 for the acceptance criteria ("A wildcard proxy host with a Cloudflare ... DNS provider
- * attached, saved through the UI ... results in a successful Caddy /load").
+ * It does not check the DNS provider settings Charon sends to Caddy: the E2E
+ * environment has no ACME email, so no provider config is built here. That is
+ * covered for every provider by the contract test
+ * backend/integration/dns_provider_caddy_config_test.go.
  */
 
 import { test, expect, loginUser } from '../fixtures/auth-fixtures';
 import { generateDomain } from '../fixtures/test-data';
 import { generateProxyHost } from '../fixtures/proxy-hosts';
 import { waitForLoadingComplete, waitForDebounce } from '../utils/wait-helpers';
+import { WELL_FORMED_CLOUDFLARE_TOKEN } from '../utils/dns-provider-form';
 
 /**
  * Dismiss the "New Base Domain Detected" dialog if it appears after typing
@@ -44,8 +36,8 @@ const getAddHostButton = (page: import('@playwright/test').Page) =>
 const getSaveButton = (page: import('@playwright/test').Page) =>
   page.getByRole('button', { name: 'Save', exact: true });
 
-test.describe('Wildcard DNS-01 Certificate Save (Regression #1361)', () => {
-  test('should save a wildcard proxy host with a Cloudflare DNS provider without a Caddy /load rollback error', async ({
+test.describe('Wildcard Host Save with a DNS Provider (Regression #1361)', () => {
+  test('should save a wildcard proxy host after choosing a Cloudflare DNS provider', async ({
     page,
     adminUser,
     testData,
@@ -57,15 +49,8 @@ test.describe('Wildcard DNS-01 Certificate Save (Regression #1361)', () => {
       dnsProvider = await testData.createDNSProvider({
         providerType: 'cloudflare',
         name: 'Wildcard-Save-Cloudflare',
-        credentials: {
-          // Must match caddy-dns/cloudflare's format check (35-50 chars,
-          // [A-Za-z0-9_-]) so Caddy's /load provisions the module instead of
-          // rejecting an obviously-malformed token before this regression
-          // test can even reach the "no rollback" assertion. It's still a
-          // fake credential — no real Cloudflare API call happens in this
-          // flow, only local config provisioning.
-          api_token: 'e2e-test-cloudflare-fake-api-token-1234',
-        },
+        // Fake, but well formed: the server refuses a malformed token on create.
+        credentials: { api_token: WELL_FORMED_CLOUDFLARE_TOKEN },
       });
       expect(dnsProvider.id).toBeTruthy();
     });
@@ -132,15 +117,9 @@ test.describe('Wildcard DNS-01 Certificate Save (Regression #1361)', () => {
       await waitForLoadingComplete(page);
     });
 
-    await test.step('Verify the save succeeded with no Caddy /load rollback error', async () => {
-      // This is the actual regression assertion for #1361: before the fix,
-      // Caddy's admin API 400s with "unknown module: dns.providers.cloudflare"
-      // and internal/caddy/manager.go rolls back the whole config, which the
-      // frontend surfaces as an error toast / inline form error (see
-      // ProxyHostForm.tsx's `toast.error(message)` / `setError(message)` on a
-      // failed `onSubmit`).
-      const rollbackError = page.getByText(/unknown module|failed to save host|failed to (apply|load)/i);
-      await expect(rollbackError).toHaveCount(0);
+    await test.step('Verify the host is saved and listed without an error', async () => {
+      const saveError = page.getByText(/unknown module|failed to save host|failed to (apply|load)/i);
+      await expect(saveError).toHaveCount(0);
 
       await waitForDebounce(page, { delay: 1000 });
 
@@ -148,6 +127,62 @@ test.describe('Wildcard DNS-01 Certificate Save (Regression #1361)', () => {
       await page.waitForURL(/\/proxy-hosts(?!\/)/, { timeout: 5000 }).catch(() => {});
       await waitForLoadingComplete(page);
       await expect(hostInList).toBeVisible();
+    });
+  });
+});
+
+test.describe('Wildcard host with a DNS provider that cannot automate (GitHub #2489)', () => {
+  test('should refuse to save a wildcard proxy host with a Manual provider', async ({
+    page,
+    adminUser,
+    testData,
+  }) => {
+    await loginUser(page, adminUser);
+
+    const provider = await testData.createDNSProvider({
+      providerType: 'manual',
+      name: 'Wildcard-Refused-Manual',
+      credentials: {},
+    });
+    const wildcardDomain = `*.${generateDomain('dns2489')}`;
+
+    await test.step('The API refuses the save and says why', async () => {
+      const token = await page.evaluate(() => localStorage.getItem('charon_auth_token'));
+      const proxyInput = generateProxyHost({ scheme: 'https' });
+
+      const response = await page.request.post('/api/v1/proxy-hosts', {
+        data: {
+          name: `Refused wildcard ${Date.now()}`,
+          domain_names: wildcardDomain,
+          forward_scheme: 'http',
+          forward_host: proxyInput.forwardHost,
+          forward_port: proxyInput.forwardPort,
+          enabled: true,
+          dns_provider_id: provider.id,
+        },
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      expect(response.status()).toBe(400);
+      const { error } = (await response.json()) as { error: string };
+      expect(error).toMatch(/certificate/i);
+    });
+
+    await test.step('The host form does not allow choosing the provider', async () => {
+      await page.goto('/proxy-hosts');
+      await waitForLoadingComplete(page);
+      await getAddHostButton(page).click();
+      const dialog = page.getByRole('dialog');
+
+      await page.locator('#domain-names').click();
+      await page.keyboard.type(wildcardDomain);
+      await page.keyboard.press('Tab');
+      await dismissDomainDialog(page);
+
+      await dialog.getByRole('combobox', { name: /dns provider/i }).click();
+      await expect(
+        page.getByRole('option', { name: new RegExp(provider.name, 'i') })
+      ).toHaveAttribute('aria-disabled', 'true');
     });
   });
 });

@@ -1,0 +1,6 @@
+{
+  "name": "powerdns",
+  "server_url": "https://pdns.example.com:8081",
+  "api_token": "fake-powerdns-key",
+  "server_id": "pdns1"
+}

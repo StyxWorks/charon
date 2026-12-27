@@ -118,6 +118,7 @@ vi.mock('../../hooks/useDNSDetection', () => ({
 }))
 
 vi.mock('../../hooks/useDNSProviders', () => ({
+  useDNSProviderTypes: vi.fn(() => ({ data: [] })),
   useDNSProviders: vi.fn(() => ({
     data: [
       { uuid: 'dns-uuid-1', name: 'Cloudflare', provider_type: 'cloudflare', enabled: true, has_credentials: true }

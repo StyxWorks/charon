@@ -467,7 +467,7 @@ func setupCredentialHandlerTestWithCtx(t *testing.T) (*gin.Engine, *gorm.DB, *mo
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -486,7 +486,7 @@ func setupCredentialHandlerTestWithCtx(t *testing.T) (*gin.Engine, *gorm.DB, *mo
 	t.Cleanup(credService.Close)
 	dnsProviderService := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(dnsProviderService.Close)
-	credHandler := NewCredentialHandler(credService, dnsProviderService)
+	credHandler := NewCredentialHandler(credService, dnsProviderService, nil)
 
 	router.GET("/api/v1/dns-providers/:id/credentials", credHandler.List)
 	router.POST("/api/v1/dns-providers/:id/credentials", credHandler.Create)
@@ -506,7 +506,7 @@ func TestCredentialHandler_Update_InvalidProviderType(t *testing.T) {
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 
 	// Create provider with invalid type
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -526,11 +526,11 @@ func TestCredentialHandler_Update_InvalidProviderType(t *testing.T) {
 	t.Cleanup(credService.Close)
 	createReq := services.CreateCredentialRequest{
 		Label:       "Original",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 
 	// This should fail because provider type doesn't exist
-	_, err := credService.Create(context.Background(), provider.ID, createReq)
+	_, _, err := credService.Create(context.Background(), provider.ID, createReq)
 	if err != nil {
 		// Expected - provider type validation fails
 		return
@@ -563,7 +563,7 @@ func TestCredentialHandler_List_DatabaseClosed(t *testing.T) {
 	t.Cleanup(credService.Close)
 	dnsProviderService := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(dnsProviderService.Close)
-	credHandler := NewCredentialHandler(credService, dnsProviderService)
+	credHandler := NewCredentialHandler(credService, dnsProviderService, nil)
 
 	router.GET("/api/v1/dns-providers/:id/credentials", credHandler.List)
 
@@ -609,7 +609,7 @@ func TestSettingsHandler_MaskPasswordForTestFunction(t *testing.T) {
 func TestCredentialHandler_Update_NotFoundError(t *testing.T) {
 	router, _, provider := setupCredentialHandlerTestWithCtx(t)
 
-	updateBody := `{"label":"Updated","credentials":{"api_token":"new-token"}}`
+	updateBody := `{"label":"Updated","credentials":{"api_token":"` + testutil.CloudflareToken("new-token") + `"}}`
 	url := fmt.Sprintf("/api/v1/dns-providers/%d/credentials/9999", provider.ID)
 	req, _ := http.NewRequest("PUT", url, strings.NewReader(updateBody))
 	req.Header.Set("Content-Type", "application/json")
@@ -627,9 +627,9 @@ func TestCredentialHandler_Update_MalformedJSON(t *testing.T) {
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(credService.Close)
-	created, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
+	created, _, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Malformed JSON Target",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 

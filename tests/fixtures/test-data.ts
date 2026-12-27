@@ -470,7 +470,7 @@ export function generateDNSProviderData(
   switch (providerType) {
     case 'cloudflare':
       baseData.credentials = {
-        api_token: `test-token-${id}`,
+        api_token: `e2e-test-cloudflare-token-${id}`,
       };
       break;
     case 'route53':
@@ -490,7 +490,7 @@ export function generateDNSProviderData(
       baseData.credentials = {
         nameserver: 'ns.example.com:53',
         tsig_key_name: `ddns-${id}.example.com`,
-        tsig_key: 'base64-encoded-key==',
+        tsig_key_secret: 'ZTJlLXRzaWctc2VjcmV0LW5vdC1hLXJlYWwta2V5',
         tsig_algorithm: 'hmac-sha256',
       };
       break;

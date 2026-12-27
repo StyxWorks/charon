@@ -100,10 +100,9 @@ func TestDNSProviderService_Create(t *testing.T) {
 				Name:         "Test Cloudflare",
 				ProviderType: "cloudflare",
 				Credentials: map[string]string{
-					"api_token": "test-token-123",
+					"api_token": testutil.CloudflareToken("test-token-123"),
 				},
 				PropagationTimeout: 120,
-				PollingInterval:    5,
 				IsDefault:          true,
 			},
 			wantErr: false,
@@ -167,10 +166,7 @@ func TestDNSProviderService_Create(t *testing.T) {
 
 			// Verify defaults were set
 			if tt.req.PropagationTimeout == 0 {
-				assert.Equal(t, 120, provider.PropagationTimeout)
-			}
-			if tt.req.PollingInterval == 0 {
-				assert.Equal(t, 5, provider.PollingInterval)
+				assert.Equal(t, recommendedPropagationTimeout(tt.req.ProviderType), provider.PropagationTimeout)
 			}
 
 			// Verify credentials are encrypted (not plaintext)
@@ -191,7 +187,7 @@ func TestDNSProviderService_DefaultProviderLogic(t *testing.T) {
 		Name:         "First Default",
 		ProviderType: "cloudflare",
 		Credentials: map[string]string{
-			"api_token": "token1",
+			"api_token": testutil.CloudflareToken("token1"),
 		},
 		IsDefault: true,
 	})
@@ -228,7 +224,7 @@ func TestDNSProviderService_List(t *testing.T) {
 	_, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Cloudflare",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -263,7 +259,7 @@ func TestDNSProviderService_Get(t *testing.T) {
 	created, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test Provider",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -288,13 +284,13 @@ func TestDNSProviderService_Update(t *testing.T) {
 	created, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Original Name",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "original-token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("original-token")},
 	})
 	require.NoError(t, err)
 
 	t.Run("update name only", func(t *testing.T) {
 		newName := "Updated Name"
-		updated, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
 			Name: &newName,
 		})
 		require.NoError(t, err)
@@ -303,8 +299,8 @@ func TestDNSProviderService_Update(t *testing.T) {
 	})
 
 	t.Run("update credentials", func(t *testing.T) {
-		newCreds := map[string]string{"api_token": "new-token"}
-		updated, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
+		newCreds := map[string]string{"api_token": testutil.CloudflareToken("new-token")}
+		updated, _, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
 			Credentials: newCreds,
 		})
 		require.NoError(t, err)
@@ -312,12 +308,12 @@ func TestDNSProviderService_Update(t *testing.T) {
 		// Verify credentials were updated by decrypting
 		decrypted, err := service.GetDecryptedCredentials(ctx, updated.ID)
 		require.NoError(t, err)
-		assert.Equal(t, "new-token", decrypted["api_token"])
+		assert.Equal(t, testutil.CloudflareToken("new-token"), decrypted["api_token"])
 	})
 
 	t.Run("update enabled status", func(t *testing.T) {
 		enabled := false
-		updated, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
 			Enabled: &enabled,
 		})
 		require.NoError(t, err)
@@ -326,7 +322,7 @@ func TestDNSProviderService_Update(t *testing.T) {
 
 	t.Run("update non-existent provider", func(t *testing.T) {
 		name := "Test"
-		_, err := service.Update(ctx, 9999, UpdateDNSProviderRequest{
+		_, _, err := service.Update(ctx, 9999, UpdateDNSProviderRequest{
 			Name: &name,
 		})
 		assert.ErrorIs(t, err, ErrDNSProviderNotFound)
@@ -334,7 +330,7 @@ func TestDNSProviderService_Update(t *testing.T) {
 
 	t.Run("update to set default", func(t *testing.T) {
 		isDefault := true
-		updated, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
 			IsDefault: &isDefault,
 		})
 		require.NoError(t, err)
@@ -352,7 +348,7 @@ func TestDNSProviderService_Delete(t *testing.T) {
 	created, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "To Delete",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -377,7 +373,7 @@ func TestDNSProviderService_GetDecryptedCredentials(t *testing.T) {
 
 	// Create a provider
 	testCreds := map[string]string{
-		"api_token": "secret-token-123",
+		"api_token": testutil.CloudflareToken("secret-token-123"),
 		"extra":     "data",
 	}
 	created, err := service.Create(ctx, CreateDNSProviderRequest{
@@ -408,7 +404,7 @@ func TestDNSProviderService_TestCredentials(t *testing.T) {
 		result, err := service.TestCredentials(ctx, CreateDNSProviderRequest{
 			Name:         "Test",
 			ProviderType: "cloudflare",
-			Credentials:  map[string]string{"api_token": "token"},
+			Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 		})
 		require.NoError(t, err)
 		assert.True(t, result.Success)
@@ -419,7 +415,7 @@ func TestDNSProviderService_TestCredentials(t *testing.T) {
 		result, err := service.TestCredentials(ctx, CreateDNSProviderRequest{
 			Name:         "Test",
 			ProviderType: "invalid",
-			Credentials:  map[string]string{"api_token": "token"},
+			Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 		})
 		require.NoError(t, err)
 		assert.False(t, result.Success)
@@ -448,7 +444,7 @@ func TestDNSProviderService_Test(t *testing.T) {
 	created, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test Provider",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -476,7 +472,7 @@ func TestValidateCredentials(t *testing.T) {
 		{
 			name:         "valid cloudflare",
 			providerType: "cloudflare",
-			credentials:  map[string]string{"api_token": "token"},
+			credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 			wantErr:      false,
 		},
 		{
@@ -507,7 +503,7 @@ func TestValidateCredentials(t *testing.T) {
 		{
 			name:         "invalid provider type",
 			providerType: "invalid",
-			credentials:  map[string]string{"api_token": "token"},
+			credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 			wantErr:      true,
 		},
 	}
@@ -551,7 +547,7 @@ func TestCredentialEncryptionRoundtrip(t *testing.T) {
 	ctx := context.Background()
 
 	originalCreds := map[string]string{
-		"api_token":  "super-secret-token",
+		"api_token":  testutil.CloudflareToken("super-secret-token"),
 		"api_key":    "another-secret",
 		"extra_data": "sensitive",
 	}
@@ -583,7 +579,7 @@ func TestUpdatePreservesCredentials(t *testing.T) {
 	t.Cleanup(service.Close)
 	ctx := context.Background()
 
-	originalCreds := map[string]string{"api_token": "original-token"}
+	originalCreds := map[string]string{"api_token": testutil.CloudflareToken("original-token")}
 
 	// Create provider
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
@@ -595,7 +591,7 @@ func TestUpdatePreservesCredentials(t *testing.T) {
 
 	// Update without providing credentials
 	newName := "Updated Name"
-	updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name: &newName,
 	})
 	require.NoError(t, err)
@@ -725,7 +721,7 @@ func TestDNSProviderService_UpdateDefaultLogic(t *testing.T) {
 	provider1, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Provider 1",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token1"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token1")},
 		IsDefault:    true,
 	})
 	require.NoError(t, err)
@@ -743,7 +739,7 @@ func TestDNSProviderService_UpdateDefaultLogic(t *testing.T) {
 
 	// Make provider2 default via update
 	isDefault := true
-	_, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
 		IsDefault: &isDefault,
 	})
 	require.NoError(t, err)
@@ -760,7 +756,7 @@ func TestDNSProviderService_UpdateDefaultLogic(t *testing.T) {
 
 	// Unset default
 	notDefault := false
-	_, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
 		IsDefault: &notDefault,
 	})
 	require.NoError(t, err)
@@ -778,10 +774,10 @@ func TestAllProviderTypes(t *testing.T) {
 
 	// Test all supported provider types
 	testCases := map[string]map[string]string{
-		"cloudflare":     {"api_token": "token"},
+		"cloudflare":     {"api_token": testutil.CloudflareToken("token")},
 		"route53":        {"access_key_id": "key", "secret_access_key": "secret", "region": "us-east-1"},
 		"digitalocean":   {"api_token": "token"},
-		"googleclouddns": {"service_account_json": "{}", "project": "test-project"},
+		"googleclouddns": {"service_account_json": testutil.GoogleServiceAccountKey(nil), "project_id": "test-project"},
 		"namecheap":      {"api_user": "user", "api_key": "key", "client_ip": "1.2.3.4"},
 		"godaddy":        {"api_key": "key", "api_secret": "secret"},
 		"azure": {
@@ -814,6 +810,48 @@ func TestAllProviderTypes(t *testing.T) {
 	}
 }
 
+// Charon sets the path of a key file itself. A path from a request could make the proxy read any file.
+func TestDNSProviderService_RefusesCredentialPath(t *testing.T) {
+	db, encryptor := setupDNSProviderTestDB(t)
+	service := NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(service.Close)
+	ctx := context.Background()
+
+	require.NoError(t, db.AutoMigrate(&models.DNSProviderCredential{}))
+	good := map[string]string{"service_account_json": testutil.GoogleServiceAccountKey(nil)}
+	withPath := map[string]string{
+		"service_account_json":                                testutil.GoogleServiceAccountKey(nil),
+		dnsprovider.CredentialPathKey("service_account_json"): "/etc/passwd",
+	}
+	refused := func(err error) {
+		t.Helper()
+		require.ErrorIs(t, err, ErrInvalidCredentials)
+		require.NotContains(t, err.Error(), "/etc/passwd")
+	}
+	request := CreateDNSProviderRequest{Name: "Google", ProviderType: "googleclouddns", Credentials: withPath}
+	_, err := service.Create(ctx, request)
+	refused(err)
+	result, err := service.TestCredentials(ctx, request)
+	require.NoError(t, err)
+	require.False(t, result.Success)
+
+	request.Credentials = good
+	provider, err := service.Create(ctx, request)
+	require.NoError(t, err)
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{Credentials: withPath})
+	refused(err)
+
+	require.NoError(t, db.Model(provider).Update("use_multi_credentials", true).Error)
+	zones := NewCredentialService(db, cryptotest.SingleKey(encryptor))
+	t.Cleanup(zones.Close)
+	_, _, err = zones.Create(ctx, provider.ID, CreateCredentialRequest{Label: "Zone", Credentials: withPath})
+	refused(err)
+	zone, _, err := zones.Create(ctx, provider.ID, CreateCredentialRequest{Label: "Zone", Credentials: good})
+	require.NoError(t, err)
+	_, _, err = zones.Update(ctx, provider.ID, zone.ID, UpdateCredentialRequest{Credentials: withPath})
+	refused(err)
+}
+
 func TestDNSProviderService_UpdateInvalidCredentials(t *testing.T) {
 	db, encryptor := setupDNSProviderTestDB(t)
 	service := NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
@@ -824,13 +862,13 @@ func TestDNSProviderService_UpdateInvalidCredentials(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
 	// Try to update with invalid credentials
 	invalidCreds := map[string]string{"wrong_field": "value"}
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Credentials: invalidCreds,
 	})
 	assert.Error(t, err)
@@ -849,13 +887,13 @@ func TestDNSProviderService_CreateEncryptionError(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "valid-token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("valid-token")},
 	})
 	require.NoError(t, err)
 	assert.NotEmpty(t, provider.CredentialsEncrypted)
 }
 
-func TestDNSProviderService_Update_PropagationTimeoutAndPollingInterval(t *testing.T) {
+func TestDNSProviderService_Update_PropagationTimeout(t *testing.T) {
 	db, encryptor := setupDNSProviderTestDB(t)
 	service := NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(service.Close)
@@ -865,40 +903,18 @@ func TestDNSProviderService_Update_PropagationTimeoutAndPollingInterval(t *testi
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test Provider",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 120, provider.PropagationTimeout)
-	assert.Equal(t, 5, provider.PollingInterval)
 
 	t.Run("update propagation timeout", func(t *testing.T) {
 		newTimeout := 300
-		updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 			PropagationTimeout: &newTimeout,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, 300, updated.PropagationTimeout)
-	})
-
-	t.Run("update polling interval", func(t *testing.T) {
-		newInterval := 10
-		updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
-			PollingInterval: &newInterval,
-		})
-		require.NoError(t, err)
-		assert.Equal(t, 10, updated.PollingInterval)
-	})
-
-	t.Run("update both timeout and interval", func(t *testing.T) {
-		newTimeout := 180
-		newInterval := 15
-		updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
-			PropagationTimeout: &newTimeout,
-			PollingInterval:    &newInterval,
-		})
-		require.NoError(t, err)
-		assert.Equal(t, 180, updated.PropagationTimeout)
-		assert.Equal(t, 15, updated.PollingInterval)
 	})
 }
 
@@ -934,7 +950,7 @@ func TestDNSProviderService_TestWithFailedCredentials(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test Provider",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -977,13 +993,13 @@ func TestDNSProviderService_Update_EmptyCredentials(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "original"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("original")},
 	})
 	require.NoError(t, err)
 
 	// Update with empty credentials map (should not update credentials)
 	newName := "New Name"
-	updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name:        &newName,
 		Credentials: map[string]string{}, // Empty map
 	})
@@ -993,7 +1009,7 @@ func TestDNSProviderService_Update_EmptyCredentials(t *testing.T) {
 	// Verify original credentials preserved
 	decrypted, err := service.GetDecryptedCredentials(ctx, updated.ID)
 	require.NoError(t, err)
-	assert.Equal(t, "original", decrypted["api_token"])
+	assert.Equal(t, testutil.CloudflareToken("original"), decrypted["api_token"])
 }
 
 func TestDNSProviderService_Update_NilCredentials(t *testing.T) {
@@ -1006,13 +1022,13 @@ func TestDNSProviderService_Update_NilCredentials(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "original"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("original")},
 	})
 	require.NoError(t, err)
 
 	// Update with nil credentials (should not update credentials)
 	newName := "New Name"
-	updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name:        &newName,
 		Credentials: nil,
 	})
@@ -1022,7 +1038,7 @@ func TestDNSProviderService_Update_NilCredentials(t *testing.T) {
 	// Verify original credentials preserved
 	decrypted, err := service.GetDecryptedCredentials(ctx, updated.ID)
 	require.NoError(t, err)
-	assert.Equal(t, "original", decrypted["api_token"])
+	assert.Equal(t, testutil.CloudflareToken("original"), decrypted["api_token"])
 }
 
 func TestDNSProviderService_Create_WithExistingDefault(t *testing.T) {
@@ -1035,7 +1051,7 @@ func TestDNSProviderService_Create_WithExistingDefault(t *testing.T) {
 	provider1, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "First",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token1"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token1")},
 		IsDefault:    false,
 	})
 	require.NoError(t, err)
@@ -1071,7 +1087,7 @@ func TestDNSProviderService_Delete_AlreadyDeleted(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1096,7 +1112,7 @@ func TestTestDNSProviderCredentials_Validation(t *testing.T) {
 		{
 			name:         "valid cloudflare credentials",
 			providerType: "cloudflare",
-			credentials:  map[string]string{"api_token": "valid-token"},
+			credentials:  map[string]string{"api_token": testutil.CloudflareToken("valid-token")},
 			wantSuccess:  true,
 			wantCode:     "",
 		},
@@ -1146,7 +1162,7 @@ func TestDNSProviderService_Update_CredentialValidationError(t *testing.T) {
 	require.NoError(t, err)
 
 	// Update with missing required credentials
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Credentials: map[string]string{
 			"access_key_id": "new-key",
 			// Missing secret_access_key and region
@@ -1164,10 +1180,10 @@ func TestDNSProviderService_TestCredentials_AllProviders(t *testing.T) {
 
 	// Test credentials for all supported provider types without saving
 	testCases := map[string]map[string]string{
-		"cloudflare":     {"api_token": "token"},
+		"cloudflare":     {"api_token": testutil.CloudflareToken("token")},
 		"route53":        {"access_key_id": "key", "secret_access_key": "secret", "region": "us-east-1"},
 		"digitalocean":   {"api_token": "token"},
-		"googleclouddns": {"service_account_json": "{}", "project": "test-project"},
+		"googleclouddns": {"service_account_json": testutil.GoogleServiceAccountKey(nil), "project_id": "test-project"},
 		"namecheap":      {"api_user": "user", "api_key": "key", "client_ip": "1.2.3.4"},
 		"godaddy":        {"api_key": "key", "api_secret": "secret"},
 		"azure": {
@@ -1219,14 +1235,13 @@ func TestDNSProviderService_Create_DefaultsApplied(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
-		// PropagationTimeout and PollingInterval not set
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
+		// PropagationTimeout not set
 	})
 	require.NoError(t, err)
 
 	// Verify defaults were applied
 	assert.Equal(t, 120, provider.PropagationTimeout)
-	assert.Equal(t, 5, provider.PollingInterval)
 	assert.True(t, provider.Enabled)
 }
 
@@ -1240,15 +1255,13 @@ func TestDNSProviderService_Create_CustomTimeouts(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:               "Test",
 		ProviderType:       "cloudflare",
-		Credentials:        map[string]string{"api_token": "token"},
+		Credentials:        map[string]string{"api_token": testutil.CloudflareToken("token")},
 		PropagationTimeout: 300,
-		PollingInterval:    10,
 	})
 	require.NoError(t, err)
 
 	// Verify custom values were used
 	assert.Equal(t, 300, provider.PropagationTimeout)
-	assert.Equal(t, 10, provider.PollingInterval)
 }
 
 func TestDNSProviderService_List_OrderByDefault(t *testing.T) {
@@ -1261,14 +1274,14 @@ func TestDNSProviderService_List_OrderByDefault(t *testing.T) {
 	_, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "B Provider",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
 	_, err = service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "A Provider",
 		ProviderType: "hetzner",
-		Credentials:  map[string]string{"api_token": "key"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("key")},
 	})
 	require.NoError(t, err)
 
@@ -1300,37 +1313,34 @@ func TestDNSProviderService_Update_MultipleFields(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Original",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "original-token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("original-token")},
 	})
 	require.NoError(t, err)
 
 	// Update multiple fields at once
 	newName := "Updated"
 	newTimeout := 240
-	newInterval := 8
 	enabled := false
 	isDefault := true
 
-	updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name:               &newName,
 		PropagationTimeout: &newTimeout,
-		PollingInterval:    &newInterval,
 		Enabled:            &enabled,
 		IsDefault:          &isDefault,
-		Credentials:        map[string]string{"api_token": "new-token"},
+		Credentials:        map[string]string{"api_token": testutil.CloudflareToken("new-token")},
 	})
 	require.NoError(t, err)
 
 	assert.Equal(t, "Updated", updated.Name)
 	assert.Equal(t, 240, updated.PropagationTimeout)
-	assert.Equal(t, 8, updated.PollingInterval)
 	assert.False(t, updated.Enabled)
 	assert.True(t, updated.IsDefault)
 
 	// Verify credentials updated
 	decrypted, err := service.GetDecryptedCredentials(ctx, updated.ID)
 	require.NoError(t, err)
-	assert.Equal(t, "new-token", decrypted["api_token"])
+	assert.Equal(t, testutil.CloudflareToken("new-token"), decrypted["api_token"])
 }
 
 func TestDNSProviderService_GetDecryptedCredentials_UpdatesLastUsed(t *testing.T) {
@@ -1343,7 +1353,7 @@ func TestDNSProviderService_GetDecryptedCredentials_UpdatesLastUsed(t *testing.T
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1372,7 +1382,7 @@ func TestDNSProviderService_Test_UpdatesStatistics(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1383,6 +1393,9 @@ func TestDNSProviderService_Test_UpdatesStatistics(t *testing.T) {
 	assert.Equal(t, 0, initial.FailureCount)
 	assert.Nil(t, initial.LastUsedAt)
 	assert.Empty(t, initial.LastError)
+
+	// Why the proxy left the provider out belongs to the config apply, so a passing test keeps it (GitHub #2488).
+	require.NoError(t, db.Model(provider).UpdateColumn("config_issue", "left out").Error)
 
 	// Test the provider (should succeed with basic validation)
 	result, err := service.Test(ctx, provider.ID)
@@ -1396,6 +1409,7 @@ func TestDNSProviderService_Test_UpdatesStatistics(t *testing.T) {
 	assert.Equal(t, 0, afterTest.FailureCount)
 	assert.NotNil(t, afterTest.LastUsedAt)
 	assert.Empty(t, afterTest.LastError)
+	assert.Equal(t, "left out", afterTest.ConfigIssue)
 }
 
 func TestDNSProviderService_Test_FailureUpdatesStatistics(t *testing.T) {
@@ -1405,7 +1419,7 @@ func TestDNSProviderService_Test_FailureUpdatesStatistics(t *testing.T) {
 	ctx := context.Background()
 
 	// Create a cloudflare provider with valid credentials
-	cloudflareCredentials := map[string]string{"api_token": "token"}
+	cloudflareCredentials := map[string]string{"api_token": testutil.CloudflareToken("token")}
 	credJSON, err := json.Marshal(cloudflareCredentials)
 	require.NoError(t, err)
 
@@ -1420,7 +1434,6 @@ func TestDNSProviderService_Test_FailureUpdatesStatistics(t *testing.T) {
 		ProviderType:         "route53", // Requires access_key_id, secret_access_key, region
 		CredentialsEncrypted: encryptedCreds,
 		PropagationTimeout:   120,
-		PollingInterval:      5,
 		Enabled:              true,
 	}
 	require.NoError(t, db.Create(provider).Error)
@@ -1483,7 +1496,7 @@ func TestDNSProviderService_Create_DBErrorOnDefaultUnset(t *testing.T) {
 	_, err := workingService.Create(ctx, CreateDNSProviderRequest{
 		Name:         "First Default",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 		IsDefault:    true,
 	})
 	require.NoError(t, err)
@@ -1497,7 +1510,7 @@ func TestDNSProviderService_Create_DBErrorOnDefaultUnset(t *testing.T) {
 	_, err = workingService.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Second Default",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token2"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token2")},
 		IsDefault:    true,
 	})
 	assert.Error(t, err)
@@ -1518,7 +1531,7 @@ func TestDNSProviderService_Create_DBErrorOnCreate(t *testing.T) {
 	_, err = service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	assert.Error(t, err)
 }
@@ -1533,7 +1546,7 @@ func TestDNSProviderService_Update_DBErrorOnSave(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1544,7 +1557,7 @@ func TestDNSProviderService_Update_DBErrorOnSave(t *testing.T) {
 
 	// Update should fail
 	newName := "Updated"
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name: &newName,
 	})
 	assert.Error(t, err)
@@ -1560,7 +1573,7 @@ func TestDNSProviderService_Update_DBErrorOnDefaultUnset(t *testing.T) {
 	_, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "First",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token1"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token1")},
 		IsDefault:    true,
 	})
 	require.NoError(t, err)
@@ -1583,7 +1596,7 @@ func TestDNSProviderService_Update_DBErrorOnDefaultUnset(t *testing.T) {
 
 	// Update to make second provider default should fail
 	isDefault := true
-	_, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
 		IsDefault: &isDefault,
 	})
 	assert.Error(t, err)
@@ -1623,7 +1636,7 @@ func TestDNSProviderService_AuditLogging_Create(t *testing.T) {
 		Name:         "Test Provider",
 		ProviderType: "cloudflare",
 		Credentials: map[string]string{
-			"api_token": "test-token",
+			"api_token": testutil.CloudflareToken("test-token"),
 		},
 		IsDefault: true,
 	}
@@ -1667,7 +1680,7 @@ func TestDNSProviderService_AuditLogging_Update(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Original Name",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "test-token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("test-token")},
 	})
 	require.NoError(t, err)
 
@@ -1680,7 +1693,7 @@ func TestDNSProviderService_AuditLogging_Update(t *testing.T) {
 	// Update the provider
 	newName := "Updated Name"
 	enabled := false
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name:    &newName,
 		Enabled: &enabled,
 	})
@@ -1725,7 +1738,7 @@ func TestDNSProviderService_AuditLogging_Delete(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "To Be Deleted",
 		ProviderType: "digitalocean",
-		Credentials:  map[string]string{"api_token": "test-token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("test-token")},
 	})
 	require.NoError(t, err)
 
@@ -1772,7 +1785,7 @@ func TestDNSProviderService_AuditLogging_Test(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test Provider",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "test-token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("test-token")},
 	})
 	require.NoError(t, err)
 
@@ -1810,7 +1823,7 @@ func TestDNSProviderService_AuditLogging_GetDecryptedCredentials(t *testing.T) {
 	provider, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Test Provider",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "secret-token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("secret-token")},
 	})
 	require.NoError(t, err)
 
@@ -1882,7 +1895,7 @@ func TestDNSProviderService_ResolveID(t *testing.T) {
 	created, err := service.Create(ctx, CreateDNSProviderRequest{
 		Name:         "Resolve Target",
 		ProviderType: "cloudflare",
-		Credentials:  map[string]string{"api_token": "token"},
+		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -2065,4 +2078,12 @@ func TestDNSProviderService_StoredLoopbackEndpointIsNotRevalidatedOnRead(t *test
 	assert.True(t, strings.HasPrefix(creds["api_url"], "http://127.0.0.1"))
 
 	assert.Zero(t, fake.validateCalls.Load(), "reading stored credentials must not run endpoint validation")
+}
+
+// The message must name the failed rule and nothing else, because the API
+// returns it to the user (GitHub #2491).
+func TestValidateCredentials_MessageNamesTheFailedRule(t *testing.T) {
+	err := validateCredentials("cloudflare", map[string]string{})
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	assert.EqualError(t, err, "invalid credentials: api_token is required")
 }

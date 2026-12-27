@@ -93,21 +93,21 @@ func storedHostAdminFieldsOf(row *models.ProxyHost) hostAdminFields {
 	}
 }
 
-// storedRedirectionAdminFields loads the admin-only fields of a stored redirection
-// host. Redirection hosts have no advanced configuration.
-func storedRedirectionAdminFields(tx *gorm.DB, id uint) (hostAdminFields, error) {
+// storedRedirectionRow loads the domains, the DNS provider and the DNS challenge flag of a stored redirection host. It
+// is nil for a zero id (a create) and for a missing row.
+func storedRedirectionRow(tx *gorm.DB, id uint) (*models.RedirectionHost, error) {
 	if id == 0 {
-		return hostAdminFields{}, nil
+		return nil, nil
 	}
 	var stored models.RedirectionHost
-	err := tx.Select("dns_provider_id", "use_dns_challenge").Where("id = ?", id).First(&stored).Error
+	err := tx.Select("domain_names", "dns_provider_id", "use_dns_challenge").Where("id = ?", id).First(&stored).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return hostAdminFields{}, nil
+		return nil, nil
 	}
 	if err != nil {
-		return hostAdminFields{}, fmt.Errorf("load stored redirection host: %w", err)
+		return nil, fmt.Errorf("load stored redirection host: %w", err)
 	}
-	return hostAdminFields{dnsProviderID: stored.DNSProviderID, useDNSChallenge: stored.UseDNSChallenge}, nil
+	return &stored, nil
 }
 
 // canonicalAdvancedConfig returns the normalized form of a stored advanced config.

@@ -23,7 +23,6 @@ const mockManualProvidersResponse = {
       is_default: false,
       has_credentials: true,
       propagation_timeout: 600,
-      polling_interval: 10,
       success_count: 0,
       failure_count: 0,
       created_at: new Date().toISOString(),

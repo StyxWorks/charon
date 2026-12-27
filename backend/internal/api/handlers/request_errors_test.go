@@ -63,7 +63,7 @@ func TestRespondInternalErrorAnswersThePublicTextOnly(t *testing.T) {
 // the credential run first, so an endpoint whose lookup fails answers the lookup text.
 func TestCredentialEndpointsAnswerStorageFailuresWithFixedText(t *testing.T) {
 	t.Parallel()
-	body := `{"label":"x","zone_filter":"example.com","credentials":{"api_token":"t"},"propagation_timeout":180,"polling_interval":10,"enabled":true}`
+	body := `{"label":"x","zone_filter":"example.com","credentials":{"api_token":"` + testutil.CloudflareToken("t") + `"},"propagation_timeout":180,"polling_interval":10,"enabled":true}`
 
 	check := func(t *testing.T, router *gin.Engine, method, path, allowed1, allowed2 string) {
 		t.Helper()
@@ -135,7 +135,6 @@ func setupCredentialStorageFixture(t *testing.T) (*gin.Engine, *gorm.DB, models.
 		Enabled:             true,
 		UseMultiCredentials: true,
 		PropagationTimeout:  120,
-		PollingInterval:     5,
 	}
 	require.NoError(t, db.Create(&provider).Error)
 
@@ -143,7 +142,7 @@ func setupCredentialStorageFixture(t *testing.T) (*gin.Engine, *gorm.DB, models.
 	t.Cleanup(credSvc.Close)
 	dnsSvc := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(dnsSvc.Close)
-	h := NewCredentialHandler(credSvc, dnsSvc)
+	h := NewCredentialHandler(credSvc, dnsSvc, nil)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.GET("/api/v1/dns-providers/:id/credentials", h.List)

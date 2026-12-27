@@ -62,7 +62,7 @@ func TestEncryptedWriters_UpdateLeavesRotatedCiphertextAlone(t *testing.T) {
 		rotateDuringUpdate(t, db, "dns_providers", row.ID)
 
 		newName := "after"
-		_, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{Name: &newName})
+		_, _, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{Name: &newName})
 		require.NoError(t, err)
 		assertRotatedSecret(t, db, "dns_providers", row.ID, "after")
 	})
@@ -78,7 +78,7 @@ func TestEncryptedWriters_UpdateLeavesRotatedCiphertextAlone(t *testing.T) {
 		rotateDuringUpdate(t, db, "dns_provider_credentials", credential.ID)
 
 		zone := "example.com"
-		_, err := svc.Update(context.Background(), provider.ID, credential.ID, UpdateCredentialRequest{ZoneFilter: &zone})
+		_, _, err := svc.Update(context.Background(), provider.ID, credential.ID, UpdateCredentialRequest{ZoneFilter: &zone})
 		require.NoError(t, err)
 		assertRotatedSecret(t, db, "dns_provider_credentials", credential.ID, "")
 		var reloaded models.DNSProviderCredential

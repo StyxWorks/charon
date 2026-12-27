@@ -555,6 +555,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	backupService.SetRemoteTargetRehydrator(backupRemoteService)                                                // re-applies the same backfill after a live restore
 	backupService.AddRestoreFixup("caddy_apply_error_text", clearApplyErrorText)                                // a backup taken before the clean-up has its text cleared on restore
 	backupService.AddRestoreFixup("forward_scheme_tls_upstreams", services.ForwardSchemeRestoreFixup)           // a backup taken before the reset holds https schemes that it resets
+	backupService.AddRestoreFixup("dns_propagation_timeouts", services.DNSPropagationRestoreFixup)              // a backup taken before the migration holds timeouts that it raises (#2490)
 	backupService.AddRestoreFixup("plex_empty_header_strip", services.PlexHeaderRestoreFixup)                   // a backup taken before the cleanup holds placeholder X-Plex-* headers that it strips
 	backupService.AddRestoreFixup("notification_provider_states", services.ReconcileNotificationProviderStates) // a restored backup keeps providers enabled as its start-up check would
 	backupService.AddRestoreFixup("forward_auth_legacy_reset", services.ForwardAuthLegacyResetFixup)            // a backup taken before the reset holds gateway flags that it turns off (#1395)
@@ -881,7 +882,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		var orthrusServer *orthrus.OrthrusServer
 		if secrets != nil {
 			dnsProviderService := services.NewDNSProviderService(db, secrets)
-			dnsProviderHandler := handlers.NewDNSProviderHandler(dnsProviderService)
+			dnsProviderHandler := handlers.NewDNSProviderHandler(dnsProviderService, caddyManager)
 			// DNS provider reads back the role=user-reachable DNSProviders
 			// page; every mutation and the credential-test endpoints
 			// (DNS API credentials + ACME control) are admin-only.
@@ -905,7 +906,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 			// Multi-Credential Management (Phase 3)
 			credentialService := services.NewCredentialService(db, secrets)
-			credentialHandler := handlers.NewCredentialHandler(credentialService, dnsProviderService)
+			credentialHandler := handlers.NewCredentialHandler(credentialService, dnsProviderService, caddyManager)
 			management.GET("/dns-providers/:id/credentials", credentialHandler.List)
 			management.POST("/dns-providers/:id/credentials", adminRole, credentialHandler.Create)
 			management.GET("/dns-providers/:id/credentials/:cred_id", credentialHandler.Get)
@@ -1097,6 +1098,13 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 			logger.Log().WithError(err).Error("Failed to set the upstream scheme of existing proxy hosts; will retry next boot")
 		} else {
 			services.ReportForwardSchemeMigration(hosts, locations)
+		}
+
+		// Runs after the start-up plugin load and before the first Caddy apply, so no wait gets shorter by the upgrade.
+		if providers, credentials, err := services.MigrateDNSPropagationTimeouts(db); err != nil {
+			logger.Log().WithError(err).Error("Failed to raise stored DNS propagation timeouts; will retry next boot")
+		} else {
+			services.ReportDNSPropagationMigration(providers, credentials)
 		}
 
 		if changed, err := services.MigratePlexEmptyHeaders(db); err != nil {

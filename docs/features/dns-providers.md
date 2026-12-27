@@ -13,6 +13,8 @@ Charon supports multiple DNS provider types to accommodate different deployment 
 | **Webhook** | Custom DNS APIs, automation platforms | ⚠️ Moderate |
 | **Script** | Legacy tools, custom integrations | ⚠️ High Risk |
 
+> **Note: Webhook, Script and Manual cannot issue certificates yet.** Charon refuses to use them for a wildcard host (`*.example.com`), because a wildcard certificate needs a provider that can create the DNS record by itself. Wildcard hosts need one of the built-in or RFC 2136 providers, or a PowerDNS plugin. Hosts with plain names are not affected by this rule.
+
 ---
 
 ## RFC 2136 (Dynamic DNS)
@@ -35,7 +37,10 @@ RFC 2136 Dynamic DNS Update allows Charon to directly update DNS records on auth
 | `tsig_key_secret` | ✅ | — | Base64-encoded TSIG key secret |
 | `port` | ❌ | `53` | DNS server port |
 | `tsig_algorithm` | ❌ | `hmac-sha256` | TSIG algorithm (see below) |
-| `zone` | ❌ | — | DNS zone override (auto-detected if not set) |
+
+The **DNS Server** field also accepts a port after the name (for example `ns1.example.com:5353`). If you fill in the **Port** field, that value is used instead. IPv6 addresses work too.
+
+The zone is found automatically, so there is no zone field. Older saved values for the zone are kept but ignored.
 
 ### TSIG Algorithms
 
@@ -45,7 +50,8 @@ RFC 2136 Dynamic DNS Update allows Charon to directly update DNS records on auth
 | `hmac-sha384` | ✅ Secure — Higher security, wider key |
 | `hmac-sha512` | ✅ Secure — Maximum security |
 | `hmac-sha1` | ⚠️ Legacy — Use only if required by older systems |
-| `hmac-md5` | ❌ **Deprecated** — Avoid; cryptographically weak |
+
+**`hmac-md5` is no longer offered, and Charon refuses it.** It cannot work with the DNS library Charon uses. If your server uses `hmac-md5`, create a new key with `hmac-sha256` (see the next section) and update your server's settings.
 
 ### Example Configuration
 
@@ -56,8 +62,7 @@ RFC 2136 Dynamic DNS Update allows Charon to directly update DNS records on auth
   "port": 53,
   "tsig_key_name": "acme-update.",
   "tsig_key_secret": "base64EncodedSecretKey==",
-  "tsig_algorithm": "hmac-sha256",
-  "zone": "example.com"
+  "tsig_algorithm": "hmac-sha256"
 }
 ```
 
@@ -183,6 +188,8 @@ Content-Type: application/json
 ## PowerDNS
 
 PowerDNS is available as a plugin. Enter the address of your PowerDNS API and your API key.
+
+> **After upgrading Charon:** the PowerDNS plugin must be rebuilt and installed again, because plugins must match the Charon version they run with. An older plugin is left out until you do this. See [Custom Plugins](./custom-plugins.md).
 
 ### Which Addresses Work
 

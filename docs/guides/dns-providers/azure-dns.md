@@ -140,8 +140,7 @@ The **DNS Zone Contributor** role includes:
 
 Expand **Advanced Settings** to customize:
 
-- **Propagation Timeout:** `120` seconds (Azure DNS propagates quickly)
-- **Polling Interval:** `10` seconds (default)
+- **Propagation Timeout:** Leave blank to use the recommended `180` seconds (Azure DNS propagates quickly). Allowed range: 30 to 600
 - **Set as Default:** Enable if this is your primary DNS provider
 
 ## Step 7: Test Connection
@@ -184,8 +183,7 @@ Client ID: abcdef12-3456-7890-abcd-ef1234567890
 Client Secret: ****************************************
 Subscription ID: 98765432-1234-5678-9abc-987654321abc
 Resource Group: rg-dns-production
-Propagation Timeout: 120 seconds
-Polling Interval: 10 seconds
+Propagation Timeout: 180 seconds
 Default: Yes
 ```
 
@@ -235,7 +233,7 @@ Default: Yes
 **Error:** `DNS propagation timeout`
 
 - Azure DNS typically propagates in 30-60 seconds
-- Increase Propagation Timeout to 180 seconds
+- Raise Propagation Timeout (up to 600 seconds)
 - Verify nameservers are correctly configured with your registrar
 - Check Azure Status page for service issues
 
@@ -248,7 +246,7 @@ Default: Yes
 **Error:** `Rate limit exceeded`
 
 - Azure DNS has API rate limits per subscription
-- Increase Polling Interval to reduce API calls
+- Avoid running many certificate requests at the same time
 - Contact Azure support to increase limits if needed
 
 ### Nameserver Propagation
@@ -363,7 +361,7 @@ Certificate challenges generate minimal queries (<100 per certificate issuance).
 ## Related Documentation
 
 - [DNS Providers Overview](../dns-providers.md)
-- [Wildcard Certificates Guide](../certificates.md#wildcard-certificates)
+- [Wildcard Certificates Guide](../../features/dns-challenge.md)
 - [DNS Challenges Troubleshooting](../../troubleshooting/dns-challenges.md)
 
 ````

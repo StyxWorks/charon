@@ -51,7 +51,7 @@ func setupCredentialTestDB(t *testing.T) (*gorm.DB, *crypto.EncryptionService) {
 }
 
 func createTestProvider(t *testing.T, db *gorm.DB, encryptor *crypto.EncryptionService, multiCred bool) *models.DNSProvider {
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -64,7 +64,6 @@ func createTestProvider(t *testing.T, db *gorm.DB, encryptor *crypto.EncryptionS
 		CredentialsEncrypted: encrypted,
 		KeyVersion:           1,
 		PropagationTimeout:   120,
-		PollingInterval:      5,
 	}
 
 	err := db.Create(provider).Error
@@ -85,21 +84,18 @@ func TestCredentialService_Create(t *testing.T) {
 		Label:      "Production Credential",
 		ZoneFilter: "example.com",
 		Credentials: map[string]string{
-			"api_token": "prod-token-123",
+			"api_token": testutil.CloudflareToken("prod-token-123"),
 		},
 		PropagationTimeout: 180,
-		PollingInterval:    10,
-		Enabled:            true,
 	}
 
-	cred, err := service.Create(ctx, provider.ID, req)
+	cred, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 	assert.NotNil(t, cred)
 	assert.Equal(t, "Production Credential", cred.Label)
 	assert.Equal(t, "example.com", cred.ZoneFilter)
 	assert.Equal(t, provider.ID, cred.DNSProviderID)
 	assert.Equal(t, 180, cred.PropagationTimeout)
-	assert.Equal(t, 10, cred.PollingInterval)
 	assert.True(t, cred.Enabled)
 	assert.NotEmpty(t, cred.UUID)
 	assert.NotEmpty(t, cred.CredentialsEncrypted)
@@ -116,10 +112,10 @@ func TestCredentialService_Create_MultiCredentialNotEnabled(t *testing.T) {
 
 	req := services.CreateCredentialRequest{
 		Label:       "Test",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 
-	_, err := service.Create(ctx, provider.ID, req)
+	_, _, err := service.Create(ctx, provider.ID, req)
 	assert.ErrorIs(t, err, services.ErrMultiCredentialNotEnabled)
 }
 
@@ -136,7 +132,7 @@ func TestCredentialService_Create_InvalidCredentials(t *testing.T) {
 		Credentials: map[string]string{}, // Missing required field
 	}
 
-	_, err := service.Create(ctx, provider.ID, req)
+	_, _, err := service.Create(ctx, provider.ID, req)
 	assert.Error(t, err)
 }
 
@@ -153,9 +149,9 @@ func TestCredentialService_List(t *testing.T) {
 		req := services.CreateCredentialRequest{
 			Label:       "Credential " + string(rune('A'+i)),
 			ZoneFilter:  "",
-			Credentials: map[string]string{"api_token": "token"},
+			Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 		}
-		_, err := service.Create(ctx, provider.ID, req)
+		_, _, err := service.Create(ctx, provider.ID, req)
 		require.NoError(t, err)
 		if i < 2 {
 			time.Sleep(10 * time.Millisecond)
@@ -177,9 +173,9 @@ func TestCredentialService_Get(t *testing.T) {
 
 	req := services.CreateCredentialRequest{
 		Label:       "Test",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := service.Create(ctx, provider.ID, req)
+	created, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 
 	cred, err := service.Get(ctx, provider.ID, created.ID)
@@ -211,9 +207,9 @@ func TestCredentialService_Update(t *testing.T) {
 	req := services.CreateCredentialRequest{
 		Label:       "Original",
 		ZoneFilter:  "example.com",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := service.Create(ctx, provider.ID, req)
+	created, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 
 	newLabel := "Updated Label"
@@ -225,7 +221,7 @@ func TestCredentialService_Update(t *testing.T) {
 		Enabled:    &enabled,
 	}
 
-	updated, err := service.Update(ctx, provider.ID, created.ID, updateReq)
+	updated, _, err := service.Update(ctx, provider.ID, created.ID, updateReq)
 	require.NoError(t, err)
 	assert.Equal(t, "Updated Label", updated.Label)
 	assert.Equal(t, "*.example.com", updated.ZoneFilter)
@@ -242,12 +238,12 @@ func TestCredentialService_Delete(t *testing.T) {
 
 	req := services.CreateCredentialRequest{
 		Label:       "To Delete",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := service.Create(ctx, provider.ID, req)
+	created, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 
-	err = service.Delete(ctx, provider.ID, created.ID)
+	_, err = service.Delete(ctx, provider.ID, created.ID)
 	require.NoError(t, err)
 
 	_, err = service.Get(ctx, provider.ID, created.ID)
@@ -264,169 +260,15 @@ func TestCredentialService_Test(t *testing.T) {
 
 	req := services.CreateCredentialRequest{
 		Label:       "Test",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := service.Create(ctx, provider.ID, req)
+	created, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 
 	result, err := service.Test(ctx, provider.ID, created.ID)
 	require.NoError(t, err)
 	assert.NotNil(t, result)
 	// Note: Actual test will depend on testDNSProviderCredentials implementation
-}
-
-func TestCredentialService_GetCredentialForDomain_ExactMatch(t *testing.T) {
-	db, encryptor := setupCredentialTestDB(t)
-	service := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
-	t.Cleanup(service.Close)
-	ctx := context.Background()
-
-	provider := createTestProvider(t, db, encryptor, true)
-
-	// Create exact match credential
-	req := services.CreateCredentialRequest{
-		Label:       "Exact Match",
-		ZoneFilter:  "example.com",
-		Credentials: map[string]string{"api_token": "exact-token"},
-	}
-	exactCred, err := service.Create(ctx, provider.ID, req)
-	require.NoError(t, err)
-
-	// Create catch-all credential
-	req2 := services.CreateCredentialRequest{
-		Label:       "Catch All",
-		ZoneFilter:  "",
-		Credentials: map[string]string{"api_token": "catchall-token"},
-	}
-	_, err = service.Create(ctx, provider.ID, req2)
-	require.NoError(t, err)
-
-	// Test exact match
-	cred, err := service.GetCredentialForDomain(ctx, provider.ID, "example.com")
-	require.NoError(t, err)
-	assert.Equal(t, exactCred.ID, cred.ID)
-	assert.Equal(t, "Exact Match", cred.Label)
-}
-
-func TestCredentialService_GetCredentialForDomain_WildcardMatch(t *testing.T) {
-	db, encryptor := setupCredentialTestDB(t)
-	service := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
-	t.Cleanup(service.Close)
-	ctx := context.Background()
-
-	provider := createTestProvider(t, db, encryptor, true)
-
-	// Create wildcard credential
-	req := services.CreateCredentialRequest{
-		Label:       "Wildcard",
-		ZoneFilter:  "*.example.com",
-		Credentials: map[string]string{"api_token": "wildcard-token"},
-	}
-	wildcardCred, err := service.Create(ctx, provider.ID, req)
-	require.NoError(t, err)
-
-	// Create catch-all
-	req2 := services.CreateCredentialRequest{
-		Label:       "Catch All",
-		ZoneFilter:  "",
-		Credentials: map[string]string{"api_token": "catchall-token"},
-	}
-	_, err = service.Create(ctx, provider.ID, req2)
-	require.NoError(t, err)
-
-	// Test wildcard match
-	cred, err := service.GetCredentialForDomain(ctx, provider.ID, "app.example.com")
-	require.NoError(t, err)
-	assert.Equal(t, wildcardCred.ID, cred.ID)
-	assert.Equal(t, "Wildcard", cred.Label)
-}
-
-func TestCredentialService_GetCredentialForDomain_CatchAll(t *testing.T) {
-	db, encryptor := setupCredentialTestDB(t)
-	service := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
-	t.Cleanup(service.Close)
-	ctx := context.Background()
-
-	provider := createTestProvider(t, db, encryptor, true)
-
-	// Create catch-all credential
-	req := services.CreateCredentialRequest{
-		Label:       "Catch All",
-		ZoneFilter:  "",
-		Credentials: map[string]string{"api_token": "catchall-token"},
-	}
-	catchallCred, err := service.Create(ctx, provider.ID, req)
-	require.NoError(t, err)
-
-	// Test catch-all match
-	cred, err := service.GetCredentialForDomain(ctx, provider.ID, "random.domain.com")
-	require.NoError(t, err)
-	assert.Equal(t, catchallCred.ID, cred.ID)
-	assert.Equal(t, "Catch All", cred.Label)
-}
-
-func TestCredentialService_GetCredentialForDomain_NoMatch(t *testing.T) {
-	db, encryptor := setupCredentialTestDB(t)
-	service := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
-	t.Cleanup(service.Close)
-	ctx := context.Background()
-
-	provider := createTestProvider(t, db, encryptor, true)
-
-	// Create specific credential without catch-all
-	req := services.CreateCredentialRequest{
-		Label:       "Specific",
-		ZoneFilter:  "example.com",
-		Credentials: map[string]string{"api_token": "token"},
-	}
-	_, err := service.Create(ctx, provider.ID, req)
-	require.NoError(t, err)
-
-	// Test no match
-	_, err = service.GetCredentialForDomain(ctx, provider.ID, "other.com")
-	assert.ErrorIs(t, err, services.ErrNoMatchingCredential)
-}
-
-func TestCredentialService_GetCredentialForDomain_MultiCredNotEnabled(t *testing.T) {
-	db, encryptor := setupCredentialTestDB(t)
-	service := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
-	t.Cleanup(service.Close)
-	ctx := context.Background()
-
-	// Create provider without multi-credential enabled
-	provider := createTestProvider(t, db, encryptor, false)
-
-	cred, err := service.GetCredentialForDomain(ctx, provider.ID, "example.com")
-	require.NoError(t, err)
-	assert.Nil(t, cred) // Should return nil when not using multi-credentials
-}
-
-func TestCredentialService_GetCredentialForDomain_MultipleZones(t *testing.T) {
-	db, encryptor := setupCredentialTestDB(t)
-	service := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
-	t.Cleanup(service.Close)
-	ctx := context.Background()
-
-	provider := createTestProvider(t, db, encryptor, true)
-
-	// Create credential with multiple zones
-	req := services.CreateCredentialRequest{
-		Label:       "Multi-Zone",
-		ZoneFilter:  "example.com,example.org",
-		Credentials: map[string]string{"api_token": "multi-token"},
-	}
-	multiCred, err := service.Create(ctx, provider.ID, req)
-	require.NoError(t, err)
-
-	// Test first zone
-	cred1, err := service.GetCredentialForDomain(ctx, provider.ID, "example.com")
-	require.NoError(t, err)
-	assert.Equal(t, multiCred.ID, cred1.ID)
-
-	// Test second zone
-	cred2, err := service.GetCredentialForDomain(ctx, provider.ID, "example.org")
-	require.NoError(t, err)
-	assert.Equal(t, multiCred.ID, cred2.ID)
 }
 
 func TestCredentialService_EnableMultiCredentials(t *testing.T) {
@@ -438,7 +280,7 @@ func TestCredentialService_EnableMultiCredentials(t *testing.T) {
 	// Create provider with credentials but multi-cred disabled
 	provider := createTestProvider(t, db, encryptor, false)
 
-	err := service.EnableMultiCredentials(ctx, provider.ID)
+	_, err := service.EnableMultiCredentials(ctx, provider.ID)
 	require.NoError(t, err)
 
 	// Verify provider is now in multi-credential mode
@@ -465,7 +307,7 @@ func TestCredentialService_EnableMultiCredentials_AlreadyEnabled(t *testing.T) {
 	// Create provider with multi-cred already enabled
 	provider := createTestProvider(t, db, encryptor, true)
 
-	err := service.EnableMultiCredentials(ctx, provider.ID)
+	_, err := service.EnableMultiCredentials(ctx, provider.ID)
 	require.NoError(t, err) // Should not error
 }
 
@@ -487,32 +329,8 @@ func TestCredentialService_EnableMultiCredentials_NoCredentials(t *testing.T) {
 	err := db.Create(provider).Error
 	require.NoError(t, err)
 
-	err = service.EnableMultiCredentials(ctx, provider.ID)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "no credentials to migrate")
-}
-
-func TestCredentialService_GetCredentialForDomain_IDN(t *testing.T) {
-	db, encryptor := setupCredentialTestDB(t)
-	service := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
-	t.Cleanup(service.Close)
-	ctx := context.Background()
-
-	provider := createTestProvider(t, db, encryptor, true)
-
-	// Create credential for IDN domain (punycode representation)
-	req := services.CreateCredentialRequest{
-		Label:       "IDN Domain",
-		ZoneFilter:  "xn--e1afmkfd.xn--p1ai", // пример.рф in punycode
-		Credentials: map[string]string{"api_token": "idn-token"},
-	}
-	idnCred, err := service.Create(ctx, provider.ID, req)
-	require.NoError(t, err)
-
-	// Test IDN match
-	cred, err := service.GetCredentialForDomain(ctx, provider.ID, "xn--e1afmkfd.xn--p1ai")
-	require.NoError(t, err)
-	assert.Equal(t, idnCred.ID, cred.ID)
+	_, err = service.EnableMultiCredentials(ctx, provider.ID)
+	require.ErrorIs(t, err, services.ErrNoCredentialsToMigrate)
 }
 
 // TestCredentialService_ResolveID covers the numeric-first / UUID-fallback
@@ -529,15 +347,15 @@ func TestCredentialService_ResolveID(t *testing.T) {
 	provider := createTestProvider(t, db, encryptor, true)
 	otherProvider := createTestProvider(t, db, encryptor, true)
 
-	created, err := service.Create(ctx, provider.ID, services.CreateCredentialRequest{
+	created, _, err := service.Create(ctx, provider.ID, services.CreateCredentialRequest{
 		Label:       "Resolve Target",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
-	otherCred, err := service.Create(ctx, otherProvider.ID, services.CreateCredentialRequest{
+	otherCred, _, err := service.Create(ctx, otherProvider.ID, services.CreateCredentialRequest{
 		Label:       "Other Provider Credential",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 

@@ -42,35 +42,28 @@ func TestCredentialService_Update_PersistsEveryRequestField(t *testing.T) {
 
 	t.Run("label", func(t *testing.T) {
 		row := newCredential(t)
-		_, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{Label: writerPtr("after")})
+		_, _, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{Label: writerPtr("after")})
 		require.NoError(t, err)
 		assert.Equal(t, "after", reload(t, row.ID).Label)
 	})
 
 	t.Run("zone_filter", func(t *testing.T) {
 		row := newCredential(t)
-		_, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{ZoneFilter: writerPtr("example.com")})
+		_, _, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{ZoneFilter: writerPtr("example.com")})
 		require.NoError(t, err)
 		assert.Equal(t, "example.com", reload(t, row.ID).ZoneFilter)
 	})
 
 	t.Run("propagation_timeout", func(t *testing.T) {
 		row := newCredential(t)
-		_, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{PropagationTimeout: writerPtr(777)})
+		_, _, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{PropagationTimeout: writerPtr(555)})
 		require.NoError(t, err)
-		assert.Equal(t, 777, reload(t, row.ID).PropagationTimeout)
-	})
-
-	t.Run("polling_interval", func(t *testing.T) {
-		row := newCredential(t)
-		_, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{PollingInterval: writerPtr(888)})
-		require.NoError(t, err)
-		assert.Equal(t, 888, reload(t, row.ID).PollingInterval)
+		assert.Equal(t, 555, reload(t, row.ID).PropagationTimeout)
 	})
 
 	t.Run("enabled", func(t *testing.T) {
 		row := newCredential(t)
-		_, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{Enabled: writerPtr(!row.Enabled)})
+		_, _, err := svc.Update(context.Background(), provider.ID, row.ID, UpdateCredentialRequest{Enabled: writerPtr(!row.Enabled)})
 		require.NoError(t, err)
 		assert.Equal(t, !row.Enabled, reload(t, row.ID).Enabled)
 	})
@@ -98,35 +91,28 @@ func TestDNSProviderService_Update_PersistsEveryRequestField(t *testing.T) {
 
 	t.Run("name", func(t *testing.T) {
 		row := newProvider(t)
-		_, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{Name: writerPtr("after")})
+		_, _, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{Name: writerPtr("after")})
 		require.NoError(t, err)
 		assert.Equal(t, "after", reload(t, row.ID).Name)
 	})
 
 	t.Run("propagation_timeout", func(t *testing.T) {
 		row := newProvider(t)
-		_, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{PropagationTimeout: writerPtr(777)})
+		_, _, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{PropagationTimeout: writerPtr(555)})
 		require.NoError(t, err)
-		assert.Equal(t, 777, reload(t, row.ID).PropagationTimeout)
-	})
-
-	t.Run("polling_interval", func(t *testing.T) {
-		row := newProvider(t)
-		_, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{PollingInterval: writerPtr(888)})
-		require.NoError(t, err)
-		assert.Equal(t, 888, reload(t, row.ID).PollingInterval)
+		assert.Equal(t, 555, reload(t, row.ID).PropagationTimeout)
 	})
 
 	t.Run("enabled", func(t *testing.T) {
 		row := newProvider(t)
-		_, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{Enabled: writerPtr(!row.Enabled)})
+		_, _, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{Enabled: writerPtr(!row.Enabled)})
 		require.NoError(t, err)
 		assert.Equal(t, !row.Enabled, reload(t, row.ID).Enabled)
 	})
 
 	t.Run("is_default", func(t *testing.T) {
 		row := newProvider(t)
-		_, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{IsDefault: writerPtr(true)})
+		_, _, err := svc.Update(context.Background(), row.ID, UpdateDNSProviderRequest{IsDefault: writerPtr(true)})
 		require.NoError(t, err)
 		assert.True(t, reload(t, row.ID).IsDefault)
 	})

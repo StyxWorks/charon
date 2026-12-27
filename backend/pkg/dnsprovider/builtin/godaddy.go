@@ -1,7 +1,6 @@
 package builtin
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -57,13 +56,7 @@ func (p *GoDaddyProvider) OptionalCredentialFields() []dnsprovider.CredentialFie
 }
 
 func (p *GoDaddyProvider) ValidateCredentials(creds map[string]string) error {
-	if creds["api_key"] == "" {
-		return fmt.Errorf("api_key is required")
-	}
-	if creds["api_secret"] == "" {
-		return fmt.Errorf("api_secret is required")
-	}
-	return nil
+	return requireCredentials(creds, "api_key", "api_secret")
 }
 
 func (p *GoDaddyProvider) TestCredentials(creds map[string]string) error {
@@ -76,9 +69,9 @@ func (p *GoDaddyProvider) SupportsMultiCredential() bool {
 
 func (p *GoDaddyProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
 	return map[string]any{
-		"name":       "godaddy",
-		"api_key":    creds["api_key"],
-		"api_secret": creds["api_secret"],
+		"name": "godaddy",
+		// GoDaddy expects "sso-key key:secret"; the module adds the scheme.
+		"api_token": credential(creds, "api_key") + ":" + credential(creds, "api_secret"),
 	}
 }
 

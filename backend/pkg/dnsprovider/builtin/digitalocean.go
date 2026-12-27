@@ -1,7 +1,6 @@
 package builtin
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -50,10 +49,7 @@ func (p *DigitalOceanProvider) OptionalCredentialFields() []dnsprovider.Credenti
 }
 
 func (p *DigitalOceanProvider) ValidateCredentials(creds map[string]string) error {
-	if creds["api_token"] == "" {
-		return fmt.Errorf("api_token is required")
-	}
-	return nil
+	return requireCredentials(creds, "api_token")
 }
 
 func (p *DigitalOceanProvider) TestCredentials(creds map[string]string) error {
@@ -66,8 +62,8 @@ func (p *DigitalOceanProvider) SupportsMultiCredential() bool {
 
 func (p *DigitalOceanProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
 	return map[string]any{
-		"name":      "digitalocean",
-		"api_token": creds["api_token"],
+		"name":       "digitalocean",
+		"auth_token": credential(creds, "api_token"),
 	}
 }
 

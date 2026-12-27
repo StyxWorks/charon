@@ -43,8 +43,8 @@ Multi-Credential Mode:
 ├──────────────────────────────────────────────────┤
 │ Credential 1: "Production"                       │
 │   Zone Filter: example.com                       │
-│   ├─→ example.com                                │
-│   └─→ www.example.com                            │
+│   ├─→ *.example.com                               │
+│   └─→ www.example.com (only if a filter covers it)│
 ├──────────────────────────────────────────────────┤
 │ Credential 2: "Customer A"                       │
 │   Zone Filter: *.customer-a.com                  │
@@ -107,22 +107,17 @@ Multi-Credential Mode:
    - Go to **Settings** → **DNS Providers**
    - Locate the provider you want to enable multi-credential for (e.g., Cloudflare)
 
-2. **Click "Enable Multi-Credential"**
-   - Click the **Enable Multi-Credential** button next to the provider
-   - A confirmation dialog will appear
+2. **Tick "Use Multiple Credentials (Advanced)"**
+   - Open the provider's form (**Edit**) and tick **Use Multiple Credentials (Advanced)**
+   - Once it is on, the provider's own credential fields are hidden, and its **Test** button is hidden too. Use **Manage Credentials** instead
 
-3. **Review Migration Impact**
+3. **Read the Warning**
+   - If this provider already has zone credentials from an earlier time, Charon asks you to confirm first
+   - Those zone credentials are used again **at once**. They may be old or revoked, and then their domains cannot get certificates
+   - Review them in **Manage Credentials** right after turning the mode on
 
-   ```text
-   ⚠️ IMPORTANT: This action will:
-   - Convert your existing provider credential into a "catch-all" credential
-   - Preserve all existing proxy host configurations
-   - Enable credential management UI for this provider
-   - This change is reversible (you can disable and revert)
-   ```
-
-4. **Confirm Enable**
-   - Click **Enable** to proceed
+4. **Confirm**
+   - Ticking the box (or confirming the warning) turns the mode on **at once**. You do not need to save the form for this
    - The provider will now show "Multi-Credential Mode: Enabled"
 
 5. **Verify Migration**
@@ -134,18 +129,17 @@ Multi-Credential Mode:
 
 1. **Existing Configuration Preserved**: Your current API key/token remains active
 2. **Automatic Credential Creation**: The existing credential is converted to a credential entry with:
-   - Name: "{Provider} Primary Credential"
+   - Name: "Default (migrated)"
    - Zone Filter: Empty (matches all zones)
-   - Description: "Migrated from single-credential mode"
 3. **Zero Downtime**: All certificate operations continue without interruption
-4. **Backward Compatible**: If you disable multi-credential mode, you revert to the original setup
+4. **Backward Compatible**: If you turn the mode off again, the provider uses its own saved credentials, or the catch-all credential, as described under Backward Compatibility
 
 ### Backward Compatibility
 
-- **Disabling Multi-Credential**: You can disable multi-credential mode by clicking **Disable Multi-Credential**
-- **Reversion**: Disabling converts the first credential back to the provider's primary credential
-- **Data Loss**: Other credentials will be retained in the database but won't be used
-- **Re-enabling**: You can re-enable multi-credential mode at any time without data loss
+- **Turning Off**: Untick **Use Multiple Credentials (Advanced)** and save. Charon then uses one credential for all the provider's domains
+- **Which credential is used**: The credential you typed in the same save, if any. Otherwise the catch-all credential, which is the one that was in use. Otherwise the provider's own saved credentials. If the one chosen is missing or invalid, Charon asks for new credentials and changes nothing
+- **Zone credentials are kept**: They are not used, and they are not deleted. They are removed only when you delete the provider
+- **Turning On Again**: Ticking the box again uses the kept zone credentials right away, after the warning above. It does not create a second catch-all credential
 
 ## Managing Credentials
 
@@ -171,7 +165,7 @@ Click the **Add Credential** button in the credential management interface.
   - Recommended: Use descriptive names that indicate purpose or zone scope
 
 - **API Credentials**: Provider-specific authentication fields
-  - **Cloudflare**: API Token or Global API Key + Email
+  - **Cloudflare**: API Token (with Zone Read and DNS Edit permissions)
   - **Route53**: Access Key ID + Secret Access Key
   - **DigitalOcean**: API Token
   - (Refer to provider-specific guides for required fields)
@@ -189,16 +183,16 @@ The zone filter determines which domains this credential will be used for:
 
 ```text
 Zone Filter: example.com
-Matches: example.com, www.example.com, api.example.com
-Does NOT Match: subdomain.example.com.au, example.org
+Matches: *.example.com (the wildcard host itself)
+Does NOT Match: *.www.example.com, *.example.org
 ```
 
 **Option 2: Wildcard Match**
 
 ```text
 Zone Filter: *.customer-a.com
-Matches: shop.customer-a.com, api.customer-a.com, *.customer-a.com
-Does NOT Match: customer-a.com (root), customer-b.com
+Matches: *.customer-a.com, *.shop.customer-a.com, *.api.customer-a.com
+Does NOT Match: *.customer-b.com
 ```
 
 **Option 3: Multiple Zones (Comma-Separated)**
@@ -206,9 +200,9 @@ Does NOT Match: customer-a.com (root), customer-b.com
 ```text
 Zone Filter: example.com,api.example.org,*.dev.example.net
 Matches:
-  - example.com and all subdomains
-  - api.example.org and all subdomains under api.example.org
-  - *.dev.example.net (all subdomains of dev.example.net)
+  - *.example.com (the exact entry example.com)
+  - *.api.example.org only (the exact entry api.example.org)
+  - *.dev.example.net and everything below it
 ```
 
 **Option 4: Catch-All (Empty Filter)**
@@ -243,13 +237,20 @@ Use Case: Fallback credential for miscellaneous domains
 
 #### Examples
 
-| Zone Filter | Matches | Does NOT Match |
+A wildcard host such as `*.example.com` is matched by its base name, `example.com`. The table shows which wildcard hosts each filter covers.
+
+| Zone Filter | Wildcard hosts it covers | Wildcard hosts it does NOT cover |
 | ------------- | --------- | ---------------- |
-| `example.com` | `example.com`, `www.example.com`, `api.example.com` | `example.org`, `sub.example.com.au` |
-| `*.customer-a.com` | `shop.customer-a.com`, `api.customer-a.com` | `customer-a.com` (root) |
-| `*.staging.example.com` | `app.staging.example.com`, `api.staging.example.com` | `staging.example.com`, `prod.example.com` |
-| `example.com,example.org` | Both `example.com` and `example.org` domains | `example.net` |
-| _(empty)_ | Any domain not matched by other credentials | _(none - this is catch-all)_ |
+| `example.com` | `*.example.com` only | `*.www.example.com`, `*.example.org` |
+| `*.customer-a.com` | `*.customer-a.com` and anything below it, such as `*.shop.customer-a.com` | `*.customer-b.com` |
+| `*.staging.example.com` | `*.staging.example.com` and anything below it, such as `*.app.staging.example.com` | `*.prod.example.com`, `*.example.com` |
+| `example.com,*.example.com` | `*.example.com` and anything below it | `*.example.org` |
+| `example.com,example.org` | `*.example.com` and `*.example.org` only | `*.www.example.com`, `*.example.net` |
+| _(empty)_ | Any wildcard host not matched by other credentials | _(none - this is catch-all)_ |
+
+**About `example.com,*.example.com`:** `*.example.com` alone already covers the same hosts. Writing both is fine, and it makes the intent clear when you use one credential for the zone and everything under it.
+
+**Plain names on a host that also has a wildcard are matched too.** If the host has a wildcard name, each plain name (such as `www.example.com`) is checked against the zone filters the same way, and uses the matching credential's DNS access. A plain name that no filter covers gets its certificate through the normal web check, which needs port 80 reachable. A host with only plain names does not use zone credentials.
 
 #### Validation Rules
 
@@ -269,6 +270,7 @@ When saving a credential, Charon validates:
 
 **⚠️ Important Notes:**
 
+- If you change any credential value, enter **all** of that credential's fields again. Charon replaces the whole set, so a field left blank is cleared
 - Changing zone filters may affect which credential is used for existing proxy hosts
 - Charon will re-evaluate credential matching for all proxy hosts after the change
 - Consider testing in a non-production environment first if making significant changes
@@ -287,11 +289,10 @@ You can test credentials at any time to verify they still work:
 ### Deleting Credentials
 
 1. Click **Delete** next to the credential
-2. Charon will check if any proxy hosts are currently using this credential
-3. **If in use**: You'll be warned and must migrate those proxy hosts to another credential first
-4. **If not in use**: Confirm deletion and the credential will be removed
+2. Confirm. The deletion is not blocked, even if proxy hosts use the credential
+3. Charon applies the change at once. Wildcard names that no longer match any credential are left out of the running setup, and the provider card shows **Needs attention** with the names
 
-**⚠️ Warning**: Deleting a credential that is actively in use for certificate operations will cause certificate renewals to fail. Always ensure proxy hosts are migrated to another credential before deletion.
+**⚠️ Warning**: Deleting a credential that is in use removes the DNS access those wildcard certificates need. Their renewals will fail, and names served only through them lose HTTPS when the certificate expires. Move those domains to another credential first, or add a catch-all credential, before deleting.
 
 ## Zone Matching Rules
 
@@ -300,20 +301,21 @@ You can test credentials at any time to verify they still work:
 When Charon needs to issue or renew a certificate for a domain, it selects a credential using this process:
 
 ```text
-1. Extract DNS zone from the domain
-   Example: For "www.api.example.com", zone is "example.com"
+1. Take each name on the proxy or redirection host that uses this provider (wildcard and plain names)
+   Example: "*.shop.customer-a.com" is checked as "shop.customer-a.com"
+   (the "*." is removed)
 
 2. Query all credentials for the provider (e.g., Cloudflare)
 
-3. Match credentials against the zone using priority order:
+3. Match credentials against that name using priority order:
    a. Exact match (highest priority)
    b. Wildcard match
    c. Catch-all (empty zone filter) (lowest priority)
 
-4. Return the first matching credential
-
-5. Use the credential to perform DNS-01 challenge
+4. Use the first matching credential for the DNS-01 challenge
 ```
+
+Every name on a host is matched, not only the first one. A host that lists `foo.example.com` and `*.example.com` checks both names. A plain name that no filter covers falls back to the normal web check, and the rest of the host still gets its certificate.
 
 ### Priority Order
 
@@ -323,21 +325,22 @@ Credentials are evaluated in this order:
 
 ```text
 Zone Filter: example.com
-Domain: www.example.com → Zone: example.com → ✅ MATCH
+Wildcard host: *.example.com → checked as "example.com" → ✅ MATCH
+Wildcard host: *.www.example.com → checked as "www.example.com" → ❌ no match
 ```
 
 **2. Wildcard Match**
 
 ```text
 Zone Filter: *.customer-a.com
-Domain: shop.customer-a.com → Zone: customer-a.com → ✅ MATCH (after exact check fails)
+Wildcard host: *.shop.customer-a.com → checked as "shop.customer-a.com" → ✅ MATCH (after exact check fails)
 ```
 
 **3. Catch-All (Lowest Priority)**
 
 ```text
 Zone Filter: (empty)
-Domain: anything.com → Zone: anything.com → ✅ MATCH (if no exact or wildcard matches)
+Wildcard host: *.anything.com → checked as "anything.com" → ✅ MATCH (if no exact or wildcard matches)
 ```
 
 ### Matching Examples
@@ -387,11 +390,13 @@ Domain: anything.com → Zone: anything.com → ✅ MATCH (if no exact or wildca
 
 **Domain Matching:**
 
-- `www.example.com` → Credential 1 ("Production")
-- `api.example.com` → Credential 1 ("Production")
-- `app.staging.example.com` → Credential 2 ("Staging")
-- `api.dev.example.com` → Credential 3 ("Development")
-- `staging.example.com` → Credential 1 ("Production") - root of staging doesn't match `*.staging.example.com`
+- `*.example.com` → Credential 1 ("Production"). The exact filter `example.com` covers this wildcard host
+- `*.www.example.com` → ❌ NO MATCH. The exact filter `example.com` does not cover names below it, and no other credential matches
+- `*.app.staging.example.com` → Credential 2 ("Staging")
+- `*.api.dev.example.com` → Credential 3 ("Development")
+- `*.staging.example.com` → Credential 2 ("Staging"). Its root is covered by `*.staging.example.com`, because that filter covers the name itself as well as everything below it
+
+To cover `*.www.example.com` as well, add a catch-all credential (a credential with an empty zone filter). Do not widen the Production filter to `*.example.com`: it would then match names that belong to Staging and Development too.
 
 #### Example 3: Geographic Separation
 
@@ -413,10 +418,10 @@ Domain: anything.com → Zone: anything.com → ✅ MATCH (if no exact or wildca
 
 **Domain Matching:**
 
-- `shop.us.example.com` → Credential 1 ("US Zones")
-- `api.eu.example.com` → Credential 2 ("EU Zones")
-- `portal.apac.example.com` → Credential 3 ("APAC Zones")
-- `www.example.com` → ❌ NO MATCH (no catch-all defined)
+- `*.shop.us.example.com` → Credential 1 ("US Zones")
+- `*.api.eu.example.com` → Credential 2 ("EU Zones")
+- `*.portal.apac.example.com` → Credential 3 ("APAC Zones")
+- `*.www.example.com` → ❌ NO MATCH (no catch-all defined)
 
 ### Overlapping Patterns
 
@@ -430,8 +435,8 @@ If multiple credentials could match the same zone, Charon uses **first match** b
 Credential A: Zone Filter: example.com (Exact)
 Credential B: Zone Filter: *.example.com (Wildcard)
 
-Domain: www.example.com
-Zone: example.com
+Wildcard host: *.example.com
+Checked as: example.com
 
 Match Process:
 1. Check Exact: Credential A matches "example.com" → ✅ Use Credential A
@@ -453,7 +458,7 @@ Match Process:
 
 1. **Add a catch-all credential**: Create a credential with an empty zone filter
 2. **Add specific credential**: Create a credential with zone filter matching your domain
-3. **Check zone extraction**: Ensure Charon is correctly extracting the zone from your domain
+3. **Check the matched name**: For a wildcard host such as `*.shop.example.com`, Charon checks `shop.example.com` (the `*.` is removed). Make sure a zone filter covers that name
 
 #### Issue: Wrong credential is being used
 
@@ -488,7 +493,7 @@ Match Process:
 When you create a proxy host with multi-credential mode enabled:
 
 1. **You don't select a credential** - Charon selects automatically
-2. **Zone matching** - Charon extracts the DNS zone from your domain
+2. **Zone matching** - Charon checks each name on the host, with the `*.` removed
 3. **Credential lookup** - Charon finds the best matching credential using zone matching rules
 4. **Certificate issuance** - The selected credential is used for DNS-01 challenge
 
@@ -496,12 +501,12 @@ When you create a proxy host with multi-credential mode enabled:
 
 1. **Create Proxy Host as Normal**
    - Go to **Proxy Hosts** → **Add Proxy Host**
-   - Enter domain name (e.g., `shop.customer-a.com`)
+   - Enter domain name (e.g., `*.shop.customer-a.com`)
    - Configure forward host/port and other settings
    - Enable SSL/TLS and select Let's Encrypt
 
 2. **Charon Selects Credential Automatically**
-   - Charon extracts zone: `customer-a.com`
+   - Charon checks the name `shop.customer-a.com`
    - Searches for matching credentials for the DNS provider
    - Finds: "Customer A Production" (Zone Filter: `*.customer-a.com`)
    - Uses this credential for certificate issuance
@@ -1049,11 +1054,11 @@ Priority Order:
 3. Catch-all: (empty)
 ```
 
-**Step 2: Check Zone Extraction**
+**Step 2: Check the Name Charon Matches**
 
-- For domain `shop.customer-a.com`, zone is `customer-a.com`
-- For domain `www.example.com`, zone is `example.com`
-- For domain `api.sub.example.com`, zone is `example.com` (not `sub.example.com`)
+- For wildcard host `*.shop.customer-a.com`, the name checked is `shop.customer-a.com`
+- For wildcard host `*.www.example.com`, the name checked is `www.example.com`
+- For wildcard host `*.example.com`, the name checked is `example.com`
 
 **Step 3: Review All Credential Zone Filters**
 
@@ -1065,8 +1070,8 @@ Credential A: example.com (exact)
 Credential B: *.example.com (wildcard)
 Credential C: (empty - catch-all)
 
-For www.example.com:
-- Zone: example.com
+For *.example.com:
+- Checked as: example.com
 - Match: Credential A (exact match wins)
 ```
 
@@ -1120,12 +1125,15 @@ For www.example.com:
 **Step 3: Check DNS Propagation**
 
 - DNS-01 challenge requires TXT record to propagate
-- Default timeout: 60 seconds
-- Increase timeout in Charon settings if DNS provider is slow:
+- The timeout is the longest time Charon waits for the record. Allowed values are 30 to 600 seconds, and a blank field uses the recommended value for the provider
+- A zone credential's own **Propagation Timeout** is used first. If it is blank, the provider's value is used
+- Increase it in **Manage Credentials** (for one zone) or on the provider if the DNS provider is slow:
 
   ```text
-  Settings → Advanced → DNS Propagation Timeout: 120 seconds
+  Propagation Timeout: 180 seconds
   ```
+
+- Upgrading Charon never makes a wait shorter. A timeout that was shorter than the recommended value is raised to it
 
 **Step 4: Manual DNS Test**
 
@@ -1390,27 +1398,7 @@ curl -X DELETE \
   -H "Authorization: Bearer YOUR_API_TOKEN"
 ```
 
-**Response (Success):**
-
-```json
-{
-  "message": "Credential deleted successfully",
-  "id": 44
-}
-```
-
-**Response (Error - In Use):**
-
-```json
-{
-  "error": "Cannot delete credential: 3 proxy hosts are using this credential",
-  "affected_domains": [
-    "shop.customer-b.com",
-    "api.customer-b.com",
-    "portal.customer-b.com"
-  ]
-}
-```
+**Response:** `204 No Content` (no body). The deletion is applied to the running proxy configuration at once. A credential in use is not refused; wildcard names that no longer match any credential are left out (see Deleting Credentials).
 
 #### Test Credential
 
@@ -1458,60 +1446,43 @@ curl -X POST \
 
 #### Enable Multi-Credential Mode
 
-**Endpoint:** `POST /api/v1/dns-providers/{providerId}/enable-multi-credential`
+**Endpoint:** `POST /api/v1/dns-providers/{providerId}/enable-multi-credentials`
 
-**Description:** Enable multi-credential mode for a DNS provider
-
-**Request:**
-
-```bash
-curl -X POST \
-  https://your-charon-instance/api/v1/dns-providers/1/enable-multi-credential \
-  -H "Authorization: Bearer YOUR_API_TOKEN"
-```
-
-**Response:**
-
-```json
-{
-  "message": "Multi-credential mode enabled",
-  "provider_id": 1,
-  "migrated_credential": {
-    "id": 45,
-    "name": "Cloudflare Primary Credential",
-    "zone_filter": "",
-    "description": "Migrated from single-credential mode"
-  }
-}
-```
-
-#### Disable Multi-Credential Mode
-
-**Endpoint:** `POST /api/v1/dns-providers/{providerId}/disable-multi-credential`
-
-**Description:** Disable multi-credential mode (reverts to first credential as primary)
+**Description:** Turns on multi-credential mode. The provider's saved credentials become a catch-all zone credential. If a catch-all zone credential already exists (from an earlier time the mode was on), it is updated from the provider's own credentials instead of adding a second one.
 
 **Request:**
 
 ```bash
 curl -X POST \
-  https://your-charon-instance/api/v1/dns-providers/1/disable-multi-credential \
+  https://your-charon-instance/api/v1/dns-providers/1/enable-multi-credentials \
   -H "Authorization: Bearer YOUR_API_TOKEN"
 ```
 
-**Response:**
+Zone credentials kept from an earlier time are used again as soon as the mode is on. Check them before you enable (see [Backward Compatibility](#backward-compatibility)).
 
-```json
-{
-  "message": "Multi-credential mode disabled",
-  "provider_id": 1,
-  "primary_credential": {
-    "id": 45,
-    "name": "Cloudflare Primary Credential"
-  },
-  "note": "Other credentials are retained but not used. Re-enable multi-credential mode to use them again."
-}
+#### Turn Multi-Credential Mode Off
+
+**Endpoint:** `PUT /api/v1/dns-providers/{providerId}` with the field `"use_multi_credentials": false`
+
+**Description:** Turns the mode off in the same request as any other provider changes. Zone credentials are kept but not used. The provider then uses, in this order:
+
+1. Credentials sent in the same request
+2. Otherwise, the enabled catch-all zone credential
+3. Otherwise, its own saved credentials
+
+If the chosen credentials are missing, cannot be read, or are not valid, the request fails with `400` and nothing changes. Send new credentials in the same request to fix that.
+
+**Request:**
+
+```bash
+curl -X PUT \
+  https://your-charon-instance/api/v1/dns-providers/1 \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"use_multi_credentials": false}'
 ```
+
+Sending `"use_multi_credentials": true` on this endpoint is refused with `400`. Use the enable endpoint above to turn the mode on.
 
 ### Error Responses
 

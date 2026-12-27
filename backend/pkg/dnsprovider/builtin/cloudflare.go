@@ -1,10 +1,18 @@
 package builtin
 
 import (
-	"fmt"
+	"errors"
+	"regexp"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
+)
+
+// Token formats of the bundled caddy-dns/cloudflare module, which refuses the whole
+// Caddy configuration when a token matches neither (GitHub #2488).
+var (
+	cloudflareTokenPattern         = regexp.MustCompile(`^[A-Za-z0-9_-]{35,50}$`)
+	cloudflarePrefixedTokenPattern = regexp.MustCompile(`^cf(ut|at)_[A-Za-z0-9_-]{32,256}$`)
 )
 
 // CloudflareProvider implements the ProviderPlugin interface for Cloudflare DNS.
@@ -40,26 +48,22 @@ func (p *CloudflareProvider) RequiredCredentialFields() []dnsprovider.Credential
 			Label:       "API Token",
 			Type:        "password",
 			Placeholder: "Enter your Cloudflare API token",
-			Hint:        "Token requires Zone:DNS:Edit permission",
+			Hint:        "Token requires the Zone:Read and DNS:Edit permissions",
 		},
 	}
 }
 
 func (p *CloudflareProvider) OptionalCredentialFields() []dnsprovider.CredentialFieldSpec {
-	return []dnsprovider.CredentialFieldSpec{
-		{
-			Name:        "zone_id",
-			Label:       "Zone ID",
-			Type:        "text",
-			Placeholder: "Optional: Specific zone ID",
-			Hint:        "Leave empty to auto-detect zone",
-		},
-	}
+	return []dnsprovider.CredentialFieldSpec{}
 }
 
 func (p *CloudflareProvider) ValidateCredentials(creds map[string]string) error {
-	if creds["api_token"] == "" {
-		return fmt.Errorf("api_token is required")
+	if err := requireCredentials(creds, "api_token"); err != nil {
+		return err
+	}
+	token := credential(creds, "api_token")
+	if !cloudflareTokenPattern.MatchString(token) && !cloudflarePrefixedTokenPattern.MatchString(token) {
+		return errors.New("api_token does not look like a Cloudflare API token; paste only the token, without quotes or braces")
 	}
 	return nil
 }
@@ -73,14 +77,10 @@ func (p *CloudflareProvider) SupportsMultiCredential() bool {
 }
 
 func (p *CloudflareProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
-	config := map[string]any{
+	return map[string]any{
 		"name":      "cloudflare",
-		"api_token": creds["api_token"],
+		"api_token": credential(creds, "api_token"),
 	}
-	if zoneID := creds["zone_id"]; zoneID != "" {
-		config["zone_id"] = zoneID
-	}
-	return config
 }
 
 func (p *CloudflareProvider) BuildCaddyConfigForZone(baseDomain string, creds map[string]string) map[string]any {

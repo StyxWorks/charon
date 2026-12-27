@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/styxworks/charon/backend/internal/api/middleware"
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/services"
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -16,13 +17,15 @@ import (
 
 // DNSProviderHandler handles DNS provider API requests.
 type DNSProviderHandler struct {
-	service services.DNSProviderService
+	service      services.DNSProviderService
+	caddyManager CaddyConfigManager
 }
 
-// NewDNSProviderHandler creates a new DNS provider handler.
-func NewDNSProviderHandler(service services.DNSProviderService) *DNSProviderHandler {
+// NewDNSProviderHandler creates a new DNS provider handler. caddyManager applies saved changes; nil applies nothing.
+func NewDNSProviderHandler(service services.DNSProviderService, caddyManager CaddyConfigManager) *DNSProviderHandler {
 	return &DNSProviderHandler{
-		service: service,
+		service:      service,
+		caddyManager: caddyManager,
 	}
 }
 
@@ -43,6 +46,27 @@ func (h *DNSProviderHandler) resolveProvider(ctx context.Context, idOrUUID strin
 	return h.service.GetByUUID(ctx, idOrUUID)
 }
 
+// respondDNSProviderLookupError answers a failed resolveProvider call. A
+// malformed ID is reported as not found, so any other error is a storage failure.
+func respondDNSProviderLookupError(c *gin.Context, err error) {
+	if errors.Is(err, services.ErrDNSProviderNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
+		return
+	}
+	respondInternalError(c, "Failed to retrieve DNS provider", err)
+}
+
+// zoneCredentialCount returns the number of zone credentials of a provider. On failure it answers the request and returns
+// false: a count of 0 would hide the warning about kept credentials (GitHub #2497).
+func (h *DNSProviderHandler) zoneCredentialCount(c *gin.Context, id uint) (int64, bool) {
+	counts, err := h.service.ZoneCredentialCounts(c.Request.Context(), id)
+	if err != nil {
+		respondInternalError(c, "Failed to retrieve DNS provider", err)
+		return 0, false
+	}
+	return counts[id], true
+}
+
 // List handles GET /api/v1/dns-providers
 // Returns all DNS providers without exposing credentials.
 func (h *DNSProviderHandler) List(c *gin.Context) {
@@ -52,11 +76,20 @@ func (h *DNSProviderHandler) List(c *gin.Context) {
 		return
 	}
 
+	ids := make([]uint, len(providers))
+	for i := range providers {
+		ids[i] = providers[i].ID
+	}
+	counts, err := h.service.ZoneCredentialCounts(c.Request.Context(), ids...)
+	if err != nil {
+		respondInternalError(c, "Failed to list DNS providers", err)
+		return
+	}
+
 	// Convert to response format with has_credentials indicator
 	responses := make([]services.DNSProviderResponse, len(providers))
-	for i, p := range providers {
-		pCopy := p // Create a copy to take address of
-		responses[i] = services.NewDNSProviderResponse(&pCopy)
+	for i := range providers {
+		responses[i] = services.NewDNSProviderResponse(&providers[i], counts[providers[i].ID])
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -71,17 +104,51 @@ func (h *DNSProviderHandler) List(c *gin.Context) {
 func (h *DNSProviderHandler) Get(c *gin.Context) {
 	provider, err := h.resolveProvider(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		if err == services.ErrDNSProviderNotFound {
-			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve DNS provider"})
+		respondDNSProviderLookupError(c, err)
 		return
 	}
 
-	response := services.NewDNSProviderResponse(provider)
+	count, ok := h.zoneCredentialCount(c, provider.ID)
+	if !ok {
+		return
+	}
+
+	response := services.NewDNSProviderResponse(provider, count)
 
 	c.JSON(http.StatusOK, response)
+}
+
+// respondDNSProviderSaveError answers a failed create or update. The service
+// wraps its sentinels, so they are matched with errors.Is. A validation error is
+// returned with its detail; anything else is logged and answered with a fixed text
+// only.
+func respondDNSProviderSaveError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, services.ErrDNSProviderNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
+	case errors.Is(err, services.ErrInvalidProviderType):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported DNS provider type"})
+	case errors.Is(err, services.ErrEncryptionFailed):
+		respondInternalError(c, "Failed to encrypt credentials", err)
+	case errors.Is(err, services.ErrInvalidCredentials), errors.Is(err, services.ErrInvalidPropagationTimeout),
+		errors.Is(err, services.ErrUseEnableMultiCredentials), errors.Is(err, services.ErrSavedCredentialsUnusable):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	default:
+		respondInternalError(c, "Could not save the DNS provider.", err)
+	}
+}
+
+// applyDNSChange applies the proxy config when change affects it. When Caddy refuses, it undoes the change, answers the
+// request and returns false (GitHub #2490).
+func applyDNSChange(c *gin.Context, mgr CaddyConfigManager, change services.DNSChange) bool {
+	if !change.NeedsApply {
+		return true
+	}
+	if err := applyOrRestore(c.Request.Context(), mgr, change.Undo); err != nil {
+		respondProxyApplyFailed(c, err, nil)
+		return false
+	}
+	return true
 }
 
 // Create handles POST /api/v1/dns-providers
@@ -94,40 +161,23 @@ func (h *DNSProviderHandler) Create(c *gin.Context) {
 
 	provider, err := h.service.Create(c.Request.Context(), req)
 	if err != nil {
-		statusCode := http.StatusBadRequest
-		errorMessage := err.Error()
-
-		switch err {
-		case services.ErrInvalidProviderType:
-			errorMessage = "Unsupported DNS provider type"
-		case services.ErrInvalidCredentials:
-			errorMessage = "Invalid credentials: missing required fields"
-		case services.ErrEncryptionFailed:
-			statusCode = http.StatusInternalServerError
-			errorMessage = "Failed to encrypt credentials"
-		}
-
-		c.JSON(statusCode, gin.H{"error": errorMessage})
+		respondDNSProviderSaveError(c, err)
 		return
 	}
 
-	response := services.NewDNSProviderResponse(provider)
+	response := services.NewDNSProviderResponse(provider, 0) // a new provider has no zone credentials
 
 	c.JSON(http.StatusCreated, response)
 }
 
 // Update handles PUT /api/v1/dns-providers/:id
-// Updates an existing DNS provider.
+// Updates an existing DNS provider and applies the proxy config when the change affects it.
 // Accepts either numeric ID or UUID for flexibility.
 func (h *DNSProviderHandler) Update(c *gin.Context) {
 	// Resolve provider first to get internal ID
 	provider, err := h.resolveProvider(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		if err == services.ErrDNSProviderNotFound {
-			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
-			return
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid provider ID"})
+		respondDNSProviderLookupError(c, err)
 		return
 	}
 
@@ -136,27 +186,30 @@ func (h *DNSProviderHandler) Update(c *gin.Context) {
 		return
 	}
 
-	updatedProvider, err := h.service.Update(c.Request.Context(), provider.ID, req)
-	if err != nil {
-		statusCode := http.StatusBadRequest
-		errorMessage := err.Error()
-
-		switch err {
-		case services.ErrDNSProviderNotFound:
-			statusCode = http.StatusNotFound
-			errorMessage = "DNS provider not found"
-		case services.ErrInvalidCredentials:
-			errorMessage = "Invalid credentials: missing required fields"
-		case services.ErrEncryptionFailed:
-			statusCode = http.StatusInternalServerError
-			errorMessage = "Failed to encrypt credentials"
-		}
-
-		c.JSON(statusCode, gin.H{"error": errorMessage})
+	// The update does not change the count, so read it first: a failure then saves nothing.
+	count, ok := h.zoneCredentialCount(c, provider.ID)
+	if !ok {
 		return
 	}
 
-	response := services.NewDNSProviderResponse(updatedProvider)
+	updatedProvider, change, err := h.service.Update(c.Request.Context(), provider.ID, req)
+	if err != nil {
+		respondDNSProviderSaveError(c, err)
+		return
+	}
+	if !applyDNSChange(c, h.caddyManager, change) {
+		return
+	}
+	if change.NeedsApply {
+		// The apply records why a provider is left out of the config, so the answer needs a fresh read.
+		if fresh, readErr := h.service.Get(c.Request.Context(), provider.ID); readErr == nil {
+			updatedProvider = fresh
+		} else {
+			middleware.GetRequestLogger(c).WithError(readErr).Warn("Could not read the DNS provider after the apply")
+		}
+	}
+
+	response := services.NewDNSProviderResponse(updatedProvider, count)
 
 	c.JSON(http.StatusOK, response)
 }
@@ -168,17 +221,13 @@ func (h *DNSProviderHandler) Delete(c *gin.Context) {
 	// Resolve provider first to get internal ID
 	provider, err := h.resolveProvider(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		if err == services.ErrDNSProviderNotFound {
-			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
-			return
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid provider ID"})
+		respondDNSProviderLookupError(c, err)
 		return
 	}
 
 	err = h.service.Delete(c.Request.Context(), provider.ID)
 	if err != nil {
-		if err == services.ErrDNSProviderNotFound {
+		if errors.Is(err, services.ErrDNSProviderNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
 			return
 		}
@@ -204,17 +253,13 @@ func (h *DNSProviderHandler) Test(c *gin.Context) {
 	// Resolve provider first to get internal ID
 	provider, err := h.resolveProvider(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		if err == services.ErrDNSProviderNotFound {
-			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
-			return
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid provider ID"})
+		respondDNSProviderLookupError(c, err)
 		return
 	}
 
 	result, err := h.service.Test(c.Request.Context(), provider.ID)
 	if err != nil {
-		if err == services.ErrDNSProviderNotFound {
+		if errors.Is(err, services.ErrDNSProviderNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
 			return
 		}
@@ -300,11 +345,12 @@ func (h *DNSProviderHandler) GetTypes(c *gin.Context) {
 		}
 
 		providerType := gin.H{
-			"type":        metadata.Type,
-			"name":        metadata.Name,
-			"description": metadata.Description,
-			"is_built_in": metadata.IsBuiltIn,
-			"fields":      fields,
+			"type":                            metadata.Type,
+			"name":                            metadata.Name,
+			"description":                     metadata.Description,
+			"is_built_in":                     metadata.IsBuiltIn,
+			"fields":                          fields,
+			"supports_automatic_certificates": dnsprovider.SupportsAutomaticCertificates(provider),
 		}
 
 		if metadata.DocumentationURL != "" {

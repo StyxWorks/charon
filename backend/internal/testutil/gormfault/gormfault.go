@@ -27,9 +27,11 @@ const (
 	Update
 	// Delete covers Delete.
 	Delete
+	// Create covers Create.
+	Create
 )
 
-var opNames = [...]string{Query: "query", Update: "update", Delete: "delete"}
+var opNames = [...]string{Query: "query", Update: "update", Delete: "delete", Create: "create"}
 
 func (o Op) String() string {
 	return opNames[o]
@@ -71,6 +73,8 @@ func InjectNth(t testing.TB, db *gorm.DB, op Op, table string, n int, match func
 		err = db.Callback().Update().Before("gorm:update").Register(name, fn)
 	case Delete:
 		err = db.Callback().Delete().Before("gorm:delete").Register(name, fn)
+	case Create:
+		err = db.Callback().Create().Before("gorm:create").Register(name, fn)
 	}
 	require.NoError(t, err, "gormfault: register %s fault on %s", op, table)
 }

@@ -25,7 +25,6 @@ func TestDNSProviderCredential_Struct(t *testing.T) {
 		Enabled:              true,
 		KeyVersion:           1,
 		PropagationTimeout:   120,
-		PollingInterval:      5,
 		SuccessCount:         10,
 		FailureCount:         2,
 		LastError:            "",
@@ -43,7 +42,6 @@ func TestDNSProviderCredential_Struct(t *testing.T) {
 	assert.True(t, cred.Enabled)
 	assert.Equal(t, 1, cred.KeyVersion)
 	assert.Equal(t, 120, cred.PropagationTimeout)
-	assert.Equal(t, 5, cred.PollingInterval)
 	assert.Equal(t, 10, cred.SuccessCount)
 	assert.Equal(t, 2, cred.FailureCount)
 	assert.Equal(t, "", cred.LastError)

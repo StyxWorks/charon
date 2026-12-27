@@ -2,8 +2,9 @@
 // validation) and the Caddy config generator (route keys, TLS subjects). The services and caddy packages must agree on
 // these rules without importing each other, so the rules live here. The package has no internal dependencies.
 //
-// It covers three things: Validate refuses a domain_names entry that is not a bare hostname or IP; NormalizeDomain
-// gives the one comparison form of a domain; PathPrefixKey gives the comparison form of a path_prefix.
+// It covers four things: Validate refuses a domain_names entry that is not a bare hostname or IP; NormalizeDomain
+// gives the one comparison form of a domain; PathPrefixKey gives the comparison form of a path_prefix; MatchZone picks
+// the DNS zone filter for a domain.
 package domainname
 
 import (

@@ -2,6 +2,7 @@
 package custom
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -126,7 +127,7 @@ func (p *ScriptProvider) ValidateCredentials(creds map[string]string) error {
 	if timeoutStr := strings.TrimSpace(creds["timeout_seconds"]); timeoutStr != "" {
 		timeout, err := strconv.Atoi(timeoutStr)
 		if err != nil {
-			return fmt.Errorf("timeout_seconds must be a number: %w", err)
+			return errors.New("timeout_seconds must be a number")
 		}
 		if timeout < ScriptMinTimeoutSeconds || timeout > ScriptMaxTimeoutSeconds {
 			return fmt.Errorf("timeout_seconds must be between %d and %d", ScriptMinTimeoutSeconds, ScriptMaxTimeoutSeconds)
@@ -154,7 +155,7 @@ func validateScriptPath(scriptPath string) error {
 	// SECURITY: Must start with the allowed directory
 	// This check catches path traversal because filepath.Clean already resolved ".."
 	if !strings.HasPrefix(cleaned, ScriptAllowedDirectory) {
-		return fmt.Errorf("script must be in %s directory, got: %s", ScriptAllowedDirectory, cleaned)
+		return fmt.Errorf("script must be in %s directory", ScriptAllowedDirectory)
 	}
 
 	// SECURITY: Validate the path doesn't contain null bytes (common injection vector)
@@ -205,7 +206,7 @@ func validateEnvVars(envVars string) error {
 		criticalVars := []string{"PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "HOME", "USER", "SHELL"}
 		for _, critical := range criticalVars {
 			if strings.EqualFold(key, critical) {
-				return fmt.Errorf("line %d: cannot override critical environment variable %q", i+1, key)
+				return fmt.Errorf("line %d: cannot override critical environment variable %q", i+1, critical)
 			}
 		}
 	}
@@ -245,6 +246,11 @@ func (p *ScriptProvider) TestCredentials(creds map[string]string) error {
 
 // SupportsMultiCredential indicates if the provider can handle zone-specific credentials.
 func (p *ScriptProvider) SupportsMultiCredential() bool {
+	return false
+}
+
+// SupportsAutomaticCertificates is false: the bundled Caddy has no module for this type (GitHub #2488).
+func (p *ScriptProvider) SupportsAutomaticCertificates() bool {
 	return false
 }
 

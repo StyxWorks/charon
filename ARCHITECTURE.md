@@ -39,7 +39,7 @@ Charon bridges the gap between simple solutions (like Nginx Proxy Manager) and c
 
 - **Web-Based Proxy Management:** No config file editing required
 - **Automatic HTTPS:** Let's Encrypt and ZeroSSL integration with auto-renewal
-- **DNS Challenge Support:** 15+ DNS providers for wildcard certificates
+- **DNS Challenge Support:** 11 DNS providers for wildcard certificates out of the box (10 built-in plus RFC 2136), plus external plugins
 - **Docker Auto-Discovery:** One-click proxy setup for Docker containers
 - **Cerberus Security Suite:** WAF, ACL, CrowdSec, Rate Limiting
 - **Login Protection:** Always-on per-client throttle for sign-in and password-verifying routes, plus a per-account budget for password checks made while signed in
@@ -300,6 +300,7 @@ graph TB
 │   ├── charon.db               # SQLite database
 │   ├── backups/                # Database backups
 │   ├── caddy/                  # Caddy certificates
+│   │   └── dns-credentials/    # DNS key files for Caddy (Google Cloud DNS), owner-only, removed when unused
 │   └── crowdsec/               # CrowdSec local database
 │       └── data/               # CrowdSec `data_dir`: LAPI db + hub data files (persistent)
 │
@@ -623,6 +624,8 @@ Key behaviour:
 3. Trigger Caddy reload via JSON API
 4. Handle rollback on configuration errors
 5. Integrate security layers (WAF, ACL, Rate Limiting)
+
+**DNS credential key files (GitHub #2488):** Caddy's Google Cloud DNS module reads its key from a file path, so Charon writes each in-use Google key to `<CaddyConfigDir>/dns-credentials/` (default `data/caddy/dns-credentials/`). `MaterializeCredentialFiles` (`internal/caddy/credential_files.go`) runs inside `ApplyConfig`, before the config is generated. The directory is `0700` and each file `0600`, both corrected on every apply. A file is named `<type>-<first 32 hex of SHA-256 of its content>.json`, so a changed key never overwrites a file the running config uses. Only the known service account fields are written, and the path is never stored with the provider. After a **successful** Caddy load, `pruneCredentialFiles` deletes files that no config uses. A refused load removes nothing, because rollback reloads the previous config and its files. Backups skip the directory (`addDirToZipTracked` returns `filepath.SkipDir`), and the restore re-applies the config, which writes the files again. A write failure leaves out only that provider or zone credential, and it is recorded in `config_issue`.
 
 **Host writes and refused applies:** A proxy or redirection host write (create, update, delete, bulk edit) is applied to Caddy before it is kept; an update reads and changes the stored host inside the write lock and writes its location rows in the same transaction. If Caddy refuses the config, `applyOrRestore` (`internal/api/handlers/proxy_apply.go`) puts the database back to its pre-write state through `internal/services/host_restore.go` (row, IDs and locations, guarded so a newer edit by another writer is not overwritten), then answers 500 `proxy_apply_failed`. When Caddy's own rollback also failed, Charon makes one best-effort re-apply after the restore.
 
@@ -2401,7 +2404,7 @@ curl -X POST https://your-charon-instance/api/v1/backups/backup_2026-01-27_03-00
 
 1. **DNS Providers:**
    - Interface-based design for DNS-01 challenge providers
-   - Current: 15+ built-in providers (Cloudflare, Route53, etc.)
+   - Current: 10 built-in providers (Cloudflare, Route53, etc.), plus RFC 2136 and external plugins
    - External plugins: loaded as described above
 
 2. **Notification Channels:**

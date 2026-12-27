@@ -87,8 +87,7 @@ Create a dedicated IAM user for Charon:
 
 Expand **Advanced Settings** to customize:
 
-- **Propagation Timeout:** `120` seconds (Route 53 propagation can take 60-120 seconds)
-- **Polling Interval:** `10` seconds (default)
+- **Propagation Timeout:** Leave blank to use the recommended `180` seconds (Route 53 propagation can take 60-120 seconds). Allowed range: 30 to 600
 - **Set as Default:** Enable if this is your primary DNS provider
 
 ## Step 4: Test Connection
@@ -129,8 +128,7 @@ Name: AWS Route 53 - example.com
 Access Key ID: AKIAIOSFODNN7EXAMPLE
 Secret Access Key: ****************************************
 Region: us-east-1
-Propagation Timeout: 120 seconds
-Polling Interval: 10 seconds
+Propagation Timeout: 180 seconds
 Default: Yes
 ```
 
@@ -177,14 +175,13 @@ The IAM user needs the following Route 53 permissions:
 **Error:** `DNS propagation timeout`
 
 - Route 53 propagation typically takes 60-120 seconds
-- Increase Propagation Timeout to 180 seconds
+- Raise Propagation Timeout (up to 600 seconds)
 - Verify hosted zone is authoritative for the domain
 - Check Route 53 name servers match domain registrar settings
 
 **Error:** `Rate limit exceeded`
 
 - Route 53 has API rate limits (5 requests/second per account)
-- Increase Polling Interval to 15-20 seconds
 - Avoid concurrent certificate requests
 - Contact AWS support to increase limits
 

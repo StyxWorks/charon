@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/testutil"
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
 
 	_ "github.com/styxworks/charon/backend/pkg/dnsprovider/builtin" // Auto-register DNS providers
@@ -66,7 +67,7 @@ func TestGenerateConfig_DNSChallenge_LetsEncrypt_StagingCAAndPropagationTimeout(
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 120,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)
@@ -136,7 +137,7 @@ func TestGenerateConfig_DNSChallenge_ZeroSSL_IssuerShape(t *testing.T) {
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 5,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)
@@ -168,10 +169,8 @@ func TestGenerateConfig_DNSChallenge_ZeroSSL_IssuerShape(t *testing.T) {
 	cnameValidation, ok := foundIssuer["cname_validation"].(map[string]any)
 	require.True(t, ok, "zerossl issuer must have a cname_validation object")
 	require.NotNil(t, cnameValidation["provider"])
-	// The cloudflare builtin provider's own PropagationTimeout() (120s) is what's
-	// actually used by GenerateConfig here, not the DNSProviderConfig.PropagationTimeout
-	// field passed in above -- see pkg/dnsprovider/builtin/cloudflare.go.
-	require.Equal(t, int64(120)*1_000_000_000, cnameValidation["propagation_timeout"])
+	// The provider's stored timeout is used (GitHub #2490).
+	require.Equal(t, int64(5)*1_000_000_000, cnameValidation["propagation_timeout"])
 }
 
 // TestGenerateConfig_DNSChallenge_BothProviders_ZeroSSLCnameValidationShape covers
@@ -205,7 +204,7 @@ func TestGenerateConfig_DNSChallenge_BothProviders_ZeroSSLCnameValidationShape(t
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 30,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)
@@ -237,9 +236,7 @@ func TestGenerateConfig_DNSChallenge_BothProviders_ZeroSSLCnameValidationShape(t
 	require.True(t, ok, "acme issuer must keep its challenges.dns shape")
 	acmeDNS, ok := acmeChallenges["dns"].(map[string]any)
 	require.True(t, ok)
-	// As above, the cloudflare builtin provider's own PropagationTimeout() (120s) is
-	// what's actually used, not the DNSProviderConfig.PropagationTimeout field.
-	require.Equal(t, int64(120)*1_000_000_000, acmeDNS["propagation_timeout"])
+	require.Equal(t, int64(30)*1_000_000_000, acmeDNS["propagation_timeout"])
 
 	require.NotNil(t, zeroSSLIssuer, "expected a zerossl issuer for ssl_provider=both")
 	_, hasChallenges := zeroSSLIssuer["challenges"]
@@ -247,7 +244,7 @@ func TestGenerateConfig_DNSChallenge_BothProviders_ZeroSSLCnameValidationShape(t
 	zeroSSLCname, ok := zeroSSLIssuer["cname_validation"].(map[string]any)
 	require.True(t, ok, "zerossl issuer must have a cname_validation object")
 	require.NotNil(t, zeroSSLCname["provider"])
-	require.Equal(t, int64(120)*1_000_000_000, zeroSSLCname["propagation_timeout"])
+	require.Equal(t, int64(30)*1_000_000_000, zeroSSLCname["propagation_timeout"])
 }
 
 func TestGenerateConfig_DNSChallenge_SkipsPolicyWhenProviderConfigMissing(t *testing.T) {
@@ -369,23 +366,17 @@ func TestGenerateConfig_MultiCredential_ZoneSpecificPolicies(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"zone1.com": {"api_token": "token-zone1"},
-				"zone2.com": {"api_token": "token-zone2"},
-			},
-			Credentials: map[string]string{"api_token": "fallback-token"},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "cloudflare", map[string]map[string]string{
+			"zone1.com": {"api_token": testutil.CloudflareToken("token-zone1")},
+			"zone2.com": {"api_token": testutil.CloudflareToken("token-zone2")},
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
 	require.NotNil(t, conf.Apps.TLS)
 	require.NotEmpty(t, conf.Apps.TLS.Automation.Policies)
 
-	// Should have at least 2 policies for the 2 zones
+	// One policy per credential
 	policyCount := 0
 	for _, p := range conf.Apps.TLS.Automation.Policies {
 		if p == nil {
@@ -398,7 +389,7 @@ func TestGenerateConfig_MultiCredential_ZoneSpecificPolicies(t *testing.T) {
 			}
 		}
 	}
-	require.GreaterOrEqual(t, policyCount, 2, "expected at least 2 policies for multi-credential zones")
+	require.Equal(t, 2, policyCount, "expected 2 policies for multi-credential zones")
 }
 
 // TestGenerateConfig_MultiCredential_ZeroSSL_Issuer verifies multi-credential with ZeroSSL issuer.
@@ -424,14 +415,9 @@ func TestGenerateConfig_MultiCredential_ZeroSSL_Issuer(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"zerossl-test.com": {"api_token": "zerossl-token"},
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "cloudflare", map[string]map[string]string{
+			"zerossl-test.com": {"api_token": testutil.CloudflareToken("zerossl-token")},
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
@@ -477,14 +463,9 @@ func TestGenerateConfig_MultiCredential_BothIssuers(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"both-test.com": {"api_token": "both-token"},
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "cloudflare", map[string]map[string]string{
+			"both-test.com": {"api_token": testutil.CloudflareToken("both-token")},
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
@@ -534,14 +515,9 @@ func TestGenerateConfig_MultiCredential_ACMEStaging(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"staging-test.com": {"api_token": "staging-token"},
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "cloudflare", map[string]map[string]string{
+			"staging-test.com": {"api_token": testutil.CloudflareToken("staging-token")},
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
@@ -589,15 +565,10 @@ func TestGenerateConfig_MultiCredential_NoMatchingDomains(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"unmatched.com": {"api_token": "unmatched-token"}, // This zone won't match any domains
-				"actual.com":    {"api_token": "actual-token"},    // This zone will match
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "cloudflare", map[string]map[string]string{
+			"unmatched.com": {"api_token": testutil.CloudflareToken("unmatched-token")}, // This zone won't match any domains
+			"actual.com":    {"api_token": testutil.CloudflareToken("actual-token")},    // This zone will match
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
@@ -636,14 +607,9 @@ func TestGenerateConfig_MultiCredential_ProviderTypeNotFound(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "nonexistent_provider", // Not in registry
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"unknown-provider.com": {"api_token": "token"},
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "nonexistent_provider", map[string]map[string]string{
+			"unknown-provider.com": {"api_token": testutil.CloudflareToken("token")},
+		})},
 	)
 	// Should not error, just skip the provider
 	require.NoError(t, err)
@@ -676,14 +642,9 @@ func TestGenerateConfig_MultiCredential_SupportsMultiCredential_UsesZoneConfigAn
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "testmulti",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"z1.com": {"token": "tok-z1"},
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "testmulti", map[string]map[string]string{
+			"z1.com": {"token": "tok-z1"},
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
@@ -747,7 +708,7 @@ func TestGenerateConfig_DNSChallenge_SingleCredential_BothIssuers_ACMEStaging(t 
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 1,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)

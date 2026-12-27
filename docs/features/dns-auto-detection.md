@@ -325,7 +325,7 @@ Error: No DNS provider of type 'cloudflare' is configured
 2. Click **Add DNS Provider**
 3. Select the detected provider type (e.g., Cloudflare)
 4. Enter API credentials:
-   - Cloudflare: API Token or Global API Key + Email
+   - Cloudflare: API Token (with Zone Read and DNS Edit permissions)
    - Route 53: Access Key ID + Secret Access Key
    - DigitalOcean: API Token
    - (See provider-specific documentation)

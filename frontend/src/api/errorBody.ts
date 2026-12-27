@@ -18,6 +18,24 @@ export function getApiErrorCode<C extends string>(err: unknown, codes: readonly 
 }
 
 /**
+ * The reason the server gave for a refusal (its `error` text). A 429 keeps the message the client interceptor already
+ * localized.
+ * @param err - The value thrown by the request
+ * @returns The text, or undefined when there is none, for example when the server could not be reached
+ */
+export function serverErrorText(err: unknown): string | undefined {
+  if (isRateLimitError(err) && err instanceof Error) return err.message
+  const text = (err as { response?: { data?: { error?: unknown } } } | null | undefined)?.response?.data?.error
+  return typeof text === 'string' && text !== '' ? text : undefined
+}
+
+/** A failure text followed by the server's reason, when it gave one. */
+export function withServerReason(summary: string, err: unknown): string {
+  const reason = serverErrorText(err)
+  return reason ? `${summary}: ${reason}` : summary
+}
+
+/**
  * Translated text for an error whose `error_code` is a key of `keys`, or null for any other error.
  * @param err - The value thrown by the request
  * @param t - The translation function of the calling component

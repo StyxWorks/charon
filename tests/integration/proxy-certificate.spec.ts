@@ -23,6 +23,7 @@ import {
   waitForAPIResponse,
   waitForResourceInUI,
 } from '../utils/wait-helpers';
+import { WELL_FORMED_CLOUDFLARE_TOKEN } from '../utils/dns-provider-form';
 
 const DNS_PROVIDERS_API_PATTERN = /\/api\/v1\/dns-providers/;
 const CERTIFICATES_API_PATTERN = /\/api\/v1\/certificates/;
@@ -307,7 +308,7 @@ test.describe('Proxy + Certificate Integration', () => {
           providerType: 'cloudflare',
           name: 'Cloudflare-DNS-Test',
           credentials: {
-            api_token: 'test-token-placeholder',
+            api_token: WELL_FORMED_CLOUDFLARE_TOKEN,
           },
         });
       });

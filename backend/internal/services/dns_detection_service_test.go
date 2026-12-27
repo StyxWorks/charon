@@ -34,7 +34,6 @@ func seedTestProviders(t *testing.T, db *gorm.DB) {
 			Enabled:            true,
 			IsDefault:          true,
 			PropagationTimeout: 120,
-			PollingInterval:    5,
 			KeyVersion:         1,
 		},
 		{
@@ -44,7 +43,6 @@ func seedTestProviders(t *testing.T, db *gorm.DB) {
 			Enabled:            true,
 			IsDefault:          false,
 			PropagationTimeout: 120,
-			PollingInterval:    5,
 			KeyVersion:         1,
 		},
 	}
@@ -61,7 +59,6 @@ func seedTestProviders(t *testing.T, db *gorm.DB) {
 		Enabled:            true, // Create as enabled first
 		IsDefault:          false,
 		PropagationTimeout: 120,
-		PollingInterval:    5,
 		KeyVersion:         1,
 	}
 	require.NoError(t, db.Create(&disabledProvider).Error)

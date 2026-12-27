@@ -83,6 +83,7 @@ vi.mock('../../hooks/useProxyGroups', () => ({
 }))
 
 vi.mock('../../hooks/useDNSProviders', () => ({
+  useDNSProviderTypes: vi.fn(() => ({ data: [] })),
   useDNSProviders: vi.fn(() => ({
     data: [
       {
@@ -93,7 +94,8 @@ vi.mock('../../hooks/useDNSProviders', () => ({
         is_default: true,
         has_credentials: true,
         propagation_timeout: 120,
-        polling_interval: 2,
+        use_multi_credentials: false,
+        zone_credential_count: 0,
         success_count: 5,
         failure_count: 0,
         created_at: '2025-01-01T00:00:00Z',

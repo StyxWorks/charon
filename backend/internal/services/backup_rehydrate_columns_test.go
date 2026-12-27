@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/config"
+	"github.com/styxworks/charon/backend/internal/models"
 )
 
 // openColumnsTestDB opens the SQLite file at path and runs stmts. The handle
@@ -224,4 +225,49 @@ func columnsPipelineDB(t *testing.T, path string, stmts ...string) []byte {
 	data, err := os.ReadFile(path) // #nosec G304 -- test-controlled path
 	require.NoError(t, err)
 	return data
+}
+
+// TestRehydrateColumns_RetiredPollingIntervalDoesNotStopLiveCopy restores between an install that was upgraded, which
+// keeps the polling_interval columns, and a new one, which never had them (GitHub #2490).
+func TestRehydrateColumns_RetiredPollingIntervalDoesNotStopLiveCopy(t *testing.T) {
+	oldColumns := []string{
+		`ALTER TABLE dns_providers ADD COLUMN polling_interval integer DEFAULT 5`,
+		`ALTER TABLE dns_provider_credentials ADD COLUMN polling_interval integer DEFAULT 5`,
+	}
+	for _, tc := range []struct {
+		name         string
+		live, backup []string
+	}{
+		{name: "upgraded backup into a new install", backup: oldColumns},
+		{name: "new backup into an upgraded install", live: oldColumns},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			open := func(file string, stmts []string) *gorm.DB {
+				db := openColumnsTestDB(t, filepath.Join(dir, file))
+				require.NoError(t, db.AutoMigrate(&models.DNSProvider{}, &models.DNSProviderCredential{}))
+				for _, stmt := range stmts {
+					require.NoError(t, db.Exec(stmt).Error)
+				}
+				return db
+			}
+			live, backup := open("live.db", tc.live), open("backup.db", tc.backup)
+			provider := models.DNSProvider{UUID: "p", Name: "restored", ProviderType: "route53", PropagationTimeout: 240}
+			require.NoError(t, backup.Create(&provider).Error)
+			zone := models.DNSProviderCredential{UUID: "c", DNSProviderID: provider.ID, Label: "restored", CredentialsEncrypted: "x"}
+			require.NoError(t, backup.Create(&zone).Error)
+			sqlDB, err := backup.DB()
+			require.NoError(t, err)
+			require.NoError(t, sqlDB.Close())
+
+			require.NoError(t, rehydrateColumnsTest(t, live, filepath.Join(dir, "backup.db")))
+
+			var gotProvider models.DNSProvider
+			require.NoError(t, live.First(&gotProvider).Error)
+			assert.Equal(t, 240, gotProvider.PropagationTimeout)
+			var gotZone models.DNSProviderCredential
+			require.NoError(t, live.First(&gotZone).Error)
+			assert.Equal(t, "restored", gotZone.Label)
+		})
+	}
 }

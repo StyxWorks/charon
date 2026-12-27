@@ -1,7 +1,6 @@
 package builtin
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -78,13 +77,7 @@ func (p *AzureProvider) OptionalCredentialFields() []dnsprovider.CredentialField
 }
 
 func (p *AzureProvider) ValidateCredentials(creds map[string]string) error {
-	requiredFields := []string{"tenant_id", "client_id", "client_secret", "subscription_id", "resource_group"}
-	for _, field := range requiredFields {
-		if creds[field] == "" {
-			return fmt.Errorf("%s is required", field)
-		}
-	}
-	return nil
+	return requireCredentials(creds, "tenant_id", "client_id", "client_secret", "subscription_id", "resource_group")
 }
 
 func (p *AzureProvider) TestCredentials(creds map[string]string) error {
@@ -97,12 +90,12 @@ func (p *AzureProvider) SupportsMultiCredential() bool {
 
 func (p *AzureProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
 	return map[string]any{
-		"name":            "azure",
-		"tenant_id":       creds["tenant_id"],
-		"client_id":       creds["client_id"],
-		"client_secret":   creds["client_secret"],
-		"subscription_id": creds["subscription_id"],
-		"resource_group":  creds["resource_group"],
+		"name":                "azure",
+		"tenant_id":           credential(creds, "tenant_id"),
+		"client_id":           credential(creds, "client_id"),
+		"client_secret":       credential(creds, "client_secret"),
+		"subscription_id":     credential(creds, "subscription_id"),
+		"resource_group_name": credential(creds, "resource_group"),
 	}
 }
 
