@@ -104,15 +104,30 @@ Ensure your domain is properly configured in Cloud DNS:
 3. Fill in the form:
    - **Provider Type:** Select `Google Cloud DNS`
    - **Name:** Enter a descriptive name (e.g., "GCP Cloud DNS - Production")
-   - **Project ID:** Enter your GCP project ID (e.g., `my-project-123456`)
+   - **Project ID:** Optional. Leave it blank if the JSON key file names your project (most do). If you fill it in, Charon uses that value instead. Example: `my-project-123456`
    - **Service Account JSON:** Paste the entire contents of the downloaded JSON key file
+
+### What Charon accepts
+
+- **A service account key only.** The file must say `"type": "service_account"`. Other kinds of Google credentials are refused.
+- **A key from the usual Google address.** The `token_uri` line must point to `googleapis.com`, as in the example above. A key whose `token_uri` points to `accounts.google.com` is refused. Create a new key in the Google Cloud Console and paste that one instead.
+- **A project.** Charon needs a project from either the Project ID field or the key file. If neither has one, Charon says which field is missing.
+
+### How Charon keeps your key
+
+- Charon writes the key to a file in its data folder (`data/caddy/dns-credentials/`) that only the Charon user can read. Caddy, the web server Charon runs, reads the key from that file. You do not need to do anything with the file.
+- The file is removed once no provider uses that key any more.
+- Backups do not include these key files. A restored backup writes them again when Charon applies its settings.
+
+### Changing the key or the project
+
+If you edit this provider's credentials, paste the whole JSON key again, even if you only want to add a Project ID. Charon replaces all of the provider's saved credential fields at once, so a field left blank is cleared.
 
 ### Advanced Settings (Optional)
 
 Expand **Advanced Settings** to customize:
 
-- **Propagation Timeout:** `120` seconds (Cloud DNS propagation is typically fast)
-- **Polling Interval:** `10` seconds (default)
+- **Propagation Timeout:** Leave blank to use the recommended `180` seconds. Allowed range: 30 to 600
 - **Set as Default:** Enable if this is your primary DNS provider
 
 ## Step 7: Test Connection
@@ -152,8 +167,7 @@ Provider Type: googleclouddns
 Name: GCP Cloud DNS - example.com
 Project ID: my-project-123456
 Service Account JSON: {"type":"service_account",...}
-Propagation Timeout: 120 seconds
-Polling Interval: 10 seconds
+Propagation Timeout: 180 seconds
 Default: Yes
 ```
 
@@ -208,7 +222,7 @@ The service account needs the following Cloud DNS permissions:
 **Error:** `DNS propagation timeout`
 
 - Cloud DNS typically propagates in 30-60 seconds
-- Increase Propagation Timeout to 180 seconds
+- Raise Propagation Timeout (up to 600 seconds)
 - Verify nameservers are correctly configured with your registrar
 - Check Google Cloud Status page for service issues
 
@@ -321,7 +335,7 @@ gcloud dns record-sets delete test-acme-challenge.example.com. \
 ## Related Documentation
 
 - [DNS Providers Overview](../dns-providers.md)
-- [Wildcard Certificates Guide](../certificates.md#wildcard-certificates)
+- [Wildcard Certificates Guide](../../features/dns-challenge.md)
 - [DNS Challenges Troubleshooting](../../troubleshooting/dns-challenges.md)
 
 ````

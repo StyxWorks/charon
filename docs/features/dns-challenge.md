@@ -1,6 +1,6 @@
 # DNS Challenge (DNS-01) for SSL Certificates
 
-Charon supports **DNS-01 challenge validation** for issuing SSL/TLS certificates, enabling wildcard certificates and secure automation through 15+ integrated DNS providers.
+Charon supports **DNS-01 challenge validation** for issuing SSL/TLS certificates, enabling wildcard certificates and secure automation through 11 DNS providers that work out of the box, plus the PowerDNS plugin.
 
 ## Table of Contents
 
@@ -49,10 +49,10 @@ The DNS-01 challenge is an ACME (Automatic Certificate Management Environment) v
 | Feature | Description |
 | --------- | ------------- |
 | **Wildcard Certificates** | Issue certificates for `*.example.com` |
-| **15+ DNS Providers** | Native integration with major DNS services |
+| **11 DNS Providers** | Built-in support for major DNS services, plus RFC 2136 for your own DNS server |
 | **Secure Credentials** | AES-256-GCM encryption with automatic key rotation |
-| **Plugin Architecture** | Extend with custom providers via webhooks or scripts |
-| **Manual Option** | Support for any DNS provider via manual record creation |
+| **Plugin Architecture** | Extend with custom DNS providers as plugins. Plugins must be rebuilt for each Charon release |
+| **Built-in Providers** | Charon creates and removes the verification records for you, for the providers listed below |
 | **Auto-Renewal** | Certificates renew automatically before expiration |
 
 ---
@@ -93,45 +93,41 @@ Consider HTTP-01 challenge when:
 
 ## Supported DNS Providers
 
-Charon integrates with 15+ DNS providers for automatic DNS record management.
+Charon can create the verification records for these DNS providers by itself. That is what makes wildcard certificates automatic.
 
-### Tier 1: Full API Support
+### Tier 1: Built-in Providers
 
-These providers have complete, tested integration with automatic record creation and cleanup:
+These providers work out of the box:
 
-| Provider | API Type | Documentation |
+| Provider | Setup Notes | Documentation |
 | ---------- | ---------- | --------------- |
-| **Cloudflare** | REST API | [Cloudflare Setup Guide](#cloudflare-setup) |
-| **AWS Route53** | AWS SDK | [Route53 Setup Guide](#route53-setup) |
-| **DigitalOcean** | REST API | [DigitalOcean Setup Guide](#digitalocean-setup) |
-| **Google Cloud DNS** | GCP SDK | [Google Cloud Setup Guide](#google-cloud-setup) |
-| **Azure DNS** | Azure SDK | [Azure Setup Guide](#azure-setup) |
+| **Cloudflare** | Needs an API Token with Zone Read and DNS Edit | [Cloudflare Setup Guide](#cloudflare-setup) |
+| **AWS Route53** | Region is optional (defaults to `us-east-1`) | [Route53 Setup Guide](#route53-setup) |
+| **DigitalOcean** | Needs a token with write access | [DigitalOcean Setup Guide](#digitalocean-setup) |
+| **Google Cloud DNS** | Needs a service account key file | [Google Cloud Setup Guide](#google-cloud-setup) |
+| **Azure DNS** | Needs a service principal | [Azure Setup Guide](#azure-setup) |
+| **Hetzner** | Needs a token from the Hetzner Cloud Console | Hint on the form |
+| **Vultr** | Needs an API key | Hint on the form |
+| **Namecheap** | API access must be enabled in your account | Hint on the form |
+| **GoDaddy** | Needs an API key and secret | Hint on the form |
+| **DNSimple** | Needs an API token **and** an Account ID | Hint on the form |
 
-### Tier 2: Standard API Support
-
-Fully functional providers with standard API integration:
-
-| Provider | API Type | Notes |
-| ---------- | ---------- | ------- |
-| **Hetzner** | REST API | Hetzner Cloud DNS |
-| **Linode** | REST API | Linode DNS Manager |
-| **Vultr** | REST API | Vultr DNS |
-| **OVH** | REST API | OVH API credentials required |
-| **Namecheap** | XML API | API access must be enabled in account |
-| **GoDaddy** | REST API | Production API key required |
-| **DNSimple** | REST API | v2 API |
-| **NS1** | REST API | NS1 Managed DNS |
-
-### Tier 3: Alternative Methods
-
-For providers without direct API support or custom DNS infrastructure:
+### Tier 2: Your Own DNS Server
 
 | Method | Use Case | Documentation |
 | -------- | ---------- | --------------- |
 | **RFC 2136** | Self-hosted BIND9, PowerDNS, Knot DNS | [RFC 2136 Setup](./dns-providers.md#rfc-2136-dynamic-dns) |
-| **Webhook** | Custom DNS APIs, automation platforms | [Webhook Provider](./dns-providers.md#webhook-provider) |
-| **Script** | Legacy tools, custom integrations | [Script Provider](./dns-providers.md#script-provider) |
-| **Manual** | Any DNS provider (user creates records) | [Manual DNS Challenge](#manual-dns-challenge) |
+| **PowerDNS plugin** | PowerDNS server, installed as a plugin | [Custom Plugins](./custom-plugins.md#example-powerdns-plugin) |
+
+### Not Yet Able to Issue Wildcard Certificates
+
+| Method | Status |
+| -------- | ---------- |
+| **Webhook** | Charon refuses it for wildcard hosts. Coming later |
+| **Script** | Charon refuses it for wildcard hosts. Coming later |
+| **Manual** | Charon refuses it for wildcard hosts. Charon does not create the record for you |
+
+See [DNS Provider Types](./dns-providers.md) for details.
 
 ---
 
@@ -174,8 +170,10 @@ Charon doesn't have a separate "request a certificate" screen — you request on
    - For a standard certificate: `example.com`
    - For a wildcard certificate: `*.example.com`
 3. Make sure SSL/HTTPS is enabled for the host
-4. Because wildcard domains can't use the normal HTTP validation, Charon shows a DNS provider selector for wildcard domains — choose the DNS provider you configured above
+4. Because wildcard domains can't use the normal HTTP validation, Charon shows a DNS provider selector for wildcard domains — choose the DNS provider you configured above. Webhook, Script and Manual are shown but cannot be chosen for a wildcard domain yet
 5. Click **"Save"**
+
+> **Copying a host:** a wildcard host that uses Webhook, Script or Manual cannot be copied either, because the copy would use the same unsupported provider.
 
 Charon automatically requests the certificate using DNS-01 validation with the provider you selected — there's no extra button to press.
 
@@ -191,6 +189,19 @@ Pending → Creating DNS Record → Waiting for Propagation → Validating → I
 - **Waiting for Propagation**: DNS changes propagate globally (typically 30-120 seconds)
 - **Validating**: CA verifies the DNS record
 - **Issued**: Certificate is ready for use
+
+### If a Provider Stops Working
+
+Charon leaves a provider out of its running setup when the provider cannot be used. For example, it is disabled, its saved credentials are invalid, or its key file cannot be written. Other websites are not affected: their certificates are still requested and renewed.
+
+For a wildcard certificate that already exists, the effect depends on what is wrong:
+
+- **The certificate still works until it expires.** Charon can serve it, but it cannot renew it while the provider is left out
+- **After it expires**, names that only work through the wildcard lose HTTPS. Names with their own certificate keep working
+- **The provider card shows "Needs attention"** and the reason. A disabled provider that a wildcard host still uses gets the reason "This provider is disabled, so its wildcard certificates will not be renewed"
+- **A host with no DNS provider** has no card to show this. Charon writes a warning to its log instead, so set a provider on that host
+
+Fix the reason before the certificate expires. Once the provider works again and is used, Charon renews the certificate as usual.
 
 ---
 
@@ -210,24 +221,21 @@ Cloudflare is the recommended DNS provider due to fast propagation and excellent
 4. Select **"Edit zone DNS"** template
 5. Configure permissions:
    - **Zone**: DNS → Edit
+   - **Zone**: Zone → Read (Charon uses this to find your domain)
    - **Zone Resources**: Include → Specific zone → Your domain
 6. Click **"Continue to summary"** → **"Create Token"**
 7. Copy the token (shown only once)
 
-**Option B: Global API Key (Not Recommended)**
-
-1. Go to **My Profile** → **API Tokens**
-2. Scroll to **"API Keys"** section
-3. Click **"View"** next to **"Global API Key"**
-4. Copy the key
+> **Note:** Charon does not support the Cloudflare **Global API Key**. Use an API Token.
 
 #### Charon Configuration
 
 | Field | Value |
 | ------- | ------- |
 | **Provider Type** | Cloudflare |
-| **API Token** | Your API token (from Option A) |
-| **Email** | (Required only for Global API Key) |
+| **API Token** | Your API token (from the steps above) |
+
+If you saved a **Zone ID** for Cloudflare in an older version, Charon ignores it now. You do not need to enter one.
 
 ### Route53 Setup
 
@@ -273,7 +281,7 @@ Create a custom IAM policy with these permissions:
 | **Provider Type** | Route53 |
 | **Access Key ID** | Your IAM access key |
 | **Secret Access Key** | Your IAM secret key |
-| **Region** | (Optional) AWS region, e.g., `us-east-1` |
+| **Region** | (Optional) AWS region, e.g., `us-east-1`. Leave it blank to use `us-east-1` |
 
 ### DigitalOcean Setup
 
@@ -312,8 +320,26 @@ Create a custom IAM policy with these permissions:
 | Field | Value |
 | ------- | ------- |
 | **Provider Type** | Google Cloud DNS |
-| **Project ID** | Your GCP project ID |
-| **Service Account JSON** | Contents of the JSON key file |
+| **Project ID** | (Optional) Your GCP project ID. Leave it blank if the JSON key file names the project |
+| **Service Account JSON** | The whole contents of the JSON key file |
+
+**Which key files work:**
+
+- The file must be a **service account** key (`"type": "service_account"`)
+- The `token_uri` line must point to `googleapis.com`. A key whose `token_uri` points to `accounts.google.com` is refused. Create a new key in the Google Cloud Console and paste that one
+- Charon needs a project from either the Project ID field or the key file
+
+Charon keeps the key in a private file in its data folder, and removes it once no provider uses it. Editing this provider means pasting the whole key again. See the [Google Cloud DNS guide](../guides/dns-providers/google-cloud-dns.md) for details.
+
+#### DNSimple
+
+| Field | Value |
+| ------- | ------- |
+| **Provider Type** | DNSimple |
+| **API Token** | Your DNSimple API token |
+| **Account ID** | **Required.** The number after `/a/` in the address bar when you are signed in to DNSimple |
+
+Without an Account ID, Charon refuses to save the provider.
 
 ### Azure Setup
 
@@ -344,16 +370,9 @@ Save the output containing `appId`, `password`, and `tenant`.
 
 ## Manual DNS Challenge
 
-For DNS providers not directly supported by Charon, you can use the **Manual DNS Challenge** workflow.
+> **Not available yet for wildcard certificates.** The Manual provider cannot issue a wildcard certificate. Charon refuses to use it for a wildcard host, and the steps below describe the Manual screens only. They do not finish with a certificate. For a supported provider, see [Supported DNS Providers](#supported-dns-providers). For the full details, see [Manual DNS Provider Guide](../guides/manual-dns-provider.md).
 
-### When to Use Manual Challenge
-
-- Your DNS provider lacks API support
-- Company policies restrict API credential storage
-- You prefer manual control over DNS records
-- Testing or one-time certificate requests
-
-### Manual Challenge Workflow
+### Manual Challenge Workflow (screens only)
 
 #### Step 1: Initiate the Challenge
 
@@ -474,7 +493,7 @@ Charon displays instructions to remove the TXT record after certificate issuance
    dig TXT _acme-challenge.example.com @208.67.222.222
    ```
 
-3. **Wait longer**: Some providers take up to 60 minutes for full propagation
+3. **Raise the Propagation Timeout**: On the provider, raise **Propagation Timeout** (30 to 600 seconds). Charon waits up to that long for the record. Some providers take longer to show a new record everywhere
 
 4. **Lower TTL**: If possible, set TTL to 120 seconds or lower before requesting certificates
 
@@ -488,10 +507,11 @@ Charon displays instructions to remove the TXT record after certificate issuance
 
 | Provider | Common Issues |
 | ---------- | --------------- |
-| **Cloudflare** | Token expired, wrong zone permissions, using Global API Key without email |
+| **Cloudflare** | Token expired, or missing the Zone Read or DNS Edit permission. Charon does not support the Global API Key |
 | **Route53** | IAM policy missing required actions, wrong region |
 | **DigitalOcean** | Token has read-only scope (needs write) |
-| **Google Cloud** | Wrong project ID, service account lacks DNS Admin role |
+| **Google Cloud** | Wrong project ID, service account lacks DNS Admin role, or the key file's `token_uri` is not on `googleapis.com` (create a new key) |
+| **DNSimple** | Account ID missing or wrong |
 
 **Verification Steps**:
 

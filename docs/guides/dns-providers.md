@@ -16,7 +16,7 @@ If you don't need wildcard domains, you can skip DNS providers entirely — Char
 
 ## Providers You Can Connect Today
 
-These 10 providers are fully supported — connect one from the **DNS Providers** page in the Charon UI and you're ready to issue wildcard certificates.
+These 10 providers work out of the box. Connect one from the **DNS Providers** page in the Charon UI and you're ready to issue wildcard certificates. Charon also works with self-hosted DNS servers that use RFC 2136, and with the PowerDNS plugin (see [DNS Provider Types](../features/dns-providers.md)).
 
 | Provider | Setup Guide |
 | ---------- | ------------- |
@@ -31,13 +31,11 @@ These 10 providers are fully supported — connect one from the **DNS Providers*
 | Vultr | [Documentation](https://caddyserver.com/docs/modules/dns.providers.vultr) |
 | DNSimple | [Documentation](https://caddyserver.com/docs/modules/dns.providers.dnsimple) |
 
-There's also a **Manual** option for any provider not on this list: Charon shows you the verification record to create yourself, so you're never fully blocked even without direct integration.
+> **Not yet able to issue wildcard certificates:** the **Manual**, **Webhook** and **Script** provider types. Charon cannot create the verification record for them yet, so it refuses to use them for a wildcard host (`*.example.com`). You can still see them in the list, and a host that already uses one keeps its name. To get a wildcard certificate, choose one of the providers above instead.
 
 ## Other Providers (Coming Soon)
 
 Don't see your DNS provider above? It's not supported yet, but more providers are on the roadmap. Track progress or let us know you're interested on [GitHub issue #1374](https://github.com/StyxWorks/charon/issues/1374).
-
-In the meantime, the **Manual** provider option lets you complete a wildcard certificate for any domain by copying a verification record into your DNS provider's dashboard yourself.
 
 ## General Setup Workflow
 
@@ -79,9 +77,17 @@ services:
 3. Select your DNS provider type
 4. Enter a descriptive name (e.g., "Cloudflare Production")
 5. Fill in the required credentials
-6. (Optional) Adjust propagation timeout and polling interval
+6. (Optional) Set a propagation timeout. Leave it blank to use the recommended value
 7. Click **Test Connection** to verify credentials
 8. Click **Save**
+
+If Charon refuses the credentials, the form stays open and shows the reason, such as which field is missing. Fix that field and save again.
+
+**Changing credentials:** if you change any credential, enter **all** of that provider's fields again, not only the one you changed. Charon replaces the whole set at once, so a field left blank is cleared.
+
+**Multiple credentials (Advanced):** when this is on, the provider's own credential fields are not used, so Charon hides them. Set the credentials in **Manage Credentials** instead. See [Multi-Credential per DNS Provider](../features/multi-credential.md).
+
+> **Google Cloud DNS:** paste the whole service account key file (the JSON file from Google). Charon stores it as a file that only it can read, and removes that file when no provider uses it any more. See [Google Cloud DNS setup](../features/dns-challenge.md#google-cloud-setup).
 
 ### 4. Set Default Provider (Optional)
 
@@ -129,17 +135,14 @@ Charon will not delete a provider that a proxy host or redirect host still uses.
 
 ### Propagation Timeout
 
-Time (in seconds) to wait for DNS changes to propagate before ACME validation. Default: **120 seconds**.
+The longest time, in seconds, that Charon waits for the verification record to appear in DNS before giving up. Allowed values are **30 to 600 seconds**.
 
-- **Increase** if you experience validation failures due to slow DNS propagation
-- **Decrease** if your DNS provider has fast global propagation (e.g., Cloudflare)
+- Leave the field **blank** to use the value recommended for that provider. It is usually 120 or 180 seconds, and up to 300 seconds for Namecheap.
+- **Increase** it if validation fails because DNS is slow. A longer wait only costs time when something goes wrong.
+- **Lower** it only if you are sure your DNS provider is fast. A shorter wait can make a valid request fail.
+- **Upgrading never makes a wait shorter.** If you had a shorter value saved before, Charon raises it to the recommended value.
 
-### Polling Interval
-
-Time (in seconds) between checks for DNS record propagation. Default: **10 seconds**.
-
-- Most users should keep the default value
-- Adjust if hitting DNS provider API rate limits
+Charon checks for the record on its own schedule, so there is no setting for how often it checks.
 
 ## Troubleshooting
 
@@ -158,6 +161,13 @@ For detailed troubleshooting, see [DNS Challenges Troubleshooting](../troublesho
 - Check API token permissions
 - Ensure firewall allows outbound HTTPS to provider
 - Review provider-specific troubleshooting guides
+
+**"Needs attention" on a provider card**
+
+- The provider is left out of the running setup, so its wildcard certificates are not being handled. The box titled **Needs attention** on the provider card says why, such as a missing Account ID or a disabled provider.
+- A passing **Test Connection** does not clear this box. It goes away once the provider is fixed and used again.
+- Fix the reason and save. Other websites keep working in the meantime.
+- If the text says a wildcard certificate will not be renewed, the certificate still works until it expires. Fix the provider before then.
 
 **"DNS propagation timeout"**
 

@@ -440,7 +440,7 @@ type ChallengesConfig struct {
 |------|-------------|------------|
 | `frontend/src/api/dnsProviders.ts` | API client functions | Low |
 | `frontend/src/hooks/useDNSProviders.ts` | React Query hooks | Low |
-| `frontend/src/data/dnsProviderSchemas.ts` | Provider field definitions | Low |
+| `frontend/src/data/dnsProviderSchemas.ts` | Provider field definitions. **Deleted in GitHub #2492:** the form takes its fields from the server, and a fallback copy was wrong for several providers | Low |
 
 ### Phase 2: DNS Providers Page (~2-3 hours)
 
@@ -692,7 +692,7 @@ Phase 1 (Foundation)
 |------|-------------|
 | `frontend/src/api/dnsProviders.ts` | API client functions |
 | `frontend/src/hooks/useDNSProviders.ts` | React Query hooks |
-| `frontend/src/data/dnsProviderSchemas.ts` | Provider field definitions |
+| `frontend/src/data/dnsProviderSchemas.ts` | Provider field definitions. **Deleted in GitHub #2492** |
 | `frontend/src/pages/DNSProviders.tsx` | DNS providers page |
 | `frontend/src/components/DNSProviderForm.tsx` | Add/edit form |
 | `frontend/src/components/DNSProviderCard.tsx` | Provider card component |

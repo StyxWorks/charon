@@ -4,6 +4,7 @@ This guide covers common issues with DNS-01 ACME challenges and how to resolve t
 
 ## Table of Contents
 
+- [Upgrading: Who Must Act](#upgrading-who-must-act)
 - [Connection Test Failures](#connection-test-failures)
 - [Certificate Issuance Failures](#certificate-issuance-failures)
 - [DNS Propagation Issues](#dns-propagation-issues)
@@ -12,6 +13,28 @@ This guide covers common issues with DNS-01 ACME challenges and how to resolve t
 - [Credential Problems](#credential-problems)
 - [When Saving a Host Is Refused](#when-saving-a-host-is-refused)
 - [Debugging Tips](#debugging-tips)
+
+## Upgrading: Who Must Act
+
+Most people keep their saved DNS providers and need to do nothing. The table lists the cases where something must be changed after upgrading.
+
+| Who | What to do |
+| --- | --- |
+| Cloudflare users who saved a Zone ID because the token could not read zones | Add the **Zone → Zone → Read** permission to the token. The Zone ID is no longer used |
+| Hetzner users with a token from the old DNS Console | Create a token in the Hetzner Cloud Console and save it |
+| RFC 2136 users whose key uses `hmac-md5` | Create a key with `hmac-sha256` on your DNS server, then save it in Charon |
+| DNSimple users with no Account ID saved | Enter the API token again, together with the Account ID |
+| Google Cloud DNS users whose saved key is not a service account key, or has no project | Paste a service account key. To add a Project ID, paste the key again too |
+| Google Cloud DNS users whose key's `token_uri` points to `accounts.google.com` | Create a new key in the Google Cloud Console and paste it |
+| Users of Webhook, Script or Manual providers on wildcard hosts | Choose a supported provider for those hosts |
+| Users of any external plugin, PowerDNS included | Rebuild the plugin for this Charon version, and update its signature entry. See [Custom Plugins](../features/custom-plugins.md) |
+
+**Other changes:**
+
+- The **Polling Interval** setting is gone. Charon ignores it, and no action is needed
+- Waits for DNS records are never shorter after an upgrade. A shorter value you had saved is raised to the recommended value
+- A provider Charon cannot use is left out, and its card shows **Needs attention** with the reason. Other websites keep their certificates
+- If a restore says the database will finish restoring on the next restart, restart Charon. The restore is complete after that
 
 ## Connection Test Failures
 
@@ -88,7 +111,7 @@ This guide covers common issues with DNS-01 ACME challenges and how to resolve t
 
 1. **Increase propagation timeout:**
    - Navigate to DNS Provider settings
-   - Increase Propagation Timeout to 180-300 seconds
+   - Set Propagation Timeout to 180-300 seconds. The limit is 600 seconds. A blank field uses the recommended value for the provider
    - Save and retry certificate issuance
 
 2. **Verify DNS propagation:**
@@ -108,9 +131,9 @@ This guide covers common issues with DNS-01 ACME challenges and how to resolve t
    - Check DNSSEC is properly configured (if enabled)
 
 4. **Provider-specific adjustments:**
-   - **Cloudflare:** Usually fast (60s), check Cloudflare status
-   - **Route 53:** Often slow (120-180s), increase timeout
-   - **DigitalOcean:** Moderate (90s), verify nameservers
+   - **Cloudflare:** Usually fast. The recommended wait is 120 seconds. Check Cloudflare status
+   - **Route 53:** Often slow. The recommended wait is 180 seconds. Increase it if needed
+   - **DigitalOcean:** Moderate. The recommended wait is 120 seconds. Verify nameservers
 
 ### ACME Server Errors
 
@@ -157,6 +180,8 @@ This guide covers common issues with DNS-01 ACME challenges and how to resolve t
 3. Ensure wildcard syntax is correct: `*.example.com`
 4. Confirm DNS provider has permissions for the root domain
 5. Test with non-wildcard domain first (e.g., `test.example.com`)
+6. If Charon refuses the save and says the provider cannot issue certificates automatically, the provider is Webhook, Script or Manual. Choose a supported provider for the wildcard host
+7. If a provider card shows **Needs attention**, read the reason in that box and fix it. A wildcard host that cannot get a new certificate keeps its current one until it expires, so fix it before then
 
 ## DNS Propagation Issues
 
@@ -246,7 +271,7 @@ dig example.com +noall +answer | grep -i ttl
 **Error:** `Throttling: Rate exceeded`
 
 - **Cause:** Too many API requests
-- **Solution:** Increase polling interval to 15-20 seconds
+- **Solution:** Wait a few minutes, and avoid requesting many certificates at the same time
 
 ### DigitalOcean
 

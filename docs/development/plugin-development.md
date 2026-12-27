@@ -281,7 +281,7 @@ func (p *PowerDNSProvider) BuildCaddyConfigForZone(baseDomain string, creds map[
 
 #### `PropagationTimeout() time.Duration`
 
-Returns the recommended DNS propagation wait time.
+Returns the recommended DNS propagation wait time. Charon uses it when the user leaves the timeout blank. Users may set any value from 30 to 600 seconds, and Charon never uses a shorter wait than the one a user saved before an upgrade.
 
 Typical values:
 
@@ -297,15 +297,34 @@ func (p *PowerDNSProvider) PropagationTimeout() time.Duration {
 
 #### `PollingInterval() time.Duration`
 
-Returns the recommended polling interval for DNS verification.
-
-Typical values: 2-10 seconds
+**Not used.** Caddy checks for the DNS record at a fixed interval that Charon cannot change, so this value has no effect. Keep the method so existing plugins still compile and load, and return any value:
 
 ```go
 func (p *PowerDNSProvider) PollingInterval() time.Duration {
     return 2 * time.Second
 }
 ```
+
+#### Optional interfaces
+
+Charon also looks for two optional methods. A plugin that does not have them still loads, and Charon treats it as before.
+
+**`SupportsAutomaticCertificates() bool`** (interface `AutomationReporter`)
+
+- Return `false` if Caddy has no module that can create the DNS record for this provider. Charon then refuses the provider for wildcard hosts, and no wildcard certificate is attempted
+- Return `true` (or leave the method out) if Caddy can solve the DNS challenge with your provider
+
+**`CredentialFiles(creds map[string]string) (map[string][]byte, error)`** (interface `FileCredentialProvider`)
+
+- Use this only if the Caddy module reads a secret from a file path rather than from a text value. Google Cloud DNS is an example
+- Return the file content keyed by the credential field name. Charon writes each file as owner-only, passes its path to `BuildCaddyConfig` under the key from `CredentialPathKey(field)`, and deletes the file when no saved provider uses it any more
+- Your `BuildCaddyConfig` must return `nil` when that path is missing. Charon treats `nil` as "cannot be used" and never sends an empty path
+
+**Match the Caddy module's field names exactly.** Caddy refuses a configuration that has a field name its module does not know. Some values also fail only when a certificate is requested, so check them too: a value that is empty or of the wrong type can pass `caddy validate` and still fail. Write a test that runs your output through the Caddy version Charon ships with (`caddy validate`).
+
+#### `ProviderPlugin` and `BuildCaddyConfig` returning `nil`
+
+If `BuildCaddyConfig` returns `nil`, Charon leaves the provider out of the running setup and records the reason on its card. It does not stop other websites from getting certificates.
 
 ## Plugin Structure
 
@@ -645,7 +664,7 @@ docker logs charon-caddy -f | grep dns
 
 1. **Minimize Init() Work:** Fast startup is critical
 2. **Connection Pooling:** Reuse HTTP clients and connections
-3. **Efficient Polling:** Use appropriate polling intervals
+3. **Pick a Sensible Wait:** Return a realistic `PropagationTimeout()`, since it is the longest wait users get by default
 4. **Cache When Possible:** Cache provider metadata
 5. **Fail Fast:** Return errors quickly for invalid credentials
 
@@ -812,6 +831,7 @@ var Plugin dnsprovider.ProviderPlugin = &MyProvider{}
 - [ ] All methods implemented and tested
 - [ ] Go version matches current Charon release
 - [ ] Interface version set correctly
+- [ ] Rebuilt for every Charon release, even when the code has not changed. Charon refuses a plugin built against different shared code, and each release changes that code. Users must install the new build and update its signature entry
 - [ ] Documentation includes usage examples
 - [ ] README includes installation instructions
 - [ ] LICENSE file included

@@ -265,7 +265,7 @@ Free SSL certificates that request, install, and renew themselves. Your sites ge
 
 ### 🌐 **DNS Challenge for Wildcard Certificates**
 
-Secure all your subdomains with a single *.example.com certificate. Supports 15+ DNS providers including Cloudflare, Route53, DigitalOcean, and Google Cloud DNS. Credentials are encrypted and automatically rotated.
+Secure all your subdomains with a single *.example.com certificate. Works with 11 DNS providers out of the box, including Cloudflare, Route53, DigitalOcean, and Google Cloud DNS, plus your own DNS server through RFC 2136. Credentials are encrypted and automatically rotated.
 
 ### 🛡️ **Enterprise-Grade Security Built In**
 
