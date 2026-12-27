@@ -12,6 +12,7 @@ export type DNSProviderType =
   | 'hetzner'
   | 'vultr'
   | 'dnsimple'
+  | 'tencentcloud'
   // Custom plugin types
   | 'manual'
   | 'webhook'

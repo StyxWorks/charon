@@ -70,6 +70,15 @@ describe('DNS provider form messages in every locale', () => {
     expect(untranslated).toEqual([])
   })
 
+  it('names Tencent Cloud DNSPod in every locale (GitHub #2438)', () => {
+    const key = 'dnsProviders.types.tencentcloud'
+    expect(missingLocaleKeys([key])).toEqual([])
+    const unnamed = Object.entries(localeTrees)
+      .filter(([, tree]) => !String(readLocaleKey(tree, key)).includes('DNSPod'))
+      .map(([path]) => path)
+    expect(unnamed).toEqual([])
+  })
+
   it('has no polling interval text (GitHub #2490)', () => {
     const left = Object.entries(localeTrees)
       .filter(([, tree]) =>
