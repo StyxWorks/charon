@@ -10,6 +10,7 @@
   "assignees": ["Wikid82"],
   "prHourlyLimit": 0,
   "prConcurrentLimit": 0,
+  "branchConcurrentLimit": 0,
   "baseBranchPatterns": [
     "development"
   ],
