@@ -18,6 +18,16 @@ const getIcon = (type: string) => {
   }
 };
 
+/** Row background for an alert, matched to its severity icon so the tint agrees with the icon. */
+const getRowBackground = (type: string) => {
+  switch (type) {
+    case 'success': return 'bg-green-50 dark:bg-green-900/10';
+    case 'warning': return 'bg-yellow-50 dark:bg-yellow-900/10';
+    case 'error': return 'bg-red-50 dark:bg-red-900/10';
+    default: return 'bg-blue-50 dark:bg-blue-900/10';
+  }
+};
+
 /** One server alert: headline, body with its affected lists, docs link and, when registered, an issue link. */
 const ActiveAlertItem: FC<{ alert: ActiveAlert }> = ({ alert }) => {
   const { t, i18n } = useTranslation();
@@ -34,7 +44,10 @@ const ActiveAlertItem: FC<{ alert: ActiveAlert }> = ({ alert }) => {
   const linkKeyPrefix = `notificationCenter.alerts.${alert.key}`;
 
   return (
-    <div className="flex items-start px-4 py-3 border-b dark:border-gray-700 bg-red-50 dark:bg-red-900/10">
+    <div
+      data-testid="active-alert-row"
+      className={`flex items-start px-4 py-3 border-b dark:border-gray-700 ${getRowBackground(alert.severity)}`}
+    >
       <div className="shrink-0 mt-0.5">{getIcon(alert.severity)}</div>
       <div className="ml-3 w-0 flex-1">
         <p className="text-sm font-medium text-gray-900 dark:text-white">{t(presentation.titleKey)}</p>

@@ -449,6 +449,23 @@ describe('NotificationCenter', () => {
       expect(await screen.findByRole('region', { name: 'Needs attention' })).toHaveTextContent(GEOIP_TITLE)
     })
 
+    it.each([
+      { severity: 'error', background: 'bg-red-50' },
+      { severity: 'warning', background: 'bg-yellow-50' },
+      { severity: 'success', background: 'bg-green-50' },
+      { severity: 'info', background: 'bg-blue-50' },
+    ] as const)('uses a $background row for a $severity alert', async ({ severity, background }) => {
+      const user = userEvent.setup()
+      vi.mocked(api.getNotifications).mockResolvedValue([])
+      vi.mocked(api.getActiveAlerts).mockResolvedValue([{ ...geoipAlert, severity }])
+      render(<NotificationCenter />, { wrapper: createWrapper() })
+      await openBell(user)
+
+      const row = await screen.findByTestId('active-alert-row')
+      expect(row).toHaveTextContent(GEOIP_TITLE)
+      expect(row).toHaveClass(background)
+    })
+
     it('shows the untrusted proxy warning with a docs link only', async () => {
       const user = userEvent.setup()
       vi.mocked(api.getNotifications).mockResolvedValue([])
