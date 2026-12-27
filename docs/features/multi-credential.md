@@ -44,7 +44,7 @@ Multi-Credential Mode:
 │ Credential 1: "Production"                       │
 │   Zone Filter: example.com                       │
 │   ├─→ *.example.com                               │
-│   └─→ (plain names use the normal web check)     │
+│   └─→ www.example.com (only if a filter covers it)│
 ├──────────────────────────────────────────────────┤
 │ Credential 2: "Customer A"                       │
 │   Zone Filter: *.customer-a.com                  │
@@ -116,8 +116,8 @@ Multi-Credential Mode:
    - Those zone credentials are used again **at once**. They may be old or revoked, and then their domains cannot get certificates
    - Review them in **Manage Credentials** right after turning the mode on
 
-4. **Confirm and Save**
-   - Confirm, then save the provider
+4. **Confirm**
+   - Ticking the box (or confirming the warning) turns the mode on **at once**. You do not need to save the form for this
    - The provider will now show "Multi-Credential Mode: Enabled"
 
 5. **Verify Migration**
@@ -129,11 +129,10 @@ Multi-Credential Mode:
 
 1. **Existing Configuration Preserved**: Your current API key/token remains active
 2. **Automatic Credential Creation**: The existing credential is converted to a credential entry with:
-   - Name: "{Provider} Primary Credential"
+   - Name: "Default (migrated)"
    - Zone Filter: Empty (matches all zones)
-   - Description: "Migrated from single-credential mode"
 3. **Zero Downtime**: All certificate operations continue without interruption
-4. **Backward Compatible**: If you disable multi-credential mode, you revert to the original setup
+4. **Backward Compatible**: If you turn the mode off again, the provider uses its own saved credentials, or the catch-all credential, as described under Backward Compatibility
 
 ### Backward Compatibility
 
@@ -251,7 +250,7 @@ A wildcard host such as `*.example.com` is matched by its base name, `example.co
 
 **About `example.com,*.example.com`:** `*.example.com` alone already covers the same hosts. Writing both is fine, and it makes the intent clear when you use one credential for the zone and everything under it.
 
-**Plain names are not matched this way.** A host such as `www.example.com` (no `*.`) gets its certificate through the normal web check, not through a DNS credential. Only wildcard hosts use zone credentials.
+**Plain names on a host that also has a wildcard are matched too.** If the host has a wildcard name, each plain name (such as `www.example.com`) is checked against the zone filters the same way, and uses the matching credential's DNS access. A plain name that no filter covers gets its certificate through the normal web check, which needs port 80 reachable. A host with only plain names does not use zone credentials.
 
 #### Validation Rules
 
@@ -290,11 +289,10 @@ You can test credentials at any time to verify they still work:
 ### Deleting Credentials
 
 1. Click **Delete** next to the credential
-2. Charon will check if any proxy hosts are currently using this credential
-3. **If in use**: You'll be warned and must migrate those proxy hosts to another credential first
-4. **If not in use**: Confirm deletion and the credential will be removed
+2. Confirm. The deletion is not blocked, even if proxy hosts use the credential
+3. Charon applies the change at once. Wildcard names that no longer match any credential are left out of the running setup, and the provider card shows **Needs attention** with the names
 
-**⚠️ Warning**: Deleting a credential that is actively in use for certificate operations will cause certificate renewals to fail. Always ensure proxy hosts are migrated to another credential before deletion.
+**⚠️ Warning**: Deleting a credential that is in use removes the DNS access those wildcard certificates need. Their renewals will fail, and names served only through them lose HTTPS when the certificate expires. Move those domains to another credential first, or add a catch-all credential, before deleting.
 
 ## Zone Matching Rules
 
@@ -303,7 +301,7 @@ You can test credentials at any time to verify they still work:
 When Charon needs to issue or renew a certificate for a domain, it selects a credential using this process:
 
 ```text
-1. Take each wildcard host on the proxy or redirection host that uses this provider
+1. Take each name on the proxy or redirection host that uses this provider (wildcard and plain names)
    Example: "*.shop.customer-a.com" is checked as "shop.customer-a.com"
    (the "*." is removed)
 
@@ -317,7 +315,7 @@ When Charon needs to issue or renew a certificate for a domain, it selects a cre
 4. Use the first matching credential for the DNS-01 challenge
 ```
 
-Every wildcard name on a host is matched, not only the first one. A host that lists `foo.example.com` and `*.example.com` gets its wildcard matched too.
+Every name on a host is matched, not only the first one. A host that lists `foo.example.com` and `*.example.com` checks both names. A plain name that no filter covers falls back to the normal web check, and the rest of the host still gets its certificate.
 
 ### Priority Order
 
@@ -392,11 +390,13 @@ Wildcard host: *.anything.com → checked as "anything.com" → ✅ MATCH (if no
 
 **Domain Matching:**
 
-- `*.www.example.com` → Credential 1 ("Production")
-- `*.api.example.com` → Credential 1 ("Production")
+- `*.example.com` → Credential 1 ("Production"). The exact filter `example.com` covers this wildcard host
+- `*.www.example.com` → ❌ NO MATCH. The exact filter `example.com` does not cover names below it, and no other credential matches
 - `*.app.staging.example.com` → Credential 2 ("Staging")
 - `*.api.dev.example.com` → Credential 3 ("Development")
-- `*.staging.example.com` → Credential 1 ("Production") - the root of staging doesn't match `*.staging.example.com`
+- `*.staging.example.com` → Credential 2 ("Staging"). Its root is covered by `*.staging.example.com`, because that filter covers the name itself as well as everything below it
+
+To cover `*.www.example.com` as well, add a catch-all credential (a credential with an empty zone filter). Do not widen the Production filter to `*.example.com`: it would then match names that belong to Staging and Development too.
 
 #### Example 3: Geographic Separation
 
@@ -493,7 +493,7 @@ Match Process:
 When you create a proxy host with multi-credential mode enabled:
 
 1. **You don't select a credential** - Charon selects automatically
-2. **Zone matching** - Charon checks each wildcard name on the host, with the `*.` removed
+2. **Zone matching** - Charon checks each name on the host, with the `*.` removed
 3. **Credential lookup** - Charon finds the best matching credential using zone matching rules
 4. **Certificate issuance** - The selected credential is used for DNS-01 challenge
 
@@ -1398,27 +1398,7 @@ curl -X DELETE \
   -H "Authorization: Bearer YOUR_API_TOKEN"
 ```
 
-**Response (Success):**
-
-```json
-{
-  "message": "Credential deleted successfully",
-  "id": 44
-}
-```
-
-**Response (Error - In Use):**
-
-```json
-{
-  "error": "Cannot delete credential: 3 proxy hosts are using this credential",
-  "affected_domains": [
-    "shop.customer-b.com",
-    "api.customer-b.com",
-    "portal.customer-b.com"
-  ]
-}
-```
+**Response:** `204 No Content` (no body). The deletion is applied to the running proxy configuration at once. A credential in use is not refused; wildcard names that no longer match any credential are left out (see Deleting Credentials).
 
 #### Test Credential
 

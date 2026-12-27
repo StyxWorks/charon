@@ -91,7 +91,7 @@ Default: Yes
 The API token needs the following Cloudflare permissions:
 
 - **Zone → DNS → Edit:** Create and delete TXT records for ACME challenges
-- **Zone → Zone → Read:** Find your domain's zone. Without it, Charon cannot find the zone and the test or certificate fails
+- **Zone → Zone → Read:** Find your domain's zone. Charon's **Test Connection** only checks the token format, so a missing Zone Read permission is not caught there. It shows up when Charon requests a certificate, as a failure to find the zone
 
 > **Note:** The token does NOT need Zone → Edit or Account-level permissions.
 >

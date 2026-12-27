@@ -49,7 +49,7 @@ The DNS-01 challenge is an ACME (Automatic Certificate Management Environment) v
 | Feature | Description |
 | --------- | ------------- |
 | **Wildcard Certificates** | Issue certificates for `*.example.com` |
-| **11 DNS Providers** | Built-in support for major DNS services, plus RFC 2136 for your own DNS server |
+| **11 DNS Providers** | Built-in support for major DNS services and your own DNS server (RFC 2136) |
 | **Secure Credentials** | AES-256-GCM encryption with automatic key rotation |
 | **Plugin Architecture** | Extend with custom DNS providers as plugins. Plugins must be rebuilt for each Charon release |
 | **Built-in Providers** | Charon creates and removes the verification records for you, for the providers listed below |
