@@ -15,27 +15,6 @@ import (
 	"github.com/styxworks/charon/backend/internal/testutil"
 )
 
-func TestMatchZoneCredential(t *testing.T) {
-	credentials := []models.DNSProviderCredential{
-		{UUID: "disabled", ZoneFilter: "example.com"},
-		{UUID: "catch-all", ZoneFilter: " ", Enabled: true},
-		{UUID: "wildcard", ZoneFilter: "*.example.com", Enabled: true},
-		{UUID: "exact", ZoneFilter: "app.example.com", Enabled: true},
-	}
-	for domain, want := range map[string]string{
-		"APP.example.com": "exact",
-		"www.example.com": "wildcard",
-		"example.com":     "wildcard",
-		"other.test":      "catch-all",
-	} {
-		match := matchZoneCredential(domain, credentials)
-		require.NotNil(t, match, domain)
-		require.Equal(t, want, match.UUID, domain)
-	}
-	require.Nil(t, matchZoneCredential("other.test", credentials[2:]))
-	require.Nil(t, matchZoneCredential("example.com", credentials[:1]), "a disabled credential is never used")
-}
-
 func TestManager_DecryptCredentials(t *testing.T) {
 	encryptor, err := crypto.NewEncryptionService(testCaddyEncryptionKey)
 	require.NoError(t, err)
@@ -193,29 +172,10 @@ func TestApplyConfig_KeepsStoredWildcardFromCaddyStorage(t *testing.T) {
 	require.Equal(t, []string{testWildcard}, f.client.LastLoadedConfig.Apps.TLS.Automation.Policies[0].Subjects)
 }
 
-// Hosts that do not need a zone credential, or share one, add nothing.
-func TestResolveZoneCredentials_HostsConsidered(t *testing.T) {
-	f := newIssueFixture(t, models.DNSProvider{UUID: "p", ProviderType: "cloudflare", Enabled: true, UseMultiCredentials: true})
-	token := map[string]string{"api_token": testutil.CloudflareToken("x")}
-	require.NoError(t, f.db.Create(&models.DNSProviderCredential{UUID: "z", DNSProviderID: f.provider.ID, Label: "All", Enabled: true,
-		CredentialsEncrypted: encryptCredentials(t, token)}).Error)
-
-	other := uint(99)
-	disabled, foreign, empty, again := f.host, f.host, f.host, f.host
-	disabled.Enabled, disabled.DomainNames = false, "*.disabled.test"
-	foreign.DNSProviderID, foreign.DomainNames = &other, "*.foreign.test"
-	empty.DomainNames = ""
-	_, configs := f.manager.loadDNSProviders([]models.ProxyHost{disabled, foreign, empty, f.host, again})
-	require.Len(t, configs, 1)
-	require.Equal(t, map[string]map[string]string{"example.org": token}, configs[0].ZoneCredentials)
-	require.Equal(t, map[string]string{"example.org": "All"}, configs[0].ZoneLabels)
-	require.Empty(t, configs[0].ZoneIssues)
-}
-
 func TestLoadDNSProviders_ReadFailure(t *testing.T) {
 	f := newIssueFixture(t, models.DNSProvider{UUID: "p", ProviderType: "cloudflare", Enabled: true})
 	require.NoError(t, f.db.Migrator().DropTable(&models.DNSProvider{}))
-	providers, configs := f.manager.loadDNSProviders(nil)
+	providers, configs := f.manager.loadDNSProviders(nil, nil)
 	require.Empty(t, providers)
 	require.Empty(t, configs)
 }

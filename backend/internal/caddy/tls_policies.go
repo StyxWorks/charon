@@ -1,6 +1,7 @@
 package caddy
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net"
@@ -112,11 +113,11 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 		}
 		policies, unusable, issue := buildDNSPolicies(config, dnsNames[providerID], settings)
 		plan.policies = append(plan.policies, policies...)
+		leftOut = append(leftOut, unusable...)
 		if issue == "" {
 			continue
 		}
 		plan.issues[providerID] = issue
-		leftOut = append(leftOut, unusable...)
 		logger.Log().WithFields(map[string]any{
 			"provider_id":   providerID,
 			"provider_type": config.ProviderType,
@@ -130,9 +131,7 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 		case isInternalWildcard(name) || (!isWildcard(name) && hasInternalSuffix(name)):
 			// Caddy's local authority issues these as long as no policy lists them.
 		case !isWildcard(name):
-			if net.ParseIP(name) == nil {
-				httpNames = append(httpNames, name)
-			}
+			httpNames = append(httpNames, name)
 		case stored(name, settings.issuerFolders()):
 			httpNames = append(httpNames, name)
 			plan.kept = append(plan.kept, name)
@@ -185,19 +184,18 @@ func (p certificatePlan) warnWithoutProvider(customNames []string) {
 }
 
 // groupTLSNames splits the owned names into those of each DNS provider and those for HTTP-01, in the order the config
-// has always used (input order, then redirection hosts). IP addresses get the internal issuer elsewhere.
+// has always used (input order, then redirection hosts). IP addresses are in neither, because DNS-01 cannot issue
+// for them. A host with only addresses has them in the internal policy, and Caddy refuses a config with a name in two
+// policies.
 func groupTLSNames(cands []*tlsCandidate) (dnsNames map[uint][]string, httpNames []string) {
 	dnsNames = make(map[uint][]string)
 	for _, c := range cands {
-		if len(c.owned) == 0 {
-			continue
-		}
-		if c.dns {
-			dnsNames[*c.dnsProviderID] = append(dnsNames[*c.dnsProviderID], c.owned...)
-			continue
-		}
 		for _, name := range c.owned {
-			if net.ParseIP(name) == nil {
+			switch {
+			case net.ParseIP(name) != nil:
+			case c.dns:
+				dnsNames[*c.dnsProviderID] = append(dnsNames[*c.dnsProviderID], name)
+			default:
 				httpNames = append(httpNames, name)
 			}
 		}
@@ -206,7 +204,7 @@ func groupTLSNames(cands []*tlsCandidate) (dnsNames map[uint][]string, httpNames
 }
 
 // buildDNSPolicies returns the DNS-01 policies of one provider for its names. The names it cannot serve are returned as
-// unusable, with the reason in issue.
+// unusable. issue says why, and is empty when a managed wildcard serves them all.
 func buildDNSPolicies(config DNSProviderConfig, names []string, settings issuerSettings) (policies []*AutomationPolicy, unusable []string, issue string) {
 	names = dedupeDomains(names)
 	if config.Issue != "" {
@@ -226,45 +224,73 @@ func buildDNSPolicies(config DNSProviderConfig, names []string, settings issuerS
 		return []*AutomationPolicy{{Subjects: names, IssuersRaw: settings.buildIssuers(challenge, timeout)}}, nil, ""
 	}
 
-	zones := make(map[string][]string)
+	var unmatched []string
+	groups := make(map[ZoneMatch][]string)
 	for _, name := range names {
-		zone := extractBaseDomain(name)
-		zones[zone] = append(zones[zone], name)
+		match, ok := config.DomainCredentials[name]
+		if !ok {
+			unusable = append(unusable, name)
+			unmatched = append(unmatched, name)
+			continue
+		}
+		if !provider.SupportsMultiCredential() {
+			match.Zone = "" // The provider's config does not depend on the zone, so one policy per credential is enough.
+		}
+		groups[match] = append(groups[match], name)
 	}
+
 	var issues []string
-	for _, zone := range slices.Sorted(maps.Keys(zones)) {
-		challenge, reason := buildZoneChallenge(provider, config, zone)
+	var managed []string // the names of the policies
+	for _, match := range slices.SortedFunc(maps.Keys(groups), compareZoneMatches) {
+		challenge, reason := buildZoneChallenge(provider, match.Zone, config.ZoneCredentials[match.CredentialUUID])
 		if reason != "" {
-			unusable = append(unusable, zones[zone]...)
+			unusable = append(unusable, groups[match]...)
 			if !slices.Contains(issues, reason) {
 				issues = append(issues, reason)
 			}
 			continue
 		}
-		policies = append(policies, &AutomationPolicy{Subjects: zones[zone], IssuersRaw: settings.buildIssuers(challenge, timeout)})
+		policies = append(policies, &AutomationPolicy{Subjects: groups[match], IssuersRaw: settings.buildIssuers(challenge, timeout)})
+		managed = append(managed, groups[match]...)
 	}
-	return policies, unusable, strings.Join(issues, " ")
+	return policies, unusable, strings.Join(append(unmatchedIssues(unmatched, managed), issues...), " ")
 }
 
-// buildZoneChallenge is buildDNSChallenge with the zone credential resolved for zone. The reason names the credential's
-// label, or the zone when no credential matches it.
-func buildZoneChallenge(provider dnsprovider.ProviderPlugin, config DNSProviderConfig, zone string) (challenge map[string]any, reason string) {
-	if issue := config.ZoneIssues[zone]; issue != "" {
-		return nil, issue
+// unmatchedIssues returns the reason for each name that no zone credential matches. A plain name directly below a managed
+// wildcard has none: Caddy serves it with the wildcard's certificate and does not request its own (GitHub #2495).
+func unmatchedIssues(unmatched, managed []string) []string {
+	var zones []string
+	for _, name := range unmatched {
+		if isWildcard(name) || !slices.Contains(managed, parentWildcard(name)) {
+			zones = append(zones, strings.TrimPrefix(name, "*."))
+		}
 	}
-	credentials, ok := config.ZoneCredentials[zone]
-	if !ok {
-		return nil, fmt.Sprintf(issueNoZoneMatch, zone)
+	var issues []string
+	for _, zone := range sortedUnique(zones) {
+		issues = append(issues, fmt.Sprintf(issueNoZoneMatch, zone))
 	}
-	challenge, reason = buildDNSChallenge(provider, zone, credentials)
+	return issues
+}
+
+// compareZoneMatches orders by credential, then zone, so the generated config does not change between applies.
+func compareZoneMatches(a, b ZoneMatch) int {
+	return cmp.Or(strings.Compare(a.CredentialUUID, b.CredentialUUID), strings.Compare(a.Zone, b.Zone))
+}
+
+// buildZoneChallenge is buildDNSChallenge for a zone credential. The reason names the credential's label.
+func buildZoneChallenge(provider dnsprovider.ProviderPlugin, zone string, credential ZoneCredential) (challenge map[string]any, reason string) {
+	reason = credential.Issue
+	if reason == "" {
+		challenge, reason = buildDNSChallenge(provider, zone, credential.Credentials)
+	}
 	if reason != "" {
-		return nil, fmt.Sprintf(issueZoneUnusable, config.ZoneLabels[zone], reason)
+		return nil, fmt.Sprintf(issueZoneUnusable, credential.Label, reason)
 	}
 	return challenge, ""
 }
 
 // buildDNSChallenge returns the provider's Caddy module config, or a reason why the provider cannot be used. zone is
-// set in multi-credential mode only.
+// set only in multi-credential mode, for a provider that takes one.
 func buildDNSChallenge(provider dnsprovider.ProviderPlugin, zone string, credentials map[string]string) (challenge map[string]any, reason string) {
 	if !dnsprovider.SupportsAutomaticCertificates(provider) {
 		return nil, issueCannotAutomate
@@ -272,7 +298,7 @@ func buildDNSChallenge(provider dnsprovider.ProviderPlugin, zone string, credent
 	if err := provider.ValidateCredentials(credentials); err != nil {
 		return nil, fmt.Sprintf(issueInvalid, err)
 	}
-	if zone != "" && provider.SupportsMultiCredential() {
+	if zone != "" {
 		challenge = provider.BuildCaddyConfigForZone(zone, credentials)
 	} else {
 		challenge = provider.BuildCaddyConfig(credentials)

@@ -38,6 +38,7 @@ const (
 	contractBaseDomain   = "example.org"
 	contractSibling      = "app.example.org"
 	contractProviderID   = uint(1)
+	contractCredential   = "contract-credential"
 	contractEmail        = "admin@example.org"
 
 	// contractStorageDir and the log directory derived from it are created inside the
@@ -297,6 +298,19 @@ func TestDNSProviderCaddyConfig(t *testing.T) {
 		}
 	})
 
+	// Caddy refuses a config with a name in two policies, so an address must not reach the DNS policy too.
+	t.Run("address on a wildcard host", func(t *testing.T) {
+		for _, mode := range contractModes {
+			t.Run(mode.name, func(t *testing.T) {
+				input := contractInput{storageDir: contractStorageDir, email: contractEmail, mode: mode, address: "192.168.1.1"}
+				input.useProvider("cloudflare", contractRows["cloudflare"].creds)
+				config := input.generate(t)
+				dnsChallenges(t, config)
+				requireAccepted(t, image, config)
+			})
+		}
+	})
+
 	// A wildcard that cannot be renewed: skipped without a stored certificate, and kept with one, where
 	// its sibling is requested on its own (GitHub #2488, #2498).
 	for _, situation := range contractSituations {
@@ -548,6 +562,7 @@ type contractInput struct {
 	email      string
 	mode       contractMode
 	provider   *caddy.DNSProviderConfig // nil for a wildcard host without a DNS provider
+	address    string                   // optional IP address of the wildcard host, whose wildcard a newer host then serves
 }
 
 // useProvider makes the wildcard host use a DNS provider with these credentials.
@@ -555,7 +570,10 @@ func (in *contractInput) useProvider(providerType string, creds map[string]strin
 	in.provider = &caddy.DNSProviderConfig{ID: contractProviderID, ProviderType: providerType}
 	if in.mode.multiCredential {
 		in.provider.UseMultiCredentials = true
-		in.provider.ZoneCredentials = map[string]map[string]string{contractBaseDomain: creds}
+		in.provider.ZoneCredentials = map[string]caddy.ZoneCredential{contractCredential: {Label: "Contract", Credentials: creds}}
+		in.provider.DomainCredentials = map[string]caddy.ZoneMatch{
+			contractWildcard: {CredentialUUID: contractCredential, Zone: contractBaseDomain},
+		}
 	} else {
 		in.provider.Credentials = creds
 	}
@@ -584,6 +602,12 @@ func (in contractInput) generate(t *testing.T) map[string]any {
 	hosts := []models.ProxyHost{
 		wildcard,
 		{UUID: "contract-sibling", DomainNames: contractSibling, ForwardHost: "upstream", ForwardPort: 8080, Enabled: true},
+	}
+	if in.address != "" {
+		newer := wildcard
+		newer.UUID = "contract-newer"
+		hosts[0].DomainNames += "," + in.address
+		hosts = append(hosts, newer)
 	}
 
 	config, err := caddy.GenerateConfig(hosts, in.storageDir, in.email, "", in.mode.sslProvider,

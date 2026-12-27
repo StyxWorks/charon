@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
+	"github.com/styxworks/charon/backend/internal/domainname"
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
 )
@@ -18,13 +18,14 @@ var (
 
 // loadDNSProviders reads every DNS provider with its credentials decrypted. One that cannot be used carries the reason
 // in Issue, so GenerateConfig can leave it out and say why. The stored rows are returned for recordDNSIssues.
-func (m *Manager) loadDNSProviders(hosts []models.ProxyHost) ([]models.DNSProvider, []DNSProviderConfig) {
+func (m *Manager) loadDNSProviders(hosts []models.ProxyHost, redirectHosts []models.RedirectionHost) ([]models.DNSProvider, []DNSProviderConfig) {
 	var providers []models.DNSProvider
 	if err := m.db.Order("id").Find(&providers).Error; err != nil {
 		logger.Log().WithError(err).Warn("failed to load DNS providers for config generation")
 		return nil, nil
 	}
 
+	cands := newTLSCandidates(hosts, redirectHosts)
 	configs := make([]DNSProviderConfig, 0, len(providers))
 	for i := range providers {
 		provider := &providers[i]
@@ -38,7 +39,7 @@ func (m *Manager) loadDNSProviders(hosts []models.ProxyHost) ([]models.DNSProvid
 		case !provider.Enabled:
 			config.Issue = issueDisabled
 		case provider.UseMultiCredentials:
-			m.resolveZoneCredentials(&config, provider, hosts)
+			m.resolveZoneCredentials(&config, cands)
 		default:
 			credentials, err := m.decryptCredentials(provider.CredentialsEncrypted, provider.KeyVersion)
 			if err != nil {
@@ -52,71 +53,58 @@ func (m *Manager) loadDNSProviders(hosts []models.ProxyHost) ([]models.DNSProvid
 	return providers, configs
 }
 
-// resolveZoneCredentials fills config with the zone credential of each base domain of the proxy hosts that use the
-// provider. A credential that matches but cannot be read is recorded in ZoneIssues.
-func (m *Manager) resolveZoneCredentials(config *DNSProviderConfig, provider *models.DNSProvider, hosts []models.ProxyHost) {
-	config.ZoneCredentials = make(map[string]map[string]string)
-	config.ZoneLabels = make(map[string]string)
-	config.ZoneIssues = make(map[string]string)
-
-	var zoneCredentials []models.DNSProviderCredential
-	if err := m.db.Where("dns_provider_id = ?", provider.ID).Order("id").Find(&zoneCredentials).Error; err != nil {
-		logger.Log().WithError(err).WithField("provider_id", provider.ID).Warn("failed to load zone credentials of DNS provider")
+// resolveZoneCredentials fills config with the zone credential of every domain of the enabled proxy and redirection hosts
+// that use the provider (GitHub #2495). A credential that matches but cannot be read says so in its Issue.
+func (m *Manager) resolveZoneCredentials(config *DNSProviderConfig, cands []*tlsCandidate) {
+	var credentials []models.DNSProviderCredential
+	if err := m.db.Where("dns_provider_id = ? AND enabled = ?", config.ID, true).Order("id").Find(&credentials).Error; err != nil {
+		logger.Log().WithError(err).WithField("provider_id", config.ID).Warn("failed to load zone credentials of DNS provider")
 		config.Issue = issueZonesNotLoaded
 		return
 	}
-
-	resolved := make(map[string]bool)
-	for _, host := range hosts {
-		if !host.Enabled || host.DNSProviderID == nil || *host.DNSProviderID != provider.ID {
-			continue
-		}
-		baseDomain := extractBaseDomain(host.DomainNames)
-		if baseDomain == "" || resolved[baseDomain] {
-			continue
-		}
-		resolved[baseDomain] = true
-
-		// GenerateConfig reports a domain without a credential.
-		match := matchZoneCredential(baseDomain, zoneCredentials)
-		if match == nil {
-			continue
-		}
-		fields := map[string]any{
-			"provider_id":      provider.ID,
-			"domain":           baseDomain,
-			"credential_uuid":  match.UUID,
-			"credential_label": match.Label,
-			"zone_filter":      match.ZoneFilter,
-		}
-		credentials, err := m.decryptCredentials(match.CredentialsEncrypted, match.KeyVersion)
-		if err != nil {
-			logger.Log().WithError(err).WithFields(fields).Warn("zone credential cannot be used")
-			config.ZoneIssues[baseDomain] = fmt.Sprintf(issueZoneUnusable, match.Label, credentialIssue(err))
-			continue
-		}
-		logger.Log().WithFields(fields).Info("selected credential for domain")
-		config.ZoneCredentials[baseDomain] = credentials
-		config.ZoneLabels[baseDomain] = match.Label
+	filters := make([]string, len(credentials))
+	for i := range credentials {
+		filters[i] = credentials[i].ZoneFilter
 	}
-}
 
-// matchZoneCredential returns the enabled credential for domain: an exact zone first, then a wildcard zone, then a
-// catch-all with an empty filter. It returns nil when none matches.
-func matchZoneCredential(domain string, credentials []models.DNSProviderCredential) *models.DNSProviderCredential {
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	for _, matches := range []func(filter string) bool{
-		func(filter string) bool { return matchesZoneFilter(filter, domain, true) },
-		func(filter string) bool { return matchesZoneFilter(filter, domain, false) },
-		func(filter string) bool { return strings.TrimSpace(filter) == "" },
-	} {
-		for i := range credentials {
-			if credentials[i].Enabled && matches(credentials[i].ZoneFilter) {
-				return &credentials[i]
+	config.ZoneCredentials = make(map[string]ZoneCredential)
+	config.DomainCredentials = make(map[string]ZoneMatch)
+	for _, c := range cands {
+		if c.dnsProviderID == nil || *c.dnsProviderID != config.ID {
+			continue
+		}
+		for _, domain := range tlsDomains(c.domainNames) {
+			index, zone := domainname.MatchZone(domain, filters)
+			if index < 0 {
+				continue // GenerateConfig reports a domain without a credential.
+			}
+			credential := &credentials[index]
+			config.DomainCredentials[domain] = ZoneMatch{CredentialUUID: credential.UUID, Zone: zone}
+			if _, loaded := config.ZoneCredentials[credential.UUID]; !loaded {
+				config.ZoneCredentials[credential.UUID] = m.loadZoneCredential(credential)
 			}
 		}
 	}
-	return nil
+}
+
+// loadZoneCredential decrypts one zone credential.
+func (m *Manager) loadZoneCredential(credential *models.DNSProviderCredential) ZoneCredential {
+	zoneCredential := ZoneCredential{Label: credential.Label, PropagationTimeout: credential.PropagationTimeout}
+	fields := map[string]any{
+		"provider_id":      credential.DNSProviderID,
+		"credential_uuid":  credential.UUID,
+		"credential_label": credential.Label,
+		"zone_filter":      credential.ZoneFilter,
+	}
+	values, err := m.decryptCredentials(credential.CredentialsEncrypted, credential.KeyVersion)
+	if err != nil {
+		logger.Log().WithError(err).WithFields(fields).Warn("zone credential cannot be used")
+		zoneCredential.Issue = credentialIssue(err)
+		return zoneCredential
+	}
+	logger.Log().WithFields(fields).Info("selected zone credential")
+	zoneCredential.Credentials = values
+	return zoneCredential
 }
 
 // decryptCredentials returns the stored credential fields.

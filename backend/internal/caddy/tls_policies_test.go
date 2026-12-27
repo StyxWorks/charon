@@ -94,6 +94,21 @@ func cloudflareConfig(id uint) DNSProviderConfig {
 	return DNSProviderConfig{ID: id, ProviderType: "cloudflare", Credentials: map[string]string{"api_token": testutil.CloudflareToken("plan")}}
 }
 
+// zoneCredentialConfig is a provider in multi-credential mode with one credential per zone, matched to the zone's own name
+// and its wildcard. The credential's UUID is the zone.
+func zoneCredentialConfig(id uint, providerType string, byZone map[string]map[string]string) DNSProviderConfig {
+	config := DNSProviderConfig{
+		ID: id, ProviderType: providerType, UseMultiCredentials: true,
+		ZoneCredentials: make(map[string]ZoneCredential), DomainCredentials: make(map[string]ZoneMatch),
+	}
+	for zone, credentials := range byZone {
+		config.ZoneCredentials[zone] = ZoneCredential{Label: zone, Credentials: credentials}
+		config.DomainCredentials[zone] = ZoneMatch{CredentialUUID: zone, Zone: zone}
+		config.DomainCredentials["*."+zone] = ZoneMatch{CredentialUUID: zone, Zone: zone}
+	}
+	return config
+}
+
 // stubProvider is a provider whose validation and config are set by the test.
 type stubProvider struct {
 	multiCredTestProvider
@@ -118,6 +133,8 @@ func TestGenerateConfig_ProviderLeftOut(t *testing.T) {
 	registerStub(t, &stubProvider{providerType: "stubnil"})
 	registerStub(t, &stubProvider{providerType: "stubinvalid", validate: errors.New("token is required"), config: map[string]any{"name": "x"}})
 	valid := map[string]string{"api_token": testutil.CloudflareToken("plan")}
+	match := ZoneMatch{CredentialUUID: "z", Zone: "example.org"}
+	exampleOrgMatch := map[string]ZoneMatch{"example.org": match, "*.example.org": match}
 
 	tests := []struct {
 		name      string
@@ -150,14 +167,15 @@ func TestGenerateConfig_ProviderLeftOut(t *testing.T) {
 		{
 			"zone credential unreadable", []DNSProviderConfig{{
 				ID: testProviderID, ProviderType: "cloudflare", UseMultiCredentials: true,
-				ZoneIssues: map[string]string{"example.org": "Zone credential \"Main\": unreadable"},
+				ZoneCredentials:   map[string]ZoneCredential{"z": {Label: "Main", Issue: issueUnreadable}},
+				DomainCredentials: exampleOrgMatch,
 			}},
-			`Zone credential "Main": unreadable`,
+			`Zone credential "Main": ` + issueUnreadable,
 		},
 		{
 			"zone credential invalid", []DNSProviderConfig{{
 				ID: testProviderID, ProviderType: "stubinvalid", UseMultiCredentials: true,
-				ZoneCredentials: map[string]map[string]string{"example.org": {}}, ZoneLabels: map[string]string{"example.org": "Main"},
+				ZoneCredentials: map[string]ZoneCredential{"z": {Label: "Main"}}, DomainCredentials: exampleOrgMatch,
 			}},
 			`Zone credential "Main": The saved credentials are not valid: token is required.`,
 		},
@@ -203,11 +221,35 @@ func TestGenerateConfig_UsableProvidersReportNothing(t *testing.T) {
 	require.NotContains(t, string(raw), "automate\"")
 }
 
+// DNS-01 cannot issue for an IP address. Caddy refuses a config that lists an address in two policies, which happened when
+// another host served the wildcard and left this one with only its address.
+func TestGenerateConfig_DNSPolicyExcludesIPAddresses(t *testing.T) {
+	multi := zoneCredentialConfig(testProviderID, "cloudflare", map[string]map[string]string{"example.org": cloudflareConfig(0).Credentials})
+	for name, provider := range map[string]DNSProviderConfig{"one credential": cloudflareConfig(testProviderID), "zone credentials": multi} {
+		t.Run(name, func(t *testing.T) {
+			out := generatePlan(t, planInput{
+				hosts:     []models.ProxyHost{planHost("*.example.org,192.168.1.1,2001:db8::1", testProviderID)},
+				providers: []DNSProviderConfig{provider},
+			})
+			require.Equal(t, []string{"*.example.org"}, out.subjects(true))
+			require.Empty(t, out.subjects(false))
+			require.Empty(t, out.issues)
+		})
+	}
+
+	t.Run("only the address is left", func(t *testing.T) {
+		out := generatePlan(t, planInput{
+			hosts:     []models.ProxyHost{planHost("*.example.org,192.168.1.1", testProviderID), planHost("*.example.org", 2)},
+			providers: []DNSProviderConfig{cloudflareConfig(testProviderID), cloudflareConfig(2)},
+		})
+		require.Equal(t, []string{"*.example.org"}, out.subjects(true))
+		require.Equal(t, []string{"192.168.1.1"}, out.subjects(false), "only the internal policy lists the address")
+	})
+}
+
 // One zone of a provider can be unusable while the others work.
 func TestGenerateConfig_ZoneCredentialsLeftOutSeparately(t *testing.T) {
-	provider := cloudflareConfig(testProviderID)
-	provider.UseMultiCredentials = true
-	provider.ZoneCredentials = map[string]map[string]string{"example.org": provider.Credentials}
+	provider := zoneCredentialConfig(testProviderID, "cloudflare", map[string]map[string]string{"example.org": cloudflareConfig(0).Credentials})
 	in := planInput{
 		hosts:     []models.ProxyHost{planHost("*.example.org", 1), planHost("*.b.test", 1), planHost("*.a.test", 1)},
 		providers: []DNSProviderConfig{provider},

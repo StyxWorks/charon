@@ -13,15 +13,12 @@ import (
 	"github.com/styxworks/charon/backend/internal/crypto"
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
-	"golang.org/x/net/idna"
 	"gorm.io/gorm"
 )
 
 var (
 	// ErrCredentialNotFound is returned when a credential is not found.
 	ErrCredentialNotFound = errors.New("credential not found")
-	// ErrNoMatchingCredential is returned when no credential matches the domain.
-	ErrNoMatchingCredential = errors.New("no matching credential found for domain")
 	// ErrMultiCredentialNotEnabled is returned when trying to use multi-credential features on a provider that doesn't have it enabled.
 	ErrMultiCredentialNotEnabled = errors.New("multi-credential mode not enabled for this provider")
 	// ErrInvalidCredentialIdentifier is returned by ResolveID when the given
@@ -60,7 +57,6 @@ type CredentialService interface {
 	Update(ctx context.Context, providerID, credentialID uint, req UpdateCredentialRequest) (*models.DNSProviderCredential, error)
 	Delete(ctx context.Context, providerID, credentialID uint) error
 	Test(ctx context.Context, providerID, credentialID uint) (*TestResult, error)
-	GetCredentialForDomain(ctx context.Context, providerID uint, domain string) (*models.DNSProviderCredential, error)
 	EnableMultiCredentials(ctx context.Context, providerID uint) error
 	// Close stops the background audit worker this service owns. Call it once the service is no longer used.
 	Close()
@@ -488,103 +484,6 @@ func (s *credentialService) Test(ctx context.Context, providerID, credentialID u
 	}
 
 	return result, nil
-}
-
-// GetCredentialForDomain selects the best credential match for a domain.
-// Priority: exact match > wildcard match > catch-all (empty zone_filter)
-func (s *credentialService) GetCredentialForDomain(ctx context.Context, providerID uint, domain string) (*models.DNSProviderCredential, error) {
-	// Verify provider exists
-	var provider models.DNSProvider
-	if err := s.db.WithContext(ctx).Where("id = ?", providerID).First(&provider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrDNSProviderNotFound
-		}
-		return nil, err
-	}
-
-	// If not using multi-credentials, return nil (caller should use provider's main credentials)
-	if !provider.UseMultiCredentials {
-		return nil, nil
-	}
-
-	// Normalize domain (convert IDN to punycode)
-	normalizedDomain, err := idna.ToASCII(strings.ToLower(strings.TrimSpace(domain)))
-	if err != nil {
-		return nil, fmt.Errorf("failed to normalize domain: %w", err)
-	}
-
-	// Find all enabled credentials for this provider (without preload)
-	var credentials []models.DNSProviderCredential
-	if err := s.db.WithContext(ctx).
-		Where("dns_provider_id = ? AND enabled = ?", providerID, true).
-		Find(&credentials).Error; err != nil {
-		return nil, err
-	}
-
-	if len(credentials) == 0 {
-		return nil, ErrNoMatchingCredential
-	}
-
-	// Priority 1: Exact match
-	for _, cred := range credentials {
-		if matchesDomain(cred.ZoneFilter, normalizedDomain, true) {
-			return &cred, nil
-		}
-	}
-
-	// Priority 2: Wildcard match
-	for _, cred := range credentials {
-		if matchesDomain(cred.ZoneFilter, normalizedDomain, false) {
-			return &cred, nil
-		}
-	}
-
-	// Priority 3: Catch-all (empty zone_filter)
-	for _, cred := range credentials {
-		if strings.TrimSpace(cred.ZoneFilter) == "" {
-			return &cred, nil
-		}
-	}
-
-	return nil, ErrNoMatchingCredential
-}
-
-// matchesDomain checks if a domain matches a zone filter pattern.
-// exactOnly=true means only check for exact matches, false allows wildcards.
-func matchesDomain(zoneFilter, domain string, exactOnly bool) bool {
-	if strings.TrimSpace(zoneFilter) == "" {
-		return false // Empty filter is catch-all, handled separately
-	}
-
-	// Parse comma-separated zones
-	zones := strings.Split(zoneFilter, ",")
-	for _, zone := range zones {
-		zone = strings.ToLower(strings.TrimSpace(zone))
-		if zone == "" {
-			continue
-		}
-
-		// Normalize zone (IDN to punycode)
-		normalizedZone, err := idna.ToASCII(zone)
-		if err != nil {
-			continue
-		}
-
-		// Exact match
-		if normalizedZone == domain {
-			return true
-		}
-
-		// Wildcard match (only if not exact-only)
-		if !exactOnly && strings.HasPrefix(normalizedZone, "*.") {
-			suffix := normalizedZone[2:] // Remove "*."
-			if strings.HasSuffix(domain, "."+suffix) || domain == suffix {
-				return true
-			}
-		}
-	}
-
-	return false
 }
 
 // EnableMultiCredentials migrates a provider from single to multi-credential mode.

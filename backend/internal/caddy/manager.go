@@ -70,9 +70,22 @@ type DNSProviderConfig struct {
 
 	// Multi-credential mode: Use zone-specific credentials
 	UseMultiCredentials bool
-	ZoneCredentials     map[string]map[string]string // map[baseDomain]credentials
-	ZoneLabels          map[string]string            // map[baseDomain]label of the matched credential
-	ZoneIssues          map[string]string            // map[baseDomain]why the matched credential cannot be used
+	ZoneCredentials     map[string]ZoneCredential // by credential UUID; only those a domain needs
+	DomainCredentials   map[string]ZoneMatch      // by normalized domain; one that no credential matches is absent
+}
+
+// ZoneCredential is one zone credential of a provider in multi-credential mode.
+type ZoneCredential struct {
+	Label              string
+	Issue              string // why the credential cannot be used
+	Credentials        map[string]string
+	PropagationTimeout int
+}
+
+// ZoneMatch says which zone credential serves a domain.
+type ZoneMatch struct {
+	CredentialUUID string
+	Zone           string // the filter entry that matched, or the domain for a catch-all, without "*."
 }
 
 // CaddyClient defines the interface for interacting with Caddy Admin API
@@ -245,7 +258,7 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 		}
 	}
 
-	dnsProviders, dnsProviderConfigs := m.loadDNSProviders(hosts)
+	dnsProviders, dnsProviderConfigs := m.loadDNSProviders(hosts, redirectHosts)
 
 	// Fetch ACME email setting
 	var acmeEmailSetting models.Setting
