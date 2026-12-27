@@ -450,8 +450,7 @@ test.describe('DNS Provider Types', () => {
   });
 });
 
-// Fixme until the fixes for GitHub #2488 and #2496 and the no-automation notice land.
-test.describe.fixme('DNS Provider Types - automation support and fields', () => {
+test.describe('DNS Provider Types - automation support and fields', () => {
   /** Matches the notice for types that cannot issue certificates automatically. */
   const NO_AUTOMATION_NOTICE = /(cannot|can't|unable to|does not|doesn't).*certificates?/i;
 

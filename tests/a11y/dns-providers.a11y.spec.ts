@@ -35,8 +35,7 @@ test.describe('Accessibility: DNS Providers', () => {
   });
 });
 
-// Fixme until the form shows the server's message (GitHub #2494).
-test.describe.fixme('Accessibility: DNS Provider form errors', () => {
+test.describe('Accessibility: DNS Provider form errors', () => {
   test('provider form with a save error has no critical a11y violations', async ({
     page,
     makeAxeBuilder,
