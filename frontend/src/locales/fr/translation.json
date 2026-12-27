@@ -556,6 +556,11 @@
         "issueHint": "Charon inclut normalement cette base de données. Merci d'ouvrir un ticket GitHub afin que nous puissions corriger cela.",
         "issueLink": "Ouvrir un ticket",
         "managementScope": "L'interface de Charon elle-même est aussi concernée : ses listes d'accès par pays ne sont pas appliquées non plus."
+      },
+      "untrusted_proxy": {
+        "title": "Les adresses des visiteurs sont peut-être incorrectes",
+        "message": "Charon affiche peut-être l'adresse d'un proxy au lieu de celle de vos visiteurs. Un administrateur peut le vérifier dans Sécurité > Proxys de confiance.",
+        "docsLink": "Comment définir les proxys de confiance"
       }
     }
   },
@@ -771,7 +776,8 @@
         "public": "adresse publique"
       },
       "docsLink": "En savoir plus dans la documentation",
-      "loadError": "Impossible de charger l'état de la protection de connexion."
+      "loadError": "Impossible de charger l'état de la protection de connexion.",
+      "untrustedLocal": "Les adresses client transmises par {{peer}} sont ignorées ({{count}}×, dernière {{when}}). Charon ne peut pas confirmer que {{peer}} est un proxy inverse et ne suggère donc pas de l'ajouter à CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Paramètre de sécurité mis à jour",
     "settingUpdateFailed": "Échec de la mise à jour du paramètre : {{error}}",
@@ -884,7 +890,14 @@
       "reset": "Rétablir la valeur par défaut",
       "resetDone": "Liste enregistrée effacée. La liste de l'environnement ou la valeur par défaut s'applique désormais.",
       "loadError": "La liste des proxys de confiance n'a pas pu être chargée.",
-      "docsLink": "Comment définir les proxys de confiance"
+      "docsLink": "Comment définir les proxys de confiance",
+      "detectedProxy": "Les requêtes arrivent par {{address}}, qui n'est pas approuvée ; Charon affiche donc son adresse au lieu de celle de vos visiteurs.",
+      "addConsequence": "Charon croira alors toutes les adresses de visiteurs envoyées par {{address}}. Ajoutez-la uniquement s'il s'agit de votre proxy.",
+      "detectedNotAttached": "Ne l'ajoutez pas s'il s'agit d'un routeur ou d'un autre appareil qui ne fait que laisser passer les visiteurs.",
+      "detectedGateway": "Des requêtes contenant une adresse transmise arrivent par {{address}}, une passerelle réseau. Ne lui faites confiance que si votre proxy s'exécute sur le serveur lui-même et que les visiteurs ne peuvent pas accéder à Charon autrement.",
+      "detectedUnknown": "Des requêtes contenant une adresse transmise arrivent par {{address}}. Charon n'a pas pu déterminer s'il s'agit d'un proxy.",
+      "trustedGateway": "Votre liste contient une passerelle réseau ({{addresses}}). Les visiteurs qui arrivent par elle peuvent choisir l'adresse que Charon enregistre. Ne la conservez que si votre proxy s'exécute sur le serveur lui-même et que les visiteurs ne peuvent pas accéder à Charon autrement.",
+      "addToList": "Ajouter à la liste"
     },
     "forwardAuth": {
       "title": "Passerelle de connexion",

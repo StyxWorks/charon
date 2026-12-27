@@ -28,6 +28,7 @@ import {
   type SecurityConfigPayload,
   type CreateDecisionPayload,
 } from '../api/security'
+import { ACTIVE_ALERTS_QUERY_KEY } from './useActiveAlerts'
 
 /**
  * The one query key for the security status. Every page that reads or invalidates the status uses it, so a
@@ -83,6 +84,8 @@ export function useSaveTrustedProxies() {
     mutationFn: (proxies: string[]) => saveTrustedProxies(proxies),
     onSuccess: (data) => {
       qc.setQueryData(TRUSTED_PROXIES_QUERY_KEY, data)
+      // The bell warns about an untrusted proxy, so it must not wait for its next poll.
+      void qc.invalidateQueries({ queryKey: ACTIVE_ALERTS_QUERY_KEY })
     },
   })
 }
@@ -94,6 +97,8 @@ export function useResetTrustedProxies() {
     mutationFn: () => resetTrustedProxies(),
     onSuccess: (data) => {
       qc.setQueryData(TRUSTED_PROXIES_QUERY_KEY, data)
+      // The bell warns about an untrusted proxy, so it must not wait for its next poll.
+      void qc.invalidateQueries({ queryKey: ACTIVE_ALERTS_QUERY_KEY })
     },
   })
 }

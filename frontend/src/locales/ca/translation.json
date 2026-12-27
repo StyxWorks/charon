@@ -505,6 +505,11 @@
         "issueHint": "Charon normalment inclou aquesta base de dades. Obre un issue a GitHub perquè el puguem corregir.",
         "issueLink": "Obre un issue",
         "managementScope": "La interfície pròpia de Charon també es veu afectada: les seves llistes d'accés per país tampoc s'apliquen."
+      },
+      "untrusted_proxy": {
+        "title": "Les adreces dels visitants poden ser incorrectes",
+        "message": "És possible que Charon mostri l'adreça d'un proxy en lloc de la dels visitants. Un administrador ho pot comprovar a Security > Proxies de confiança.",
+        "docsLink": "Com definir els proxies de confiança"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "S'ignoren les adreces de client reenviades des de {{peer}} ({{count}}×, l'última {{when}}). Charon no pot confirmar que {{peer}} sigui un proxy invers i per això no suggereix afegir-lo a CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Restableix al valor per defecte",
       "resetDone": "S'ha esborrat la llista desada. Ara s'aplica la de l'entorn o el valor per defecte.",
       "loadError": "No s'ha pogut carregar la llista de proxies de confiança.",
-      "docsLink": "Com definir els proxies de confiança"
+      "docsLink": "Com definir els proxies de confiança",
+      "detectedProxy": "Les sol·licituds arriben a través de {{address}}, que no és de confiança, de manera que Charon mostra la seva adreça en lloc de la dels visitants.",
+      "addConsequence": "Aleshores Charon donarà per bona qualsevol adreça de visitant que enviï {{address}}. Afegiu-la només si és el vostre proxy.",
+      "detectedNotAttached": "No l'afegiu si és un encaminador o un altre dispositiu que només deixa passar els visitants.",
+      "detectedGateway": "Arriben sol·licituds amb una adreça reenviada a través de {{address}}, una passarel·la de xarxa. Confieu-hi només si el vostre proxy s'executa al mateix servidor i els visitants no poden arribar a Charon d'una altra manera.",
+      "detectedUnknown": "Arriben sol·licituds amb una adreça reenviada a través de {{address}}. Charon no ha pogut determinar si és un proxy.",
+      "trustedGateway": "La vostra llista inclou una passarel·la de xarxa ({{addresses}}). Els visitants que hi arriben a través poden triar l'adreça que Charon registra. Conserveu-la només si el vostre proxy s'executa al mateix servidor i els visitants no poden arribar a Charon d'una altra manera.",
+      "addToList": "Afegeix a la llista"
     }
   },
   "accessLists": {

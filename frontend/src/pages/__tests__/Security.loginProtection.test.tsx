@@ -33,8 +33,8 @@ const loginProtection: securityApi.LoginProtectionStatus = {
   caller_client_key: '203.0.113.7',
   caller_client_scope: 'public',
   untrusted_forwarded_headers: {
-    local: { count: 0, last_seen: null, last_peer: '', last_peer_scope: '' },
-    public: { count: 0, last_seen: null, last_peer: '', last_peer_scope: '' },
+    local: { count: 0, last_seen: null, last_peer: '', last_peer_scope: '', last_peer_kind: '' },
+    public: { count: 0, last_seen: null, last_peer: '', last_peer_scope: '', last_peer_kind: '' },
   },
 }
 

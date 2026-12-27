@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 
-import { ALERT_PRESENTATION } from '../constants/alerts'
+import { ALERT_PRESENTATION, type AlertPresentation } from '../constants/alerts'
 import { EXPECTED_LOCALE_COUNT, localeTrees, missingLocaleKeys, readLocaleKey } from './utils/localeKeys'
 
 /** Static bell strings, including the ones that were hard-coded before they were translated. */
@@ -16,12 +16,14 @@ const BELL_KEYS = [
   'notificationCenter.alerts.clearsItself',
 ] as const;
 
-/** Keys every registered alert needs: its title and body, plus the docs and issue link labels. */
-const alertKeysFor = (alertKey: string, titleKey: string): string[] => [
+/** Keys a registered alert needs: title, body and docs link label, plus the issue texts when it shows that link. */
+const alertKeysFor = (alertKey: string, { titleKey, messageKey, showIssueLink }: AlertPresentation): string[] => [
   titleKey,
+  messageKey({ key: alertKey, severity: 'warning' }),
   `notificationCenter.alerts.${alertKey}.docsLink`,
-  `notificationCenter.alerts.${alertKey}.issueHint`,
-  `notificationCenter.alerts.${alertKey}.issueLink`,
+  ...(showIssueLink
+    ? [`notificationCenter.alerts.${alertKey}.issueHint`, `notificationCenter.alerts.${alertKey}.issueLink`]
+    : []),
 ];
 
 const GEOIP_BODY_KEYS = [
@@ -46,7 +48,15 @@ describe('notification center strings in every locale', () => {
   });
 
   it.each(Object.entries(ALERT_PRESENTATION))('has every text for the registered alert "%s"', (alertKey, presentation) => {
-    expect(missingLocaleKeys(alertKeysFor(alertKey, presentation.titleKey))).toEqual([]);
+    expect(missingLocaleKeys(alertKeysFor(alertKey, presentation))).toEqual([]);
+  });
+
+  it('names the trusted proxies card by its translated menu path in the untrusted_proxy message', () => {
+    const gaps = Object.entries(localeTrees).flatMap(([path, tree]) => {
+      const menuPath = `${String(readLocaleKey(tree, 'navigation.security'))} > ${String(readLocaleKey(tree, 'security.trustedProxies.title'))}`;
+      return String(readLocaleKey(tree, 'notificationCenter.alerts.untrusted_proxy.message')).includes(menuPath) ? [] : [path];
+    });
+    expect(gaps).toEqual([]);
   });
 
   it('has the body variant for each geoip_unavailable message', () => {

@@ -505,6 +505,11 @@
         "issueHint": "Charon obično uključuje ovu bazu podataka. Otvorite issue na GitHub-u kako bismo to mogli da popravimo.",
         "issueLink": "Otvori issue",
         "managementScope": "Pogođen je i sopstveni interfejs programa Charon: njegove liste pristupa po državi se takođe ne primenjuju."
+      },
+      "untrusted_proxy": {
+        "title": "Adrese posetilaca su možda pogrešne",
+        "message": "Charon možda prikazuje adresu proksija umesto adresa vaših posetilaca. Administrator to može da proveri u odeljku Security > Pouzdani proksiji.",
+        "docsLink": "Kako podesiti pouzdane proksije"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Prosleđene adrese klijenata od {{peer}} se zanemaruju ({{count}}×, poslednji put {{when}}). Charon ne može da potvrdi da je {{peer}} obrnuti proksi, pa ne predlaže dodavanje u CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Vrati na podrazumevano",
       "resetDone": "Sačuvana lista je obrisana. Sada se primenjuje lista iz okruženja ili podrazumevano.",
       "loadError": "Lista pouzdanih proksija nije mogla da se učita.",
-      "docsLink": "Kako podesiti pouzdane proksije"
+      "docsLink": "Kako podesiti pouzdane proksije",
+      "detectedProxy": "Zahtevi stižu preko {{address}}, koja nije pouzdana, pa Charon prikazuje tu adresu umesto adresa vaših posetilaca.",
+      "addConsequence": "Charon će tada verovati svakoj adresi posetioca koju pošalje {{address}}. Dodajte je samo ako je to vaš proksi.",
+      "detectedNotAttached": "Nemojte je dodavati ako je to ruter ili drugi uređaj koji samo prosleđuje posetioce dalje.",
+      "detectedGateway": "Zahtevi sa prosleđenom adresom stižu preko {{address}}, što je mrežni prolaz. Verujte mu samo ako vaš proksi radi na samom serveru i posetioci ne mogu drugim putem da dođu do programa Charon.",
+      "detectedUnknown": "Zahtevi sa prosleđenom adresom stižu preko {{address}}. Charon nije mogao da utvrdi da li je to proksi.",
+      "trustedGateway": "Vaša lista sadrži mrežni prolaz ({{addresses}}). Posetioci koji dolaze preko njega mogu da izaberu adresu koju Charon beleži. Zadržite ga samo ako vaš proksi radi na samom serveru i posetioci ne mogu drugim putem da dođu do programa Charon.",
+      "addToList": "Dodaj na listu"
     }
   },
   "accessLists": {

@@ -505,6 +505,11 @@
         "issueHint": "Charon には通常このデータベースが含まれています。修正できるよう GitHub で issue を作成してください。",
         "issueLink": "issue を作成",
         "managementScope": "Charon 自身の管理画面も影響を受けています。その国別アクセスリストも適用されていません。"
+      },
+      "untrusted_proxy": {
+        "title": "訪問者のアドレスが正しくない可能性があります",
+        "message": "Charon が訪問者のアドレスではなくプロキシのアドレスを表示している可能性があります。管理者は Security > 信頼するプロキシ で確認できます。",
+        "docsLink": "信頼するプロキシの設定方法"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "{{peer}} から転送されたクライアントアドレスは無視されています ({{count}} 回、最終: {{when}})。Charon は {{peer}} がリバースプロキシであることを確認できないため、CHARON_TRUSTED_PROXIES への追加は提案しません。"
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "既定値に戻す",
       "resetDone": "保存したリストを消去しました。環境変数の設定または既定値が適用されます。",
       "loadError": "信頼するプロキシの一覧を読み込めませんでした。",
-      "docsLink": "信頼するプロキシの設定方法"
+      "docsLink": "信頼するプロキシの設定方法",
+      "detectedProxy": "リクエストは信頼されていない {{address}} を経由して届いているため、Charon は訪問者のアドレスではなくこのアドレスを表示しています。",
+      "addConsequence": "追加すると、Charon は {{address}} が送信するすべての訪問者アドレスを信用します。ご自身のプロキシである場合にのみ追加してください。",
+      "detectedNotAttached": "ルーターなど、訪問者の通信を中継するだけの機器である場合は追加しないでください。",
+      "detectedGateway": "転送元アドレス付きのリクエストが、ネットワークゲートウェイである {{address}} を経由して届いています。プロキシがサーバー自体で動作しており、訪問者が他の経路で Charon にアクセスできない場合にのみ信頼してください。",
+      "detectedUnknown": "転送元アドレス付きのリクエストが {{address}} を経由して届いています。Charon はこれがプロキシかどうかを判別できませんでした。",
+      "trustedGateway": "リストにネットワークゲートウェイ ({{addresses}}) が含まれています。ここを経由する訪問者は、Charon が記録するアドレスを自由に選べます。プロキシがサーバー自体で動作しており、訪問者が他の経路で Charon にアクセスできない場合にのみ残してください。",
+      "addToList": "リストに追加"
     }
   },
   "accessLists": {

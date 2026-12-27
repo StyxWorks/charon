@@ -556,6 +556,11 @@
         "issueHint": "Charon normally includes this database. Please open a GitHub issue so we can fix it.",
         "issueLink": "Open an issue",
         "managementScope": "Charon's own interface is affected too: its country access lists are not enforced either."
+      },
+      "untrusted_proxy": {
+        "title": "Visitor addresses may be wrong",
+        "message": "Charon may be showing a proxy's address instead of your visitors'. An administrator can check this under Security > Trusted proxies.",
+        "docsLink": "How to set trusted proxies"
       }
     }
   },
@@ -771,7 +776,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Forwarded client addresses from {{peer}} are being ignored ({{count}}×, last {{when}}). Charon cannot confirm that {{peer}} is a reverse proxy, so it does not suggest adding it to CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -884,7 +890,14 @@
       "reset": "Reset to default",
       "resetDone": "Saved list cleared. The environment list or the default applies now.",
       "loadError": "The trusted proxy list could not be loaded.",
-      "docsLink": "How to set trusted proxies"
+      "docsLink": "How to set trusted proxies",
+      "detectedProxy": "Requests arrive through {{address}}, which is not trusted, so Charon shows its address instead of your visitors'.",
+      "addConsequence": "Charon will then believe every visitor address that {{address}} sends. Add it only if it is your proxy.",
+      "detectedNotAttached": "Do not add it if it is a router or another device that only passes visitors on.",
+      "detectedGateway": "Requests with a forwarded address arrive through {{address}}, a network gateway. Trust it only if your proxy runs on the server itself and visitors cannot reach Charon another way.",
+      "detectedUnknown": "Requests with a forwarded address arrive through {{address}}. Charon could not tell whether it is a proxy.",
+      "trustedGateway": "Your list includes a network gateway ({{addresses}}). Visitors who arrive through it can choose the address Charon records. Keep it only if your proxy runs on the server itself and visitors cannot reach Charon another way.",
+      "addToList": "Add to list"
     },
     "forwardAuth": {
       "title": "Sign-in gateway",

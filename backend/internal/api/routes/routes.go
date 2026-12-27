@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/styxworks/charon/backend/internal/security"
+	"github.com/styxworks/charon/backend/internal/security/selfhop"
 	"os"
 	"path/filepath"
 	"sync"
@@ -1201,8 +1202,23 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		securityHandler.SetGeoIPService(geoipSvc)
 		securityHandler.SetPasswordAttemptGuard(authRateLimiter)
 
-		// Notification bell alerts: country lists not enforced because no GeoIP database is usable.
-		alertsSvc := alerts.NewService(securityHandler.GeoIPAlertSource(), securityHandler.GeoIPManagementAlertSource())
+		// The log watcher tells the observer which peers send requests, so the trust list handler can point out a proxy
+		// that is not trusted.
+		proxyObserver := services.NewProxyObserver(time.Now)
+		proxyClassifier := services.NewProxyPeerClassifier(selfhop.NewLocalAddrs())
+		trustedProxyHandler := handlers.NewTrustedProxyHandler(db, caddyManager, cfg.Security.TrustedProxies, cfg.Security.ACLMode)
+		trustedProxyHandler.SetGeoIPService(geoipSvc)
+		trustedProxyHandler.SetProxyDetection(proxyObserver, proxyClassifier)
+		loginProtectionHandler := handlers.NewLoginProtectionHandler(authRateLimiter)
+		loginProtectionHandler.SetPeerClassifier(proxyClassifier)
+
+		// Notification bell alerts: country lists not enforced because no GeoIP database is usable, and a proxy that is
+		// not trusted.
+		alertsSvc := alerts.NewService(
+			securityHandler.GeoIPAlertSource(),
+			securityHandler.GeoIPManagementAlertSource(),
+			trustedProxyHandler.UntrustedProxyAlertSource(),
+		)
 		management.GET("/notifications/alerts", handlers.NewAlertsHandler(alertsSvc).List)
 
 		management.GET("/security/status", securityHandler.GetStatus)
@@ -1218,7 +1234,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 		securityAdmin := management.Group("/security")
 		securityAdmin.Use(middleware.RequireRole(models.RoleAdmin))
-		securityAdmin.GET("/login-protection", handlers.NewLoginProtectionHandler(authRateLimiter).Get)
+		securityAdmin.GET("/login-protection", loginProtectionHandler.Get)
 		securityAdmin.POST("/config", securityHandler.UpdateConfig)
 		securityAdmin.POST("/enable", securityHandler.Enable)
 		securityAdmin.POST("/disable", securityHandler.Disable)
@@ -1233,8 +1249,6 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		securityAdmin.POST("/waf/exclusions", securityHandler.AddWAFExclusion)
 		securityAdmin.DELETE("/waf/exclusions/:rule_id", securityHandler.DeleteWAFExclusion)
 		// Proxy-layer trust list: read by management, changed by administrators only.
-		trustedProxyHandler := handlers.NewTrustedProxyHandler(db, caddyManager, cfg.Security.TrustedProxies, cfg.Security.ACLMode)
-		trustedProxyHandler.SetGeoIPService(geoipSvc)
 		management.GET("/security/trusted-proxies", trustedProxyHandler.Get)
 		securityAdmin.PUT("/trusted-proxies", trustedProxyHandler.Put)
 		securityAdmin.DELETE("/trusted-proxies", trustedProxyHandler.Delete)
@@ -1314,6 +1328,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		logWatcher.RegisterIngester(statsIngester)
 		// Blocked proxied-host requests reach the same notifier as management refusals.
 		logWatcher.RegisterSecurityNotifier(securityEventNotifier)
+		logWatcher.RegisterPeerObserver(proxyObserver)
 		statsService := services.NewStatsService(db)
 		statsWSHub := handlers.NewStatsWSHub()
 		statsIngester.RegisterHub(statsWSHub)

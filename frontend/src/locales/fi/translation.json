@@ -505,6 +505,11 @@
         "issueHint": "Charon sisältää yleensä tämän tietokannan. Avaa GitHubiin issue, jotta voimme korjata asian.",
         "issueLink": "Avaa issue",
         "managementScope": "Charonin oma käyttöliittymä on myös vaikuttunut: sen maakohtaisia käyttöoikeuslistoja ei myöskään noudateta."
+      },
+      "untrusted_proxy": {
+        "title": "Kävijöiden osoitteet voivat olla vääriä",
+        "message": "Charon saattaa näyttää välityspalvelimen osoitteen kävijöidesi osoitteiden sijaan. Järjestelmänvalvoja voi tarkistaa asian kohdasta Security > Luotetut välityspalvelimet.",
+        "docsLink": "Näin määrität luotetut välityspalvelimet"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Osoitteesta {{peer}} välitetyt asiakasosoitteet ohitetaan ({{count}}×, viimeksi {{when}}). Charon ei voi vahvistaa, että {{peer}} on käänteinen välityspalvelin, joten se ei ehdota sen lisäämistä muuttujaan CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Palauta oletus",
       "resetDone": "Tallennettu lista tyhjennetty. Nyt on käytössä ympäristön lista tai oletus.",
       "loadError": "Luotettujen välityspalvelimien listaa ei voitu ladata.",
-      "docsLink": "Näin määrität luotetut välityspalvelimet"
+      "docsLink": "Näin määrität luotetut välityspalvelimet",
+      "detectedProxy": "Pyynnöt saapuvat osoitteen {{address}} kautta, eikä se ole luotettu, joten Charon näyttää sen osoitteen kävijöidesi osoitteiden sijaan.",
+      "addConsequence": "Charon uskoo tällöin jokaisen kävijän osoitteen, jonka {{address}} lähettää. Lisää se vain, jos se on oma välityspalvelimesi.",
+      "detectedNotAttached": "Älä lisää sitä, jos se on reititin tai muu laite, joka vain välittää kävijät eteenpäin.",
+      "detectedGateway": "Välitetyn osoitteen sisältäviä pyyntöjä saapuu osoitteen {{address}} kautta, joka on verkon yhdyskäytävä. Luota siihen vain, jos välityspalvelimesi toimii itse palvelimella eivätkä kävijät pääse Charoniin muuta kautta.",
+      "detectedUnknown": "Välitetyn osoitteen sisältäviä pyyntöjä saapuu osoitteen {{address}} kautta. Charon ei pystynyt päättelemään, onko se välityspalvelin.",
+      "trustedGateway": "Listallasi on verkon yhdyskäytävä ({{addresses}}). Sen kautta tulevat kävijät voivat valita osoitteen, jonka Charon tallentaa. Säilytä se vain, jos välityspalvelimesi toimii itse palvelimella eivätkä kävijät pääse Charoniin muuta kautta.",
+      "addToList": "Lisää listaan"
     }
   },
   "accessLists": {

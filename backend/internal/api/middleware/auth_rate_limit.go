@@ -100,6 +100,9 @@ type ForwardedHeaderObservation struct {
 	LastSeen      *time.Time `json:"last_seen"`
 	LastPeer      string     `json:"last_peer"`
 	LastPeerScope string     `json:"last_peer_scope"`
+	// LastPeerKind says what a private LastPeer most likely is. This package cannot tell and leaves it empty; the
+	// login-protection handler fills it.
+	LastPeerKind string `json:"last_peer_kind"`
 }
 
 // ForwardedHeaderObservations splits observations by peer scope so public
@@ -472,7 +475,9 @@ func (d *forwardedHeaderDetector) snapshot() ForwardedHeaderObservations {
 }
 
 // logUntrustedForwardedHeaders emits the scope-aware WARN. For public peers it
-// never suggests trusting the address: anyone can send these headers.
+// never suggests trusting the address: anyone can send these headers. For other
+// peers it names no entry to copy, because this package cannot tell a proxy from a
+// network gateway.
 func logUntrustedForwardedHeaders(c *gin.Context, peer netip.Addr, scope ratelimit.AddrScope, count uint64) {
 	peerStr := ""
 	if peer.IsValid() {
@@ -484,13 +489,9 @@ func logUntrustedForwardedHeaders(c *gin.Context, peer netip.Addr, scope ratelim
 			"This is usually a client sending forged headers and needs no action. See " + trustedProxiesDoc + ".")
 		return
 	}
-	suffix := "/128"
-	if peer.Is4() {
-		suffix = "/32"
-	}
 	entry.Warn(fmt.Sprintf("Sign-in requests carry forwarded client-address headers from %s, which is not a trusted proxy, "+
-		"so every visitor behind it shares one sign-in budget. If %s is your reverse proxy, add %s%s to "+
-		"CHARON_TRUSTED_PROXIES. See %s.", peerStr, peerStr, peerStr, suffix, trustedProxiesDoc))
+		"so every visitor behind it shares one sign-in budget. If this is your reverse proxy, and not a network gateway, "+
+		"list its exact address in CHARON_TRUSTED_PROXIES. See %s.", peerStr, trustedProxiesDoc))
 }
 
 // forwardedHeadersWellFormed reports whether every X-Forwarded-For hop and the

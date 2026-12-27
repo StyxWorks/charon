@@ -556,6 +556,11 @@
         "issueHint": "Charon enthält diese Datenbank normalerweise. Bitte ein GitHub-Issue eröffnen, damit wir das beheben können.",
         "issueLink": "Issue eröffnen",
         "managementScope": "Auch die eigene Oberfläche von Charon ist betroffen: ihre Länderlisten werden ebenfalls nicht durchgesetzt."
+      },
+      "untrusted_proxy": {
+        "title": "Besucheradressen sind möglicherweise falsch",
+        "message": "Charon zeigt möglicherweise die Adresse eines Proxys statt der Adressen Ihrer Besucher. Ein Administrator kann dies unter Sicherheit > Vertrauenswürdige Proxys prüfen.",
+        "docsLink": "So legen Sie vertrauenswürdige Proxys fest"
       }
     }
   },
@@ -771,7 +776,8 @@
         "public": "öffentliche Adresse"
       },
       "docsLink": "Mehr dazu in der Dokumentation",
-      "loadError": "Der Status des Anmeldeschutzes konnte nicht geladen werden."
+      "loadError": "Der Status des Anmeldeschutzes konnte nicht geladen werden.",
+      "untrustedLocal": "Weitergeleitete Client-Adressen von {{peer}} werden ignoriert ({{count}}×, zuletzt {{when}}). Charon kann nicht bestätigen, dass {{peer}} ein Reverse-Proxy ist, und schlägt daher nicht vor, die Adresse zu CHARON_TRUSTED_PROXIES hinzuzufügen."
     },
     "settingUpdated": "Sicherheitseinstellung aktualisiert",
     "settingUpdateFailed": "Einstellung konnte nicht aktualisiert werden: {{error}}",
@@ -884,7 +890,14 @@
       "reset": "Auf Standard zurücksetzen",
       "resetDone": "Gespeicherte Liste gelöscht. Jetzt gilt die Liste aus der Umgebung bzw. der Standard.",
       "loadError": "Die Liste der vertrauenswürdigen Proxys konnte nicht geladen werden.",
-      "docsLink": "So legen Sie vertrauenswürdige Proxys fest"
+      "docsLink": "So legen Sie vertrauenswürdige Proxys fest",
+      "detectedProxy": "Anfragen kommen über {{address}}, die nicht vertrauenswürdig ist. Deshalb zeigt Charon deren Adresse statt der Adressen Ihrer Besucher.",
+      "addConsequence": "Charon glaubt dann jede Besucheradresse, die {{address}} sendet. Fügen Sie sie nur hinzu, wenn es Ihr Proxy ist.",
+      "detectedNotAttached": "Fügen Sie sie nicht hinzu, wenn es sich um einen Router oder ein anderes Gerät handelt, das Besucher nur weiterleitet.",
+      "detectedGateway": "Anfragen mit einer weitergeleiteten Adresse kommen über {{address}}, ein Netzwerk-Gateway. Vertrauen Sie ihm nur, wenn Ihr Proxy auf dem Server selbst läuft und Besucher Charon nicht auf anderem Weg erreichen können.",
+      "detectedUnknown": "Anfragen mit einer weitergeleiteten Adresse kommen über {{address}}. Charon konnte nicht feststellen, ob es ein Proxy ist.",
+      "trustedGateway": "Ihre Liste enthält ein Netzwerk-Gateway ({{addresses}}). Besucher, die darüber kommen, können die Adresse wählen, die Charon aufzeichnet. Behalten Sie es nur, wenn Ihr Proxy auf dem Server selbst läuft und Besucher Charon nicht auf anderem Weg erreichen können.",
+      "addToList": "Zur Liste hinzufügen"
     },
     "forwardAuth": {
       "title": "Anmeldegateway",

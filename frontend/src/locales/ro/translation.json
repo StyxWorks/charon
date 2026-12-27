@@ -505,6 +505,11 @@
         "issueHint": "Charon include de obicei această bază de date. Deschide un issue pe GitHub ca să putem remedia problema.",
         "issueLink": "Deschide un issue",
         "managementScope": "Interfața proprie a Charon este afectată și ea: listele sale de acces pe țări nu sunt aplicate nici ele."
+      },
+      "untrusted_proxy": {
+        "title": "Adresele vizitatorilor pot fi greșite",
+        "message": "Este posibil ca Charon să afișeze adresa unui proxy în locul adreselor vizitatorilor. Un administrator poate verifica acest lucru în Security > Proxy-uri de încredere.",
+        "docsLink": "Cum setați proxy-urile de încredere"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Adresele de client redirecționate de {{peer}} sunt ignorate ({{count}}×, ultima dată {{when}}). Charon nu poate confirma că {{peer}} este un proxy invers, așa că nu sugerează adăugarea lui în CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Resetați la valoarea implicită",
       "resetDone": "Lista salvată a fost ștearsă. Acum se aplică lista din mediu sau valoarea implicită.",
       "loadError": "Lista de proxy-uri de încredere nu a putut fi încărcată.",
-      "docsLink": "Cum setați proxy-urile de încredere"
+      "docsLink": "Cum setați proxy-urile de încredere",
+      "detectedProxy": "Cererile sosesc prin {{address}}, care nu este de încredere, așa că Charon afișează adresa acestuia în locul adreselor vizitatorilor.",
+      "addConsequence": "Charon va crede apoi fiecare adresă de vizitator trimisă de {{address}}. Adăugați-o numai dacă este proxy-ul dumneavoastră.",
+      "detectedNotAttached": "Nu o adăugați dacă este un router sau alt dispozitiv care doar lasă vizitatorii să treacă.",
+      "detectedGateway": "Cereri cu o adresă redirecționată sosesc prin {{address}}, un gateway de rețea. Acordați-i încredere numai dacă proxy-ul rulează chiar pe server și vizitatorii nu pot ajunge la Charon pe altă cale.",
+      "detectedUnknown": "Cereri cu o adresă redirecționată sosesc prin {{address}}. Charon nu a putut stabili dacă este un proxy.",
+      "trustedGateway": "Lista dumneavoastră include un gateway de rețea ({{addresses}}). Vizitatorii care sosesc prin el pot alege adresa pe care o înregistrează Charon. Păstrați-l numai dacă proxy-ul rulează chiar pe server și vizitatorii nu pot ajunge la Charon pe altă cale.",
+      "addToList": "Adaugă în listă"
     }
   },
   "accessLists": {

@@ -505,6 +505,11 @@
         "issueHint": "Charon normalmente include questo database. Apri una segnalazione (issue) su GitHub così possiamo risolvere il problema.",
         "issueLink": "Apri una issue",
         "managementScope": "Anche l'interfaccia di Charon è interessata: anche le sue liste di accesso per paese non vengono applicate."
+      },
+      "untrusted_proxy": {
+        "title": "Gli indirizzi dei visitatori potrebbero essere errati",
+        "message": "Charon potrebbe mostrare l'indirizzo di un proxy invece di quello dei visitatori. Un amministratore può verificarlo in Security > Proxy attendibili.",
+        "docsLink": "Come impostare i proxy attendibili"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Gli indirizzi client inoltrati da {{peer}} vengono ignorati ({{count}}×, ultima volta {{when}}). Charon non può confermare che {{peer}} sia un reverse proxy, quindi non suggerisce di aggiungerlo a CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Ripristina il valore predefinito",
       "resetDone": "Elenco salvato cancellato. Ora si applica quello dell'ambiente o il valore predefinito.",
       "loadError": "Impossibile caricare l'elenco dei proxy attendibili.",
-      "docsLink": "Come impostare i proxy attendibili"
+      "docsLink": "Come impostare i proxy attendibili",
+      "detectedProxy": "Le richieste arrivano tramite {{address}}, che non è attendibile, quindi Charon mostra il suo indirizzo invece di quello dei visitatori.",
+      "addConsequence": "Charon riterrà quindi valido ogni indirizzo di visitatore inviato da {{address}}. Aggiungilo solo se è il tuo proxy.",
+      "detectedNotAttached": "Non aggiungerlo se è un router o un altro dispositivo che si limita a far passare i visitatori.",
+      "detectedGateway": "Arrivano richieste con un indirizzo inoltrato tramite {{address}}, un gateway di rete. Consideralo attendibile solo se il proxy è in esecuzione sul server stesso e i visitatori non possono raggiungere Charon in altro modo.",
+      "detectedUnknown": "Arrivano richieste con un indirizzo inoltrato tramite {{address}}. Charon non è riuscito a stabilire se si tratta di un proxy.",
+      "trustedGateway": "L'elenco include un gateway di rete ({{addresses}}). I visitatori che arrivano tramite esso possono scegliere l'indirizzo registrato da Charon. Mantienilo solo se il proxy è in esecuzione sul server stesso e i visitatori non possono raggiungere Charon in altro modo.",
+      "addToList": "Aggiungi all'elenco"
     }
   },
   "accessLists": {
