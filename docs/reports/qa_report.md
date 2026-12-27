@@ -1,6 +1,10 @@
 # QA Report: DNS Provider Configuration Fixes (`fix/dns-provider-caddy-config`)
+# QA Report: DNS Provider Configuration Fixes (`fix/dns-provider-caddy-config`)
 
 - **Date:** 2026-12-27
+- **Branch:** `fix/dns-provider-caddy-config`, 16 commits, `e7613ad6e` to `09eb82d32`, compared with `origin/development`
+- **Issues:** GitHub #2488 to #2499, #2501
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") and a review against `SECURITY.md`
 - **Branch:** `fix/dns-provider-caddy-config`, 16 commits, `e7613ad6e` to `09eb82d32`, compared with `origin/development`
 - **Issues:** GitHub #2488 to #2499, #2501
 - **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") and a review against `SECURITY.md`
@@ -8,6 +12,7 @@
 
 ## Verdict: PASS
 
+Every gate that was run passed. No code was changed during QA. The open points in section 4 do not block the pull request.
 Every gate that was run passed. No code was changed during QA. The open points in section 4 do not block the pull request.
 
 ## 1. Definition of Done
@@ -45,7 +50,7 @@ The contract test used the image built from the branch. Only tests and documenta
 - **Key files on disk:** written with mode `0600` in a `0700` folder, under a name made from a content hash, through a temporary file and rename. A link in place of the folder is refused. Older files are removed only after Caddy has loaded the new config.
 - **Backups:** the new key file folder is left out.
 - **Credential paths:** the reserved path keys cannot be set by a user and are removed from stored values before use.
-- **Google key:** the file is rebuilt from known fields only, and `token_uri` is limited to HTTPS on `googleapis.com`, plus the one older address `https://accounts.google.com/o/oauth2/token` (allowed after this audit, with its own accept and reject tests).
+- **Google key:** the file is rebuilt from known fields only, and `token_uri` is limited to HTTPS on `googleapis.com`.
 - **Error messages:** new validation and URL errors do not repeat submitted values. Caddy's refusal text is redacted for DNS provider values before it is shown or stored.
 - **Authorization:** no new routes. Changes to providers and credentials stay admin-only.
 - **Gotify:** the change does not touch Gotify code or tokens.
