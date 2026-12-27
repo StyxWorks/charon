@@ -127,6 +127,11 @@ func (p *ManualProvider) SupportsMultiCredential() bool {
 	return false
 }
 
+// SupportsAutomaticCertificates is false: the bundled Caddy has no module for this type (GitHub #2488).
+func (p *ManualProvider) SupportsAutomaticCertificates() bool {
+	return false
+}
+
 // BuildCaddyConfig constructs the Caddy DNS challenge configuration.
 // For manual provider, this returns a marker that tells Caddy to use manual mode.
 func (p *ManualProvider) BuildCaddyConfig(creds map[string]string) map[string]any {

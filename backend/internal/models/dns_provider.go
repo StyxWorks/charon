@@ -38,6 +38,10 @@ type DNSProvider struct {
 	FailureCount int        `json:"failure_count" gorm:"default:0"`
 	LastError    string     `json:"last_error,omitempty" gorm:"type:text"`
 
+	// ConfigIssue says why the provider was left out of the running proxy config. Only the config apply writes it;
+	// LastError belongs to the credential test.
+	ConfigIssue string `json:"config_issue,omitempty" gorm:"type:text"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

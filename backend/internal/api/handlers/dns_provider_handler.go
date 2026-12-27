@@ -286,11 +286,12 @@ func (h *DNSProviderHandler) GetTypes(c *gin.Context) {
 		}
 
 		providerType := gin.H{
-			"type":        metadata.Type,
-			"name":        metadata.Name,
-			"description": metadata.Description,
-			"is_built_in": metadata.IsBuiltIn,
-			"fields":      fields,
+			"type":                            metadata.Type,
+			"name":                            metadata.Name,
+			"description":                     metadata.Description,
+			"is_built_in":                     metadata.IsBuiltIn,
+			"fields":                          fields,
+			"supports_automatic_certificates": dnsprovider.SupportsAutomaticCertificates(provider),
 		}
 
 		if metadata.DocumentationURL != "" {

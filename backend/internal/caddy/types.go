@@ -136,6 +136,8 @@ type AutoHTTPSConfig struct {
 	Disable      bool     `json:"disable,omitempty"`
 	DisableRedir bool     `json:"disable_redirects,omitempty"`
 	Skip         []string `json:"skip,omitempty"`
+	// SkipCertificates lists names that keep their routes but for which no certificate is requested or loaded.
+	SkipCertificates []string `json:"skip_certificates,omitempty"`
 }
 
 // ServerLogs configures access logging.
@@ -314,9 +316,11 @@ type TLSApp struct {
 	Certificates *CertificatesConfig `json:"certificates,omitempty"`
 }
 
-// CertificatesConfig configures manual certificate loading.
+// CertificatesConfig configures loaded certificates and the names that are always managed.
 type CertificatesConfig struct {
 	LoadPEM []LoadPEMConfig `json:"load_pem,omitempty"`
+	// Automate lists names that get their own certificate even while a managed wildcard covers them.
+	Automate []string `json:"automate,omitempty"`
 }
 
 // LoadPEMConfig defines a PEM-loaded certificate.

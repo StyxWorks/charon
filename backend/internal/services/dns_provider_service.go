@@ -99,6 +99,7 @@ type DNSProviderResponse struct {
 	SuccessCount        int        `json:"success_count"`
 	FailureCount        int        `json:"failure_count"`
 	LastError           string     `json:"last_error,omitempty"`
+	ConfigIssue         string     `json:"config_issue,omitempty"`
 	CreatedAt           time.Time  `json:"created_at"`
 	UpdatedAt           time.Time  `json:"updated_at"`
 	HasCredentials      bool       `json:"has_credentials"`
@@ -120,6 +121,7 @@ func NewDNSProviderResponse(provider *models.DNSProvider) DNSProviderResponse {
 		SuccessCount:        provider.SuccessCount,
 		FailureCount:        provider.FailureCount,
 		LastError:           provider.LastError,
+		ConfigIssue:         provider.ConfigIssue,
 		CreatedAt:           provider.CreatedAt,
 		UpdatedAt:           provider.UpdatedAt,
 		HasCredentials:      provider.CredentialsEncrypted != "",

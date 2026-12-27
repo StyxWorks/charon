@@ -249,6 +249,11 @@ func (p *ScriptProvider) SupportsMultiCredential() bool {
 	return false
 }
 
+// SupportsAutomaticCertificates is false: the bundled Caddy has no module for this type (GitHub #2488).
+func (p *ScriptProvider) SupportsAutomaticCertificates() bool {
+	return false
+}
+
 // BuildCaddyConfig constructs the Caddy DNS challenge configuration.
 // For script, this returns a config that Charon's internal script handler will use.
 func (p *ScriptProvider) BuildCaddyConfig(creds map[string]string) map[string]any {

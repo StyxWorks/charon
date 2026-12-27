@@ -35,7 +35,8 @@ type ProviderPlugin interface {
 	OptionalCredentialFields() []CredentialFieldSpec
 
 	// ValidateCredentials checks if the provided credentials are valid.
-	// Returns nil if valid, error describing the issue otherwise.
+	// Returns nil if valid, error describing the issue otherwise. The message is shown to the user,
+	// stored and logged, so it must never contain a credential value.
 	ValidateCredentials(creds map[string]string) error
 
 	// TestCredentials attempts to verify credentials work with the provider API.
@@ -49,7 +50,8 @@ type ProviderPlugin interface {
 
 	// BuildCaddyConfig constructs the Caddy DNS challenge configuration.
 	// The returned map is embedded into Caddy's TLS automation policy.
-	// Used when multi-credential mode is disabled.
+	// Used when multi-credential mode is disabled. Return nil when the credentials do not give a
+	// usable configuration: Charon then leaves the provider out.
 	BuildCaddyConfig(creds map[string]string) map[string]any
 
 	// BuildCaddyConfigForZone constructs config for a specific zone (multi-credential mode).
@@ -62,6 +64,20 @@ type ProviderPlugin interface {
 
 	// PollingInterval returns the recommended polling interval for DNS verification.
 	PollingInterval() time.Duration
+}
+
+// AutomationReporter is implemented by providers that may be unable to issue certificates
+// automatically. It is optional: a provider without it is taken to support automation.
+type AutomationReporter interface {
+	// SupportsAutomaticCertificates reports whether Caddy has a module that can solve the
+	// DNS challenge with this provider.
+	SupportsAutomaticCertificates() bool
+}
+
+// SupportsAutomaticCertificates reports whether p can issue certificates automatically.
+func SupportsAutomaticCertificates(p ProviderPlugin) bool {
+	reporter, ok := p.(AutomationReporter)
+	return !ok || reporter.SupportsAutomaticCertificates()
 }
 
 // ProviderMetadata contains descriptive information about a DNS provider.

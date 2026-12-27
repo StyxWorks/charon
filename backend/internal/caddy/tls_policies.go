@@ -1,0 +1,242 @@
+package caddy
+
+import (
+	"fmt"
+	"maps"
+	"net"
+	"slices"
+	"strings"
+
+	"github.com/styxworks/charon/backend/internal/logger"
+	"github.com/styxworks/charon/backend/pkg/dnsprovider"
+)
+
+// Reasons a DNS provider is left out of the running config. They are shown to the user on the provider, so they never
+// contain a credential value.
+const (
+	issueDisabled         = "This provider is disabled, so its wildcard certificates will not be renewed."
+	issueNotLoaded        = "This provider could not be loaded."
+	issueNoKey            = "No encryption key is set (CHARON_ENCRYPTION_KEY), so the saved credentials cannot be read."
+	issueNoCredentials    = "No credentials are saved."
+	issueUnreadable       = "The saved credentials cannot be read. Enter them again."
+	issueZonesNotLoaded   = "The zone credentials could not be loaded."
+	issueCannotAutomate   = "This provider type cannot issue certificates automatically. Choose another provider for wildcard hosts."
+	issueNoConfig         = "The saved credentials do not give a usable configuration."
+	issueTypeMissing      = "The provider type %q is not available. If it comes from a plugin, check that the plugin is loaded."
+	issueInvalid          = "The saved credentials are not valid: %v."
+	issueNoZoneMatch = "No zone credential matches %s."
+	issueZoneUnusable   = "Zone credential %q: %s"
+)
+
+// issuerSettings are the user's certificate authority settings.
+type issuerSettings struct {
+	sslProvider string
+	acmeEmail   string
+	staging     bool
+}
+
+// buildIssuers returns the issuers the settings select. providerConfig sets the DNS-01 challenge; nil gives the plain
+// HTTP-01 issuers.
+func (s issuerSettings) buildIssuers(providerConfig map[string]any, timeoutSeconds int64) []any {
+	switch s.sslProvider {
+	case "letsencrypt":
+		return []any{buildACMEIssuer(s.acmeEmail, s.staging, providerConfig, timeoutSeconds)}
+	case "zerossl":
+		return []any{buildZeroSSLIssuer(providerConfig, timeoutSeconds)}
+	default: // "both" or empty
+		return []any{
+			buildACMEIssuer(s.acmeEmail, s.staging, providerConfig, timeoutSeconds),
+			buildZeroSSLIssuer(providerConfig, timeoutSeconds),
+		}
+	}
+}
+
+// certificatePlan says how Caddy gets the certificates of the hosts' names.
+type certificatePlan struct {
+	policies []*AutomationPolicy
+	// skipped are the wildcards Caddy must not request. Without this it requests them from its default authority, and
+	// never requests the names they cover.
+	skipped []string
+	// kept are the wildcards that no provider can renew but that have a stored certificate Caddy must go on serving.
+	kept []string
+	// issues holds, by provider ID, why a provider is left out.
+	issues map[uint]string
+}
+
+// planInternalCertificates gives every name a certificate from Caddy's local authority.
+func planInternalCertificates(cands []*tlsCandidate) certificatePlan {
+	internal := func(subjects []string) *AutomationPolicy {
+		return &AutomationPolicy{Subjects: subjects, IssuersRaw: []any{map[string]any{"module": "internal"}}}
+	}
+	dnsNames, httpNames := groupTLSNames(cands)
+	var plan certificatePlan
+	for _, providerID := range slices.Sorted(maps.Keys(dnsNames)) {
+		plan.policies = append(plan.policies, internal(dedupeDomains(dnsNames[providerID])))
+	}
+	if len(httpNames) > 0 {
+		plan.policies = append(plan.policies, internal(dedupeDomains(httpNames)))
+	}
+	if len(plan.policies) == 0 {
+		plan.policies = append(plan.policies, internal(nil))
+	}
+	return plan
+}
+
+// planCertificates builds the TLS automation policies: DNS-01 for the names of a usable DNS provider, HTTP-01 for the
+// rest. A provider that cannot be used is left out, because Caddy refuses a whole config over one bad provider
+// (GitHub #2488). Its plain names move to the HTTP-01 policy, so they keep the user's certificate authority, and each of
+// its wildcards is kept or skipped.
+func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, settings issuerSettings, stored storedCertificateLookup) certificatePlan {
+	configs := make(map[uint]DNSProviderConfig, len(providers))
+	for _, provider := range providers {
+		configs[provider.ID] = provider
+	}
+
+	dnsNames, httpNames := groupTLSNames(cands)
+	plan := certificatePlan{issues: make(map[uint]string)}
+	var leftOut []string
+	for _, providerID := range slices.Sorted(maps.Keys(dnsNames)) {
+		config, ok := configs[providerID]
+		if !ok {
+			config = DNSProviderConfig{ID: providerID, Issue: issueNotLoaded}
+		}
+		policies, unusable, issue := buildDNSPolicies(config, dnsNames[providerID], settings)
+		plan.policies = append(plan.policies, policies...)
+		if issue == "" {
+			continue
+		}
+		plan.issues[providerID] = issue
+		leftOut = append(leftOut, unusable...)
+		logger.Log().WithFields(map[string]any{
+			"provider_id":   providerID,
+			"provider_type": config.ProviderType,
+			"domains":       unusable,
+			"reason":        issue,
+		}).Warn("DNS provider left out of the proxy configuration")
+	}
+
+	for _, name := range sortedUnique(leftOut) {
+		switch {
+		case isInternalWildcard(name) || (!isWildcard(name) && hasInternalSuffix(name)):
+			// Caddy's local authority issues these as long as no policy lists them.
+		case !isWildcard(name):
+			if net.ParseIP(name) == nil {
+				httpNames = append(httpNames, name)
+			}
+		case stored(name, settings.issuerFolders()):
+			httpNames = append(httpNames, name)
+			plan.kept = append(plan.kept, name)
+		default:
+			plan.skipped = append(plan.skipped, name)
+		}
+	}
+
+	// Without any named policy, one policy without subjects carries the settings to every name.
+	if len(httpNames) > 0 || len(plan.policies) == 0 {
+		policy := &AutomationPolicy{IssuersRaw: settings.buildIssuers(nil, 0)}
+		if len(httpNames) > 0 {
+			policy.Subjects = dedupeDomains(httpNames)
+		}
+		plan.policies = append(plan.policies, policy)
+	}
+	return plan
+}
+
+// groupTLSNames splits the owned names into those of each DNS provider and those for HTTP-01, in the order the config
+// has always used (input order, then redirection hosts). IP addresses get the internal issuer elsewhere.
+func groupTLSNames(cands []*tlsCandidate) (dnsNames map[uint][]string, httpNames []string) {
+	dnsNames = make(map[uint][]string)
+	for _, c := range cands {
+		if len(c.owned) == 0 {
+			continue
+		}
+		if c.dns {
+			dnsNames[*c.dnsProviderID] = append(dnsNames[*c.dnsProviderID], c.owned...)
+			continue
+		}
+		for _, name := range c.owned {
+			if net.ParseIP(name) == nil {
+				httpNames = append(httpNames, name)
+			}
+		}
+	}
+	return dnsNames, httpNames
+}
+
+// buildDNSPolicies returns the DNS-01 policies of one provider for its names. The names it cannot serve are returned as
+// unusable, with the reason in issue.
+func buildDNSPolicies(config DNSProviderConfig, names []string, settings issuerSettings) (policies []*AutomationPolicy, unusable []string, issue string) {
+	names = dedupeDomains(names)
+	if config.Issue != "" {
+		return nil, names, config.Issue
+	}
+	provider, ok := dnsprovider.Global().Get(config.ProviderType)
+	if !ok {
+		return nil, names, fmt.Sprintf(issueTypeMissing, config.ProviderType)
+	}
+	timeout := int64(provider.PropagationTimeout().Seconds())
+
+	if !config.UseMultiCredentials {
+		challenge, reason := buildDNSChallenge(provider, "", config.Credentials)
+		if reason != "" {
+			return nil, names, reason
+		}
+		return []*AutomationPolicy{{Subjects: names, IssuersRaw: settings.buildIssuers(challenge, timeout)}}, nil, ""
+	}
+
+	zones := make(map[string][]string)
+	for _, name := range names {
+		zone := extractBaseDomain(name)
+		zones[zone] = append(zones[zone], name)
+	}
+	var issues []string
+	for _, zone := range slices.Sorted(maps.Keys(zones)) {
+		challenge, reason := buildZoneChallenge(provider, config, zone)
+		if reason != "" {
+			unusable = append(unusable, zones[zone]...)
+			if !slices.Contains(issues, reason) {
+				issues = append(issues, reason)
+			}
+			continue
+		}
+		policies = append(policies, &AutomationPolicy{Subjects: zones[zone], IssuersRaw: settings.buildIssuers(challenge, timeout)})
+	}
+	return policies, unusable, strings.Join(issues, " ")
+}
+
+// buildZoneChallenge is buildDNSChallenge with the zone credential resolved for zone. The reason names the credential's
+// label, or the zone when no credential matches it.
+func buildZoneChallenge(provider dnsprovider.ProviderPlugin, config DNSProviderConfig, zone string) (challenge map[string]any, reason string) {
+	if issue := config.ZoneIssues[zone]; issue != "" {
+		return nil, issue
+	}
+	credentials, ok := config.ZoneCredentials[zone]
+	if !ok {
+		return nil, fmt.Sprintf(issueNoZoneMatch, zone)
+	}
+	challenge, reason = buildDNSChallenge(provider, zone, credentials)
+	if reason != "" {
+		return nil, fmt.Sprintf(issueZoneUnusable, config.ZoneLabels[zone], reason)
+	}
+	return challenge, ""
+}
+
+// buildDNSChallenge returns the provider's Caddy module config, or a reason why the provider cannot be used. zone is
+// set in multi-credential mode only.
+func buildDNSChallenge(provider dnsprovider.ProviderPlugin, zone string, credentials map[string]string) (challenge map[string]any, reason string) {
+	if !dnsprovider.SupportsAutomaticCertificates(provider) {
+		return nil, issueCannotAutomate
+	}
+	if err := provider.ValidateCredentials(credentials); err != nil {
+		return nil, fmt.Sprintf(issueInvalid, err)
+	}
+	if zone != "" && provider.SupportsMultiCredential() {
+		challenge = provider.BuildCaddyConfigForZone(zone, credentials)
+	} else {
+		challenge = provider.BuildCaddyConfig(credentials)
+	}
+	if challenge == nil {
+		return nil, issueNoConfig
+	}
+	return challenge, ""
+}

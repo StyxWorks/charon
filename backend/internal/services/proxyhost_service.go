@@ -225,7 +225,14 @@ func (s *ProxyHostService) checkHostWrite(tx *gorm.DB, host *models.ProxyHost, w
 	if err := checkAdvancedConfigSize(host, w.excludeID, stored); err != nil {
 		return err
 	}
-	return ensureAdminOnlyFieldsUnchanged(w.admin, stored, proxyAdminFieldsOf(host))
+	if err := ensureAdminOnlyFieldsUnchanged(w.admin, stored, proxyAdminFieldsOf(host)); err != nil {
+		return err
+	}
+	var before *hostDNSBinding
+	if storedRow != nil {
+		before = &hostDNSBinding{domainNames: storedRow.DomainNames, dnsProviderID: storedRow.DNSProviderID}
+	}
+	return refuseUnautomatedWildcard(tx, before, hostDNSBinding{domainNames: host.DomainNames, dnsProviderID: host.DNSProviderID})
 }
 
 // MaxAdvancedConfigBytes is the size limit of a host advanced configuration after normalisation.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/testutil"
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
 
 	_ "github.com/styxworks/charon/backend/pkg/dnsprovider/builtin" // Auto-register DNS providers
@@ -66,7 +67,7 @@ func TestGenerateConfig_DNSChallenge_LetsEncrypt_StagingCAAndPropagationTimeout(
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 120,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)
@@ -136,7 +137,7 @@ func TestGenerateConfig_DNSChallenge_ZeroSSL_IssuerShape(t *testing.T) {
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 5,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)
@@ -205,7 +206,7 @@ func TestGenerateConfig_DNSChallenge_BothProviders_ZeroSSLCnameValidationShape(t
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 30,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)
@@ -374,10 +375,10 @@ func TestGenerateConfig_MultiCredential_ZoneSpecificPolicies(t *testing.T) {
 			ProviderType:        "cloudflare",
 			UseMultiCredentials: true,
 			ZoneCredentials: map[string]map[string]string{
-				"zone1.com": {"api_token": "token-zone1"},
-				"zone2.com": {"api_token": "token-zone2"},
+				"zone1.com": {"api_token": testutil.CloudflareToken("token-zone1")},
+				"zone2.com": {"api_token": testutil.CloudflareToken("token-zone2")},
 			},
-			Credentials: map[string]string{"api_token": "fallback-token"},
+			Credentials: map[string]string{"api_token": testutil.CloudflareToken("fallback-token")},
 		}},
 	)
 	require.NoError(t, err)
@@ -429,7 +430,7 @@ func TestGenerateConfig_MultiCredential_ZeroSSL_Issuer(t *testing.T) {
 			ProviderType:        "cloudflare",
 			UseMultiCredentials: true,
 			ZoneCredentials: map[string]map[string]string{
-				"zerossl-test.com": {"api_token": "zerossl-token"},
+				"zerossl-test.com": {"api_token": testutil.CloudflareToken("zerossl-token")},
 			},
 		}},
 	)
@@ -482,7 +483,7 @@ func TestGenerateConfig_MultiCredential_BothIssuers(t *testing.T) {
 			ProviderType:        "cloudflare",
 			UseMultiCredentials: true,
 			ZoneCredentials: map[string]map[string]string{
-				"both-test.com": {"api_token": "both-token"},
+				"both-test.com": {"api_token": testutil.CloudflareToken("both-token")},
 			},
 		}},
 	)
@@ -539,7 +540,7 @@ func TestGenerateConfig_MultiCredential_ACMEStaging(t *testing.T) {
 			ProviderType:        "cloudflare",
 			UseMultiCredentials: true,
 			ZoneCredentials: map[string]map[string]string{
-				"staging-test.com": {"api_token": "staging-token"},
+				"staging-test.com": {"api_token": testutil.CloudflareToken("staging-token")},
 			},
 		}},
 	)
@@ -594,8 +595,8 @@ func TestGenerateConfig_MultiCredential_NoMatchingDomains(t *testing.T) {
 			ProviderType:        "cloudflare",
 			UseMultiCredentials: true,
 			ZoneCredentials: map[string]map[string]string{
-				"unmatched.com": {"api_token": "unmatched-token"}, // This zone won't match any domains
-				"actual.com":    {"api_token": "actual-token"},    // This zone will match
+				"unmatched.com": {"api_token": testutil.CloudflareToken("unmatched-token")}, // This zone won't match any domains
+				"actual.com":    {"api_token": testutil.CloudflareToken("actual-token")},    // This zone will match
 			},
 		}},
 	)
@@ -641,7 +642,7 @@ func TestGenerateConfig_MultiCredential_ProviderTypeNotFound(t *testing.T) {
 			ProviderType:        "nonexistent_provider", // Not in registry
 			UseMultiCredentials: true,
 			ZoneCredentials: map[string]map[string]string{
-				"unknown-provider.com": {"api_token": "token"},
+				"unknown-provider.com": {"api_token": testutil.CloudflareToken("token")},
 			},
 		}},
 	)
@@ -747,7 +748,7 @@ func TestGenerateConfig_DNSChallenge_SingleCredential_BothIssuers_ACMEStaging(t 
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 1,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)

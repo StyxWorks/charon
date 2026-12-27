@@ -6,8 +6,14 @@ package integration
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,6 +53,10 @@ type contractRow struct {
 	// text of that refusal. Such a row fails as soon as the provider starts to work, so it
 	// has to be corrected (GitHub #2488).
 	refusal string
+
+	// unavailable marks a provider without a Caddy module. Charon leaves it out, and Caddy must
+	// accept the rest of the config.
+	unavailable bool
 }
 
 // contractRows needs one row per registered provider, with every field the provider declares.
@@ -123,15 +133,15 @@ var contractRows = map[string]contractRow{
 			"auth_header": "X-Auth", "auth_value": "fake-value", "timeout_seconds": "30", "retry_count": "3",
 			"insecure_skip_verify": "false",
 		},
-		refusal: "unknown module: dns.providers.webhook",
+		unavailable: true,
 	},
 	"script": {
-		creds:   map[string]string{"script_path": "/scripts/dns.sh", "timeout_seconds": "60", "env_vars": "KEY=value"},
-		refusal: "unknown module: dns.providers.script",
+		creds:       map[string]string{"script_path": "/scripts/dns.sh", "timeout_seconds": "60", "env_vars": "KEY=value"},
+		unavailable: true,
 	},
 	"manual": {
-		creds:   map[string]string{"timeout_minutes": "10", "polling_interval_seconds": "30"},
-		refusal: "unknown module: dns.providers.manual",
+		creds:       map[string]string{"timeout_minutes": "10", "polling_interval_seconds": "30"},
+		unavailable: true,
 	},
 }
 
@@ -148,6 +158,11 @@ var contractVariants = []struct {
 			creds: map[string]string{"api_token": testutil.CloudflareToken("contract"), "zone_id": "fake-zone"},
 			want:  map[string]any{"name": "cloudflare", "api_token": testutil.CloudflareToken("contract")},
 		},
+	},
+	{
+		name:     "dnsimple saved without an account ID",
+		provider: "dnsimple",
+		row:      contractRow{creds: map[string]string{"api_token": "fake-token"}, unavailable: true},
 	},
 	{
 		name:     "route53 without a region",
@@ -281,28 +296,37 @@ func TestDNSProviderCaddyConfig(t *testing.T) {
 		}
 	})
 
-	// The two settings that keep sibling hosts working when a wildcard cannot be issued.
-	t.Run("skip_certificates", func(t *testing.T) {
-		config := workingContractConfig(t, contractModes[0])
-		servers := jsonObject(t, jsonPath(t, config, "apps", "http")["servers"])
-		if len(servers) == 0 {
-			t.Fatal("generated config has no server")
+	// A left-out provider with a stored wildcard certificate: the wildcard stays managed, and the
+	// sibling is requested on its own (GitHub #2488).
+	t.Run("stored wildcard certificate", func(t *testing.T) {
+		for _, mode := range contractModes {
+			t.Run(mode.name, func(t *testing.T) {
+				root := t.TempDir()
+				storageDir := filepath.Join(root, "caddy", "data")
+				storeContractCertificate(t, storageDir)
+				config := generateContractConfigIn(t, storageDir, "manual", contractRows["manual"].creds, mode)
+				if got := jsonPath(t, config, "apps", "tls", "certificates")["automate"]; !reflect.DeepEqual(got, []any{contractSibling}) {
+					t.Errorf("automate = %v, want %s", got, contractSibling)
+				}
+				if got := skippedCertificates(t, config); got != nil {
+					t.Errorf("skip_certificates = %v, want none", got)
+				}
+				if got := plainSubjects(t, config); !reflect.DeepEqual(got, []any{contractSibling, contractWildcard}) {
+					t.Errorf("HTTP-01 subjects = %v, want the sibling and the wildcard", got)
+				}
+
+				// The test directory does not exist in the container.
+				raw, err := json.Marshal(config)
+				if err != nil {
+					t.Fatalf("marshal the config: %v", err)
+				}
+				var inContainer map[string]any
+				if err := json.Unmarshal(bytes.ReplaceAll(raw, []byte(root), []byte("/tmp/charon-contract")), &inContainer); err != nil {
+					t.Fatalf("parse the config: %v", err)
+				}
+				requireAccepted(t, image, inContainer)
+			})
 		}
-		for _, server := range servers {
-			// The server may already carry other automatic HTTPS settings.
-			settings, ok := jsonObject(t, server)["automatic_https"].(map[string]any)
-			if !ok {
-				settings = map[string]any{}
-				jsonObject(t, server)["automatic_https"] = settings
-			}
-			settings["skip_certificates"] = []any{contractWildcard}
-		}
-		requireAccepted(t, image, config)
-	})
-	t.Run("automate", func(t *testing.T) {
-		config := workingContractConfig(t, contractModes[0])
-		jsonPath(t, config, "apps", "tls")["certificates"] = map[string]any{"automate": []any{contractSibling}}
-		requireAccepted(t, image, config)
 	})
 }
 
@@ -359,8 +383,14 @@ func checkContractRows(t *testing.T) {
 // checkContractRow compares the generated provider config with the row, then asks Caddy.
 func checkContractRow(t *testing.T, image string, plugin dnsprovider.ProviderPlugin, row contractRow) {
 	t.Helper()
-	if (row.want == nil) == (row.refusal == "") {
-		t.Fatal("a row needs either want or refusal")
+	expectations := 0
+	for _, set := range []bool{row.want != nil, row.refusal != "", row.unavailable} {
+		if set {
+			expectations++
+		}
+	}
+	if expectations != 1 {
+		t.Fatal("a row needs exactly one of want, refusal and unavailable")
 	}
 	if row.want != nil {
 		if err := plugin.ValidateCredentials(row.creds); err != nil {
@@ -371,6 +401,11 @@ func checkContractRow(t *testing.T, image string, plugin dnsprovider.ProviderPlu
 	for _, mode := range contractModes {
 		t.Run(mode.name, func(t *testing.T) {
 			config := generateContractConfig(t, plugin.Type(), row.creds, mode)
+			if row.unavailable {
+				requireLeftOut(t, config)
+				requireAccepted(t, image, config)
+				return
+			}
 			challenges := dnsChallenges(t, config)
 			issuers := make([]string, 0, len(challenges))
 			for issuer := range challenges {
@@ -395,9 +430,78 @@ func checkContractRow(t *testing.T, image string, plugin dnsprovider.ProviderPlu
 	}
 }
 
+// requireLeftOut checks that the wildcard has no policy and is not requested, and that the sibling is.
+func requireLeftOut(t *testing.T, config map[string]any) {
+	t.Helper()
+	if got := skippedCertificates(t, config); !reflect.DeepEqual(got, []any{contractWildcard}) {
+		t.Errorf("skip_certificates = %v, want %s", got, contractWildcard)
+	}
+	if got := plainSubjects(t, config); !reflect.DeepEqual(got, []any{contractSibling}) {
+		t.Errorf("policy subjects = %v, want only %s", got, contractSibling)
+	}
+}
+
+// skippedCertificates returns the skip_certificates list of the generated server.
+func skippedCertificates(t *testing.T, config map[string]any) any {
+	t.Helper()
+	return jsonPath(t, config, "apps", "http", "servers", "charon_server", "automatic_https")["skip_certificates"]
+}
+
+// plainSubjects returns the subjects of the only policy, which must not have a DNS challenge.
+func plainSubjects(t *testing.T, config map[string]any) any {
+	t.Helper()
+	policies, _ := jsonPath(t, config, "apps", "tls", "automation")["policies"].([]any)
+	if len(policies) != 1 {
+		t.Fatalf("got %d TLS policies, want only the HTTP-01 policy", len(policies))
+	}
+	policy := jsonObject(t, policies[0])
+	issuers, _ := policy["issuers"].([]any)
+	for _, raw := range issuers {
+		issuer := jsonObject(t, raw)
+		if issuer["challenges"] != nil || issuer["cname_validation"] != nil {
+			t.Errorf("issuer %v has a DNS challenge", issuer["module"])
+		}
+	}
+	return policy["subjects"]
+}
+
+// storeContractCertificate writes a valid wildcard certificate where Caddy keeps those of each issuer.
+func storeContractCertificate(t *testing.T, storageDir string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate a key: %v", err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), DNSNames: []string{contractWildcard},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("create the certificate: %v", err)
+	}
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	for _, issuer := range []string{"acme-v02.api.letsencrypt.org-directory", "zerossl"} {
+		dir := filepath.Join(storageDir, "certificates", issuer, "wildcard_."+contractBaseDomain)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("create the storage directory: %v", err)
+		}
+		for extension, content := range map[string][]byte{".crt": certificate, ".key": []byte("fake"), ".json": []byte("{}")} {
+			if err := os.WriteFile(filepath.Join(dir, "wildcard_."+contractBaseDomain+extension), content, 0o600); err != nil {
+				t.Fatalf("store the certificate: %v", err)
+			}
+		}
+	}
+}
+
 // generateContractConfig runs the real generator for a wildcard host that uses the provider,
 // next to a plain host, and returns the JSON document Caddy would receive.
 func generateContractConfig(t *testing.T, providerType string, creds map[string]string, mode contractMode) map[string]any {
+	t.Helper()
+	return generateContractConfigIn(t, contractStorageDir, providerType, creds, mode)
+}
+
+func generateContractConfigIn(t *testing.T, storageDir, providerType string, creds map[string]string, mode contractMode) map[string]any {
 	t.Helper()
 	providerID := contractProviderID
 	hosts := []models.ProxyHost{
@@ -415,7 +519,7 @@ func generateContractConfig(t *testing.T, providerType string, creds map[string]
 		provider.Credentials = creds
 	}
 
-	config, err := caddy.GenerateConfig(hosts, contractStorageDir, "admin@example.org", "", mode.sslProvider,
+	config, err := caddy.GenerateConfig(hosts, storageDir, "admin@example.org", "", mode.sslProvider,
 		false, false, false, false, false, "", nil, nil, nil, nil, []caddy.DNSProviderConfig{provider})
 	if err != nil {
 		t.Fatalf("GenerateConfig() error: %v", err)

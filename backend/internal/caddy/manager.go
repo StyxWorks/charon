@@ -62,12 +62,17 @@ type DNSProviderConfig struct {
 	ProviderType       string
 	PropagationTimeout int
 
+	// Issue says why the provider cannot be used. The provider is then left out of the config.
+	Issue string
+
 	// Single-credential mode: Use these credentials for all domains
 	Credentials map[string]string
 
 	// Multi-credential mode: Use zone-specific credentials
 	UseMultiCredentials bool
 	ZoneCredentials     map[string]map[string]string // map[baseDomain]credentials
+	ZoneLabels          map[string]string            // map[baseDomain]label of the matched credential
+	ZoneIssues          map[string]string            // map[baseDomain]why the matched credential cannot be used
 }
 
 // CaddyClient defines the interface for interacting with Caddy Admin API
@@ -240,135 +245,7 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 		}
 	}
 
-	// Fetch all DNS providers for DNS challenge configuration
-	var dnsProviders []models.DNSProvider
-	if err := m.db.Where("enabled = ?", true).Find(&dnsProviders).Error; err != nil {
-		logger.Log().WithError(err).Warn("failed to load DNS providers for config generation")
-	}
-
-	// Decrypt DNS provider credentials for config generation
-	// We need an encryption service to decrypt the credentials
-	var dnsProviderConfigs []DNSProviderConfig
-	if len(dnsProviders) > 0 {
-		if m.secrets != nil {
-			// Decrypt each DNS provider's credentials
-			for _, provider := range dnsProviders {
-				// Skip if provider uses multi-credentials (will be handled in Phase 2)
-				if provider.UseMultiCredentials {
-					// Add to dnsProviderConfigs with empty Credentials for now
-					// Phase 2 will populate ZoneCredentials
-					dnsProviderConfigs = append(dnsProviderConfigs, DNSProviderConfig{
-						ID:                 provider.ID,
-						ProviderType:       provider.ProviderType,
-						PropagationTimeout: provider.PropagationTimeout,
-						Credentials:        nil, // Will be populated in Phase 2
-					})
-					continue
-				}
-
-				if provider.CredentialsEncrypted == "" {
-					continue
-				}
-
-				decryptedData, err := m.secrets.DecryptWithVersion(provider.CredentialsEncrypted, provider.KeyVersion)
-				if err != nil {
-					logger.Log().WithError(err).WithField("provider_id", provider.ID).Warn("failed to decrypt DNS provider credentials")
-					continue
-				}
-
-				var credentials map[string]string
-				if err := json.Unmarshal(decryptedData, &credentials); err != nil {
-					logger.Log().WithError(err).WithField("provider_id", provider.ID).Warn("failed to parse DNS provider credentials")
-					continue
-				}
-
-				dnsProviderConfigs = append(dnsProviderConfigs, DNSProviderConfig{
-					ID:                 provider.ID,
-					ProviderType:       provider.ProviderType,
-					PropagationTimeout: provider.PropagationTimeout,
-					Credentials:        credentials,
-				})
-			}
-		} else {
-			logger.Log().Warn("CHARON_ENCRYPTION_KEY not set, DNS challenge configuration will be skipped")
-		}
-	}
-
-	// Phase 2: Resolve zone-specific credentials for multi-credential providers
-	// For each provider with UseMultiCredentials=true, build a map of domain->credentials
-	// by iterating through all proxy hosts that use DNS challenge
-	for i := range dnsProviderConfigs {
-		cfg := &dnsProviderConfigs[i]
-
-		// Find the provider in the dnsProviders slice to check UseMultiCredentials
-		var provider *models.DNSProvider
-		for j := range dnsProviders {
-			if dnsProviders[j].ID == cfg.ID {
-				provider = &dnsProviders[j]
-				break
-			}
-		}
-
-		// Skip if not multi-credential mode or provider not found
-		if provider == nil || !provider.UseMultiCredentials {
-			continue
-		}
-
-		// Enable multi-credential mode for this provider config
-		cfg.UseMultiCredentials = true
-		cfg.ZoneCredentials = make(map[string]map[string]string)
-
-		// Preload credentials for this provider (eager loading for better logging)
-		if err := m.db.Preload("Credentials").First(provider, provider.ID).Error; err != nil {
-			logger.Log().WithError(err).WithField("provider_id", provider.ID).Warn("failed to preload credentials for provider")
-			continue
-		}
-
-		// Iterate through proxy hosts to find domains that use this provider
-		for _, host := range hosts {
-			if !host.Enabled || host.DNSProviderID == nil || *host.DNSProviderID != provider.ID {
-				continue
-			}
-
-			// Extract base domain from host's domain names
-			baseDomain := extractBaseDomain(host.DomainNames)
-			if baseDomain == "" {
-				continue
-			}
-
-			// Skip if we already resolved credentials for this domain
-			if _, exists := cfg.ZoneCredentials[baseDomain]; exists {
-				continue
-			}
-
-			// Resolve the appropriate credential for this domain
-			credentials, err := m.getCredentialForDomain(provider.ID, baseDomain, provider)
-			if err != nil {
-				logger.Log().
-					WithError(err).
-					WithField("provider_id", provider.ID).
-					WithField("domain", baseDomain).
-					Warn("failed to resolve credential for domain, DNS challenge will be skipped for this domain")
-				continue
-			}
-
-			// Store resolved credentials for this domain
-			cfg.ZoneCredentials[baseDomain] = credentials
-
-			logger.Log().WithFields(map[string]any{
-				"provider_id":   provider.ID,
-				"provider_type": provider.ProviderType,
-				"domain":        baseDomain,
-			}).Debug("resolved credential for domain")
-		}
-
-		// Log summary of credential resolution for audit trail
-		logger.Log().WithFields(map[string]any{
-			"provider_id":      provider.ID,
-			"provider_type":    provider.ProviderType,
-			"domains_resolved": len(cfg.ZoneCredentials),
-		}).Info("multi-credential DNS provider resolution complete")
-	}
+	dnsProviders, dnsProviderConfigs := m.loadDNSProviders(hosts)
 
 	// Fetch ACME email setting
 	var acmeEmailSetting models.Setting
@@ -552,12 +429,14 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 	}
 
 	var generatedReport *EnforcementReport
+	var dnsIssues map[uint]string
 	genOpts := []GenerateConfigOption{
 		WithSecretCipher(m.secrets),
 		WithRedirectionHosts(redirectHosts),
 		WithBouncerKeyPath(bouncerkey.PathFor(m.securityCfg.CrowdSecConfigDir)),
 		WithEnforcementSink(func(report EnforcementReport) { generatedReport = &report }),
 		WithAdminListen(m.adminListen),
+		WithDNSIssueSink(func(issues map[uint]string) { dnsIssues = issues }),
 	}
 	if m.hopSecret != nil {
 		genOpts = append(genOpts, WithSelfHop(ctx, SelfHopSettings{Secret: m.hopSecret, Port: m.hopPort, Pins: m.selfPins, Lookup: m.selfLookup}))
@@ -637,6 +516,7 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 	m.lastApplied.Store(generatedReport)
 	leftOut := droppedHostUUIDs(fetched, hosts)
 	m.leftOut.Store(&leftOut)
+	m.recordDNSIssues(dnsProviders, dnsIssues)
 
 	// Cleanup old snapshots (keep last 10)
 	if err := m.rotateSnapshots(10); err != nil {

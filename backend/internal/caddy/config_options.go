@@ -41,6 +41,10 @@ type generateConfigOptions struct {
 	forwardAuthReady bool
 	// forwardAuthCookieDomain is the sign-in gateway cookie domain. Empty means no gateway cookie is scoped anywhere.
 	forwardAuthCookieDomain string
+	// storedCertificates finds Caddy's stored certificates. Nil looks in the storage directory of the config.
+	storedCertificates storedCertificateLookup
+	// dnsIssues receives why DNS providers were left out; see WithDNSIssueSink.
+	dnsIssues func(map[uint]string)
 }
 
 // resolveGenerateConfigOptions applies opts in order and returns the
@@ -125,4 +129,16 @@ func WithForwardAuth(ready bool) GenerateConfigOption {
 // strips the gateway cookie, so a sibling app never receives it. Hosts outside the domain keep the same configuration.
 func WithForwardAuthCookieDomain(domain string) GenerateConfigOption {
 	return func(o *generateConfigOptions) { o.forwardAuthCookieDomain = domain }
+}
+
+// withStoredCertificates replaces the lookup of Caddy's stored certificates, so tests need no files. Without it the
+// storage directory of the config is read.
+func withStoredCertificates(lookup storedCertificateLookup) GenerateConfigOption {
+	return func(o *generateConfigOptions) { o.storedCertificates = lookup }
+}
+
+// WithDNSIssueSink receives, by provider ID, why a DNS provider was left out of one generated config. A provider
+// without an entry is in use or not needed.
+func WithDNSIssueSink(sink func(map[uint]string)) GenerateConfigOption {
+	return func(o *generateConfigOptions) { o.dnsIssues = sink }
 }

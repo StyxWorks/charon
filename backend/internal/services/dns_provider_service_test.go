@@ -1384,6 +1384,9 @@ func TestDNSProviderService_Test_UpdatesStatistics(t *testing.T) {
 	assert.Nil(t, initial.LastUsedAt)
 	assert.Empty(t, initial.LastError)
 
+	// Why the proxy left the provider out belongs to the config apply, so a passing test keeps it (GitHub #2488).
+	require.NoError(t, db.Model(provider).UpdateColumn("config_issue", "left out").Error)
+
 	// Test the provider (should succeed with basic validation)
 	result, err := service.Test(ctx, provider.ID)
 	require.NoError(t, err)
@@ -1396,6 +1399,7 @@ func TestDNSProviderService_Test_UpdatesStatistics(t *testing.T) {
 	assert.Equal(t, 0, afterTest.FailureCount)
 	assert.NotNil(t, afterTest.LastUsedAt)
 	assert.Empty(t, afterTest.LastError)
+	assert.Equal(t, "left out", afterTest.ConfigIssue)
 }
 
 func TestDNSProviderService_Test_FailureUpdatesStatistics(t *testing.T) {

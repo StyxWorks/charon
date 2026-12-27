@@ -206,11 +206,11 @@ func TestHostPermsRedirectionNonAdmin(t *testing.T) {
 	require.NoError(t, svc.UpdateAs(host, true))
 }
 
-func TestHostPermsRedirectionStoredAdminFieldsLoadError(t *testing.T) {
+func TestHostPermsRedirectionStoredRowLoadError(t *testing.T) {
 	db := setupRedirectionHostTestDB(t)
 	require.NoError(t, db.Migrator().DropTable(&models.RedirectionHost{}))
 
-	_, err := storedRedirectionAdminFields(db, 1)
+	_, err := storedRedirectionRow(db, 1)
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrAdminOnlyHostField)
 }
