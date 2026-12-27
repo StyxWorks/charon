@@ -8,6 +8,8 @@
   ],
   "reviewers": ["Wikid82"],
   "assignees": ["Wikid82"],
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 0,
   "baseBranchPatterns": [
     "development"
   ],
@@ -978,7 +980,7 @@
       "enabled": false
     },
     {
-      "description": "Track indirect Go dependencies (e.g. modernc.org/sqlite, mongo-driver) on the dependency dashboard. Renovate skips them by default. Approval-gated so no PR opens until ticked in the dashboard.",
+      "description": "Track indirect Go dependencies (e.g. modernc.org/sqlite, mongo-driver) on the dependency dashboard. Renovate skips them by default.",
       "matchManagers": [
         "gomod"
       ],
