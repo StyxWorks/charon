@@ -67,6 +67,8 @@ func newDNSApplyFixture(t *testing.T, multi bool) *dnsApplyFixture {
 	h, ch := NewDNSProviderHandler(providers, f.applier), NewCredentialHandler(credentials, providers, f.applier)
 	f.router = gin.New()
 	f.router.Use(func(c *gin.Context) { c.Set(middleware.RoleKey, string(models.RoleAdmin)) })
+	f.router.GET("/p", h.List)
+	f.router.GET("/p/:id", h.Get)
 	f.router.POST("/p", h.Create)
 	f.router.PUT("/p/:id", h.Update)
 	f.router.POST("/p/:id/c", ch.Create)
@@ -108,6 +110,7 @@ func dnsSaves(f *dnsApplyFixture) []dnsSave {
 	token := fmt.Sprintf(`"credentials":{"api_token":%q}`, testutil.CloudflareToken("new"))
 	return []dnsSave{
 		{name: "update provider", method: http.MethodPut, path: provider, body: `{"propagation_timeout":60,"is_default":true,` + token + `}`, status: http.StatusOK},
+		{name: "turn off multiple credentials", method: http.MethodPut, path: provider, body: `{"use_multi_credentials":false,` + token + `}`, status: http.StatusOK},
 		{name: "create credential", method: http.MethodPost, path: provider + "/c", body: `{"label":"new",` + token + `}`, status: http.StatusCreated},
 		{name: "update credential", method: http.MethodPut, path: zone, body: `{"enabled":false,` + token + `}`, status: http.StatusOK},
 		{name: "delete credential", method: http.MethodDelete, path: zone, status: http.StatusNoContent},
@@ -172,6 +175,74 @@ func TestDNSProviderUpdate_AnswersWithTheReasonOfTheApply(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
 	assert.Equal(t, "left out", response.ConfigIssue)
 	assert.Equal(t, 60, response.PropagationTimeout)
+}
+
+// Every provider answer has the number of stored zone credentials, with the mode on and off (GitHub #2497).
+func TestDNSProviderResponses_ZoneCredentialCount(t *testing.T) {
+	f := newDNSApplyFixture(t, true)
+	provider := "/p/" + f.provider.UUID
+	token := fmt.Sprintf(`"credentials":{"api_token":%q}`, testutil.CloudflareToken("new"))
+	require.NoError(t, f.db.Model(&f.zone).UpdateColumn("enabled", false).Error)
+
+	w := f.do(http.MethodPost, "/p", `{"name":"other","provider_type":"cloudflare",`+token+`}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"zone_credential_count":0`)
+	for _, body := range []string{`{"name":"p"}`, `{"use_multi_credentials":false,` + token + `}`} {
+		w = f.do(http.MethodPut, provider, body)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), `"zone_credential_count":1`)
+		assert.Contains(t, f.do(http.MethodGet, provider, "").Body.String(), `"zone_credential_count":1`)
+
+		var list struct {
+			Providers []services.DNSProviderResponse `json:"providers"`
+		}
+		require.NoError(t, json.Unmarshal(f.do(http.MethodGet, "/p", "").Body.Bytes(), &list))
+		counts := map[string]int64{}
+		for _, p := range list.Providers {
+			counts[p.Name] = p.ZoneCredentialCount
+		}
+		assert.Equal(t, map[string]int64{"p": 1, "other": 0}, counts)
+	}
+
+	// A count that cannot be read is an error, not 0, because 0 hides the warning. The update then saves nothing.
+	gormfault.Inject(t, f.db, gormfault.Query, "dns_provider_credentials", nil)
+	assert.Equal(t, http.StatusInternalServerError, f.do(http.MethodGet, "/p", "").Code)
+	assert.Equal(t, http.StatusInternalServerError, f.do(http.MethodGet, provider, "").Code)
+	assert.Equal(t, http.StatusInternalServerError, f.do(http.MethodPut, provider, `{"name":"renamed"}`).Code)
+	var renamed int64
+	require.NoError(t, f.db.Model(&models.DNSProvider{}).Where("name = ?", "renamed").Count(&renamed).Error)
+	assert.Zero(t, renamed)
+}
+
+func TestDNSProviderUpdate_MultiCredentialModeRefusals(t *testing.T) {
+	f := newDNSApplyFixture(t, false)
+	w := f.do(http.MethodPut, "/p/"+f.provider.UUID, `{"use_multi_credentials":true}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "/enable-multi-credentials")
+
+	f = newDNSApplyFixture(t, true)
+	w = f.do(http.MethodPut, "/p/"+f.provider.UUID, `{"use_multi_credentials":false}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.JSONEq(t, `{"error":"the saved credentials cannot be used. Enter new credentials to turn off multiple credentials"}`, w.Body.String())
+	provider, zone := f.stored(t)
+	assert.Equal(t, f.provider, provider)
+	assert.Equal(t, f.zone, zone)
+	assert.Empty(t, f.applier.seen)
+}
+
+func TestEnableMultiCredentials_WithoutStoredCredentials(t *testing.T) {
+	f := newDNSApplyFixture(t, false)
+	require.NoError(t, f.db.Model(&f.provider).UpdateColumn("credentials_encrypted", "").Error)
+	before, _ := f.stored(t)
+
+	w := f.do(http.MethodPost, "/p/"+f.provider.UUID+"/enable", "")
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.JSONEq(t, `{"error":"this DNS provider has no saved credentials. Save its credentials before turning on multiple credentials"}`, w.Body.String())
+	after, zone := f.stored(t)
+	assert.Equal(t, before, after)
+	assert.Equal(t, f.zone, zone)
+	assert.Empty(t, f.applier.seen)
 }
 
 func TestDNSProviderUpdate_FailedReadAfterTheApplyStillAnswersSaved(t *testing.T) {

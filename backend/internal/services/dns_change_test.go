@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -396,6 +397,10 @@ func dnsChangeCalls() map[string]func(f *dnsChangeFixture) (DNSChange, error) {
 			_, change, err := f.providers.Update(ctx, f.provider.ID, UpdateDNSProviderRequest{Enabled: writerPtr(false), IsDefault: writerPtr(true)})
 			return change, err
 		},
+		"turn off multiple credentials": func(f *dnsChangeFixture) (DNSChange, error) {
+			_, change, err := f.providers.Update(ctx, f.provider.ID, turnOffMulti())
+			return change, err
+		},
 		"create credential": func(f *dnsChangeFixture) (DNSChange, error) {
 			_, change, err := f.credentials.Create(ctx, f.provider.ID, CreateCredentialRequest{
 				Label: "new", Credentials: route53Credentials("us-east-1"), Enabled: writerPtr(false),
@@ -412,6 +417,9 @@ func dnsChangeCalls() map[string]func(f *dnsChangeFixture) (DNSChange, error) {
 		"enable multiple credentials": func(f *dnsChangeFixture) (DNSChange, error) {
 			return f.credentials.EnableMultiCredentials(ctx, f.provider.ID)
 		},
+		"enable with a catch-all": func(f *dnsChangeFixture) (DNSChange, error) {
+			return f.credentials.EnableMultiCredentials(ctx, f.provider.ID)
+		},
 	}
 }
 
@@ -420,7 +428,10 @@ func newDNSFaultFixture(t *testing.T, name string) *dnsChangeFixture {
 	t.Helper()
 	f := newDNSChangeFixture(t)
 	require.NoError(t, f.db.Create(&models.DNSProvider{UUID: uuid.NewString(), Name: "previous", ProviderType: "vultr", IsDefault: true}).Error)
-	if name == "enable multiple credentials" {
+	if name == "turn off multiple credentials" || name == "enable with a catch-all" {
+		f.addCatchAll(t, "eu-west-1", 400)
+	}
+	if strings.HasPrefix(name, "enable ") {
 		require.NoError(t, f.db.Model(&models.DNSProvider{}).Where("id = ?", f.provider.ID).UpdateColumn("use_multi_credentials", false).Error)
 	}
 	return f

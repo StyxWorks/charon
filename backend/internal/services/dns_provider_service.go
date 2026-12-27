@@ -79,6 +79,8 @@ type UpdateDNSProviderRequest struct {
 	PropagationTimeout *int              `json:"propagation_timeout"`
 	IsDefault          *bool             `json:"is_default"`
 	Enabled            *bool             `json:"enabled"`
+	// UseMultiCredentials only turns the mode off. ErrUseEnableMultiCredentials answers a request to turn it on.
+	UseMultiCredentials *bool `json:"use_multi_credentials"`
 }
 
 // DNSProviderResponse represents the API response for a DNS provider.
@@ -100,10 +102,12 @@ type DNSProviderResponse struct {
 	CreatedAt           time.Time  `json:"created_at"`
 	UpdatedAt           time.Time  `json:"updated_at"`
 	HasCredentials      bool       `json:"has_credentials"`
+	// ZoneCredentialCount is the number of stored zone credentials, enabled or not and in either mode.
+	ZoneCredentialCount int64 `json:"zone_credential_count"`
 }
 
-// NewDNSProviderResponse creates a DNSProviderResponse from a DNSProvider model.
-func NewDNSProviderResponse(provider *models.DNSProvider) DNSProviderResponse {
+// NewDNSProviderResponse creates a DNSProviderResponse from a DNSProvider model and its number of zone credentials.
+func NewDNSProviderResponse(provider *models.DNSProvider, zoneCredentials int64) DNSProviderResponse {
 	return DNSProviderResponse{
 		UUID:                provider.UUID,
 		Name:                provider.Name,
@@ -121,6 +125,7 @@ func NewDNSProviderResponse(provider *models.DNSProvider) DNSProviderResponse {
 		CreatedAt:           provider.CreatedAt,
 		UpdatedAt:           provider.UpdatedAt,
 		HasCredentials:      provider.CredentialsEncrypted != "",
+		ZoneCredentialCount: zoneCredentials,
 	}
 }
 
@@ -139,6 +144,7 @@ type DNSProviderService interface {
 	Get(ctx context.Context, id uint) (*models.DNSProvider, error)
 	GetByUUID(ctx context.Context, uuid string) (*models.DNSProvider, error)
 	ResolveID(ctx context.Context, idOrUUID string) (uint, error)
+	ZoneCredentialCounts(ctx context.Context, providerIDs ...uint) (map[uint]int64, error)
 	Create(ctx context.Context, req CreateDNSProviderRequest) (*models.DNSProvider, error)
 	Update(ctx context.Context, id uint, req UpdateDNSProviderRequest) (*models.DNSProvider, DNSChange, error)
 	Delete(ctx context.Context, id uint) error
@@ -324,12 +330,17 @@ func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSP
 	var before, written models.DNSProvider
 	var previousDefaults []models.DNSProvider
 	var change DNSChange
+	// credentialSource is set when the update turns multi-credential mode off.
+	var credentialSource string
 	err = WithWriteLock(s.db.WithContext(ctx), &models.DNSProvider{}, func(tx *gorm.DB) error {
 		var txErr error
 		if before, txErr = readRow[models.DNSProvider](tx, id); txErr != nil {
 			return txErr
 		}
 		provider := before
+		if req.UseMultiCredentials != nil && *req.UseMultiCredentials && !before.UseMultiCredentials {
+			return ErrUseEnableMultiCredentials
+		}
 
 		if req.Name != nil && *req.Name != provider.Name {
 			oldValues["name"] = provider.Name
@@ -343,9 +354,6 @@ func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSP
 			return txErr
 		}
 		if timeout != provider.PropagationTimeout {
-			oldValues["propagation_timeout"] = provider.PropagationTimeout
-			newValues["propagation_timeout"] = timeout
-			changedFields["propagation_timeout"] = true
 			provider.PropagationTimeout = timeout
 			provider.TimeoutRaisePending = false
 		}
@@ -361,6 +369,23 @@ func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSP
 			changedFields["credentials"] = true
 			provider.CredentialsEncrypted = encryptedCreds
 			provider.KeyVersion = keyVersion
+		}
+
+		if before.UseMultiCredentials && req.UseMultiCredentials != nil && !*req.UseMultiCredentials {
+			provider.UseMultiCredentials = false
+			credentialSource = turnOffFromRequest
+			if !reencrypted {
+				timeoutSent := req.PropagationTimeout != nil && *req.PropagationTimeout != before.PropagationTimeout
+				if credentialSource, txErr = s.useSavedCredentials(tx, &provider, timeoutSent); txErr != nil {
+					return txErr
+				}
+			}
+		}
+
+		if provider.PropagationTimeout != before.PropagationTimeout {
+			oldValues["propagation_timeout"] = before.PropagationTimeout
+			newValues["propagation_timeout"] = provider.PropagationTimeout
+			changedFields["propagation_timeout"] = true
 		}
 
 		if req.IsDefault != nil && *req.IsDefault {
@@ -380,13 +405,14 @@ func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSP
 			provider.IsDefault = *req.IsDefault
 		}
 
-		if saveErr := saveFields(tx, &provider, writeColumns(dnsProviderStore, reencrypted, "Name", "PropagationTimeout", "TimeoutRaisePending", "Enabled", "IsDefault")...); saveErr != nil {
+		newCiphertext := reencrypted || credentialSource == turnOffFromZone
+		if saveErr := saveFields(tx, &provider, writeColumns(dnsProviderStore, newCiphertext, "Name", "PropagationTimeout", "TimeoutRaisePending", "Enabled", "IsDefault", "UseMultiCredentials")...); saveErr != nil {
 			return saveErr
 		}
 		if written, txErr = readRow[models.DNSProvider](tx, id); txErr != nil {
 			return txErr
 		}
-		if reencrypted || written.PropagationTimeout != before.PropagationTimeout || written.Enabled != before.Enabled {
+		if reencrypted || written.PropagationTimeout != before.PropagationTimeout || written.Enabled != before.Enabled || credentialSource != "" {
 			change.NeedsApply, txErr = dnsProviderServesHosts(tx, id)
 		}
 		return txErr
@@ -426,6 +452,9 @@ func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSP
 		}); err != nil {
 			logger.Log().WithError(err).Warn("Failed to log audit event")
 		}
+	}
+	if credentialSource != "" {
+		s.logMultiCredentialsDisabled(ctx, &written, credentialSource)
 	}
 
 	return &written, change, nil

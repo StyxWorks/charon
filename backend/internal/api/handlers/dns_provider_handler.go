@@ -56,6 +56,17 @@ func respondDNSProviderLookupError(c *gin.Context, err error) {
 	respondInternalError(c, "Failed to retrieve DNS provider", err)
 }
 
+// zoneCredentialCount returns the number of zone credentials of a provider. On failure it answers the request and returns
+// false: a count of 0 would hide the warning about kept credentials (GitHub #2497).
+func (h *DNSProviderHandler) zoneCredentialCount(c *gin.Context, id uint) (int64, bool) {
+	counts, err := h.service.ZoneCredentialCounts(c.Request.Context(), id)
+	if err != nil {
+		respondInternalError(c, "Failed to retrieve DNS provider", err)
+		return 0, false
+	}
+	return counts[id], true
+}
+
 // List handles GET /api/v1/dns-providers
 // Returns all DNS providers without exposing credentials.
 func (h *DNSProviderHandler) List(c *gin.Context) {
@@ -65,11 +76,20 @@ func (h *DNSProviderHandler) List(c *gin.Context) {
 		return
 	}
 
+	ids := make([]uint, len(providers))
+	for i := range providers {
+		ids[i] = providers[i].ID
+	}
+	counts, err := h.service.ZoneCredentialCounts(c.Request.Context(), ids...)
+	if err != nil {
+		respondInternalError(c, "Failed to list DNS providers", err)
+		return
+	}
+
 	// Convert to response format with has_credentials indicator
 	responses := make([]services.DNSProviderResponse, len(providers))
-	for i, p := range providers {
-		pCopy := p // Create a copy to take address of
-		responses[i] = services.NewDNSProviderResponse(&pCopy)
+	for i := range providers {
+		responses[i] = services.NewDNSProviderResponse(&providers[i], counts[providers[i].ID])
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -88,7 +108,12 @@ func (h *DNSProviderHandler) Get(c *gin.Context) {
 		return
 	}
 
-	response := services.NewDNSProviderResponse(provider)
+	count, ok := h.zoneCredentialCount(c, provider.ID)
+	if !ok {
+		return
+	}
+
+	response := services.NewDNSProviderResponse(provider, count)
 
 	c.JSON(http.StatusOK, response)
 }
@@ -105,7 +130,8 @@ func respondDNSProviderSaveError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported DNS provider type"})
 	case errors.Is(err, services.ErrEncryptionFailed):
 		respondInternalError(c, "Failed to encrypt credentials", err)
-	case errors.Is(err, services.ErrInvalidCredentials), errors.Is(err, services.ErrInvalidPropagationTimeout):
+	case errors.Is(err, services.ErrInvalidCredentials), errors.Is(err, services.ErrInvalidPropagationTimeout),
+		errors.Is(err, services.ErrUseEnableMultiCredentials), errors.Is(err, services.ErrSavedCredentialsUnusable):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		respondInternalError(c, "Could not save the DNS provider.", err)
@@ -139,7 +165,7 @@ func (h *DNSProviderHandler) Create(c *gin.Context) {
 		return
 	}
 
-	response := services.NewDNSProviderResponse(provider)
+	response := services.NewDNSProviderResponse(provider, 0) // a new provider has no zone credentials
 
 	c.JSON(http.StatusCreated, response)
 }
@@ -160,6 +186,12 @@ func (h *DNSProviderHandler) Update(c *gin.Context) {
 		return
 	}
 
+	// The update does not change the count, so read it first: a failure then saves nothing.
+	count, ok := h.zoneCredentialCount(c, provider.ID)
+	if !ok {
+		return
+	}
+
 	updatedProvider, change, err := h.service.Update(c.Request.Context(), provider.ID, req)
 	if err != nil {
 		respondDNSProviderSaveError(c, err)
@@ -177,7 +209,7 @@ func (h *DNSProviderHandler) Update(c *gin.Context) {
 		}
 	}
 
-	response := services.NewDNSProviderResponse(updatedProvider)
+	response := services.NewDNSProviderResponse(updatedProvider, count)
 
 	c.JSON(http.StatusOK, response)
 }

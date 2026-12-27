@@ -87,6 +87,14 @@ func restoreDefaultDNSProviders(tx *gorm.DB, previous []models.DNSProvider) erro
 	return nil
 }
 
+// restoreDNSCredential writes before back while the stored row still holds written. UpdateColumns keeps the old updated_at.
+func restoreDNSCredential(tx *gorm.DB, before, written *models.DNSProviderCredential) error {
+	if err := readWritten(tx, before.ID, written, sameDNSCredentialSettings); err != nil {
+		return err
+	}
+	return tx.Select(dnsCredentialUndoColumns).UpdateColumns(before).Error
+}
+
 // removeCreatedDNSCredential deletes a zone credential while the stored row still holds written.
 func removeCreatedDNSCredential(tx *gorm.DB, written *models.DNSProviderCredential) error {
 	if err := readWritten(tx, written.ID, written, sameDNSCredentialSettings); err != nil {

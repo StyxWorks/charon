@@ -216,6 +216,21 @@ func TestZoneCredentials_UnusableCredentialReportedOnce(t *testing.T) {
 	require.Equal(t, `Zone credential "a": `+issueUnreadable, issue)
 }
 
+// Zone credentials kept from earlier are not used while multi-credential mode is off (GitHub #2497).
+func TestZoneCredentials_NotUsedWithTheModeOff(t *testing.T) {
+	f := newZoneFixture(t, "cloudflare", [2]string{"zone", "*.example.com"}, [2]string{"all", ""})
+	own := testutil.CloudflareToken("own")
+	require.NoError(t, f.db.Model(&f.provider).UpdateColumns(map[string]any{
+		"use_multi_credentials": false, "credentials_encrypted": encryptCredentials(t, map[string]string{"api_token": own}),
+	}).Error)
+	f.addHost(t, "*.example.com")
+
+	dns, _, issue := f.apply(t)
+	require.Empty(t, issue)
+	require.Len(t, dns, 1)
+	require.Equal(t, own, dns[0].token)
+}
+
 func TestZoneCredentials_SameOutputOnRepeatedRuns(t *testing.T) {
 	f := newZoneFixture(t, registerMultiCredProvider(t), [2]string{"d", "d.test"}, [2]string{"c", "c.test,cc.test"}, [2]string{"b", "b.test"}, [2]string{"a", "*.a.test"})
 	f.addHost(t, "*.d.test,*.x.a.test,*.cc.test,*.none2.test")

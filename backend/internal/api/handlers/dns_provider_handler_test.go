@@ -60,6 +60,11 @@ func (m *MockDNSProviderService) ResolveID(ctx context.Context, idOrUUID string)
 	return args.Get(0).(uint), args.Error(1)
 }
 
+// ZoneCredentialCounts needs no expectation: no provider has zone credentials.
+func (m *MockDNSProviderService) ZoneCredentialCounts(context.Context, ...uint) (map[uint]int64, error) {
+	return map[uint]int64{}, nil
+}
+
 func (m *MockDNSProviderService) Create(ctx context.Context, req services.CreateDNSProviderRequest) (*models.DNSProvider, error) {
 	args := m.Called(ctx, req)
 	if args.Get(0) == nil {

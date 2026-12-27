@@ -330,8 +330,7 @@ func TestCredentialService_EnableMultiCredentials_NoCredentials(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = service.EnableMultiCredentials(ctx, provider.ID)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "no credentials to migrate")
+	require.ErrorIs(t, err, services.ErrNoCredentialsToMigrate)
 }
 
 // TestCredentialService_ResolveID covers the numeric-first / UUID-fallback

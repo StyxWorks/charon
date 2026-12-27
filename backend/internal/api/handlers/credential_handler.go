@@ -259,6 +259,10 @@ func (h *CredentialHandler) EnableMultiCredentials(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
 			return
 		}
+		if errors.Is(err, services.ErrNoCredentialsToMigrate) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": services.ErrNoCredentialsToMigrate.Error()})
+			return
+		}
 		respondInternalError(c, "Could not enable multiple credentials.", err)
 		return
 	}

@@ -336,10 +336,7 @@ func (s *credentialService) Update(ctx context.Context, providerID, credentialID
 	}
 	change.Undo = func() error {
 		return WithWriteLock(s.db, &models.DNSProviderCredential{}, func(tx *gorm.DB) error {
-			if err := readWritten(tx, credentialID, &written, sameDNSCredentialSettings); err != nil {
-				return err
-			}
-			return tx.Select(dnsCredentialUndoColumns).UpdateColumns(&before).Error
+			return restoreDNSCredential(tx, &before, &written)
 		})
 	}
 
@@ -503,6 +500,8 @@ func (s *credentialService) Test(ctx context.Context, providerID, credentialID u
 // it is empty when the mode was already on.
 func (s *credentialService) EnableMultiCredentials(ctx context.Context, providerID uint) (DNSChange, error) {
 	var provider, enabled models.DNSProvider
+	// previous is the catch-all that was updated, or nil when credential was created.
+	var previous *models.DNSProviderCredential
 	var credential models.DNSProviderCredential
 	var change DNSChange
 	err := WithWriteLock(s.db.WithContext(ctx), &models.DNSProvider{}, func(tx *gorm.DB) error {
@@ -514,31 +513,16 @@ func (s *credentialService) EnableMultiCredentials(ctx context.Context, provider
 			return nil
 		}
 		if provider.CredentialsEncrypted == "" {
-			return errors.New("provider has no credentials to migrate")
+			return ErrNoCredentialsToMigrate
 		}
 
-		// Create a default credential with existing credentials
-		created := models.DNSProviderCredential{
-			UUID:                 uuid.New().String(),
-			DNSProviderID:        provider.ID,
-			Label:                "Default (migrated)",
-			ZoneFilter:           "", // Empty = catch-all
-			CredentialsEncrypted: provider.CredentialsEncrypted,
-			KeyVersion:           provider.KeyVersion,
-			PropagationTimeout:   zoneCredentialTimeout(&provider),
-			TimeoutRaisePending:  provider.TimeoutRaisePending,
-			Enabled:              true,
-		}
-		if txErr = tx.Create(&created).Error; txErr != nil {
-			return fmt.Errorf("failed to create default credential: %w", txErr)
+		if previous, credential, txErr = storeCatchAll(tx, &provider); txErr != nil {
+			return txErr
 		}
 		if txErr = tx.Model(&models.DNSProvider{}).Where("id = ?", providerID).Update("use_multi_credentials", true).Error; txErr != nil {
 			return fmt.Errorf("failed to enable multi-credential mode: %w", txErr)
 		}
 
-		if credential, txErr = readRow[models.DNSProviderCredential](tx, created.ID); txErr != nil {
-			return txErr
-		}
 		if enabled, txErr = readRow[models.DNSProvider](tx, providerID); txErr != nil {
 			return txErr
 		}
@@ -558,6 +542,9 @@ func (s *credentialService) EnableMultiCredentials(ctx context.Context, provider
 		return WithWriteLock(s.db, &models.DNSProvider{}, func(tx *gorm.DB) error {
 			if err := restoreDNSProvider(tx, &provider, &enabled); err != nil {
 				return err
+			}
+			if previous != nil {
+				return restoreDNSCredential(tx, previous, &credential)
 			}
 			return removeCreatedDNSCredential(tx, &credential)
 		})
