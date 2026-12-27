@@ -175,7 +175,7 @@ func TestGoogleCloudDNSProvider_CredentialFiles(t *testing.T) {
 		t.Fatalf("parse the file: %v", err)
 	}
 	want := map[string]any{ // #nosec G101 -- fake fixture, holds no key
-		"type": "service_account", "project_id": "key-project", "private_key_id": "key-id", "private_key": testutil.GoogleKeySecret, // nosemgrep: generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account -- fake fixture, holds no key
+		"type": testutil.GoogleKeyType, "project_id": "key-project", "private_key_id": "key-id", "private_key": testutil.GoogleKeySecret,
 		"client_email": "charon@key-project.iam.gserviceaccount.com", "client_id": "1", "token_uri": "https://oauth2.googleapis.com/token",
 	}
 	if !reflect.DeepEqual(got, want) {
