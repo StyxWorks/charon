@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/styxworks/charon/backend/internal/api/middleware"
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/services"
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -16,13 +17,15 @@ import (
 
 // DNSProviderHandler handles DNS provider API requests.
 type DNSProviderHandler struct {
-	service services.DNSProviderService
+	service      services.DNSProviderService
+	caddyManager CaddyConfigManager
 }
 
-// NewDNSProviderHandler creates a new DNS provider handler.
-func NewDNSProviderHandler(service services.DNSProviderService) *DNSProviderHandler {
+// NewDNSProviderHandler creates a new DNS provider handler. caddyManager applies saved changes; nil applies nothing.
+func NewDNSProviderHandler(service services.DNSProviderService, caddyManager CaddyConfigManager) *DNSProviderHandler {
 	return &DNSProviderHandler{
-		service: service,
+		service:      service,
+		caddyManager: caddyManager,
 	}
 }
 
@@ -102,11 +105,24 @@ func respondDNSProviderSaveError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported DNS provider type"})
 	case errors.Is(err, services.ErrEncryptionFailed):
 		respondInternalError(c, "Failed to encrypt credentials", err)
-	case errors.Is(err, services.ErrInvalidCredentials):
+	case errors.Is(err, services.ErrInvalidCredentials), errors.Is(err, services.ErrInvalidPropagationTimeout):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		respondInternalError(c, "Could not save the DNS provider.", err)
 	}
+}
+
+// applyDNSChange applies the proxy config when change affects it. When Caddy refuses, it undoes the change, answers the
+// request and returns false (GitHub #2490).
+func applyDNSChange(c *gin.Context, mgr CaddyConfigManager, change services.DNSChange) bool {
+	if !change.NeedsApply {
+		return true
+	}
+	if err := applyOrRestore(c.Request.Context(), mgr, change.Undo); err != nil {
+		respondProxyApplyFailed(c, err, nil)
+		return false
+	}
+	return true
 }
 
 // Create handles POST /api/v1/dns-providers
@@ -129,7 +145,7 @@ func (h *DNSProviderHandler) Create(c *gin.Context) {
 }
 
 // Update handles PUT /api/v1/dns-providers/:id
-// Updates an existing DNS provider.
+// Updates an existing DNS provider and applies the proxy config when the change affects it.
 // Accepts either numeric ID or UUID for flexibility.
 func (h *DNSProviderHandler) Update(c *gin.Context) {
 	// Resolve provider first to get internal ID
@@ -144,10 +160,21 @@ func (h *DNSProviderHandler) Update(c *gin.Context) {
 		return
 	}
 
-	updatedProvider, err := h.service.Update(c.Request.Context(), provider.ID, req)
+	updatedProvider, change, err := h.service.Update(c.Request.Context(), provider.ID, req)
 	if err != nil {
 		respondDNSProviderSaveError(c, err)
 		return
+	}
+	if !applyDNSChange(c, h.caddyManager, change) {
+		return
+	}
+	if change.NeedsApply {
+		// The apply records why a provider is left out of the config, so the answer needs a fresh read.
+		if fresh, readErr := h.service.Get(c.Request.Context(), provider.ID); readErr == nil {
+			updatedProvider = fresh
+		} else {
+			middleware.GetRequestLogger(c).WithError(readErr).Warn("Could not read the DNS provider after the apply")
+		}
 	}
 
 	response := services.NewDNSProviderResponse(updatedProvider)

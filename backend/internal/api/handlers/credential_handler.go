@@ -12,13 +12,15 @@ import (
 type CredentialHandler struct {
 	credentialService  services.CredentialService
 	dnsProviderService services.DNSProviderService
+	caddyManager       CaddyConfigManager
 }
 
-// NewCredentialHandler creates a new credential handler.
-func NewCredentialHandler(credentialService services.CredentialService, dnsProviderService services.DNSProviderService) *CredentialHandler {
+// NewCredentialHandler creates a new credential handler. caddyManager applies saved changes; nil applies nothing.
+func NewCredentialHandler(credentialService services.CredentialService, dnsProviderService services.DNSProviderService, caddyManager CaddyConfigManager) *CredentialHandler {
 	return &CredentialHandler{
 		credentialService:  credentialService,
 		dnsProviderService: dnsProviderService,
+		caddyManager:       caddyManager,
 	}
 }
 
@@ -94,6 +96,25 @@ func (h *CredentialHandler) List(c *gin.Context) {
 	jsonListForRole(c, http.StatusOK, credentials, credentialRedactedFields, nil)
 }
 
+// respondCredentialSaveError answers a failed create or update. A refused value is answered with its detail; any other
+// error is logged and answered with fallback only.
+func respondCredentialSaveError(c *gin.Context, err error, fallback string) {
+	switch {
+	case errors.Is(err, services.ErrDNSProviderNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
+	case errors.Is(err, services.ErrCredentialNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "Credential not found"})
+	case errors.Is(err, services.ErrMultiCredentialNotEnabled):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Multi-credential mode not enabled for this provider"})
+	case errors.Is(err, services.ErrInvalidProviderType), errors.Is(err, services.ErrInvalidCredentials), errors.Is(err, services.ErrInvalidPropagationTimeout):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, services.ErrEncryptionFailed):
+		respondInternalError(c, "Failed to encrypt credentials", err)
+	default:
+		respondInternalError(c, fallback, err)
+	}
+}
+
 // Create handles POST /api/v1/dns-providers/:id/credentials
 func (h *CredentialHandler) Create(c *gin.Context) {
 	providerID, ok := h.resolveProviderID(c)
@@ -106,25 +127,12 @@ func (h *CredentialHandler) Create(c *gin.Context) {
 		return
 	}
 
-	credential, err := h.credentialService.Create(c.Request.Context(), providerID, req)
+	credential, change, err := h.credentialService.Create(c.Request.Context(), providerID, req)
 	if err != nil {
-		if errors.Is(err, services.ErrDNSProviderNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
-			return
-		}
-		if errors.Is(err, services.ErrMultiCredentialNotEnabled) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Multi-credential mode not enabled for this provider"})
-			return
-		}
-		if errors.Is(err, services.ErrInvalidProviderType) || errors.Is(err, services.ErrInvalidCredentials) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		if errors.Is(err, services.ErrEncryptionFailed) {
-			respondInternalError(c, "Failed to encrypt credentials", err)
-			return
-		}
-		respondInternalError(c, "Could not create the credential.", err)
+		respondCredentialSaveError(c, err, "Could not create the credential.")
+		return
+	}
+	if !applyDNSChange(c, h.caddyManager, change) {
 		return
 	}
 
@@ -173,21 +181,12 @@ func (h *CredentialHandler) Update(c *gin.Context) {
 		return
 	}
 
-	credential, err := h.credentialService.Update(c.Request.Context(), providerID, credentialID, req)
+	credential, change, err := h.credentialService.Update(c.Request.Context(), providerID, credentialID, req)
 	if err != nil {
-		if errors.Is(err, services.ErrCredentialNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Credential not found"})
-			return
-		}
-		if errors.Is(err, services.ErrInvalidProviderType) || errors.Is(err, services.ErrInvalidCredentials) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		if errors.Is(err, services.ErrEncryptionFailed) {
-			respondInternalError(c, "Failed to encrypt credentials", err)
-			return
-		}
-		respondInternalError(c, "Could not update the credential.", err)
+		respondCredentialSaveError(c, err, "Could not update the credential.")
+		return
+	}
+	if !applyDNSChange(c, h.caddyManager, change) {
 		return
 	}
 
@@ -206,12 +205,16 @@ func (h *CredentialHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.credentialService.Delete(c.Request.Context(), providerID, credentialID); err != nil {
+	change, err := h.credentialService.Delete(c.Request.Context(), providerID, credentialID)
+	if err != nil {
 		if errors.Is(err, services.ErrCredentialNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Credential not found"})
 			return
 		}
 		respondInternalError(c, "Could not delete the credential.", err)
+		return
+	}
+	if !applyDNSChange(c, h.caddyManager, change) {
 		return
 	}
 
@@ -250,12 +253,16 @@ func (h *CredentialHandler) EnableMultiCredentials(c *gin.Context) {
 		return
 	}
 
-	if err := h.credentialService.EnableMultiCredentials(c.Request.Context(), providerID); err != nil {
+	change, err := h.credentialService.EnableMultiCredentials(c.Request.Context(), providerID)
+	if err != nil {
 		if errors.Is(err, services.ErrDNSProviderNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
 			return
 		}
 		respondInternalError(c, "Could not enable multiple credentials.", err)
+		return
+	}
+	if !applyDNSChange(c, h.caddyManager, change) {
 		return
 	}
 

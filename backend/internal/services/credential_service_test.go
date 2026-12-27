@@ -64,7 +64,6 @@ func createTestProvider(t *testing.T, db *gorm.DB, encryptor *crypto.EncryptionS
 		CredentialsEncrypted: encrypted,
 		KeyVersion:           1,
 		PropagationTimeout:   120,
-		PollingInterval:      5,
 	}
 
 	err := db.Create(provider).Error
@@ -88,18 +87,15 @@ func TestCredentialService_Create(t *testing.T) {
 			"api_token": testutil.CloudflareToken("prod-token-123"),
 		},
 		PropagationTimeout: 180,
-		PollingInterval:    10,
-		Enabled:            true,
 	}
 
-	cred, err := service.Create(ctx, provider.ID, req)
+	cred, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 	assert.NotNil(t, cred)
 	assert.Equal(t, "Production Credential", cred.Label)
 	assert.Equal(t, "example.com", cred.ZoneFilter)
 	assert.Equal(t, provider.ID, cred.DNSProviderID)
 	assert.Equal(t, 180, cred.PropagationTimeout)
-	assert.Equal(t, 10, cred.PollingInterval)
 	assert.True(t, cred.Enabled)
 	assert.NotEmpty(t, cred.UUID)
 	assert.NotEmpty(t, cred.CredentialsEncrypted)
@@ -119,7 +115,7 @@ func TestCredentialService_Create_MultiCredentialNotEnabled(t *testing.T) {
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 
-	_, err := service.Create(ctx, provider.ID, req)
+	_, _, err := service.Create(ctx, provider.ID, req)
 	assert.ErrorIs(t, err, services.ErrMultiCredentialNotEnabled)
 }
 
@@ -136,7 +132,7 @@ func TestCredentialService_Create_InvalidCredentials(t *testing.T) {
 		Credentials: map[string]string{}, // Missing required field
 	}
 
-	_, err := service.Create(ctx, provider.ID, req)
+	_, _, err := service.Create(ctx, provider.ID, req)
 	assert.Error(t, err)
 }
 
@@ -155,7 +151,7 @@ func TestCredentialService_List(t *testing.T) {
 			ZoneFilter:  "",
 			Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 		}
-		_, err := service.Create(ctx, provider.ID, req)
+		_, _, err := service.Create(ctx, provider.ID, req)
 		require.NoError(t, err)
 		if i < 2 {
 			time.Sleep(10 * time.Millisecond)
@@ -179,7 +175,7 @@ func TestCredentialService_Get(t *testing.T) {
 		Label:       "Test",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := service.Create(ctx, provider.ID, req)
+	created, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 
 	cred, err := service.Get(ctx, provider.ID, created.ID)
@@ -213,7 +209,7 @@ func TestCredentialService_Update(t *testing.T) {
 		ZoneFilter:  "example.com",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := service.Create(ctx, provider.ID, req)
+	created, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 
 	newLabel := "Updated Label"
@@ -225,7 +221,7 @@ func TestCredentialService_Update(t *testing.T) {
 		Enabled:    &enabled,
 	}
 
-	updated, err := service.Update(ctx, provider.ID, created.ID, updateReq)
+	updated, _, err := service.Update(ctx, provider.ID, created.ID, updateReq)
 	require.NoError(t, err)
 	assert.Equal(t, "Updated Label", updated.Label)
 	assert.Equal(t, "*.example.com", updated.ZoneFilter)
@@ -244,10 +240,10 @@ func TestCredentialService_Delete(t *testing.T) {
 		Label:       "To Delete",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := service.Create(ctx, provider.ID, req)
+	created, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 
-	err = service.Delete(ctx, provider.ID, created.ID)
+	_, err = service.Delete(ctx, provider.ID, created.ID)
 	require.NoError(t, err)
 
 	_, err = service.Get(ctx, provider.ID, created.ID)
@@ -266,7 +262,7 @@ func TestCredentialService_Test(t *testing.T) {
 		Label:       "Test",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := service.Create(ctx, provider.ID, req)
+	created, _, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
 
 	result, err := service.Test(ctx, provider.ID, created.ID)
@@ -284,7 +280,7 @@ func TestCredentialService_EnableMultiCredentials(t *testing.T) {
 	// Create provider with credentials but multi-cred disabled
 	provider := createTestProvider(t, db, encryptor, false)
 
-	err := service.EnableMultiCredentials(ctx, provider.ID)
+	_, err := service.EnableMultiCredentials(ctx, provider.ID)
 	require.NoError(t, err)
 
 	// Verify provider is now in multi-credential mode
@@ -311,7 +307,7 @@ func TestCredentialService_EnableMultiCredentials_AlreadyEnabled(t *testing.T) {
 	// Create provider with multi-cred already enabled
 	provider := createTestProvider(t, db, encryptor, true)
 
-	err := service.EnableMultiCredentials(ctx, provider.ID)
+	_, err := service.EnableMultiCredentials(ctx, provider.ID)
 	require.NoError(t, err) // Should not error
 }
 
@@ -333,7 +329,7 @@ func TestCredentialService_EnableMultiCredentials_NoCredentials(t *testing.T) {
 	err := db.Create(provider).Error
 	require.NoError(t, err)
 
-	err = service.EnableMultiCredentials(ctx, provider.ID)
+	_, err = service.EnableMultiCredentials(ctx, provider.ID)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "no credentials to migrate")
 }
@@ -352,13 +348,13 @@ func TestCredentialService_ResolveID(t *testing.T) {
 	provider := createTestProvider(t, db, encryptor, true)
 	otherProvider := createTestProvider(t, db, encryptor, true)
 
-	created, err := service.Create(ctx, provider.ID, services.CreateCredentialRequest{
+	created, _, err := service.Create(ctx, provider.ID, services.CreateCredentialRequest{
 		Label:       "Resolve Target",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
-	otherCred, err := service.Create(ctx, otherProvider.ID, services.CreateCredentialRequest{
+	otherCred, _, err := service.Create(ctx, otherProvider.ID, services.CreateCredentialRequest{
 		Label:       "Other Provider Credential",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})

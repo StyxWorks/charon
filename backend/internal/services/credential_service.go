@@ -34,8 +34,7 @@ type CreateCredentialRequest struct {
 	ZoneFilter         string            `json:"zone_filter"` // Comma-separated domains
 	Credentials        map[string]string `json:"credentials" binding:"required"`
 	PropagationTimeout int               `json:"propagation_timeout"`
-	PollingInterval    int               `json:"polling_interval"`
-	Enabled            bool              `json:"enabled"`
+	Enabled            *bool             `json:"enabled"` // missing means enabled
 }
 
 // UpdateCredentialRequest represents the request to update a credential.
@@ -44,7 +43,6 @@ type UpdateCredentialRequest struct {
 	ZoneFilter         *string           `json:"zone_filter"`
 	Credentials        map[string]string `json:"credentials,omitempty"`
 	PropagationTimeout *int              `json:"propagation_timeout"`
-	PollingInterval    *int              `json:"polling_interval"`
 	Enabled            *bool             `json:"enabled"`
 }
 
@@ -53,11 +51,11 @@ type CredentialService interface {
 	List(ctx context.Context, providerID uint) ([]models.DNSProviderCredential, error)
 	Get(ctx context.Context, providerID, credentialID uint) (*models.DNSProviderCredential, error)
 	ResolveID(ctx context.Context, providerID uint, idOrUUID string) (uint, error)
-	Create(ctx context.Context, providerID uint, req CreateCredentialRequest) (*models.DNSProviderCredential, error)
-	Update(ctx context.Context, providerID, credentialID uint, req UpdateCredentialRequest) (*models.DNSProviderCredential, error)
-	Delete(ctx context.Context, providerID, credentialID uint) error
+	Create(ctx context.Context, providerID uint, req CreateCredentialRequest) (*models.DNSProviderCredential, DNSChange, error)
+	Update(ctx context.Context, providerID, credentialID uint, req UpdateCredentialRequest) (*models.DNSProviderCredential, DNSChange, error)
+	Delete(ctx context.Context, providerID, credentialID uint) (DNSChange, error)
 	Test(ctx context.Context, providerID, credentialID uint) (*TestResult, error)
-	EnableMultiCredentials(ctx context.Context, providerID uint) error
+	EnableMultiCredentials(ctx context.Context, providerID uint) (DNSChange, error)
 	// Close stops the background audit worker this service owns. Call it once the service is no longer used.
 	Close()
 }
@@ -159,56 +157,29 @@ func (s *credentialService) ResolveID(ctx context.Context, providerID uint, idOr
 	return credential.ID, nil
 }
 
-// Create creates a new credential for a DNS provider.
-func (s *credentialService) Create(ctx context.Context, providerID uint, req CreateCredentialRequest) (*models.DNSProviderCredential, error) {
+// Create creates a new credential for a DNS provider. See DNSChange for the returned change.
+func (s *credentialService) Create(ctx context.Context, providerID uint, req CreateCredentialRequest) (*models.DNSProviderCredential, DNSChange, error) {
 	// Verify provider exists and has multi-credential enabled
 	var provider models.DNSProvider
 	if err := s.db.WithContext(ctx).Where("id = ?", providerID).First(&provider).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrDNSProviderNotFound
+			return nil, DNSChange{}, ErrDNSProviderNotFound
 		}
-		return nil, err
+		return nil, DNSChange{}, err
 	}
 
 	if !provider.UseMultiCredentials {
-		return nil, ErrMultiCredentialNotEnabled
+		return nil, DNSChange{}, ErrMultiCredentialNotEnabled
 	}
 
-	// Validate credentials for provider type
-	if err := validateCredentials(provider.ProviderType, req.Credentials); err != nil {
-		return nil, err
-	}
-
-	// Encrypt credentials using RotationService if available
-	var encryptedCreds string
-	var keyVersion int
-	credentialsJSON, err := json.Marshal(req.Credentials)
+	timeout, err := newPropagationTimeout(req.PropagationTimeout, zoneCredentialTimeout(&provider))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrEncryptionFailed, err)
+		return nil, DNSChange{}, err
 	}
 
-	encryptedCreds, keyVersion, err = encryptSecret(s.secrets, credentialsJSON)
+	encryptedCreds, keyVersion, err := sealDNSCredentials(s.secrets, provider.ProviderType, req.Credentials)
 	if err != nil {
-		return nil, err
-	}
-
-	// Set defaults
-	propagationTimeout := req.PropagationTimeout
-	if propagationTimeout == 0 {
-		propagationTimeout = provider.PropagationTimeout
-	}
-
-	pollingInterval := req.PollingInterval
-	if pollingInterval == 0 {
-		pollingInterval = provider.PollingInterval
-	}
-
-	enabled := req.Enabled
-	// Default to true if not specified in request
-	if !enabled && req.Enabled {
-		enabled = true
-	} else if !req.Enabled {
-		enabled = true // Default to enabled
+		return nil, DNSChange{}, err
 	}
 
 	// Create credential
@@ -219,13 +190,30 @@ func (s *credentialService) Create(ctx context.Context, providerID uint, req Cre
 		ZoneFilter:           strings.TrimSpace(req.ZoneFilter),
 		CredentialsEncrypted: encryptedCreds,
 		KeyVersion:           keyVersion,
-		PropagationTimeout:   propagationTimeout,
-		PollingInterval:      pollingInterval,
-		Enabled:              enabled,
+		PropagationTimeout:   timeout,
+		Enabled:              req.Enabled == nil || *req.Enabled,
 	}
 
-	if err := s.db.WithContext(ctx).Create(credential).Error; err != nil {
-		return nil, err
+	var change DNSChange
+	written, err := CreateRowAsSnapshot[models.DNSProviderCredential](s.db.WithContext(ctx), func(tx *gorm.DB) (uint, error) {
+		enabled := credential.Enabled
+		txErr := tx.Create(credential).Error
+		if txErr == nil && !enabled {
+			// The insert replaces a false value with the column default.
+			txErr = tx.Model(credential).UpdateColumn("enabled", false).Error
+		}
+		if txErr == nil {
+			change.NeedsApply, txErr = dnsProviderServesHosts(tx, providerID)
+		}
+		return credential.ID, txErr
+	})
+	if err != nil {
+		return nil, DNSChange{}, err
+	}
+	change.Undo = func() error {
+		return WithWriteLock(s.db, &models.DNSProviderCredential{}, func(tx *gorm.DB) error {
+			return removeCreatedDNSCredential(tx, &written)
+		})
 	}
 
 	// Log audit event
@@ -247,21 +235,31 @@ func (s *credentialService) Create(ctx context.Context, providerID uint, req Cre
 		logger.Log().WithError(err).Warn("Failed to log audit event")
 	}
 
-	return credential, nil
+	return &written, change, nil
 }
 
-// Update updates an existing credential.
-func (s *credentialService) Update(ctx context.Context, providerID, credentialID uint, req UpdateCredentialRequest) (*models.DNSProviderCredential, error) {
-	// Fetch existing credential
-	credential, err := s.Get(ctx, providerID, credentialID)
-	if err != nil {
-		return nil, err
+// Update updates an existing credential. See DNSChange for the returned change.
+func (s *credentialService) Update(ctx context.Context, providerID, credentialID uint, req UpdateCredentialRequest) (*models.DNSProviderCredential, DNSChange, error) {
+	// Fetch the credential first, so a missing one is reported as such
+	if _, err := s.Get(ctx, providerID, credentialID); err != nil {
+		return nil, DNSChange{}, err
 	}
 
 	// Fetch provider for validation and audit logging
 	var provider models.DNSProvider
 	if findErr := s.db.WithContext(ctx).Where("id = ?", providerID).First(&provider).Error; findErr != nil {
-		return nil, findErr
+		return nil, DNSChange{}, findErr
+	}
+
+	var encryptedCreds string
+	var keyVersion int
+	reencrypted := len(req.Credentials) > 0
+	if reencrypted {
+		var err error
+		encryptedCreds, keyVersion, err = sealDNSCredentials(s.secrets, provider.ProviderType, req.Credentials)
+		if err != nil {
+			return nil, DNSChange{}, err
+		}
 	}
 
 	// Track changed fields for audit log
@@ -269,72 +267,80 @@ func (s *credentialService) Update(ctx context.Context, providerID, credentialID
 	oldValues := make(map[string]interface{})
 	newValues := make(map[string]interface{})
 
-	// Update fields if provided
-	if req.Label != nil && *req.Label != credential.Label {
-		oldValues["label"] = credential.Label
-		newValues["label"] = *req.Label
-		changedFields["label"] = true
-		credential.Label = *req.Label
-	}
+	// before and written are the stored row around the write, read under one write lock with it.
+	var before, written models.DNSProviderCredential
+	var change DNSChange
+	err := WithWriteLock(s.db.WithContext(ctx), &models.DNSProviderCredential{}, func(tx *gorm.DB) error {
+		var txErr error
+		if before, txErr = readRow[models.DNSProviderCredential](tx, credentialID); txErr != nil {
+			return txErr
+		}
+		credential := before
 
-	if req.ZoneFilter != nil && *req.ZoneFilter != credential.ZoneFilter {
-		oldValues["zone_filter"] = credential.ZoneFilter
-		newValues["zone_filter"] = *req.ZoneFilter
-		changedFields["zone_filter"] = true
-		credential.ZoneFilter = strings.TrimSpace(*req.ZoneFilter)
-	}
-
-	if req.PropagationTimeout != nil && *req.PropagationTimeout != credential.PropagationTimeout {
-		oldValues["propagation_timeout"] = credential.PropagationTimeout
-		newValues["propagation_timeout"] = *req.PropagationTimeout
-		changedFields["propagation_timeout"] = true
-		credential.PropagationTimeout = *req.PropagationTimeout
-	}
-
-	if req.PollingInterval != nil && *req.PollingInterval != credential.PollingInterval {
-		oldValues["polling_interval"] = credential.PollingInterval
-		newValues["polling_interval"] = *req.PollingInterval
-		changedFields["polling_interval"] = true
-		credential.PollingInterval = *req.PollingInterval
-	}
-
-	if req.Enabled != nil && *req.Enabled != credential.Enabled {
-		oldValues["enabled"] = credential.Enabled
-		newValues["enabled"] = *req.Enabled
-		changedFields["enabled"] = true
-		credential.Enabled = *req.Enabled
-	}
-
-	// Handle credentials update
-	reencrypted := false
-	if len(req.Credentials) > 0 {
-		// Validate credentials
-		if err := validateCredentials(provider.ProviderType, req.Credentials); err != nil {
-			return nil, err
+		if req.Label != nil && *req.Label != credential.Label {
+			oldValues["label"] = credential.Label
+			newValues["label"] = *req.Label
+			changedFields["label"] = true
+			credential.Label = *req.Label
 		}
 
-		// Encrypt new credentials with version tracking
-		credentialsJSON, err := json.Marshal(req.Credentials)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrEncryptionFailed, err)
+		if req.ZoneFilter != nil && strings.TrimSpace(*req.ZoneFilter) != credential.ZoneFilter {
+			oldValues["zone_filter"] = credential.ZoneFilter
+			credential.ZoneFilter = strings.TrimSpace(*req.ZoneFilter)
+			newValues["zone_filter"] = credential.ZoneFilter
+			changedFields["zone_filter"] = true
 		}
 
-		var encryptedCreds string
-		var keyVersion int
-		encryptedCreds, keyVersion, err = encryptSecret(s.secrets, credentialsJSON)
-		if err != nil {
-			return nil, err
+		timeout, txErr := changedPropagationTimeout(req.PropagationTimeout, credential.PropagationTimeout, zoneCredentialTimeout(&provider))
+		if txErr != nil {
+			return txErr
+		}
+		if timeout != credential.PropagationTimeout {
+			oldValues["propagation_timeout"] = credential.PropagationTimeout
+			newValues["propagation_timeout"] = timeout
+			changedFields["propagation_timeout"] = true
+			credential.PropagationTimeout = timeout
+			// A blank value takes the provider's timeout, and with it a raise that is still due.
+			credential.TimeoutRaisePending = *req.PropagationTimeout == 0 && provider.TimeoutRaisePending
 		}
 
-		changedFields["credentials"] = true
-		credential.CredentialsEncrypted = encryptedCreds
-		credential.KeyVersion = keyVersion
-		reencrypted = true
+		if req.Enabled != nil && *req.Enabled != credential.Enabled {
+			oldValues["enabled"] = credential.Enabled
+			newValues["enabled"] = *req.Enabled
+			changedFields["enabled"] = true
+			credential.Enabled = *req.Enabled
+		}
+
+		if reencrypted {
+			changedFields["credentials"] = true
+			credential.CredentialsEncrypted = encryptedCreds
+			credential.KeyVersion = keyVersion
+		}
+
+		if saveErr := saveFields(tx, &credential, writeColumns(dnsCredentialStore, reencrypted, "Label", "ZoneFilter", "PropagationTimeout", "TimeoutRaisePending", "Enabled")...); saveErr != nil {
+			return saveErr
+		}
+		if written, txErr = readRow[models.DNSProviderCredential](tx, credentialID); txErr != nil {
+			return txErr
+		}
+		if reencrypted || written.ZoneFilter != before.ZoneFilter || written.PropagationTimeout != before.PropagationTimeout || written.Enabled != before.Enabled {
+			change.NeedsApply, txErr = dnsProviderServesHosts(tx, providerID)
+		}
+		return txErr
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, DNSChange{}, ErrCredentialNotFound
 	}
-
-	// Save updates
-	if err := saveFields(s.db.WithContext(ctx), credential, writeColumns(dnsCredentialStore, reencrypted, "Label", "ZoneFilter", "PropagationTimeout", "PollingInterval", "Enabled")...); err != nil {
-		return nil, err
+	if err != nil {
+		return nil, DNSChange{}, err
+	}
+	change.Undo = func() error {
+		return WithWriteLock(s.db, &models.DNSProviderCredential{}, func(tx *gorm.DB) error {
+			if err := readWritten(tx, credentialID, &written, sameDNSCredentialSettings); err != nil {
+				return err
+			}
+			return tx.Select(dnsCredentialUndoColumns).UpdateColumns(&before).Error
+		})
 	}
 
 	// Log audit event if any changes were made
@@ -359,41 +365,48 @@ func (s *credentialService) Update(ctx context.Context, providerID, credentialID
 		}
 	}
 
-	return credential, nil
+	return &written, change, nil
 }
 
-// Delete deletes a credential.
-func (s *credentialService) Delete(ctx context.Context, providerID, credentialID uint) error {
+// Delete deletes a credential. See DNSChange for the returned change.
+func (s *credentialService) Delete(ctx context.Context, providerID, credentialID uint) (DNSChange, error) {
 	// Fetch credential and provider for audit log
-	credential, err := s.Get(ctx, providerID, credentialID)
-	if err != nil {
-		return err
+	if _, err := s.Get(ctx, providerID, credentialID); err != nil {
+		return DNSChange{}, err
 	}
 
 	var provider models.DNSProvider
 	if err := s.db.WithContext(ctx).Where("id = ?", providerID).First(&provider).Error; err != nil {
-		return err
+		return DNSChange{}, err
 	}
 
 	const maxDeleteAttempts = 5
-	var result *gorm.DB
+	var change DNSChange
+	var credential models.DNSProviderCredential
 	for attempt := 1; attempt <= maxDeleteAttempts; attempt++ {
-		result = s.db.WithContext(ctx).Delete(&models.DNSProviderCredential{}, credentialID)
-		if result.Error == nil {
+		var err error
+		credential, err = DeleteRowAsSnapshot(s.db.WithContext(ctx), "id = ?", credentialID, func(tx *gorm.DB, _ models.DNSProviderCredential) error {
+			var countErr error
+			change.NeedsApply, countErr = dnsProviderServesHosts(tx, providerID)
+			return countErr
+		})
+		if err == nil {
 			break
 		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return DNSChange{}, ErrCredentialNotFound
+		}
 
-		errMsg := strings.ToLower(result.Error.Error())
+		errMsg := strings.ToLower(err.Error())
 		isTransientLock := strings.Contains(errMsg, "database is locked") || strings.Contains(errMsg, "database table is locked") || strings.Contains(errMsg, "busy")
 		if !isTransientLock || attempt == maxDeleteAttempts {
-			return result.Error
+			return DNSChange{}, err
 		}
 
 		time.Sleep(time.Duration(attempt) * 10 * time.Millisecond)
 	}
-
-	if result == nil || result.RowsAffected == 0 {
-		return ErrCredentialNotFound
+	change.Undo = func() error {
+		return ReinsertRow(s.db, fmt.Sprintf("zone credential %d", credentialID), credential, checkDNSCredentialReinsert)
 	}
 
 	// Log audit event
@@ -415,7 +428,7 @@ func (s *credentialService) Delete(ctx context.Context, providerID, credentialID
 		logger.Log().WithError(err).Warn("Failed to log audit event")
 	}
 
-	return nil
+	return change, nil
 }
 
 // Test tests a credential's connectivity.
@@ -486,63 +499,68 @@ func (s *credentialService) Test(ctx context.Context, providerID, credentialID u
 	return result, nil
 }
 
-// EnableMultiCredentials migrates a provider from single to multi-credential mode.
-func (s *credentialService) EnableMultiCredentials(ctx context.Context, providerID uint) error {
-	// Fetch provider
-	var provider models.DNSProvider
-	if err := s.db.WithContext(ctx).Where("id = ?", providerID).First(&provider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrDNSProviderNotFound
+// EnableMultiCredentials migrates a provider from single to multi-credential mode. See DNSChange for the returned change;
+// it is empty when the mode was already on.
+func (s *credentialService) EnableMultiCredentials(ctx context.Context, providerID uint) (DNSChange, error) {
+	var provider, enabled models.DNSProvider
+	var credential models.DNSProviderCredential
+	var change DNSChange
+	err := WithWriteLock(s.db.WithContext(ctx), &models.DNSProvider{}, func(tx *gorm.DB) error {
+		var txErr error
+		if provider, txErr = readRow[models.DNSProvider](tx, providerID); txErr != nil {
+			return txErr
 		}
-		return err
-	}
+		if provider.UseMultiCredentials {
+			return nil
+		}
+		if provider.CredentialsEncrypted == "" {
+			return errors.New("provider has no credentials to migrate")
+		}
 
-	// Already enabled
+		// Create a default credential with existing credentials
+		created := models.DNSProviderCredential{
+			UUID:                 uuid.New().String(),
+			DNSProviderID:        provider.ID,
+			Label:                "Default (migrated)",
+			ZoneFilter:           "", // Empty = catch-all
+			CredentialsEncrypted: provider.CredentialsEncrypted,
+			KeyVersion:           provider.KeyVersion,
+			PropagationTimeout:   zoneCredentialTimeout(&provider),
+			TimeoutRaisePending:  provider.TimeoutRaisePending,
+			Enabled:              true,
+		}
+		if txErr = tx.Create(&created).Error; txErr != nil {
+			return fmt.Errorf("failed to create default credential: %w", txErr)
+		}
+		if txErr = tx.Model(&models.DNSProvider{}).Where("id = ?", providerID).Update("use_multi_credentials", true).Error; txErr != nil {
+			return fmt.Errorf("failed to enable multi-credential mode: %w", txErr)
+		}
+
+		if credential, txErr = readRow[models.DNSProviderCredential](tx, created.ID); txErr != nil {
+			return txErr
+		}
+		if enabled, txErr = readRow[models.DNSProvider](tx, providerID); txErr != nil {
+			return txErr
+		}
+		change.NeedsApply, txErr = dnsProviderServesHosts(tx, providerID)
+		return txErr
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return DNSChange{}, ErrDNSProviderNotFound
+	}
+	if err != nil {
+		return DNSChange{}, err
+	}
 	if provider.UseMultiCredentials {
-		return nil
+		return DNSChange{}, nil
 	}
-
-	// Check if provider has existing credentials
-	if provider.CredentialsEncrypted == "" {
-		return errors.New("provider has no credentials to migrate")
-	}
-
-	// Create a default credential with existing credentials
-	credential := &models.DNSProviderCredential{
-		UUID:                 uuid.New().String(),
-		DNSProviderID:        provider.ID,
-		Label:                "Default (migrated)",
-		ZoneFilter:           "", // Empty = catch-all
-		CredentialsEncrypted: provider.CredentialsEncrypted,
-		KeyVersion:           provider.KeyVersion,
-		PropagationTimeout:   provider.PropagationTimeout,
-		PollingInterval:      provider.PollingInterval,
-		Enabled:              true,
-	}
-
-	// Start transaction
-	tx := s.db.WithContext(ctx).Begin()
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	// Create default credential
-	if err := tx.Create(credential).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to create default credential: %w", err)
-	}
-
-	// Enable multi-credential mode
-	if err := tx.Model(&provider).Update("use_multi_credentials", true).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to enable multi-credential mode: %w", err)
-	}
-
-	// Commit transaction
-	if err := tx.Commit().Error; err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
+	change.Undo = func() error {
+		return WithWriteLock(s.db, &models.DNSProvider{}, func(tx *gorm.DB) error {
+			if err := restoreDNSProvider(tx, &provider, &enabled); err != nil {
+				return err
+			}
+			return removeCreatedDNSCredential(tx, &credential)
+		})
 	}
 
 	// Log audit event
@@ -564,5 +582,5 @@ func (s *credentialService) EnableMultiCredentials(ctx context.Context, provider
 		logger.Log().WithError(err).Warn("Failed to log audit event")
 	}
 
-	return nil
+	return change, nil
 }

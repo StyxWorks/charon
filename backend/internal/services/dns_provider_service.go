@@ -69,7 +69,6 @@ type CreateDNSProviderRequest struct {
 	ProviderType       string            `json:"provider_type" binding:"required"`
 	Credentials        map[string]string `json:"credentials" binding:"required"`
 	PropagationTimeout int               `json:"propagation_timeout"`
-	PollingInterval    int               `json:"polling_interval"`
 	IsDefault          bool              `json:"is_default"`
 }
 
@@ -78,7 +77,6 @@ type UpdateDNSProviderRequest struct {
 	Name               *string           `json:"name"`
 	Credentials        map[string]string `json:"credentials,omitempty"`
 	PropagationTimeout *int              `json:"propagation_timeout"`
-	PollingInterval    *int              `json:"polling_interval"`
 	IsDefault          *bool             `json:"is_default"`
 	Enabled            *bool             `json:"enabled"`
 }
@@ -94,7 +92,6 @@ type DNSProviderResponse struct {
 	UseMultiCredentials bool       `json:"use_multi_credentials"`
 	KeyVersion          int        `json:"key_version"`
 	PropagationTimeout  int        `json:"propagation_timeout"`
-	PollingInterval     int        `json:"polling_interval"`
 	LastUsedAt          *time.Time `json:"last_used_at,omitempty"`
 	SuccessCount        int        `json:"success_count"`
 	FailureCount        int        `json:"failure_count"`
@@ -116,7 +113,6 @@ func NewDNSProviderResponse(provider *models.DNSProvider) DNSProviderResponse {
 		UseMultiCredentials: provider.UseMultiCredentials,
 		KeyVersion:          provider.KeyVersion,
 		PropagationTimeout:  provider.PropagationTimeout,
-		PollingInterval:     provider.PollingInterval,
 		LastUsedAt:          provider.LastUsedAt,
 		SuccessCount:        provider.SuccessCount,
 		FailureCount:        provider.FailureCount,
@@ -144,7 +140,7 @@ type DNSProviderService interface {
 	GetByUUID(ctx context.Context, uuid string) (*models.DNSProvider, error)
 	ResolveID(ctx context.Context, idOrUUID string) (uint, error)
 	Create(ctx context.Context, req CreateDNSProviderRequest) (*models.DNSProvider, error)
-	Update(ctx context.Context, id uint, req UpdateDNSProviderRequest) (*models.DNSProvider, error)
+	Update(ctx context.Context, id uint, req UpdateDNSProviderRequest) (*models.DNSProvider, DNSChange, error)
 	Delete(ctx context.Context, id uint) error
 	Test(ctx context.Context, id uint) (*TestResult, error)
 	TestCredentials(ctx context.Context, req CreateDNSProviderRequest) (*TestResult, error)
@@ -244,33 +240,14 @@ func (s *dnsProviderService) Create(ctx context.Context, req CreateDNSProviderRe
 		return nil, ErrInvalidProviderType
 	}
 
-	// Validate required credentials
-	if err := validateCredentials(req.ProviderType, req.Credentials); err != nil {
-		return nil, err
-	}
-
-	// Encrypt credentials using RotationService if available
-	var encryptedCreds string
-	var keyVersion int
-	credentialsJSON, err := json.Marshal(req.Credentials)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrEncryptionFailed, err)
-	}
-
-	encryptedCreds, keyVersion, err = encryptSecret(s.secrets, credentialsJSON)
+	timeout, err := newPropagationTimeout(req.PropagationTimeout, recommendedPropagationTimeout(req.ProviderType))
 	if err != nil {
 		return nil, err
 	}
 
-	// Set defaults
-	propagationTimeout := req.PropagationTimeout
-	if propagationTimeout == 0 {
-		propagationTimeout = 120
-	}
-
-	pollingInterval := req.PollingInterval
-	if pollingInterval == 0 {
-		pollingInterval = 5
+	encryptedCreds, keyVersion, err := sealDNSCredentials(s.secrets, req.ProviderType, req.Credentials)
+	if err != nil {
+		return nil, err
 	}
 
 	// Handle default provider logic
@@ -288,8 +265,7 @@ func (s *dnsProviderService) Create(ctx context.Context, req CreateDNSProviderRe
 		ProviderType:         req.ProviderType,
 		CredentialsEncrypted: encryptedCreds,
 		KeyVersion:           keyVersion,
-		PropagationTimeout:   propagationTimeout,
-		PollingInterval:      pollingInterval,
+		PropagationTimeout:   timeout,
 		IsDefault:            req.IsDefault,
 		Enabled:              true,
 	}
@@ -320,12 +296,22 @@ func (s *dnsProviderService) Create(ctx context.Context, req CreateDNSProviderRe
 	return provider, nil
 }
 
-// Update updates an existing DNS provider.
-func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSProviderRequest) (*models.DNSProvider, error) {
-	// Fetch existing provider
-	provider, err := s.Get(ctx, id)
+// Update updates an existing DNS provider. The returned change says whether the proxy config must be applied again, and
+// how to undo the save if the proxy refuses it.
+func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSProviderRequest) (*models.DNSProvider, DNSChange, error) {
+	existing, err := s.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, DNSChange{}, err
+	}
+
+	var encryptedCreds string
+	var keyVersion int
+	reencrypted := len(req.Credentials) > 0
+	if reencrypted {
+		encryptedCreds, keyVersion, err = sealDNSCredentials(s.secrets, existing.ProviderType, req.Credentials)
+		if err != nil {
+			return nil, DNSChange{}, err
+		}
 	}
 
 	// Track changed fields for audit log
@@ -333,82 +319,92 @@ func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSP
 	oldValues := make(map[string]interface{})
 	newValues := make(map[string]interface{})
 
-	// Update fields if provided
-	if req.Name != nil && *req.Name != provider.Name {
-		oldValues["name"] = provider.Name
-		newValues["name"] = *req.Name
-		changedFields["name"] = true
-		provider.Name = *req.Name
-	}
+	// before and written are the stored row around the write. previousDefaults are the providers that lose the default
+	// flag to this one. All are read under one write lock with the write, so an undo puts back exactly what it replaced.
+	var before, written models.DNSProvider
+	var previousDefaults []models.DNSProvider
+	var change DNSChange
+	err = WithWriteLock(s.db.WithContext(ctx), &models.DNSProvider{}, func(tx *gorm.DB) error {
+		var txErr error
+		if before, txErr = readRow[models.DNSProvider](tx, id); txErr != nil {
+			return txErr
+		}
+		provider := before
 
-	if req.PropagationTimeout != nil && *req.PropagationTimeout != provider.PropagationTimeout {
-		oldValues["propagation_timeout"] = provider.PropagationTimeout
-		newValues["propagation_timeout"] = *req.PropagationTimeout
-		changedFields["propagation_timeout"] = true
-		provider.PropagationTimeout = *req.PropagationTimeout
-	}
-
-	if req.PollingInterval != nil && *req.PollingInterval != provider.PollingInterval {
-		oldValues["polling_interval"] = provider.PollingInterval
-		newValues["polling_interval"] = *req.PollingInterval
-		changedFields["polling_interval"] = true
-		provider.PollingInterval = *req.PollingInterval
-	}
-
-	if req.Enabled != nil && *req.Enabled != provider.Enabled {
-		oldValues["enabled"] = provider.Enabled
-		newValues["enabled"] = *req.Enabled
-		changedFields["enabled"] = true
-		provider.Enabled = *req.Enabled
-	}
-
-	// Handle credentials update
-	reencrypted := false
-	if len(req.Credentials) > 0 {
-		// Validate credentials
-		if err := validateCredentials(provider.ProviderType, req.Credentials); err != nil {
-			return nil, err
+		if req.Name != nil && *req.Name != provider.Name {
+			oldValues["name"] = provider.Name
+			newValues["name"] = *req.Name
+			changedFields["name"] = true
+			provider.Name = *req.Name
 		}
 
-		// Encrypt new credentials with version tracking
-		credentialsJSON, err := json.Marshal(req.Credentials)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrEncryptionFailed, err)
+		timeout, txErr := changedPropagationTimeout(req.PropagationTimeout, provider.PropagationTimeout, recommendedPropagationTimeout(provider.ProviderType))
+		if txErr != nil {
+			return txErr
+		}
+		if timeout != provider.PropagationTimeout {
+			oldValues["propagation_timeout"] = provider.PropagationTimeout
+			newValues["propagation_timeout"] = timeout
+			changedFields["propagation_timeout"] = true
+			provider.PropagationTimeout = timeout
+			provider.TimeoutRaisePending = false
 		}
 
-		var encryptedCreds string
-		var keyVersion int
-		encryptedCreds, keyVersion, err = encryptSecret(s.secrets, credentialsJSON)
-		if err != nil {
-			return nil, err
+		if req.Enabled != nil && *req.Enabled != provider.Enabled {
+			oldValues["enabled"] = provider.Enabled
+			newValues["enabled"] = *req.Enabled
+			changedFields["enabled"] = true
+			provider.Enabled = *req.Enabled
 		}
 
-		changedFields["credentials"] = true
-		provider.CredentialsEncrypted = encryptedCreds
-		provider.KeyVersion = keyVersion
-		reencrypted = true
+		if reencrypted {
+			changedFields["credentials"] = true
+			provider.CredentialsEncrypted = encryptedCreds
+			provider.KeyVersion = keyVersion
+		}
+
+		if req.IsDefault != nil && *req.IsDefault {
+			// Unset any existing default provider
+			others := func() *gorm.DB { return tx.Model(&models.DNSProvider{}).Where("is_default = ? AND id != ?", true, id) }
+			if txErr = others().Find(&previousDefaults).Error; txErr != nil {
+				return fmt.Errorf("read default DNS providers: %w", txErr)
+			}
+			if saveErr := others().Update("is_default", false).Error; saveErr != nil {
+				return saveErr
+			}
+		}
+		if req.IsDefault != nil && (*req.IsDefault || provider.IsDefault) {
+			oldValues["is_default"] = provider.IsDefault
+			newValues["is_default"] = *req.IsDefault
+			changedFields["is_default"] = true
+			provider.IsDefault = *req.IsDefault
+		}
+
+		if saveErr := saveFields(tx, &provider, writeColumns(dnsProviderStore, reencrypted, "Name", "PropagationTimeout", "TimeoutRaisePending", "Enabled", "IsDefault")...); saveErr != nil {
+			return saveErr
+		}
+		if written, txErr = readRow[models.DNSProvider](tx, id); txErr != nil {
+			return txErr
+		}
+		if reencrypted || written.PropagationTimeout != before.PropagationTimeout || written.Enabled != before.Enabled {
+			change.NeedsApply, txErr = dnsProviderServesHosts(tx, id)
+		}
+		return txErr
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, DNSChange{}, ErrDNSProviderNotFound
 	}
-
-	// Handle default provider logic
-	if req.IsDefault != nil && *req.IsDefault {
-		// Unset any existing default provider
-		if err := s.db.WithContext(ctx).Model(&models.DNSProvider{}).Where("is_default = ? AND id != ?", true, id).Update("is_default", false).Error; err != nil {
-			return nil, err
-		}
-		oldValues["is_default"] = provider.IsDefault
-		newValues["is_default"] = true
-		changedFields["is_default"] = true
-		provider.IsDefault = true
-	} else if req.IsDefault != nil && !*req.IsDefault && provider.IsDefault {
-		oldValues["is_default"] = provider.IsDefault
-		newValues["is_default"] = false
-		changedFields["is_default"] = true
-		provider.IsDefault = false
+	if err != nil {
+		return nil, DNSChange{}, err
 	}
-
-	// Save updates
-	if err := saveFields(s.db.WithContext(ctx), provider, writeColumns(dnsProviderStore, reencrypted, "Name", "PropagationTimeout", "PollingInterval", "Enabled", "IsDefault")...); err != nil {
-		return nil, err
+	// The undo does not use ctx: it must also run when the client has left.
+	change.Undo = func() error {
+		return WithWriteLock(s.db, &models.DNSProvider{}, func(tx *gorm.DB) error {
+			if err := restoreDNSProvider(tx, &before, &written); err != nil {
+				return err
+			}
+			return restoreDefaultDNSProviders(tx, previousDefaults)
+		})
 	}
 
 	// Log audit event if any changes were made
@@ -422,8 +418,8 @@ func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSP
 			Actor:         getActorFromContext(ctx),
 			Action:        "dns_provider_update",
 			EventCategory: "dns_provider",
-			ResourceID:    &provider.ID,
-			ResourceUUID:  provider.UUID,
+			ResourceID:    &written.ID,
+			ResourceUUID:  written.UUID,
 			Details:       string(detailsJSON),
 			IPAddress:     getIPFromContext(ctx),
 			UserAgent:     getUserAgentFromContext(ctx),
@@ -432,30 +428,19 @@ func (s *dnsProviderService) Update(ctx context.Context, id uint, req UpdateDNSP
 		}
 	}
 
-	return provider, nil
+	return &written, change, nil
 }
 
 // deleteDNSProviderRows refuses while hosts use the provider, then removes its stored credentials and the provider.
 func deleteDNSProviderRows(tx *gorm.DB, id uint) error {
-	// The host and credential tables are checked only when present: a database without them holds no references.
-	var inUse int64
-	if tx.Migrator().HasTable(&models.ProxyHost{}) {
-		var proxyHosts int64
-		if err := tx.Model(&models.ProxyHost{}).Where("dns_provider_id = ?", id).Count(&proxyHosts).Error; err != nil {
-			return fmt.Errorf("count proxy hosts using dns provider %d: %w", id, err)
-		}
-		inUse += proxyHosts
-	}
-	if tx.Migrator().HasTable(&models.RedirectionHost{}) {
-		var redirectionHosts int64
-		if err := tx.Model(&models.RedirectionHost{}).Where("dns_provider_id = ?", id).Count(&redirectionHosts).Error; err != nil {
-			return fmt.Errorf("count redirection hosts using dns provider %d: %w", id, err)
-		}
-		inUse += redirectionHosts
+	inUse, err := countDNSProviderHosts(tx, id, false)
+	if err != nil {
+		return err
 	}
 	if inUse > 0 {
 		return &DNSProviderInUseError{HostCount: inUse}
 	}
+	// A database without the credential table holds no zone credentials.
 	if tx.Migrator().HasTable(&models.DNSProviderCredential{}) {
 		if err := tx.Where("dns_provider_id = ?", id).Delete(&models.DNSProviderCredential{}).Error; err != nil {
 			return fmt.Errorf("delete credentials of dns provider %d: %w", id, err)

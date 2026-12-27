@@ -255,3 +255,38 @@ func TestLoadDNSProviders_ZoneCredentials(t *testing.T) {
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("a"), "token": "a"},
 	}}, configs[0].ZoneCredentials)
 }
+
+// The propagation timeout is the zone credential's, else the provider's, else the plugin default (GitHub #2490).
+func TestGenerateConfig_PropagationTimeoutPrecedence(t *testing.T) {
+	plugin, ok := dnsprovider.Global().Get("cloudflare")
+	require.True(t, ok)
+	recommended := int64(plugin.PropagationTimeout().Seconds())
+
+	for _, tc := range []struct {
+		name           string
+		zone, provider int
+		multi          bool
+		want           int64
+	}{
+		{"provider", 0, 200, false, 200},
+		{"plugin default", 0, 0, false, recommended},
+		{"negative provider", 0, -5, false, recommended},
+		{"zone credential", 45, 200, true, 45},
+		{"zone credential without a value", 0, 200, true, 200},
+		{"neither", 0, 0, true, recommended},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			credentials := map[string]string{"api_token": testutil.CloudflareToken("t")}
+			policies, unusable, issue := buildDNSPolicies(DNSProviderConfig{
+				ProviderType: "cloudflare", PropagationTimeout: tc.provider, Credentials: credentials, UseMultiCredentials: tc.multi,
+				ZoneCredentials:   map[string]ZoneCredential{"a": {Credentials: credentials, PropagationTimeout: tc.zone}},
+				DomainCredentials: map[string]ZoneMatch{"*.example.com": {CredentialUUID: "a", Zone: "example.com"}},
+			}, []string{"*.example.com"}, issuerSettings{acmeEmail: "a@example.com", sslProvider: "letsencrypt"})
+			require.Empty(t, issue)
+			require.Empty(t, unusable)
+			require.Len(t, policies, 1)
+			dns := policies[0].IssuersRaw[0].(map[string]any)["challenges"].(map[string]any)["dns"].(map[string]any)
+			require.Equal(t, tc.want*1_000_000_000, dns["propagation_timeout"])
+		})
+	}
+}

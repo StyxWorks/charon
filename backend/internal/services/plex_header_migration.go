@@ -30,17 +30,8 @@ const plexHeaderPrefix = "X-Plex-"
 // marker row is written, later edits are kept. Malformed advanced_config is logged and
 // skipped. It returns the number of proxy hosts changed.
 func MigratePlexEmptyHeaders(db *gorm.DB) (int64, error) {
-	var markers int64
-	if countErr := db.Model(&models.Setting{}).
-		Where("key = ?", PlexHeaderMigrationMarker).Count(&markers).Error; countErr != nil {
-		return 0, fmt.Errorf("check plex header migration marker: %w", countErr)
-	}
-	if markers > 0 {
-		return 0, nil
-	}
-
 	var changed int64
-	err := db.Transaction(func(tx *gorm.DB) error {
+	err := runMigrationOnce(db, PlexHeaderMigrationMarker, "plex header", func(tx *gorm.DB) error {
 		var hosts []models.ProxyHost
 		if findErr := tx.Unscoped().
 			Where("application = ? OR advanced_config LIKE ?", "plex", "%"+plexHeaderPrefix+"%").
@@ -63,16 +54,6 @@ func MigratePlexEmptyHeaders(db *gorm.DB) (int64, error) {
 				return fmt.Errorf("update advanced_config of proxy host %s: %w", host.UUID, res.Error)
 			}
 			changed++
-		}
-
-		marker := models.Setting{
-			Key:      PlexHeaderMigrationMarker,
-			Value:    "done",
-			Type:     "string",
-			Category: "migration",
-		}
-		if markerErr := tx.Where(models.Setting{Key: marker.Key}).Attrs(marker).FirstOrCreate(&marker).Error; markerErr != nil {
-			return fmt.Errorf("write plex header migration marker: %w", markerErr)
 		}
 		return nil
 	})

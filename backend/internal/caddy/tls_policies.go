@@ -215,14 +215,14 @@ func buildDNSPolicies(config DNSProviderConfig, names []string, settings issuerS
 	if !ok {
 		return nil, names, fmt.Sprintf(issueTypeMissing, config.ProviderType)
 	}
-	timeout := int64(provider.PropagationTimeout().Seconds())
+	providerTimeout := propagationTimeout(config.PropagationTimeout, int64(provider.PropagationTimeout().Seconds()))
 
 	if !config.UseMultiCredentials {
 		challenge, reason := buildDNSChallenge(provider, "", config.Credentials)
 		if reason != "" {
 			return nil, names, reason
 		}
-		return []*AutomationPolicy{{Subjects: names, IssuersRaw: settings.buildIssuers(challenge, timeout)}}, nil, ""
+		return []*AutomationPolicy{{Subjects: names, IssuersRaw: settings.buildIssuers(challenge, providerTimeout)}}, nil, ""
 	}
 
 	var unmatched []string
@@ -243,7 +243,8 @@ func buildDNSPolicies(config DNSProviderConfig, names []string, settings issuerS
 	var issues []string
 	var managed []string // the names of the policies
 	for _, match := range slices.SortedFunc(maps.Keys(groups), compareZoneMatches) {
-		challenge, reason := buildZoneChallenge(provider, match.Zone, config.ZoneCredentials[match.CredentialUUID])
+		credential := config.ZoneCredentials[match.CredentialUUID]
+		challenge, reason := buildZoneChallenge(provider, match.Zone, credential)
 		if reason != "" {
 			unusable = append(unusable, groups[match]...)
 			if !slices.Contains(issues, reason) {
@@ -251,10 +252,19 @@ func buildDNSPolicies(config DNSProviderConfig, names []string, settings issuerS
 			}
 			continue
 		}
+		timeout := propagationTimeout(credential.PropagationTimeout, providerTimeout)
 		policies = append(policies, &AutomationPolicy{Subjects: groups[match], IssuersRaw: settings.buildIssuers(challenge, timeout)})
 		managed = append(managed, groups[match]...)
 	}
 	return policies, unusable, strings.Join(append(unmatchedIssues(unmatched, managed), issues...), " ")
+}
+
+// propagationTimeout returns the stored timeout in seconds, or fallback when none is stored (GitHub #2490).
+func propagationTimeout(stored int, fallback int64) int64 {
+	if stored > 0 {
+		return int64(stored)
+	}
+	return fallback
 }
 
 // unmatchedIssues returns the reason for each name that no zone credential matches. A plain name directly below a managed

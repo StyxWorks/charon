@@ -75,7 +75,6 @@ func setupCredentialHandlerTest(t *testing.T) (*gin.Engine, *gorm.DB, *models.DN
 		CredentialsEncrypted: encrypted,
 		KeyVersion:           1,
 		PropagationTimeout:   120,
-		PollingInterval:      5,
 	}
 	err = db.Create(provider).Error
 	require.NoError(t, err)
@@ -93,7 +92,7 @@ func newCredentialRouter(t *testing.T, db *gorm.DB, cipher crypto.VersionedCiphe
 	t.Cleanup(credService.Close)
 	dnsProviderService := services.NewDNSProviderService(db, cipher)
 	t.Cleanup(dnsProviderService.Close)
-	credHandler := handlers.NewCredentialHandler(credService, dnsProviderService)
+	credHandler := handlers.NewCredentialHandler(credService, dnsProviderService, nil)
 
 	router.GET("/api/v1/dns-providers/:id/credentials", credHandler.List)
 	router.POST("/api/v1/dns-providers/:id/credentials", credHandler.Create)
@@ -187,7 +186,7 @@ func TestCredentialHandler_List_ByProviderUUID(t *testing.T) {
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(credService.Close)
 
-	_, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
+	_, _, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Credential A",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
@@ -266,7 +265,7 @@ func TestCredentialHandler_List(t *testing.T) {
 			Label:       "Credential " + string(rune('A'+i)),
 			Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 		}
-		_, err := credService.Create(testContext(), provider.ID, req)
+		_, _, err := credService.Create(testContext(), provider.ID, req)
 		require.NoError(t, err)
 		// Give SQLite time to release locks between operations
 		time.Sleep(10 * time.Millisecond)
@@ -300,7 +299,7 @@ func TestCredentialHandler_Get(t *testing.T) {
 		Label:       "Test Credential",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := credService.Create(testContext(), provider.ID, createReq)
+	created, _, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
 
 	// Give SQLite time to release locks
@@ -343,7 +342,7 @@ func TestCredentialHandler_Update(t *testing.T) {
 		Label:       "Original",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := credService.Create(testContext(), provider.ID, createReq)
+	created, _, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
 
 	// Give SQLite time to release locks
@@ -384,7 +383,7 @@ func TestCredentialHandler_Delete(t *testing.T) {
 		Label:       "To Delete",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := credService.Create(testContext(), provider.ID, createReq)
+	created, _, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/dns-providers/%d/credentials/%d", provider.ID, created.ID)
@@ -411,7 +410,7 @@ func TestCredentialHandler_Test(t *testing.T) {
 		Label:       "Test",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := credService.Create(testContext(), provider.ID, createReq)
+	created, _, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
 
 	url := fmt.Sprintf("/api/v1/dns-providers/%d/credentials/%d/test", provider.ID, created.ID)
@@ -721,7 +720,7 @@ func TestCredentialHandler_Update_InvalidJSON(t *testing.T) {
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(credService.Close)
-	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
+	created, _, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Invalid JSON Target",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
@@ -1039,7 +1038,7 @@ func TestCredentialHandler_Update_WithZoneFilter(t *testing.T) {
 		ZoneFilter:  "example.com",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
-	created, err := credService.Create(testContext(), provider.ID, createReq)
+	created, _, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
 
 	// Give SQLite time to release locks
@@ -1105,7 +1104,7 @@ func TestCredentialHandler_Get_ByCredentialUUID(t *testing.T) {
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(credService.Close)
 
-	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
+	created, _, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "UUID Resolved Credential",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
@@ -1164,7 +1163,7 @@ func TestCredentialHandler_Get_CredentialUUID_WrongProvider(t *testing.T) {
 	}
 	require.NoError(t, db.Create(otherProvider).Error)
 
-	otherCred, err := credService.Create(testContext(), otherProvider.ID, services.CreateCredentialRequest{
+	otherCred, _, err := credService.Create(testContext(), otherProvider.ID, services.CreateCredentialRequest{
 		Label:       "Other Provider Credential",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
@@ -1203,7 +1202,7 @@ func TestCredentialHandler_Update_ByCredentialUUID(t *testing.T) {
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(credService.Close)
 
-	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
+	created, _, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Original",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
@@ -1236,7 +1235,7 @@ func TestCredentialHandler_Delete_ByCredentialUUID(t *testing.T) {
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(credService.Close)
 
-	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
+	created, _, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "To Delete via UUID",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
@@ -1263,7 +1262,7 @@ func TestCredentialHandler_Test_ByCredentialUUID(t *testing.T) {
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(credService.Close)
 
-	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
+	created, _, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Test via UUID",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
@@ -1300,21 +1299,25 @@ func (s failingCredentialService) Get(context.Context, uint, uint) (*models.DNSP
 	return nil, s.err
 }
 
-func (s failingCredentialService) Create(context.Context, uint, services.CreateCredentialRequest) (*models.DNSProviderCredential, error) {
-	return nil, s.err
+func (s failingCredentialService) Create(context.Context, uint, services.CreateCredentialRequest) (*models.DNSProviderCredential, services.DNSChange, error) {
+	return nil, services.DNSChange{}, s.err
 }
 
-func (s failingCredentialService) Update(context.Context, uint, uint, services.UpdateCredentialRequest) (*models.DNSProviderCredential, error) {
-	return nil, s.err
+func (s failingCredentialService) Update(context.Context, uint, uint, services.UpdateCredentialRequest) (*models.DNSProviderCredential, services.DNSChange, error) {
+	return nil, services.DNSChange{}, s.err
 }
 
-func (s failingCredentialService) Delete(context.Context, uint, uint) error { return s.err }
+func (s failingCredentialService) Delete(context.Context, uint, uint) (services.DNSChange, error) {
+	return services.DNSChange{}, s.err
+}
 
 func (s failingCredentialService) Test(context.Context, uint, uint) (*services.TestResult, error) {
 	return nil, s.err
 }
 
-func (s failingCredentialService) EnableMultiCredentials(context.Context, uint) error { return s.err }
+func (s failingCredentialService) EnableMultiCredentials(context.Context, uint) (services.DNSChange, error) {
+	return services.DNSChange{}, s.err
+}
 
 // TestCredentialHandler_WrappedServiceErrors checks that every action matches
 // service errors that carry extra context (GitHub #2491).
@@ -1352,7 +1355,7 @@ func TestCredentialHandler_WrappedServiceErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := failingCredentialService{err: fmt.Errorf("%w: detail", tt.err)}
-			handler := handlers.NewCredentialHandler(service, dnsProviderService)
+			handler := handlers.NewCredentialHandler(service, dnsProviderService, nil)
 			router := gin.New()
 			router.Handle(tt.method, tt.path, func(c *gin.Context) { tt.action(handler, c) })
 

@@ -59,10 +59,11 @@ type ProviderPlugin interface {
 	// baseDomain is the zone being configured (e.g., "example.com").
 	BuildCaddyConfigForZone(baseDomain string, creds map[string]string) map[string]any
 
-	// PropagationTimeout returns the recommended DNS propagation wait time.
+	// PropagationTimeout returns the recommended DNS propagation wait time. It is used when the user sets none.
 	PropagationTimeout() time.Duration
 
-	// PollingInterval returns the recommended polling interval for DNS verification.
+	// PollingInterval is not used: Caddy checks for the record at a fixed interval that has no setting (GitHub #2490).
+	// It stays in the interface so that existing plugins keep working.
 	PollingInterval() time.Duration
 }
 

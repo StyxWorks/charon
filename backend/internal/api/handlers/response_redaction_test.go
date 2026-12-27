@@ -277,22 +277,20 @@ func setupCredentialRedactionRouter(t *testing.T, role string) (*gin.Engine, *go
 		CredentialsEncrypted: "",
 		KeyVersion:           1,
 		PropagationTimeout:   120,
-		PollingInterval:      5,
 	}
 	require.NoError(t, db.Create(&provider).Error)
 
-	created, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
+	created, _, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
 		Label:       "cred-one",
 		ZoneFilter:  "example.test",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("t")},
-		Enabled:     true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, db.Model(&models.DNSProviderCredential{}).Where("uuid = ?", created.UUID).
 		Update("last_error", "upstream rejected the token").Error)
 	time.Sleep(10 * time.Millisecond)
 
-	credHandler := NewCredentialHandler(credService, dnsService)
+	credHandler := NewCredentialHandler(credService, dnsService, nil)
 	r := roleStampRouter(role)
 	r.GET("/api/v1/dns-providers/:id/credentials", credHandler.List)
 	r.GET("/api/v1/dns-providers/:id/credentials/:cred_id", credHandler.Get)

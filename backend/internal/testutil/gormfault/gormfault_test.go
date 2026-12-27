@@ -36,6 +36,15 @@ func TestOpString(t *testing.T) {
 	assert.Equal(t, "query", gormfault.Query.String())
 	assert.Equal(t, "update", gormfault.Update.String())
 	assert.Equal(t, "delete", gormfault.Delete.String())
+	assert.Equal(t, "create", gormfault.Create.String())
+}
+
+func TestInject_CreateFails(t *testing.T) {
+	db := newFaultDB(t)
+	gormfault.Inject(t, db, gormfault.Create, "items", nil)
+
+	assert.True(t, gormfault.IsInjected(db.Create(&item{Name: "c"}).Error))
+	require.NoError(t, db.Create(&other{Name: "c"}).Error, "statements on other tables still run")
 }
 
 func TestInject_QueryFailsEveryMatchingStatementOnly(t *testing.T) {

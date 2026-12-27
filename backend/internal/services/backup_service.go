@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -105,6 +106,21 @@ func quoteSQLiteIdentifier(identifier string) (string, error) {
 // set of columns as the live table, so its rows cannot be copied by name.
 var errRestoreColumnsDiffer = errors.New("the backup's columns for this table differ from this version's; the restore finishes after a restart")
 
+// retiredColumns are columns this version no longer uses, by table. An upgraded database keeps them and a new one never
+// had them, so they do not count as a difference and are not copied (GitHub #2490). Each must be nullable or have a
+// default.
+var retiredColumns = map[string][]string{
+	"dns_providers":            {"polling_interval"},
+	"dns_provider_credentials": {"polling_interval"},
+}
+
+// withoutRetiredColumns returns names without the retired columns of table.
+func withoutRetiredColumns(table string, names []string) []string {
+	return slices.DeleteFunc(names, func(name string) bool {
+		return slices.Contains(retiredColumns[table], strings.ToLower(name))
+	})
+}
+
 // restoreCopyColumns returns table's quoted column names in the live order
 // when the restored copy (attached as restore_src) has the same set of
 // columns, compared case-insensitively. Otherwise it returns errRestoreColumnsDiffer.
@@ -116,6 +132,7 @@ func restoreCopyColumns(tx *gorm.DB, table string) ([]string, error) {
 	if err := tx.Raw(`SELECT name FROM pragma_table_info(?, 'restore_src') ORDER BY cid`, table).Scan(&restoredNames).Error; err != nil {
 		return nil, fmt.Errorf("list restored columns: %w", err)
 	}
+	liveNames, restoredNames = withoutRetiredColumns(table, liveNames), withoutRetiredColumns(table, restoredNames)
 	if !sameColumnSet(liveNames, restoredNames) {
 		return nil, errRestoreColumnsDiffer
 	}

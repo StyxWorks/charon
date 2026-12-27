@@ -103,7 +103,6 @@ func TestDNSProviderService_Create(t *testing.T) {
 					"api_token": testutil.CloudflareToken("test-token-123"),
 				},
 				PropagationTimeout: 120,
-				PollingInterval:    5,
 				IsDefault:          true,
 			},
 			wantErr: false,
@@ -167,10 +166,7 @@ func TestDNSProviderService_Create(t *testing.T) {
 
 			// Verify defaults were set
 			if tt.req.PropagationTimeout == 0 {
-				assert.Equal(t, 120, provider.PropagationTimeout)
-			}
-			if tt.req.PollingInterval == 0 {
-				assert.Equal(t, 5, provider.PollingInterval)
+				assert.Equal(t, recommendedPropagationTimeout(tt.req.ProviderType), provider.PropagationTimeout)
 			}
 
 			// Verify credentials are encrypted (not plaintext)
@@ -294,7 +290,7 @@ func TestDNSProviderService_Update(t *testing.T) {
 
 	t.Run("update name only", func(t *testing.T) {
 		newName := "Updated Name"
-		updated, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
 			Name: &newName,
 		})
 		require.NoError(t, err)
@@ -304,7 +300,7 @@ func TestDNSProviderService_Update(t *testing.T) {
 
 	t.Run("update credentials", func(t *testing.T) {
 		newCreds := map[string]string{"api_token": testutil.CloudflareToken("new-token")}
-		updated, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
 			Credentials: newCreds,
 		})
 		require.NoError(t, err)
@@ -317,7 +313,7 @@ func TestDNSProviderService_Update(t *testing.T) {
 
 	t.Run("update enabled status", func(t *testing.T) {
 		enabled := false
-		updated, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
 			Enabled: &enabled,
 		})
 		require.NoError(t, err)
@@ -326,7 +322,7 @@ func TestDNSProviderService_Update(t *testing.T) {
 
 	t.Run("update non-existent provider", func(t *testing.T) {
 		name := "Test"
-		_, err := service.Update(ctx, 9999, UpdateDNSProviderRequest{
+		_, _, err := service.Update(ctx, 9999, UpdateDNSProviderRequest{
 			Name: &name,
 		})
 		assert.ErrorIs(t, err, ErrDNSProviderNotFound)
@@ -334,7 +330,7 @@ func TestDNSProviderService_Update(t *testing.T) {
 
 	t.Run("update to set default", func(t *testing.T) {
 		isDefault := true
-		updated, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, created.ID, UpdateDNSProviderRequest{
 			IsDefault: &isDefault,
 		})
 		require.NoError(t, err)
@@ -595,7 +591,7 @@ func TestUpdatePreservesCredentials(t *testing.T) {
 
 	// Update without providing credentials
 	newName := "Updated Name"
-	updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name: &newName,
 	})
 	require.NoError(t, err)
@@ -743,7 +739,7 @@ func TestDNSProviderService_UpdateDefaultLogic(t *testing.T) {
 
 	// Make provider2 default via update
 	isDefault := true
-	_, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
 		IsDefault: &isDefault,
 	})
 	require.NoError(t, err)
@@ -760,7 +756,7 @@ func TestDNSProviderService_UpdateDefaultLogic(t *testing.T) {
 
 	// Unset default
 	notDefault := false
-	_, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
 		IsDefault: &notDefault,
 	})
 	require.NoError(t, err)
@@ -842,17 +838,17 @@ func TestDNSProviderService_RefusesCredentialPath(t *testing.T) {
 	request.Credentials = good
 	provider, err := service.Create(ctx, request)
 	require.NoError(t, err)
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{Credentials: withPath})
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{Credentials: withPath})
 	refused(err)
 
 	require.NoError(t, db.Model(provider).Update("use_multi_credentials", true).Error)
 	zones := NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(zones.Close)
-	_, err = zones.Create(ctx, provider.ID, CreateCredentialRequest{Label: "Zone", Credentials: withPath})
+	_, _, err = zones.Create(ctx, provider.ID, CreateCredentialRequest{Label: "Zone", Credentials: withPath})
 	refused(err)
-	zone, err := zones.Create(ctx, provider.ID, CreateCredentialRequest{Label: "Zone", Credentials: good})
+	zone, _, err := zones.Create(ctx, provider.ID, CreateCredentialRequest{Label: "Zone", Credentials: good})
 	require.NoError(t, err)
-	_, err = zones.Update(ctx, provider.ID, zone.ID, UpdateCredentialRequest{Credentials: withPath})
+	_, _, err = zones.Update(ctx, provider.ID, zone.ID, UpdateCredentialRequest{Credentials: withPath})
 	refused(err)
 }
 
@@ -872,7 +868,7 @@ func TestDNSProviderService_UpdateInvalidCredentials(t *testing.T) {
 
 	// Try to update with invalid credentials
 	invalidCreds := map[string]string{"wrong_field": "value"}
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Credentials: invalidCreds,
 	})
 	assert.Error(t, err)
@@ -897,7 +893,7 @@ func TestDNSProviderService_CreateEncryptionError(t *testing.T) {
 	assert.NotEmpty(t, provider.CredentialsEncrypted)
 }
 
-func TestDNSProviderService_Update_PropagationTimeoutAndPollingInterval(t *testing.T) {
+func TestDNSProviderService_Update_PropagationTimeout(t *testing.T) {
 	db, encryptor := setupDNSProviderTestDB(t)
 	service := NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(service.Close)
@@ -911,36 +907,14 @@ func TestDNSProviderService_Update_PropagationTimeoutAndPollingInterval(t *testi
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 120, provider.PropagationTimeout)
-	assert.Equal(t, 5, provider.PollingInterval)
 
 	t.Run("update propagation timeout", func(t *testing.T) {
 		newTimeout := 300
-		updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+		updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 			PropagationTimeout: &newTimeout,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, 300, updated.PropagationTimeout)
-	})
-
-	t.Run("update polling interval", func(t *testing.T) {
-		newInterval := 10
-		updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
-			PollingInterval: &newInterval,
-		})
-		require.NoError(t, err)
-		assert.Equal(t, 10, updated.PollingInterval)
-	})
-
-	t.Run("update both timeout and interval", func(t *testing.T) {
-		newTimeout := 180
-		newInterval := 15
-		updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
-			PropagationTimeout: &newTimeout,
-			PollingInterval:    &newInterval,
-		})
-		require.NoError(t, err)
-		assert.Equal(t, 180, updated.PropagationTimeout)
-		assert.Equal(t, 15, updated.PollingInterval)
 	})
 }
 
@@ -1025,7 +999,7 @@ func TestDNSProviderService_Update_EmptyCredentials(t *testing.T) {
 
 	// Update with empty credentials map (should not update credentials)
 	newName := "New Name"
-	updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name:        &newName,
 		Credentials: map[string]string{}, // Empty map
 	})
@@ -1054,7 +1028,7 @@ func TestDNSProviderService_Update_NilCredentials(t *testing.T) {
 
 	// Update with nil credentials (should not update credentials)
 	newName := "New Name"
-	updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name:        &newName,
 		Credentials: nil,
 	})
@@ -1188,7 +1162,7 @@ func TestDNSProviderService_Update_CredentialValidationError(t *testing.T) {
 	require.NoError(t, err)
 
 	// Update with missing required credentials
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Credentials: map[string]string{
 			"access_key_id": "new-key",
 			// Missing secret_access_key and region
@@ -1262,13 +1236,12 @@ func TestDNSProviderService_Create_DefaultsApplied(t *testing.T) {
 		Name:         "Test",
 		ProviderType: "cloudflare",
 		Credentials:  map[string]string{"api_token": testutil.CloudflareToken("token")},
-		// PropagationTimeout and PollingInterval not set
+		// PropagationTimeout not set
 	})
 	require.NoError(t, err)
 
 	// Verify defaults were applied
 	assert.Equal(t, 120, provider.PropagationTimeout)
-	assert.Equal(t, 5, provider.PollingInterval)
 	assert.True(t, provider.Enabled)
 }
 
@@ -1284,13 +1257,11 @@ func TestDNSProviderService_Create_CustomTimeouts(t *testing.T) {
 		ProviderType:       "cloudflare",
 		Credentials:        map[string]string{"api_token": testutil.CloudflareToken("token")},
 		PropagationTimeout: 300,
-		PollingInterval:    10,
 	})
 	require.NoError(t, err)
 
 	// Verify custom values were used
 	assert.Equal(t, 300, provider.PropagationTimeout)
-	assert.Equal(t, 10, provider.PollingInterval)
 }
 
 func TestDNSProviderService_List_OrderByDefault(t *testing.T) {
@@ -1349,14 +1320,12 @@ func TestDNSProviderService_Update_MultipleFields(t *testing.T) {
 	// Update multiple fields at once
 	newName := "Updated"
 	newTimeout := 240
-	newInterval := 8
 	enabled := false
 	isDefault := true
 
-	updated, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	updated, _, err := service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name:               &newName,
 		PropagationTimeout: &newTimeout,
-		PollingInterval:    &newInterval,
 		Enabled:            &enabled,
 		IsDefault:          &isDefault,
 		Credentials:        map[string]string{"api_token": testutil.CloudflareToken("new-token")},
@@ -1365,7 +1334,6 @@ func TestDNSProviderService_Update_MultipleFields(t *testing.T) {
 
 	assert.Equal(t, "Updated", updated.Name)
 	assert.Equal(t, 240, updated.PropagationTimeout)
-	assert.Equal(t, 8, updated.PollingInterval)
 	assert.False(t, updated.Enabled)
 	assert.True(t, updated.IsDefault)
 
@@ -1466,7 +1434,6 @@ func TestDNSProviderService_Test_FailureUpdatesStatistics(t *testing.T) {
 		ProviderType:         "route53", // Requires access_key_id, secret_access_key, region
 		CredentialsEncrypted: encryptedCreds,
 		PropagationTimeout:   120,
-		PollingInterval:      5,
 		Enabled:              true,
 	}
 	require.NoError(t, db.Create(provider).Error)
@@ -1590,7 +1557,7 @@ func TestDNSProviderService_Update_DBErrorOnSave(t *testing.T) {
 
 	// Update should fail
 	newName := "Updated"
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name: &newName,
 	})
 	assert.Error(t, err)
@@ -1629,7 +1596,7 @@ func TestDNSProviderService_Update_DBErrorOnDefaultUnset(t *testing.T) {
 
 	// Update to make second provider default should fail
 	isDefault := true
-	_, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider2.ID, UpdateDNSProviderRequest{
 		IsDefault: &isDefault,
 	})
 	assert.Error(t, err)
@@ -1726,7 +1693,7 @@ func TestDNSProviderService_AuditLogging_Update(t *testing.T) {
 	// Update the provider
 	newName := "Updated Name"
 	enabled := false
-	_, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
+	_, _, err = service.Update(ctx, provider.ID, UpdateDNSProviderRequest{
 		Name:    &newName,
 		Enabled: &enabled,
 	})

@@ -24,11 +24,10 @@ func otherKeyCipher(t *testing.T) crypto.VersionedCipher {
 
 func createCredentialWithKey(t *testing.T, ctx context.Context, svc services.CredentialService, providerID uint) *models.DNSProviderCredential {
 	t.Helper()
-	cred, err := svc.Create(ctx, providerID, services.CreateCredentialRequest{
+	cred, _, err := svc.Create(ctx, providerID, services.CreateCredentialRequest{
 		Label:       "Zone credential",
 		ZoneFilter:  "example.com",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("zone-token")},
-		Enabled:     true,
 	})
 	require.NoError(t, err)
 	return cred
@@ -41,7 +40,7 @@ func TestCredentialService_CreateWithoutCipherStoresNothing(t *testing.T) {
 
 	svc := services.NewCredentialService(db, nil)
 	t.Cleanup(svc.Close)
-	_, err := svc.Create(ctx, provider.ID, services.CreateCredentialRequest{
+	_, _, err := svc.Create(ctx, provider.ID, services.CreateCredentialRequest{
 		Label:       "No key",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
@@ -63,7 +62,7 @@ func TestCredentialService_UpdateCredentialsWithoutCipherKeepsStoredSecret(t *te
 	label := "Renamed"
 	svc := services.NewCredentialService(db, nil)
 	t.Cleanup(svc.Close)
-	_, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
+	_, _, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
 		Label:       &label,
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("new-token")},
 	})
@@ -84,7 +83,7 @@ func TestCredentialService_UpdateCredentialsStoresNewSecret(t *testing.T) {
 	t.Cleanup(svc.Close)
 	cred := createCredentialWithKey(t, ctx, svc, provider.ID)
 
-	_, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
+	_, _, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("replacement-token")},
 	})
 	require.NoError(t, err)

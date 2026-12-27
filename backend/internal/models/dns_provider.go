@@ -30,7 +30,9 @@ type DNSProvider struct {
 
 	// Propagation settings
 	PropagationTimeout int `json:"propagation_timeout" gorm:"default:120"` // seconds
-	PollingInterval    int `json:"polling_interval" gorm:"default:5"`      // seconds
+	// TimeoutRaisePending is set on a timeout from before GitHub #2490 while the provider type is not registered. The
+	// timeout is then raised to the recommended value once the type is. A change by the user clears it.
+	TimeoutRaisePending bool `json:"-" gorm:"default:false"`
 
 	// Usage tracking
 	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`

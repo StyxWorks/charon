@@ -235,17 +235,30 @@ func (h *PluginHandler) EnablePlugin(c *gin.Context) {
 	}
 
 	// Attempt to reload the plugin
-	if err := h.pluginLoader.LoadPlugin(plugin.FilePath); err != nil {
-		logger.Log().WithError(err).Warnf("Failed to reload enabled plugin: %s", plugin.Type)
+	loadErr := h.pluginLoader.LoadPlugin(plugin.FilePath)
+	h.raisePendingTimeouts()
+	if loadErr != nil {
+		logger.Log().WithError(loadErr).Warnf("Failed to reload enabled plugin: %s", plugin.Type)
 		c.JSON(http.StatusOK, gin.H{
 			"message": "Plugin enabled but failed to load. Check logs or restart server.",
-			"error":   err.Error(),
+			"error":   loadErr.Error(),
 		})
 		return
 	}
 
 	logger.Log().Infof("Plugin enabled: %s", plugin.Type)
 	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Plugin %s enabled successfully", plugin.Name)})
+}
+
+// raisePendingTimeouts raises the propagation timeouts that waited for a plugin loaded just now (GitHub #2490). A failure
+// is only logged, because the next load or start tries again.
+func (h *PluginHandler) raisePendingTimeouts() {
+	providers, credentials, err := services.RaisePendingDNSPropagationTimeouts(h.db)
+	if err != nil {
+		logger.Log().WithError(err).Warn("Failed to raise stored DNS propagation timeouts after loading plugins")
+		return
+	}
+	services.ReportDNSPropagationMigration(providers, credentials)
 }
 
 // DisablePlugin disables an active plugin.
@@ -317,6 +330,7 @@ func (h *PluginHandler) ReloadPlugins(c *gin.Context) {
 		return
 	}
 
+	h.raisePendingTimeouts()
 	loadedPlugins := h.pluginLoader.ListLoadedPlugins()
 	logger.Log().Infof("Reloaded %d plugins", len(loadedPlugins))
 

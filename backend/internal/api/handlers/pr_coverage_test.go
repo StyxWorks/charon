@@ -486,7 +486,7 @@ func setupCredentialHandlerTestWithCtx(t *testing.T) (*gin.Engine, *gorm.DB, *mo
 	t.Cleanup(credService.Close)
 	dnsProviderService := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(dnsProviderService.Close)
-	credHandler := NewCredentialHandler(credService, dnsProviderService)
+	credHandler := NewCredentialHandler(credService, dnsProviderService, nil)
 
 	router.GET("/api/v1/dns-providers/:id/credentials", credHandler.List)
 	router.POST("/api/v1/dns-providers/:id/credentials", credHandler.Create)
@@ -530,7 +530,7 @@ func TestCredentialHandler_Update_InvalidProviderType(t *testing.T) {
 	}
 
 	// This should fail because provider type doesn't exist
-	_, err := credService.Create(context.Background(), provider.ID, createReq)
+	_, _, err := credService.Create(context.Background(), provider.ID, createReq)
 	if err != nil {
 		// Expected - provider type validation fails
 		return
@@ -563,7 +563,7 @@ func TestCredentialHandler_List_DatabaseClosed(t *testing.T) {
 	t.Cleanup(credService.Close)
 	dnsProviderService := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(dnsProviderService.Close)
-	credHandler := NewCredentialHandler(credService, dnsProviderService)
+	credHandler := NewCredentialHandler(credService, dnsProviderService, nil)
 
 	router.GET("/api/v1/dns-providers/:id/credentials", credHandler.List)
 
@@ -627,7 +627,7 @@ func TestCredentialHandler_Update_MalformedJSON(t *testing.T) {
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 	credService := services.NewCredentialService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(credService.Close)
-	created, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
+	created, _, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Malformed JSON Target",
 		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})

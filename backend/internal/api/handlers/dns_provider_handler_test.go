@@ -68,12 +68,12 @@ func (m *MockDNSProviderService) Create(ctx context.Context, req services.Create
 	return args.Get(0).(*models.DNSProvider), args.Error(1)
 }
 
-func (m *MockDNSProviderService) Update(ctx context.Context, id uint, req services.UpdateDNSProviderRequest) (*models.DNSProvider, error) {
+func (m *MockDNSProviderService) Update(ctx context.Context, id uint, req services.UpdateDNSProviderRequest) (*models.DNSProvider, services.DNSChange, error) {
 	args := m.Called(ctx, id, req)
 	if args.Get(0) == nil {
-		return nil, args.Error(1)
+		return nil, services.DNSChange{}, args.Error(1)
 	}
-	return args.Get(0).(*models.DNSProvider), args.Error(1)
+	return args.Get(0).(*models.DNSProvider), services.DNSChange{}, args.Error(1)
 }
 
 func (m *MockDNSProviderService) Delete(ctx context.Context, id uint) error {
@@ -123,7 +123,7 @@ func (m *MockDNSProviderService) GetDecryptedCredentials(ctx context.Context, id
 func setupDNSProviderTestRouter() (*gin.Engine, *MockDNSProviderService) {
 	router := gin.New()
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 
 	api := router.Group("/api/v1")
 	api.GET("/dns-providers", handler.List)
@@ -189,7 +189,7 @@ func TestDNSProviderHandler_List(t *testing.T) {
 
 	t.Run("service error", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.GET("/dns-providers", handler.List)
 
@@ -238,7 +238,7 @@ func TestDNSProviderHandler_Get(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.GET("/dns-providers/:id", handler.Get)
 
@@ -254,7 +254,7 @@ func TestDNSProviderHandler_Get(t *testing.T) {
 
 	t.Run("invalid id", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.GET("/dns-providers/:id", handler.Get)
 
@@ -281,7 +281,6 @@ func TestDNSProviderHandler_Create(t *testing.T) {
 				"api_token": "test-token",
 			},
 			PropagationTimeout: 120,
-			PollingInterval:    5,
 			IsDefault:          true,
 		}
 
@@ -293,7 +292,6 @@ func TestDNSProviderHandler_Create(t *testing.T) {
 			Enabled:              true,
 			IsDefault:            reqBody.IsDefault,
 			PropagationTimeout:   reqBody.PropagationTimeout,
-			PollingInterval:      reqBody.PollingInterval,
 			CredentialsEncrypted: "encrypted-data",
 		}
 
@@ -335,7 +333,7 @@ func TestDNSProviderHandler_Create(t *testing.T) {
 
 	t.Run("invalid provider type", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.POST("/dns-providers", handler.Create)
 
@@ -360,7 +358,7 @@ func TestDNSProviderHandler_Create(t *testing.T) {
 
 	t.Run("invalid credentials", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.POST("/dns-providers", handler.Create)
 
@@ -387,7 +385,7 @@ func TestDNSProviderHandler_Create(t *testing.T) {
 func TestDNSProviderHandler_Update(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.PUT("/dns-providers/:id", handler.Update)
 
@@ -437,7 +435,7 @@ func TestDNSProviderHandler_Update(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.PUT("/dns-providers/:id", handler.Update)
 
@@ -461,7 +459,7 @@ func TestDNSProviderHandler_Update(t *testing.T) {
 func TestDNSProviderHandler_Delete(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.DELETE("/dns-providers/:id", handler.Delete)
 
@@ -493,7 +491,7 @@ func TestDNSProviderHandler_Delete(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.DELETE("/dns-providers/:id", handler.Delete)
 
@@ -512,7 +510,7 @@ func TestDNSProviderHandler_Delete(t *testing.T) {
 func TestDNSProviderHandler_Test(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.POST("/dns-providers/:id/test", handler.Test)
 
@@ -551,7 +549,7 @@ func TestDNSProviderHandler_Test(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.POST("/dns-providers/:id/test", handler.Test)
 
@@ -817,7 +815,7 @@ func TestDNSProviderHandler_CredentialsNeverExposed(t *testing.T) {
 
 	t.Run("List endpoint", func(t *testing.T) {
 		mockService := new(MockDNSProviderService)
-		handler := NewDNSProviderHandler(mockService)
+		handler := NewDNSProviderHandler(mockService, nil)
 		router := gin.New()
 		router.GET("/dns-providers", handler.List)
 
@@ -837,7 +835,7 @@ func TestDNSProviderHandler_CredentialsNeverExposed(t *testing.T) {
 
 func TestDNSProviderHandler_UpdateInvalidID(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.PUT("/dns-providers/:id", handler.Update)
 
@@ -858,7 +856,7 @@ func TestDNSProviderHandler_UpdateInvalidID(t *testing.T) {
 
 func TestDNSProviderHandler_DeleteInvalidID(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.DELETE("/dns-providers/:id", handler.Delete)
 
@@ -875,7 +873,7 @@ func TestDNSProviderHandler_DeleteInvalidID(t *testing.T) {
 
 func TestDNSProviderHandler_TestInvalidID(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.POST("/dns-providers/:id/test", handler.Test)
 
@@ -903,7 +901,7 @@ func wrappedEncryptionFailure() error {
 
 func TestDNSProviderHandler_CreateEncryptionFailure(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.POST("/dns-providers", handler.Create)
 
@@ -929,7 +927,7 @@ func TestDNSProviderHandler_CreateEncryptionFailure(t *testing.T) {
 
 func TestDNSProviderHandler_UpdateEncryptionFailure(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.PUT("/dns-providers/:id", handler.Update)
 
@@ -961,7 +959,7 @@ func TestDNSProviderHandler_UpdateEncryptionFailure(t *testing.T) {
 
 func TestDNSProviderHandler_GetServiceError(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.GET("/dns-providers/:id", handler.Get)
 
@@ -977,7 +975,7 @@ func TestDNSProviderHandler_GetServiceError(t *testing.T) {
 
 func TestDNSProviderHandler_DeleteServiceError(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.DELETE("/dns-providers/:id", handler.Delete)
 
@@ -1002,7 +1000,7 @@ func TestDNSProviderHandler_DeleteServiceError(t *testing.T) {
 
 func TestDNSProviderHandler_TestServiceError(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.POST("/dns-providers/:id/test", handler.Test)
 
@@ -1027,7 +1025,7 @@ func TestDNSProviderHandler_TestServiceError(t *testing.T) {
 
 func TestDNSProviderHandler_TestCredentialsServiceError(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.POST("/dns-providers/test", handler.TestCredentials)
 
@@ -1051,7 +1049,7 @@ func TestDNSProviderHandler_TestCredentialsServiceError(t *testing.T) {
 
 func TestDNSProviderHandler_UpdateInvalidCredentials(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.PUT("/dns-providers/:id", handler.Update)
 
@@ -1082,7 +1080,7 @@ func TestDNSProviderHandler_UpdateInvalidCredentials(t *testing.T) {
 
 func TestDNSProviderHandler_UpdateBindJSONError(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.PUT("/dns-providers/:id", handler.Update)
 
@@ -1107,7 +1105,7 @@ func TestDNSProviderHandler_UpdateBindJSONError(t *testing.T) {
 
 func TestDNSProviderHandler_UpdateGenericError(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.PUT("/dns-providers/:id", handler.Update)
 
@@ -1140,7 +1138,7 @@ func TestDNSProviderHandler_UpdateGenericError(t *testing.T) {
 
 func TestDNSProviderHandler_CreateGenericError(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.POST("/dns-providers", handler.Create)
 
@@ -1216,7 +1214,7 @@ func TestDNSProviderHandler_TestCredentials_EndpointPolicyAndRoleGate(t *testing
 
 	dnsSvc := services.NewDNSProviderService(db, cryptotest.SingleKey(encryptor))
 	t.Cleanup(dnsSvc.Close)
-	handler := NewDNSProviderHandler(dnsSvc)
+	handler := NewDNSProviderHandler(dnsSvc, nil)
 
 	var role atomic.Value
 	router := gin.New()
@@ -1270,7 +1268,7 @@ func TestDNSProviderHandler_TestCredentials_EndpointPolicyAndRoleGate(t *testing
 
 func TestDNSProviderHandler_DeleteInUseIsConflict(t *testing.T) {
 	mockService := new(MockDNSProviderService)
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.DELETE("/dns-providers/:id", handler.Delete)
 
@@ -1298,7 +1296,7 @@ func TestDNSProviderHandler_WrappedNotFound(t *testing.T) {
 	mockService.On("Delete", mock.Anything, uint(1)).Return(notFound)
 	mockService.On("Test", mock.Anything, uint(1)).Return(nil, notFound)
 
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.PUT("/dns-providers/:id", handler.Update)
 	router.DELETE("/dns-providers/:id", handler.Delete)
@@ -1328,7 +1326,7 @@ func TestDNSProviderHandler_LookupError(t *testing.T) {
 	mockService := new(MockDNSProviderService)
 	mockService.On("Get", mock.Anything, uint(1)).Return(nil, errors.New("unknown database error"))
 
-	handler := NewDNSProviderHandler(mockService)
+	handler := NewDNSProviderHandler(mockService, nil)
 	router := gin.New()
 	router.GET("/dns-providers/:id", handler.Get)
 	router.PUT("/dns-providers/:id", handler.Update)
