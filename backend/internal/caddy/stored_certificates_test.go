@@ -27,17 +27,21 @@ func TestIssuerFolders(t *testing.T) {
 	const (
 		production = "acme-v02.api.letsencrypt.org-directory"
 		staging    = "acme-staging-v02.api.letsencrypt.org-directory"
+		email      = "admin@example.org"
 	)
 	tests := []struct {
 		name     string
 		settings issuerSettings
 		want     []string
 	}{
-		{"letsencrypt", issuerSettings{sslProvider: "letsencrypt"}, []string{production}},
-		{"letsencrypt staging", issuerSettings{sslProvider: "letsencrypt", staging: true}, []string{staging}},
-		{"zerossl", issuerSettings{sslProvider: "zerossl"}, []string{"zerossl"}},
-		{"both", issuerSettings{}, []string{production, "zerossl"}},
-		{"both staging", issuerSettings{staging: true}, []string{staging, "zerossl"}},
+		{"letsencrypt", issuerSettings{acmeEmail: email, sslProvider: "letsencrypt"}, []string{production}},
+		{"letsencrypt staging", issuerSettings{acmeEmail: email, sslProvider: "letsencrypt", staging: true}, []string{staging}},
+		{"zerossl", issuerSettings{acmeEmail: email, sslProvider: "zerossl"}, []string{"zerossl"}},
+		{"both", issuerSettings{acmeEmail: email}, []string{production, "zerossl"}},
+		{"both staging", issuerSettings{acmeEmail: email, staging: true}, []string{staging, "zerossl"}},
+		// Caddy falls back to its default authority, whatever the settings say.
+		{"no email", issuerSettings{sslProvider: "zerossl", staging: true}, []string{production}},
+		{"no email, both", issuerSettings{staging: true}, []string{production}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { require.Equal(t, tt.want, tt.settings.issuerFolders()) })

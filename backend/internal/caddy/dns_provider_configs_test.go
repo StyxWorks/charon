@@ -219,3 +219,18 @@ func TestLoadDNSProviders_ReadFailure(t *testing.T) {
 	require.Empty(t, providers)
 	require.Empty(t, configs)
 }
+
+// The reason goes away once an ACME email is set.
+func TestApplyConfig_NoEmailIssue(t *testing.T) {
+	f := newIssueFixture(t, models.DNSProvider{UUID: "p", ProviderType: "cloudflare", Enabled: true,
+		CredentialsEncrypted: encryptCredentials(t, map[string]string{"api_token": testutil.CloudflareToken("x")})})
+	email := func(value string) {
+		t.Helper()
+		require.NoError(t, f.db.Model(&models.Setting{}).Where("key = ?", "caddy.acme_email").Update("value", value).Error)
+		require.NoError(t, f.manager.ApplyConfig(context.Background()))
+	}
+	email("")
+	require.Equal(t, issueNoEmail, f.stored(t).ConfigIssue)
+	email("admin@example.org")
+	require.Empty(t, f.stored(t).ConfigIssue)
+}

@@ -221,18 +221,17 @@ func GenerateConfig(hosts []models.ProxyHost, storageDir, acmeEmail, frontendDir
 	claimTLSDomains(tlsCands)
 
 	var plan certificatePlan
-	isE2E := os.Getenv("CHARON_ENV") == "e2e"
-	if acmeEmail != "" || isE2E {
-		if isE2E {
-			plan = planInternalCertificates(tlsCands)
-		} else {
-			stored := resolvedOpts.storedCertificates
-			if stored == nil {
-				stored = storedCertificatesIn(storageDir)
-			}
-			settings := issuerSettings{sslProvider: sslProvider, acmeEmail: acmeEmail, staging: acmeStaging}
-			plan = planCertificates(tlsCands, dnsProviderConfigs, settings, stored)
+	if os.Getenv("CHARON_ENV") == "e2e" {
+		plan = planInternalCertificates(tlsCands)
+	} else {
+		stored := resolvedOpts.storedCertificates
+		if stored == nil {
+			stored = storedCertificatesIn(storageDir)
 		}
+		settings := issuerSettings{sslProvider: sslProvider, acmeEmail: acmeEmail, staging: acmeStaging}
+		plan = planCertificates(tlsCands, dnsProviderConfigs, settings, stored)
+	}
+	if len(plan.policies) > 0 {
 		config.Apps.TLS = &TLSApp{Automation: &AutomationConfig{Policies: plan.policies}}
 	}
 	if resolvedOpts.dnsIssues != nil {
@@ -311,6 +310,7 @@ func GenerateConfig(hosts []models.ProxyHost, storageDir, acmeEmail, frontendDir
 			})
 		}
 	}
+	plan.warnWithoutProvider(customNames)
 	certificates.Automate = automatedNames(tlsCands, plan.kept, customNames)
 	if len(certificates.LoadPEM) > 0 || len(certificates.Automate) > 0 {
 		if config.Apps.TLS == nil {

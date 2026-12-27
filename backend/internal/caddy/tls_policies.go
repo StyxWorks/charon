@@ -14,17 +14,18 @@ import (
 // Reasons a DNS provider is left out of the running config. They are shown to the user on the provider, so they never
 // contain a credential value.
 const (
-	issueDisabled         = "This provider is disabled, so its wildcard certificates will not be renewed."
-	issueNotLoaded        = "This provider could not be loaded."
-	issueNoKey            = "No encryption key is set (CHARON_ENCRYPTION_KEY), so the saved credentials cannot be read."
-	issueNoCredentials    = "No credentials are saved."
-	issueUnreadable       = "The saved credentials cannot be read. Enter them again."
-	issueZonesNotLoaded   = "The zone credentials could not be loaded."
-	issueCannotAutomate   = "This provider type cannot issue certificates automatically. Choose another provider for wildcard hosts."
-	issueNoConfig         = "The saved credentials do not give a usable configuration."
-	issueTypeMissing      = "The provider type %q is not available. If it comes from a plugin, check that the plugin is loaded."
-	issueInvalid          = "The saved credentials are not valid: %v."
-	issueNoZoneMatch = "No zone credential matches %s."
+	issueNoEmail        = "No ACME email is set, so this provider cannot be used for wildcard certificates."
+	issueDisabled       = "This provider is disabled, so its wildcard certificates will not be renewed."
+	issueNotLoaded      = "This provider could not be loaded."
+	issueNoKey          = "No encryption key is set (CHARON_ENCRYPTION_KEY), so the saved credentials cannot be read."
+	issueNoCredentials  = "No credentials are saved."
+	issueUnreadable     = "The saved credentials cannot be read. Enter them again."
+	issueZonesNotLoaded = "The zone credentials could not be loaded."
+	issueCannotAutomate = "This provider type cannot issue certificates automatically. Choose another provider for wildcard hosts."
+	issueNoConfig       = "The saved credentials do not give a usable configuration."
+	issueTypeMissing    = "The provider type %q is not available. If it comes from a plugin, check that the plugin is loaded."
+	issueInvalid        = "The saved credentials are not valid: %v."
+	issueNoZoneMatch    = "No zone credential matches %s."
 	issueZoneUnusable   = "Zone credential %q: %s"
 )
 
@@ -59,6 +60,8 @@ type certificatePlan struct {
 	skipped []string
 	// kept are the wildcards that no provider can renew but that have a stored certificate Caddy must go on serving.
 	kept []string
+	// withoutProvider are the public wildcards of hosts that have no DNS provider.
+	withoutProvider []string
 	// issues holds, by provider ID, why a provider is left out.
 	issues map[uint]string
 }
@@ -85,7 +88,10 @@ func planInternalCertificates(cands []*tlsCandidate) certificatePlan {
 // planCertificates builds the TLS automation policies: DNS-01 for the names of a usable DNS provider, HTTP-01 for the
 // rest. A provider that cannot be used is left out, because Caddy refuses a whole config over one bad provider
 // (GitHub #2488). Its plain names move to the HTTP-01 policy, so they keep the user's certificate authority, and each of
-// its wildcards is kept or skipped.
+// its wildcards is kept or skipped. The wildcards of a host without a provider take the same path (GitHub #2498).
+//
+// Without an ACME email no policy is built, so Caddy uses its default certificate authority and no provider can be used
+// (GitHub #2500). The wildcards are still kept or skipped, because Caddy would not request the names they cover.
 func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, settings issuerSettings, stored storedCertificateLookup) certificatePlan {
 	configs := make(map[uint]DNSProviderConfig, len(providers))
 	for _, provider := range providers {
@@ -94,11 +100,15 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 
 	dnsNames, httpNames := groupTLSNames(cands)
 	plan := certificatePlan{issues: make(map[uint]string)}
-	var leftOut []string
+	httpNames, plan.withoutProvider = splitWildcards(httpNames)
+	leftOut := slices.Clone(plan.withoutProvider)
 	for _, providerID := range slices.Sorted(maps.Keys(dnsNames)) {
 		config, ok := configs[providerID]
 		if !ok {
 			config = DNSProviderConfig{ID: providerID, Issue: issueNotLoaded}
+		}
+		if settings.acmeEmail == "" {
+			config.Issue = issueNoEmail
 		}
 		policies, unusable, issue := buildDNSPolicies(config, dnsNames[providerID], settings)
 		plan.policies = append(plan.policies, policies...)
@@ -131,6 +141,10 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 		}
 	}
 
+	if settings.acmeEmail == "" {
+		return plan
+	}
+
 	// Without any named policy, one policy without subjects carries the settings to every name.
 	if len(httpNames) > 0 || len(plan.policies) == 0 {
 		policy := &AutomationPolicy{IssuersRaw: settings.buildIssuers(nil, 0)}
@@ -140,6 +154,34 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 		plan.policies = append(plan.policies, policy)
 	}
 	return plan
+}
+
+// splitWildcards separates the names a plain policy can serve from the wildcards that need a DNS provider. Internal
+// wildcards are in neither list: Caddy's local authority issues them as long as no policy lists them.
+func splitWildcards(names []string) (plain, wildcards []string) {
+	for _, name := range names {
+		switch {
+		case !isWildcard(name):
+			plain = append(plain, name)
+		case !isInternalWildcard(name):
+			wildcards = append(wildcards, name)
+		}
+	}
+	return plain, wildcards
+}
+
+// warnWithoutProvider logs the wildcards that no custom certificate serves and that need a DNS provider. Their hosts have
+// no provider to show the reason on.
+func (p certificatePlan) warnWithoutProvider(customNames []string) {
+	var domains []string
+	for _, name := range p.withoutProvider {
+		if !slices.Contains(customNames, name) {
+			domains = append(domains, name)
+		}
+	}
+	if len(domains) > 0 {
+		logger.Log().WithField("domains", domains).Warn("Wildcard domains without a DNS provider cannot get or renew a certificate; choose a DNS provider for their hosts")
+	}
 }
 
 // groupTLSNames splits the owned names into those of each DNS provider and those for HTTP-01, in the order the config

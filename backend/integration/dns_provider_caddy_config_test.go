@@ -38,6 +38,7 @@ const (
 	contractBaseDomain   = "example.org"
 	contractSibling      = "app.example.org"
 	contractProviderID   = uint(1)
+	contractEmail        = "admin@example.org"
 
 	// contractStorageDir and the log directory derived from it are created inside the
 	// container, where the unprivileged runtime user can write only below /tmp.
@@ -296,38 +297,85 @@ func TestDNSProviderCaddyConfig(t *testing.T) {
 		}
 	})
 
-	// A left-out provider with a stored wildcard certificate: the wildcard stays managed, and the
-	// sibling is requested on its own (GitHub #2488).
-	t.Run("stored wildcard certificate", func(t *testing.T) {
+	// A wildcard that cannot be renewed: skipped without a stored certificate, and kept with one, where
+	// its sibling is requested on its own (GitHub #2488, #2498).
+	for _, situation := range contractSituations {
 		for _, mode := range contractModes {
-			t.Run(mode.name, func(t *testing.T) {
-				root := t.TempDir()
-				storageDir := filepath.Join(root, "caddy", "data")
-				storeContractCertificate(t, storageDir)
-				config := generateContractConfigIn(t, storageDir, "manual", contractRows["manual"].creds, mode)
-				if got := jsonPath(t, config, "apps", "tls", "certificates")["automate"]; !reflect.DeepEqual(got, []any{contractSibling}) {
-					t.Errorf("automate = %v, want %s", got, contractSibling)
-				}
-				if got := skippedCertificates(t, config); got != nil {
-					t.Errorf("skip_certificates = %v, want none", got)
-				}
-				if got := plainSubjects(t, config); !reflect.DeepEqual(got, []any{contractSibling, contractWildcard}) {
-					t.Errorf("HTTP-01 subjects = %v, want the sibling and the wildcard", got)
-				}
-
-				// The test directory does not exist in the container.
-				raw, err := json.Marshal(config)
-				if err != nil {
-					t.Fatalf("marshal the config: %v", err)
-				}
-				var inContainer map[string]any
-				if err := json.Unmarshal(bytes.ReplaceAll(raw, []byte(root), []byte("/tmp/charon-contract")), &inContainer); err != nil {
-					t.Fatalf("parse the config: %v", err)
-				}
-				requireAccepted(t, image, inContainer)
-			})
+			for _, stored := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stored=%t", situation.name, mode.name, stored), func(t *testing.T) {
+					checkUnrenewableWildcard(t, image, situation, mode, stored)
+				})
+			}
 		}
-	})
+	}
+}
+
+// contractSituation is a reason why Caddy cannot renew the wildcard certificate.
+type contractSituation struct {
+	name     string
+	provider string // empty for a host without a DNS provider
+	noEmail  bool
+}
+
+var contractSituations = []contractSituation{
+	{name: "left-out provider", provider: "manual"},
+	{name: "no provider"},
+	{name: "no email", provider: "cloudflare", noEmail: true},
+	{name: "no email and no provider", noEmail: true},
+}
+
+// checkUnrenewableWildcard compares the names Charon hands to Caddy with the situation, then asks Caddy.
+func checkUnrenewableWildcard(t *testing.T, image string, situation contractSituation, mode contractMode, stored bool) {
+	t.Helper()
+	root := t.TempDir()
+	storageDir := filepath.Join(root, "caddy", "data")
+	if stored {
+		storeContractCertificate(t, storageDir)
+	}
+	input := contractInput{storageDir: storageDir, email: contractEmail, mode: mode}
+	if situation.noEmail {
+		input.email = ""
+	}
+	if situation.provider != "" {
+		input.useProvider(situation.provider, contractRows[situation.provider].creds)
+	}
+	config := input.generate(t)
+
+	if stored {
+		if got := jsonPath(t, config, "apps", "tls", "certificates")["automate"]; !reflect.DeepEqual(got, []any{contractSibling}) {
+			t.Errorf("automate = %v, want %s", got, contractSibling)
+		}
+		if got := skippedCertificates(t, config); got != nil {
+			t.Errorf("skip_certificates = %v, want none", got)
+		}
+	}
+	switch {
+	case situation.noEmail:
+		// Caddy uses its default certificate authority for every name (GitHub #2500).
+		if tls, ok := jsonPath(t, config, "apps")["tls"].(map[string]any); ok && tls["automation"] != nil {
+			t.Errorf("automation = %v, want none without an email", tls["automation"])
+		}
+		if got := skippedCertificates(t, config); !stored && !reflect.DeepEqual(got, []any{contractWildcard}) {
+			t.Errorf("skip_certificates = %v, want %s", got, contractWildcard)
+		}
+	case stored:
+		if got := plainSubjects(t, config); !reflect.DeepEqual(got, []any{contractSibling, contractWildcard}) {
+			t.Errorf("HTTP-01 subjects = %v, want the sibling and the wildcard", got)
+		}
+	default:
+		requireLeftOut(t, config)
+	}
+
+	// The test directory does not exist in the container.
+	raw, err := json.Marshal(config)
+	if err != nil {
+		t.Fatalf("marshal the config: %v", err)
+	}
+	var inContainer map[string]any
+	if err := json.Unmarshal(bytes.ReplaceAll(raw, []byte(root), []byte("/tmp/charon-contract")), &inContainer); err != nil {
+		t.Fatalf("parse the config: %v", err)
+	}
+	requireAccepted(t, image, inContainer)
 }
 
 // contractImage returns the image to check against. A missing Docker or image fails the
@@ -494,33 +542,52 @@ func storeContractCertificate(t *testing.T, storageDir string) {
 	}
 }
 
-// generateContractConfig runs the real generator for a wildcard host that uses the provider,
-// next to a plain host, and returns the JSON document Caddy would receive.
-func generateContractConfig(t *testing.T, providerType string, creds map[string]string, mode contractMode) map[string]any {
-	t.Helper()
-	return generateContractConfigIn(t, contractStorageDir, providerType, creds, mode)
+// contractInput is a wildcard host next to a plain host, and the settings they are generated with.
+type contractInput struct {
+	storageDir string
+	email      string
+	mode       contractMode
+	provider   *caddy.DNSProviderConfig // nil for a wildcard host without a DNS provider
 }
 
-func generateContractConfigIn(t *testing.T, storageDir, providerType string, creds map[string]string, mode contractMode) map[string]any {
+// useProvider makes the wildcard host use a DNS provider with these credentials.
+func (in *contractInput) useProvider(providerType string, creds map[string]string) {
+	in.provider = &caddy.DNSProviderConfig{ID: contractProviderID, ProviderType: providerType}
+	if in.mode.multiCredential {
+		in.provider.UseMultiCredentials = true
+		in.provider.ZoneCredentials = map[string]map[string]string{contractBaseDomain: creds}
+	} else {
+		in.provider.Credentials = creds
+	}
+}
+
+// generateContractConfig returns the document for a wildcard host that uses the provider.
+func generateContractConfig(t *testing.T, providerType string, creds map[string]string, mode contractMode) map[string]any {
 	t.Helper()
-	providerID := contractProviderID
+	input := contractInput{storageDir: contractStorageDir, email: contractEmail, mode: mode}
+	input.useProvider(providerType, creds)
+	return input.generate(t)
+}
+
+// generate runs the real generator and returns the JSON document Caddy would receive.
+func (in contractInput) generate(t *testing.T) map[string]any {
+	t.Helper()
+	wildcard := models.ProxyHost{
+		UUID: "contract-wildcard", DomainNames: contractWildcard, ForwardHost: "upstream", ForwardPort: 8080, Enabled: true,
+	}
+	var providers []caddy.DNSProviderConfig
+	if in.provider != nil {
+		wildcard.DNSProviderID = &in.provider.ID
+		wildcard.DNSProvider = &models.DNSProvider{ID: in.provider.ID, ProviderType: in.provider.ProviderType}
+		providers = append(providers, *in.provider)
+	}
 	hosts := []models.ProxyHost{
-		{
-			UUID: "contract-wildcard", DomainNames: contractWildcard, ForwardHost: "upstream", ForwardPort: 8080, Enabled: true,
-			DNSProviderID: &providerID, DNSProvider: &models.DNSProvider{ID: providerID, ProviderType: providerType},
-		},
+		wildcard,
 		{UUID: "contract-sibling", DomainNames: contractSibling, ForwardHost: "upstream", ForwardPort: 8080, Enabled: true},
 	}
-	provider := caddy.DNSProviderConfig{ID: providerID, ProviderType: providerType}
-	if mode.multiCredential {
-		provider.UseMultiCredentials = true
-		provider.ZoneCredentials = map[string]map[string]string{contractBaseDomain: creds}
-	} else {
-		provider.Credentials = creds
-	}
 
-	config, err := caddy.GenerateConfig(hosts, storageDir, "admin@example.org", "", mode.sslProvider,
-		false, false, false, false, false, "", nil, nil, nil, nil, []caddy.DNSProviderConfig{provider})
+	config, err := caddy.GenerateConfig(hosts, in.storageDir, in.email, "", in.mode.sslProvider,
+		false, false, false, false, false, "", nil, nil, nil, nil, providers)
 	if err != nil {
 		t.Fatalf("GenerateConfig() error: %v", err)
 	}

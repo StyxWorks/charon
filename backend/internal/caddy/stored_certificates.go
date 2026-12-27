@@ -23,7 +23,11 @@ const (
 type storedCertificateLookup func(wildcard string, issuerFolders []string) bool
 
 // issuerFolders returns the storage folders of the certificate authorities buildIssuers uses for the same settings.
+// Without an email no policy is built, and Caddy uses Let's Encrypt production whatever the settings say.
 func (s issuerSettings) issuerFolders() []string {
+	if s.acmeEmail == "" {
+		return []string{letsEncryptFolder}
+	}
 	acme := letsEncryptFolder
 	if s.staging {
 		acme = letsEncryptStagingFolder
