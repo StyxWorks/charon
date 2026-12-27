@@ -1,25 +1,11 @@
 # Tencent Cloud DNSPod as a Built-in DNS Provider
 
-> **Pending revisions (apply before implementation; they override the text below).**
-> Blocked until the fix for #2488 is merged. That PR also takes #2491, #2494 and the
-> "invalid credentials: missing required fields" error prefix, and adds the `caddy validate`
-> contract test.
->
-> - Drop `region` (section 3.7). Keep a test that a stored `region` is never emitted.
-> - Sign with `libdns/tencentcloud` `SignRequest`: POST to `/` with no query string,
->   `Content-Type: application/json` exactly, caller sets `X-TC-Version: 2021-03-23`,
->   the body is the exact signed bytes, empty session token. Tests assert these headers.
-> - The connection test ignores proxy variables while Caddy honours them, and it proves
->   neither write access nor zone ownership.
-> - Also take the supervisor's smaller points: cite the source for
->   `ResourceNotFound.NoDataOfDomain`, cover bare `AuthFailure` and `RequestLimitExceeded`,
->   check `docs/development/plugin-development.md`, and correct the PowerDNS claim in section 4.
-
-**Status:** Draft 1, waiting for supervisor review and user approval
+**Status:** Rev 2, ready for supervisor review, then user approval
 **Type:** `feat`
 **Branch:** `feat/tencentcloud-dnspod`, one PR into `development`
-**Closes:** #2438 (submitted by a user)
-**Related:** #1374 (provider coverage tracker), #1361 (why Caddy modules are compiled in), #2075 (token format check at save)
+**Issue:** #2438 (submitted by a user, `@peyoot` on GitHub, called "the reporter" below)
+**Depends on:** PR #2512 (DNS provider configuration fixes, not merged yet)
+**Related:** #1374 (provider coverage tracker), #1361 (why Caddy modules are compiled in)
 
 ---
 
@@ -29,230 +15,197 @@
 
 A user whose domain is hosted on Tencent Cloud DNSPod can choose "Tencent Cloud DNSPod" under DNS Providers, enter an API key pair, test it, and get a wildcard certificate through DNS-01.
 
-### 1.2 Decisions already made by the user
+### 1.2 Settled decisions
 
 | # | Decision |
 | --- | --- |
-| U1 | Built-in provider in `backend/pkg/dnsprovider/builtin/`, with `caddy-dns/tencentcloud` compiled into Caddy. No `plugins/dnspod`, no `.so`. |
-| U2 | Fields: `secret_id`, `secret_key`, optional `region`. Section 2.3 found a problem with `region`; see open decision Q1. |
-| U3 | API 3.0 only. No legacy `dnsapi.cn` tokens. |
+| U1 | Built-in provider in `backend/pkg/dnsprovider/builtin/`, with `caddy-dns/tencentcloud` compiled into Caddy. No `plugins/dnspod`, no `.so` |
+| U2 | Two fields only: `secret_id` and `secret_key`. No region field, and a stored `region` is never sent to Caddy (2.3) |
+| U3 | API 3.0 only. No legacy `dnsapi.cn` tokens |
+| U4 | Test Connection makes a real, read-only call through `safehttp`, signed with `SignRequest` from `libdns/tencentcloud` |
 
-### 1.3 Open decisions for the user
+### 1.3 Branch order
 
-| # | Question | Recommendation |
-| --- | --- | --- |
-| Q1 | Keep the `region` field? The pinned library signs every request for the default host but sends it to the regional host. Tencent's documentation says that is a signature error, and also says this API needs no region. | **Drop it.** The field has no benefit for DNSPod and very likely breaks issuance for anyone who fills it in. The spec below still includes it, as decided in U2. Section 3.7 lists exactly what to remove. |
-| Q2 | Seven of the ten existing built-in providers produce a config that Caddy refuses (section 6, F1). Fix that first in its own PR? | **Yes.** It is high severity, and CLAUDE.md puts high findings first. That PR also creates the contract test this feature needs. |
-| Q3 | How should "Test Connection" sign its read-only call? | **Use `SignRequest` from `libdns/tencentcloud`** instead of the Tencent SDK named in the issue (section 3.3). |
+The branch is stacked on `fix/dns-provider-caddy-config`, tip `2905ab53f`. Implementation can start there, but:
+
+1. **Do not open the PR until #2512 is merged.** Before that, the PR would show the fix's commits too.
+2. If #2512 gets more commits first, rebase this branch onto the new tip and note that tip.
+3. After #2512 merges, and before the PR is opened, replay only this branch's commits:
+
+   ```bash
+   git fetch origin
+   git rebase --onto origin/development <fix tip> feat/tencentcloud-dnspod
+   ```
+
+   `<fix tip>` is the fix commit this branch sits on at that moment (`2905ab53f` today).
+4. Check that `git log origin/development..HEAD` lists only this feature's commits. If the toolchain pin conflicts, take `development`'s two pin lines.
+5. Run the Definition of Done (section 8) **after** the rebase.
 
 ---
 
 ## 2. Research Findings
 
-"Verified" means it was run or read directly on 2026-12-27.
+Library, Caddy and API behaviour was run or read on 2026-12-27.
 
-### 2.1 How a built-in provider works
+### 2.1 What PR #2512 already provides
 
-1. `builtin/init.go` registers each provider in `dnsprovider.Global()`. `cmd/api/main.go:33` imports the package.
-2. `GET /api/v1/dns-providers/types` lists the registry, so the form draws a new provider's fields without frontend logic.
-3. `dns_provider_service.go` calls `ValidateCredentials` on create, on update when credentials are sent, and on test. Zone credentials in `credential_service.go` do the same.
-4. The credential map is stored encrypted (`encryptSecret`) with a key version. Responses carry only `has_credentials`.
-5. `caddy/manager.go` decrypts the map and `caddy/config.go` calls `BuildCaddyConfig`. The result goes under `challenges.dns.provider` for ACME and `cname_validation.provider` for ZeroSSL.
-6. If Caddy refuses the result, the whole config rolls back and the user's save fails.
-
-Existing `TestCredentials` implementations in `builtin/` only repeat the validation. None makes a network call. The PowerDNS plugin does make one, through `backend/pkg/safehttp`.
-
-`config.go` uses the provider's `PropagationTimeout()`, not the value saved by the user (finding F3).
-
-### 2.2 The Caddy module: verified
-
-| Claim | Result |
+| In the tree now | Effect on this feature |
 | --- | --- |
-| Latest is `caddy-dns/tencentcloud` v0.4.3 with `libdns/tencentcloud` v1.4.3 | **Confirmed.** Both MIT, not archived. |
-| It builds with the forced `libdns/libdns` v1.1.1 | **Confirmed.** `xcaddy build` of Caddy 2.11.9 with the 27 existing DNS modules, the two forced `libdns` pins and this module succeeds. The Dockerfile's later patch stage was not part of that build, so section 5 repeats the check on the real image. |
-| README keys `secret_id` / `secret_key` fail | **Confirmed.** `caddy validate` returns `json: unknown field "secret_id"`. Upstream issue 28 reports the same. |
-| `SecretId` / `SecretKey` / `Region` work | **Confirmed**, for both the ACME and ZeroSSL shapes. |
-| Caddy catches missing keys | **No.** An empty provider object is "Valid configuration", so Charon must check. |
+| `builtin/credentials.go`: `credential()` trims a value, `requireCredentials()` names the missing field | Use both. Pasted whitespace is not an error |
+| `buildDNSChallenge` (`caddy/tls_policies.go`) calls `ValidateCredentials` when it builds the config | A bad stored key leaves only this provider out, with the reason in `config_issue`. `BuildCaddyConfig` needs no second check |
+| `dnsprovider.AutomationReporter` | Optional, and a provider without it is taken to support automation. **Do not implement it** |
+| `services.ErrInvalidCredentials` wraps the provider's message; the form shows it | Validation messages reach the user as written, so they must be clear and hold no values |
+| Contract test `backend/integration/dns_provider_caddy_config_test.go`, CI job `dns-provider-config` | Fails for a registered provider without a row, so the row goes in the same commit as the provider |
+| `DNSCredentialFields` draws fields from the types API; the fallback schemas are deleted | No form code and no schema entry |
+| `codecov.yml` no longer ignores `builtin/` | The new file counts for patch coverage |
+| Propagation timeout is honoured; `PollingInterval()` is unused | The timeout is the real default for new rows |
 
-### 2.3 The region field
+### 2.2 The Caddy module
 
-`Region` is placed in the host name without any check: `"https://dnspod." + Region + ".tencentcloudapi.com"`.
-
-- **Injection, confirmed.** With `Region` set to `x.evil.example/?`, a capturing transport showed the signed request going to `dnspod.x.evil.example`. The signature is made for the real host, so whoever receives it could replay it against Tencent while it is still fresh.
-- **Wrong signature, confirmed in code.** `SignRequest` always signs `host:dnspod.tencentcloudapi.com`. With `ap-guangzhou`, the wire host was `dnspod.ap-guangzhou.tencentcloudapi.com` and the signed host was still the default.
-- **Effect at Tencent, not confirmed.** The signature documentation says signed headers must match the sent ones or a signature error is returned. A probe with a made-up key only returns `AuthFailure.SecretIdNotFound`, so proof needs a real account.
-- **Not needed.** Tencent's page for `DescribeDomainList` says the Region parameter does not need to be passed. In the official SDK, a region is only a header.
-
-### 2.4 Record handling and DNS-01
-
-Tested by running the real library against a fake DNSPod transport.
+`caddy-dns/tencentcloud` v0.4.3 with `libdns/tencentcloud` v1.4.3, both MIT and maintained.
 
 | Topic | Result |
 | --- | --- |
-| Apex plus wildcard (two TXT values, one name) | Works. `AppendRecords` creates a second record. |
-| Cleanup | Works. `DeleteRecords` matches on value, so deleting B leaves A. |
-| TTL | Works. The field is omitted when unset, so the API applies its default of 600. |
-| `SetRecords` | Overwrites the first record of the same name. DNS-01 does not call it. |
-| `GetRecords` with SVCB records | Fails (upstream issue 15). DNS-01 does not call it. |
-| Error reporting | **Poor.** API errors arrive with HTTP 200 and the library ignores the error body. A wrong key shows as `returned value is not valid` on create and `record not found` on delete. |
-| Failed cleanup | Leaves a stale TXT record. Harmless to later issuance, which uses a new value. |
-| Record line | Hard-coded to `默认`. Acceptance on the international site is unconfirmed; ask the reporter. |
-| Zone | The domain sent is the zone Caddy finds by SOA lookup. A split-horizon resolver can break that lookup, as for any provider. |
+| Builds with the 27 existing DNS modules and forced `libdns/libdns` v1.1.1 | Yes, with plain `xcaddy`. The Dockerfile's later patch stage was not part of that build, so commit 3 repeats it on the real image |
+| JSON keys | `SecretId` and `SecretKey`. The README's `secret_id` and `secret_key` are for the Caddyfile only; in JSON, Caddy answers `unknown field` |
+| Missing keys | Caddy accepts an empty provider, so Charon must check |
+| Placeholders | The module expands `{env.NAME}` in both keys |
+| Two TXT values on one name (apex plus wildcard) | Works, and cleanup deletes by value |
+| Errors | **Poor.** API errors arrive with HTTP 200 and the library ignores them. A wrong key shows as `returned value is not valid` |
+| Record line | Hard-coded to `默认` ("default"). Acceptance by the international site is unconfirmed; ask the reporter |
 
-The poor error reporting is the main reason for a real connection test.
+The poor error reporting is the reason for a real connection test.
 
-### 2.5 Everything that lists provider types
+### 2.3 Why there is no region field
 
-| Place | Change |
-| --- | --- |
-| `backend/pkg/dnsprovider/builtin/init.go` | Register |
-| `backend/pkg/dnsprovider/builtin/builtin_test.go` (`TestProviderRegistration`) | Add to list |
-| `backend/internal/api/handlers/dns_provider_handler_test.go:705` | Add to expected types |
-| `backend/internal/services/dns_provider_service_test.go:780` | Add a credentials row. **Not** in the list at `:1170`: that test calls `TestCredentials`, which would contact Tencent from a unit test |
-| `backend/internal/services/dns_detection_service.go` | Nameserver patterns |
-| `backend/internal/services/dns_detection_service_test.go:380` | Add to completeness list |
-| `frontend/src/api/dnsProviders.ts` | `DNSProviderType` union |
-| `frontend/src/data/dnsProviderSchemas.ts` | Fallback schema; the `Record` type makes this compulsory |
-| `frontend/src/locales/*/translation.json` (28 files) | `dnsProviders.types.tencentcloud` |
-| `frontend/src/components/DNSProviderCard.tsx` | No change; unknown types use the globe icon |
-| `tests/fixtures/dns-providers.ts` | `mockProviderTypes` and `DnsProviderType` |
-| `Dockerfile` | Version ARG, stage ARG, `--with` line, "27" becomes "28", built-in count 10 becomes 11, final-stage module check |
-| `scripts/toolchain-key.sh` | Add the ARG to `arg_re`; "27" becomes "28"; `SCHEMA_VERSION` 9 with a rev-9 note |
-| `renovate.json` (repository root) | Custom manager. The `toolchain` package rule already covers it |
-| `ARCHITECTURE.md` (toolchain section, line 1663) | "27" becomes "28" |
+The library puts `Region` into the host name unchecked, but always signs for the default host. A region therefore very likely breaks the signature, and a crafted one (`x.evil.example/?`) sends signed requests to another server. Tencent's page for `DescribeDomainList` says the parameter is not needed.
 
-`.gitignore`, `.dockerignore` and `.codecov.yml` need no change. There is no model or migration change.
+### 2.4 Tencent's error codes
+
+- The [DNSPod error code page](https://cloud.tencent.com/document/api/1427/56192) is the source for every code in 3.3. It describes `ResourceNotFound.NoDataOfDomain` as "Domain list is empty".
+- The official Go SDK (`dnspod/v20210323/client.go`) lists the codes per action. For `DescribeDomainList` it includes bare `AuthFailure`, bare `UnauthorizedOperation`, `OperationDenied.AccessDenied`, `RequestLimitExceeded` and `RequestLimitExceeded.RequestLimitExceeded`. It lists `NoDataOfDomain` only for other actions, so handling it here is a precaution.
 
 ---
 
 ## 3. Technical Specification
 
-### 3.1 Requirements
+### 3.1 Requirements (EARS)
 
 | ID | Requirement |
 | --- | --- |
-| R1 | WHEN an administrator opens Add Provider, THE SYSTEM SHALL offer "Tencent Cloud DNSPod". |
+| R1 | WHEN an administrator opens Add Provider, THE SYSTEM SHALL offer "Tencent Cloud DNSPod" with a SecretId and a masked SecretKey field, both required. |
 | R2 | WHEN credentials are saved without `secret_id` or `secret_key`, THE SYSTEM SHALL refuse and name the field. |
-| R3 | WHEN a key contains anything but letters, digits, `-` or `_`, THE SYSTEM SHALL refuse without echoing the value. |
-| R4 | WHEN `region` is set and does not match the region pattern, THE SYSTEM SHALL refuse. |
-| R5 | IF a stored `region` is invalid when the Caddy config is built, THEN THE SYSTEM SHALL leave it out and log a warning without the value. |
-| R6 | WHEN the connection is tested, THE SYSTEM SHALL make one signed, read-only API 3.0 request and report a clear result. |
-| R7 | THE SYSTEM SHALL never put a key, a signature or the upstream message text in an error, log or audit entry. |
-| R8 | WHEN a host uses this provider, THE generated config SHALL load in the Caddy binary shipped in the image. |
+| R3 | WHEN a key contains anything but letters, digits, `-` or `_`, THE SYSTEM SHALL refuse and name the field. |
+| R4 | IF the stored credentials contain a `region`, THEN THE SYSTEM SHALL NOT send it to Caddy or use it in the connection test. |
+| R5 | WHEN the connection is tested, THE SYSTEM SHALL make one signed, read-only API 3.0 request and report a clear result. |
+| R6 | THE SYSTEM SHALL never put a submitted value, a signature, or text from Tencent's `Message` in an error, log or audit entry. |
+| R7 | WHEN a wildcard host uses this provider, THE generated config SHALL load in the Caddy binary shipped in the image. |
 
 ### 3.2 Provider: `backend/pkg/dnsprovider/builtin/tencentcloud.go`
 
-```go
-type TencentCloudProvider struct{}
-
-func (p *TencentCloudProvider) Type() string // "tencentcloud", the Caddy module name
-```
+`type TencentCloudProvider struct{}`, registered in `init.go`. `Type()` is `tencentcloud`, the Caddy module name.
 
 | Method | Behaviour |
 | --- | --- |
 | `Metadata` | Name `Tencent Cloud DNSPod`; documentation URL `https://www.tencentcloud.com/document/product/1157`; built-in |
-| `RequiredCredentialFields` | `secret_id` (text), `secret_key` (password). The hint says these are Tencent Cloud API keys, **not a DNSPod Token**, a mix-up reported upstream |
-| `OptionalCredentialFields` | `region` (text), hint "Leave empty unless Tencent support told you to set it" |
-| `SupportsMultiCredential` | `false`, like the other built-ins |
-| `BuildCaddyConfigForZone` | Calls `BuildCaddyConfig` |
-| `PropagationTimeout` / `PollingInterval` | 180 s / 5 s. The first is an upper limit, not a wait |
+| `RequiredCredentialFields` | `secret_id` (text, label `SecretId`), `secret_key` (password, label `SecretKey`). The hint says these are Tencent Cloud API keys, not a DNSPod Token |
+| `OptionalCredentialFields` | Empty |
+| `ValidateCredentials` | `requireCredentials`, then the trimmed value must match `^[A-Za-z0-9_-]{1,128}$`. This also blocks Caddy placeholders |
+| `SupportsMultiCredential` | `false`, like the other built-ins. Zone credentials still work |
+| `BuildCaddyConfig`, `BuildCaddyConfigForZone` | Below |
+| `PropagationTimeout` / `PollingInterval` | 180 s, an upper limit and not a wait / 5 s, unused |
 
-**Validation**
-
-| Field | Rule |
-| --- | --- |
-| `secret_id`, `secret_key` | Required, `^[A-Za-z0-9_-]{1,128}$` |
-| `region` | Empty, or at most 32 characters matching `^[a-z]{2}(-[a-z0-9]{1,20}){1,3}$` |
-
-The key rule also blocks Caddy placeholders such as `{env.NAME}`, which this module would expand and send to Tencent. The region rule allows no dot, slash, colon or `@`, so the host always stays one label under `tencentcloudapi.com`. A fixed list of regions is avoided because it goes stale.
-
-**Caddy config**
+Format message, for either field: `secret_id may contain only letters, digits, hyphens and underscores (up to 128 characters)`.
 
 ```json
-{ "name": "tencentcloud", "SecretId": "...", "SecretKey": "...", "Region": "ap-guangzhou" }
+{ "name": "tencentcloud", "SecretId": "...", "SecretKey": "..." }
 ```
 
-`Region` is present only when non-empty and valid. The build path needs its own check because `BuildCaddyConfig` also receives values that never passed the current rule: a restored backup, a direct database edit, or a row saved before a rule change. The method cannot return an error, so it falls back to the default host, which is the safe choice. A code comment must explain the capitalised keys, because the upstream README contradicts them.
+A code comment explains the capitalised keys, because the upstream README seems to contradict them. The provider reads only the two known fields, so a stored `region` is ignored without extra code.
 
 ### 3.3 Connection test
 
-**Why a real call here when the others make none:** the module hides authentication errors, so without this the first sign of a wrong key is a failed certificate with a misleading message.
+`TestCredentials` validates, builds the client and calls an unexported `probe(ctx, client, creds)`. Tests pass a client with a stub transport, so no test contacts Tencent.
 
-| Option | Cost | Verdict |
-| --- | --- | --- |
-| Official Tencent SDK (`common` and `dnspod`) | Two modules, a client for the entire DNSPod API, more than 1,300 published versions (steady Renovate PRs) | Not worth it for one call |
-| Hand-written TC3 signing | No dependency, but our own security-sensitive code | Rejected: CLAUDE.md prefers existing packages |
-| **`SignRequest` from `github.com/libdns/tencentcloud` v1.4.3** | One small package plus `libdns/libdns` | **Recommended.** Same signing code Caddy will use, so the test predicts issuance |
+| Part | Value |
+| --- | --- |
+| Request | `POST https://dnspod.tencentcloudapi.com/`, a constant, no query string |
+| Body | `{"Limit":1}`: exactly the bytes that are signed |
+| Headers set by the caller | `Content-Type: application/json` exactly (no charset) and `X-TC-Version: 2021-03-23` |
+| Signing | `SignRequest(secretID, secretKey, "", req, "DescribeDomainList", body)`. It adds `Authorization`, `X-TC-Action` and `X-TC-Timestamp`. The session token stays empty |
+| Client | `safehttp.NewClient(safehttp.PublicHTTPSOnly(), 10*time.Second)`. It does not follow redirects and ignores proxy variables |
+| Response | Read at most 1 MiB |
 
-The backend pin is separate from the Dockerfile's transitive one. Drift is harmless because they are separate binaries.
+**Dependency:** `github.com/libdns/tencentcloud` v1.4.3 in `backend/go.mod`, which brings `libdns/libdns`. It is the signing code Caddy uses, so the test predicts issuance. The official SDK is far larger and brings steady updates for one call; signing by hand would be our own security code. The Dockerfile pins its copy separately, and drift is harmless.
 
-**Request:** `POST` to `/` on the host the module would use, action `DescribeDomainList`, version `2021-03-23`, body `{"Limit":1}`.
-
-- Client: `safehttp.NewClient(safehttp.PublicHTTPSOnly(), 10*time.Second)`, with redirects not followed.
-- Read at most 1 MiB of the body.
-- Structure it like the PowerDNS plugin: `TestCredentials` builds the client and calls an unexported `probe(ctx, client, endpoint, creds)`, so tests can use `httptest`.
-
-| Response | Result |
+| Result | Message |
 | --- | --- |
 | No `Error`, or `ResourceNotFound.NoDataOfDomain` | Success |
-| `AuthFailure.SecretIdNotFound` | "Tencent Cloud does not recognise this SecretId." |
-| `AuthFailure.SignatureFailure` | "The SecretKey does not match." With a region set, add "or the Region is not supported; clear it and try again" |
-| `AuthFailure.SignatureExpire` | "The clock on this server is wrong." |
-| `UnauthorizedOperation*`, `AuthFailure.UnauthorizedOperation`, `OperationDenied.AccessDenied` | "The key is valid but is not allowed to list domains. Add `dnspod:DescribeDomainList` to its policy." |
-| Other error code | "Tencent Cloud refused the request (`<Code>`)." Show the code only if it matches `^[A-Za-z0-9.]{1,80}$` |
-| Network failure, non-200 or invalid JSON | A generic message without the response body |
+| `AuthFailure.SecretIdNotFound`, `AuthFailure.InvalidSecretId` | "Tencent Cloud does not accept this SecretId. Use an API key from the Tencent Cloud console, not a DNSPod Token." |
+| `AuthFailure.SignatureFailure` | "The SecretKey does not match the SecretId." |
+| `AuthFailure.SignatureExpire` | "Tencent Cloud refused the request time. Check the clock of the Charon server." |
+| `UnauthorizedOperation` and its sub-codes, `AuthFailure.UnauthorizedOperation`, `OperationDenied.AccessDenied` | "The key is valid but is not allowed to list domains. Add dnspod:DescribeDomainList to its policy." |
+| Bare `AuthFailure` and any other `AuthFailure.*` | "Tencent Cloud could not verify this key. Check both values." |
+| `RequestLimitExceeded` and its sub-codes | "Tencent Cloud is limiting requests. Wait a minute and test again." |
+| Any other code | "Tencent Cloud refused the request (`<Code>`)." See the rule below |
+| Status other than 200 (a redirect included), cut-off or invalid JSON, no `Response` object | "Tencent Cloud sent an unexpected answer." |
+| Network failure | "Could not reach Tencent Cloud." No wrapped error |
 
-The test does not prove write access, and the documentation must say so. It never blocks saving.
+**No echo.** All text is fixed except `<Code>`. Show the code only if it matches `^[A-Za-z]+(\.[A-Za-z0-9]+)?$`, has at most 80 characters, and contains neither submitted value. Otherwise leave out the brackets. A key alone could match the pattern, so the last condition is needed. `Message` is never decoded.
+
+**Limits of the test,** which the guide must state:
+
+- It proves neither write access nor that the account owns the domain.
+- It ignores proxy variables, while Caddy honours them. On a network that needs a proxy, the test can fail although issuance works.
+- It never blocks saving.
 
 ### 3.4 Encryption and redaction
 
-No new code is needed. The map is encrypted at rest as one value. `caddy/admin_error_secrets.go` treats every string in a `provider` object except `name` as a credential, whatever the key's case, so the capitalised keys are covered. Add a test that proves it for `SecretId` and `SecretKey` in both the ACME and ZeroSSL shapes; confirm in particular that a key without an underscore is caught under `cname_validation`. Config snapshots hold the keys in the same way as for every other provider.
+No new code. Credentials are stored encrypted like those of the other providers. `caddy/admin_error_secrets.go` treats every string in a `provider` object except `name` as secret, whatever the key's case. Add a `tencentcloud` provider object to `TestConfigSecretValuesCollectsOnlyCredentialLeaves`, to pin this for the capitalised keys.
 
 ### 3.5 Nameserver detection
 
-Add these patterns, all mapping to `tencentcloud`: `dnspod.net`, `dnsv2.com`, `dnsv3.com`, `dnsv4.com`, `dnsv5.com`. Lookups today show `dnspod.cn` on `ns3.dnsv5.com`, and hosts such as `f1g1ns1.dnspod.net` resolve.
+Add `dnspod.net`, `dnsv2.com`, `dnsv3.com`, `dnsv4.com` and `dnsv5.com` to `BuiltInNameservers`, all mapping to `tencentcloud`. Hosts under all five resolve today, and `dnspod.cn` itself uses `ns3.dnsv5.com`.
 
-### 3.6 Dockerfile
+### 3.6 Dockerfile and toolchain
 
 ```dockerfile
 # renovate: datasource=go depName=github.com/caddy-dns/tencentcloud
 ARG CADDY_DNS_TENCENTCLOUD_VERSION=0.4.3
 ```
 
-Redeclare the ARG in `caddy-inline` and add `--with github.com/caddy-dns/tencentcloud@v${CADDY_DNS_TENCENTCLOUD_VERSION}`. Add `dns.providers.tencentcloud` to the final stage's `list-modules` check so that a stale toolchain image fails the build. No forced `libdns` pin is needed.
+| File | Change |
+| --- | --- |
+| `Dockerfile` | The ARG above, its redeclaration in `caddy-inline`, and the `--with` line. Comment counts: 27 modules become 28, 10 supported become 11 |
+| `scripts/toolchain-key.sh` | Add the ARG to `arg_re`; 27 becomes 28 in the header (not in the historical rev-3 note); `SCHEMA_VERSION` 9 with a rev-9 note |
+| `renovate.json` (repository root) | One custom manager, copied from the Vultr entry. The toolchain group already covers it |
 
-This changes the toolchain key. On a same-repository PR, `toolchain-image.yml` builds the image and a bot pushes the new `CHARON_TOOLCHAIN_TAG` and `CHARON_TOOLCHAIN_DIGEST` to the branch. **Do not edit those two by hand**, and pull before pushing again. Checks that use the pinned image stay red until the bot commit lands.
+No forced `libdns` pin is needed. The final stage's `list-modules` check stays as it is: `verify-toolchain-pin` and the contract test already fail on a stale toolchain image.
 
-### 3.7 If Q1 is answered "drop region"
+This changes the toolchain key. When the PR is open, `toolchain-image.yml` builds the image and a bot pushes `CHARON_TOOLCHAIN_TAG` and `CHARON_TOOLCHAIN_DIGEST` to the branch. **Do not edit those two by hand**, and pull before pushing again. Checks that use the pinned image stay red until then.
 
-Remove R4, R5, the optional field, the region rule, `Region` from the config and fallback schema, the region wording in the test messages, and their tests. `BuildCaddyConfig` then never emits `Region`, even if one is stored. Offer in the issue comment to add it when there is a need and the library signs the right host.
+### 3.7 Frontend
 
-### 3.8 Frontend
+- `frontend/src/api/dnsProviders.ts`: add `'tencentcloud'` to `DNSProviderType`.
+- `frontend/src/locales/*/translation.json` (28 files): add `dnsProviders.types.tencentcloud`. The value is "Tencent Cloud DNSPod" in every language; `zh` may use "腾讯云 DNSPod".
 
-Add the union member, the fallback schema (same names and types as the backend) and the locale key. The product name stays "Tencent Cloud DNSPod" in every language; `zh` may use "腾讯云 DNSPod". There is no new component.
+The card, form and selector need no change. The card's globe icon is the default.
+
+No model, migration, route, `.gitignore`, `.dockerignore` or `codecov.yml` change.
 
 ---
 
-## 4. Approaches
+## 4. Built-in Instead of a Plugin
 
-| | A: built-in (**chosen by the user**) | B: `plugins/dnspod` as requested |
-| --- | --- | --- |
-| Appears in the form | Yes | Only after the user installs a file |
-| Certificates work | Yes | No, unless the Caddy module is also compiled in |
-| Delivery | In the image | The image ships no plugins, so the user must build a `.so` that matches the exact Go version and dependencies |
-| Upkeep | One file, one Renovate pin | Separate module, Makefile target, smoke test, README |
+The issue asks for a `.so` like PowerDNS. A plugin only supplies the form and the config; Caddy does the DNS work and needs its own module compiled in either way. The PowerDNS plugin can issue certificates only because its Caddy module is already in the image, and only since PR #2512 corrected the field names it sends. A plugin must also be rebuilt for each Charon release, and the image ships none.
 
-A plugin only supplies the form and the config. The DNS work happens inside Caddy, which needs the module compiled in either way. The PowerDNS plugin works only because its Caddy module is already in the image.
-
-**Comment for the issue (draft, not posted):**
+**Comment for the issue (draft; the main session posts it only after the user approves):**
 
 > Thanks for the detailed request. We are adding Tencent Cloud DNSPod as a built-in provider instead of a plugin. A plugin only adds the form in Charon. The DNS changes are made by Caddy, which needs its own Tencent Cloud module compiled in, so a plugin alone would not get you a certificate. Built in, there is nothing extra to install.
 >
-> It uses API 3.0 with a SecretId and SecretKey, not a DNSPod Token.
+> It uses API 3.0 with a SecretId and SecretKey, not a DNSPod Token. We left out the region setting: Tencent's DNSPod API does not need one, and the library Caddy uses signs requests incorrectly when it is set.
 >
-> We don't have a Tencent Cloud account to test with. Would you be willing to try a test build and issue one wildcard certificate, ideally from the Let's Encrypt staging server? Please also tell us whether your account is on cloud.tencent.com or tencentcloud.com, and whether you need the region setting. Please never post your keys here.
-
-Adjust the last question to match the answer to Q1.
+> We don't have a Tencent Cloud account to test with. Would you be willing to try a test build and issue one certificate for a domain and its wildcard, using the Let's Encrypt staging server? Please tell us whether your account is on cloud.tencent.com or tencentcloud.com, whether the certificate was issued, and whether any `_acme-challenge` records were left behind. Please never post your keys here.
 
 ---
 
@@ -260,60 +213,76 @@ Adjust the last question to match the answer to Q1.
 
 ### 5.1 Tests
 
-**Playwright, Firefox only.** Extend `tests/dns-provider-types.spec.ts`:
+**Playwright (Firefox), `tests/dns-provider-types.spec.ts`,** using the helpers in `tests/utils/dns-provider-form.ts`:
 
-1. The types API includes `tencentcloud` with the expected fields and `required` flags.
-2. Choosing "Tencent Cloud DNSPod" shows SecretId and a masked SecretKey.
-3. Saving a bad value shows the refusal and creates nothing.
+1. The types API lists `tencentcloud` with exactly `secret_id` and `secret_key`, both required, and `supports_automatic_certificates: true`.
+2. Choosing "Tencent Cloud DNSPod" shows SecretId and a masked SecretKey, no Region field and no "cannot issue" notice.
 
-Do not press Test Connection against the real service. Mock that response if the UI state is checked.
+Do not press Test Connection: it would contact Tencent. `tests/dns-provider-crud.spec.ts` already covers how the form shows a refused save. Add the type to both lists in `tests/fixtures/dns-providers.ts`.
 
-A wildcard host save is **not** useful proof here: with `CHARON_ENV=e2e`, `config.go` swaps in the internal issuer and never builds the provider config. The contract test below covers it.
-
-**Backend unit tests:** `tencentcloud_test.go`
+**Backend, new `tencentcloud_test.go`:**
 
 | Area | Cases |
 | --- | --- |
-| Validation | Missing keys; space, newline, `{env.X}`; region accepted: `ap-guangzhou`, `na-siliconvalley`, `ap-shanghai-fsi`; region refused: `x.evil.example/?`, `a@b`, `ap-guangzhou.`, `AP-GUANGZHOU`, trailing newline, 33 characters. Errors never contain the value |
-| Config | Exact map with and without region; an invalid stored region is left out |
-| Probe | Every row of the table in 3.3, plus a redirect, an oversized body and a timeout. Assert the signed action, version and body |
+| Validation | Missing and blank keys; inner space, inner newline, `{env.X}`, 129 characters; padded values accepted. Each refusal names the field and does not contain the value |
+| Config | Exact map; padded values trimmed; a stored `region` left out |
+| Request | URL, method, the headers in 3.3, `X-TC-Action`, no `X-TC-Token`, exact body. `Authorization` names the SecretId and never holds the SecretKey. A stored `region` does not change the host |
+| Results | Every row of the table in 3.3, a 302, an oversized body, a transport error and an expired context |
+| No echo | A server that repeats both keys in `Code` and in `Message`: neither appears in the error |
 
-Add the list changes from 2.5 and the redaction test from 3.4.
+**Existing tests:**
 
-**Frontend unit tests:** the form shows the fields from the fallback schema and submits `provider_type: 'tencentcloud'`; one locale test uses the shared `missingLocaleKeys` helper.
+| File | Change |
+| --- | --- |
+| `builtin/builtin_test.go`, `TestProviderRegistration` | Add to the list |
+| `builtin/caddy_config_test.go`, `TestValidateCredentials_BlankRequiredFields` | Add the provider |
+| `builtin/caddy_config_test.go`, `TestBuildCaddyConfig_ExactFields` | **Do not add.** It calls `TestCredentials` for each row and would contact Tencent |
+| `handlers/dns_provider_handler_test.go`, expected types | Add to the list |
+| `services/dns_provider_service_test.go`, `TestAllProviderTypes` | Add a row |
+| `services/dns_provider_service_test.go`, `TestDNSProviderService_TestCredentials_AllProviders` | **Do not add,** for the same reason |
+| `services/dns_detection_service_test.go` | Add to the completeness list, plus one match on `ns3.dnsv5.com` |
+| `caddy/client_admin_error_test.go` | The case in 3.4 |
 
-**Contract test (required gate):** `backend/integration/dns_provider_caddy_config_test.go`, build tag `integration`.
+**Contract test (required gate):** add a `tencentcloud` row to `contractRows`, and a "saved region" entry to `contractVariants` that expects a config without `Region`. The existing modes cover ACME, ZeroSSL and multi-credential. Before the bot has published the new toolchain image, run it against a local build:
 
-1. For each provider row, call `caddy.GenerateConfig` for a wildcard host, with both issuers.
-2. Run `caddy validate` from the built image with no network (`docker run --network none --entrypoint caddy`).
-3. Expect success.
+```bash
+make build-offline
+CHARON_CONTRACT_IMAGE=charon:offline scripts/dns_provider_config_integration.sh
+```
 
-`caddy validate` provisions the module, so it catches unknown modules and unknown fields without contacting Tencent or a certificate authority. Run it from `integration-tests.yml`, which already builds the image, and from `scripts/integration-test-all.sh`. If the PR for F1 lands first, it owns this file and this PR only adds a row.
+**Frontend:** in `dnsProviderLocales.test.ts`, assert with `missingLocaleKeys` that the name exists in every locale. Do not add it to `NEW_KEYS`: that list must differ from English, and a product name does not.
 
-### 5.2 Real issuance
+### 5.2 Live issuance needs the reporter
 
-We have no Tencent account, so this cannot be a merge gate.
+We have no Tencent account. The automated gates prove that Caddy accepts the config, not that DNSPod accepts our records. **Only the reporter can confirm live issuance**, so it cannot be a merge gate.
 
-1. Ask the reporter, using the comment in section 4, to test the PR or nightly image against staging.
-2. Ask for an apex and wildcard host on one domain, then confirmation that the certificate was issued and that no `_acme-challenge` records remain.
-3. If there is no reply, merge on the automated gates. The PR description says live issuance is unconfirmed, and #2438 stays open until someone confirms it.
+1. After the PR image is built, post the comment from section 4 with the image tag.
+2. Ask for a domain plus its wildcard, against Let's Encrypt staging. This covers two TXT values on one name, cleanup and the record line.
+3. Without a reply, merge on the automated gates. The PR says that live issuance is unconfirmed.
 
-If the user prefers to close the issue at merge, use `Closes #2438` in the PR; otherwise use `Refs #2438`.
+Use `Refs #2438` in the PR, so the issue stays open until someone confirms (decision D1).
 
 ### 5.3 Documentation
 
 | File | Change |
 | --- | --- |
-| `docs/guides/dns-providers/tencent-cloud-dnspod.md` (new) | Setup guide: API key versus DNSPod Token, sub-user, policy, form, test, troubleshooting |
-| `docs-site/zensical.toml` | Add the page to "DNS provider setup"; the sync fails without it. No `docs-manifest.json` change, because `guides` is already listed |
-| `docs/guides/dns-providers.md` | "These 10 providers" becomes 11, with a table row |
-| `docs/features.md`, `docs/features/dns-challenge.md` | Add the provider |
-| `docs/features/dns-auto-detection.md`, `docs/features/dns-autodetection.md`, `docs/api/DNS_DETECTION_API.md` | Patterns; the API example's `total` goes from 12 to 17 |
-| `ARCHITECTURE.md` | Module count |
+| `docs/guides/dns-providers/tencent-cloud-dnspod.md` (new) | Setup guide: API key versus DNSPod Token, sub-user, policy, form, the test and its limits (3.3), troubleshooting |
+| `docs-site/zensical.toml` | Add the page to "DNS provider setup"; the sync fails without it. No manifest change |
+| `docs/guides/dns-providers.md` | "These 10 providers" becomes 11, plus a table row |
+| `docs/features/dns-challenge.md` | "11 DNS providers" becomes 12 in two places, plus a Tier 1 row |
+| `README.md:268` | 11 becomes 12 |
+| `ARCHITECTURE.md` | Line 42: 11 becomes 12, and 10 built-in becomes 11. Line 2407: 10 becomes 11. Line 1666: 27 modules become 28 |
+| `.github/instructions/ARCHITECTURE.instructions.md` | Lines 42 and 1327, the same counts |
+| `docs/features.md` | Add the name to the provider list |
+| `docs/features/dns-auto-detection.md`, `docs/features/dns-autodetection.md`, `docs/api/DNS_DETECTION_API.md` | The new patterns. The API example's `total` goes from 12 to 17 |
+
+How the counts add up: 11 built-in providers plus RFC 2136 make 12.
+
+`docs/development/plugin-development.md` was checked and needs no change: it has no provider list or count, and already says that `TestCredentials` may use the network. Leave the old reports under `docs/implementation/` alone.
 
 The guide's policy allows `dnspod:DescribeDomainList`, `dnspod:DescribeRecordList`, `dnspod:CreateRecord` and `dnspod:DeleteRecord`. The first is only for the connection test.
 
-After the merge, the main session updates #1374: compiled 28, supported 11, and `tencentcloud` removed from the "not compiled" list. `dnspod` stays there because it is the legacy token module.
+After the merge, the main session updates #1374: 28 compiled, and `tencentcloud` moves to supported. `dnspod` stays on the "not compiled" list, because it is the legacy token module.
 
 ### 5.4 Complexity
 
@@ -321,32 +290,21 @@ After the merge, the main session updates #1374: compiled 28, supported 11, and 
 | --- | --- |
 | Provider and connection test | Medium |
 | Dockerfile, toolchain key, Renovate | Small, with a slow image build |
-| Contract test | Medium, or small after F1 |
-| Frontend, locales, documentation | Small |
+| Contract rows, detection, frontend, locales | Small |
+| Documentation | Small |
 
 ---
 
 ## 6. Priorities & Ordering
 
-### 6.1 Findings outside this issue
+1. **PR #2512** first. It contains the high-severity fix (#2488), and this feature builds on it.
+2. **#2438**, this spec: a user-submitted issue.
 
-These have not been filed. The orchestrating session decides and files them.
+The findings F1 to F6 of the first draft are fixed by #2512 (#2488 to #2493). One is left:
 
-| # | Severity | Finding | Evidence and suggested approach |
+| # | Severity | Finding | Handling |
 | --- | --- | --- | --- |
-| F1 | **High** | Seven of ten built-in providers build a config that Caddy refuses, so saving a wildcard host with them fails and rolls back: DigitalOcean, Google Cloud DNS, Azure, Namecheap, GoDaddy, Vultr, DNSimple. Cloudflare fails too when the optional Zone ID is set. | `caddy validate` on each `BuildCaddyConfig` shape returns `unknown field`. Names Caddy accepted: DigitalOcean `auth_token`, Azure `resource_group_name`, Namecheap `user`, GoDaddy `api_token`, Vultr `api_token`, DNSimple `api_access_token`, Google `gcp_project`. Google needs design work, because the module rejects inline service account JSON. The custom RFC 2136 provider also uses different names from the module and needs checking. Own PR, with the contract test from 5.1 |
-| F2 | Medium | The #1361 regression spec cannot fail under `CHARON_ENV=e2e`, the setting in `docker-compose.playwright-local.yml`, because no provider config is built. | `caddy/config.go`, `isE2E` branch. The contract test closes the gap |
-| F3 | Medium | The propagation timeout and polling interval users save are ignored. | `caddy/config.go:311` and `:355` use the provider's default |
-| F4 | Low | Zone credential handlers compare with `==`, but the service wraps `ErrInvalidCredentials`, so a validation error returns 500 with a generic message. | `credential_handler.go:119` and `:182`; use `errors.Is` |
-| F5 | Low | Fallback schemas use wrong field names (DigitalOcean, Hetzner, DNSimple, Google). | `frontend/src/data/dnsProviderSchemas.ts`; used only when the types request fails |
-| F6 | Low | Documentation lists Linode, OVH and NS1 as fully working, but Charon does not offer them. | `docs/features/dns-challenge.md:110` |
-| F7 | Low, upstream | `libdns/tencentcloud` signs the wrong host when a region is set, does not check the region and hides API errors. | Report to `libdns/tencentcloud`. No Charon release uses this module yet |
-
-### 6.2 Order
-
-1. **F1**, as its own PR. #2438 is user-submitted and normally comes first, but a high finding takes priority. Existing users of seven providers cannot get wildcard certificates.
-2. **#2438**, this spec. Work can start in parallel only on files F1 does not touch.
-3. F2 closes with the contract test. F3 to F6 are scheduled afterwards. F7 is reported upstream.
+| F7 | Low, upstream | `libdns/tencentcloud` signs the wrong host when a region is set, does not check the region, and hides API errors | Not a Charon risk, because no region is sent. Report upstream after this merges, if the user agrees |
 
 ---
 
@@ -356,73 +314,58 @@ These have not been filed. The orchestrating session decides and files them.
 
 | # | Example message | Scope | Depends on | Gate |
 | --- | --- | --- | --- | --- |
-| 1 | `docs: plan Tencent Cloud DNSPod support` | This spec and the archived #2439 spec | none | Markdown lint |
-| 2 | `test: add specs for the Tencent Cloud DNSPod provider` | Playwright cases as `test.fixme`, fixtures | none | Spec parses; TypeScript passes |
-| 3 | `chore: compile the Tencent Cloud DNS module into Caddy` | `Dockerfile`, `toolchain-key.sh`, `renovate.json`, `ARCHITECTURE.md` | none | `bats scripts/tests/toolchain-key.bats`; the inline Caddy build succeeds; `list-modules` shows the module |
-| 4 | `feat: add Tencent Cloud DNSPod as a DNS provider` | Provider, connection test, registration, detection, backend tests, `go.mod`, contract test or row | 3 | Scoped Go tests; the contract test passes on an image from commit 3 |
-| 5 | `feat: show Tencent Cloud DNSPod in the DNS provider form` | Union, schema, locales, frontend tests | 4 | Scoped Vitest; type check |
-| 6 | `docs: explain how to set up Tencent Cloud DNSPod` | Enable the specs, documentation, navigation | 4, 5 | Targeted Playwright in Firefox; `sync-docs.sh` and `zensical build --strict` |
+| 1 | `docs: plan the built-in Tencent Cloud DNSPod provider` | This revision | none | Markdown lint |
+| 2 | `test: add specs for the Tencent Cloud DNSPod provider` | Playwright cases as `test.fixme`, fixtures | none | The spec parses |
+| 3 | `chore: compile the Tencent Cloud DNS module into Caddy` | `Dockerfile`, `toolchain-key.sh`, `renovate.json`, module counts in `ARCHITECTURE.md` | none | `bats scripts/tests/toolchain-key.bats`; `make build-offline`; `caddy list-modules` shows `dns.providers.tencentcloud` |
+| 4 | `feat: add Tencent Cloud DNSPod as a DNS provider` | Provider, connection test, registration, detection, `go.mod`, tests, contract rows | 3 | Scoped Go tests; the contract test on the image from commit 3 |
+| 5 | `feat: name Tencent Cloud DNSPod in the interface` | Union, 28 locales, locale test | 4 | Scoped Vitest; type check |
+| 6 | `docs: explain how to set up Tencent Cloud DNSPod` | Specs enabled, documentation, navigation | 4, 5 | Targeted Playwright; `sync-docs.sh`. `zensical build --strict` runs in CI, as `zensical` is not installed here |
 
-The bot's toolchain pin commit lands after commit 3 is pushed.
+Then: QA, archive this spec to `docs/plans/archive/YYYY-MM-DD_tencentcloud-dnspod_spec.md`, and open the PR. The rebase in 1.3 comes before QA. The bot's pin commit lands after the PR is opened.
 
-To build locally before the toolchain image exists, use `make build-offline`.
-
-**Rollback:** revert the whole PR and let the bot restore the toolchain pin. There is no migration. Saved DNSPod providers would then have an unknown type, and Charon skips their certificate policy with a warning; delete them or restore the feature.
+**Rollback:** revert the whole PR and let the bot restore the toolchain pin. There is no migration. Saved DNSPod providers then have an unknown type: Charon leaves them out and says why on the provider card. Other hosts are not affected.
 
 **If the module fails in the real image build:** stop and report. Do not drop another provider or change the `libdns` pin to make it fit.
 
 ---
 
-## 8. The #2439 Spec and Merge Safety
+## 8. Acceptance Criteria
 
-This file replaced the spec for #2439 (PR #2481). At the user's request, that spec was moved with `git mv` to `docs/plans/archive/2026-12-27_described-notification-providers_spec.md`, the path PR #2481 also uses. The PR's copy differs in a few lines that record what was built, and it is the final version.
+- [ ] Every requirement in 3.1 has a passing test.
+- [ ] The contract test passes for ACME, ZeroSSL and multi-credential, with and without a stored region.
+- [ ] No test contacts Tencent.
+- [ ] The documentation in 5.3 is updated and the counts agree.
+- [ ] The branch is rebased onto `origin/development` and holds only this feature's commits.
+- [ ] The PR states whether live issuance is confirmed, and the reporter has been asked if the user approved the comment.
 
-The outcomes below were computed with `git merge-tree`, using placeholder text for the new spec.
-
-| State of this branch when it meets PR #2481's changes | Result |
-| --- | --- |
-| This spec is still `current_spec.md` | **Conflict** on the archive path |
-| As above, but with the PR's exact text copied into the archive | No conflict, but **the archive file is silently damaged**. Do not copy the PR's version in |
-| This spec is archived too (the normal end state) | Clean in both directions, and the PR's version is kept |
-| The old spec was not archived here | Conflict (rename/delete) |
-
-**Rules**
-
-1. Leave the archived #2439 spec exactly as it is on this branch.
-2. Archive this spec to `docs/plans/archive/YYYY-MM-DD_tencentcloud-dnspod_spec.md` before the PR merges.
-3. If `development` must be merged in earlier and already contains #2481, resolve the conflict by taking the archive file from `development` and keeping this branch's `current_spec.md`. Then check that the archive file starts with `# Notification Providers Drawn From Hermes Descriptions` and that `git diff origin/development -- <archive path>` is empty.
-
----
-
-## 9. Risks
-
-| Risk | Handling |
-| --- | --- |
-| Live issuance is unproven | Section 5.2 |
-| A region breaks issuance | Q1; otherwise the connection test uses the same host and signing code, and tells the user to clear it |
-| A crafted region redirects signed requests | Checked at save and again when the config is built |
-| Upstream renames its JSON fields, for example to match its README | The contract test fails on the Renovate PR |
-| Users enter a DNSPod Token | Field hint, guide and a clear test message |
-| Wrong key found only at issuance | The connection test |
-| The international site rejects the record line | Ask the reporter; if confirmed, fix it upstream |
-
----
-
-## 10. Acceptance Criteria
-
-- [ ] Every requirement in 3.1 has a passing test, subject to Q1.
-- [ ] The shipped Caddy binary lists `dns.providers.tencentcloud`, and the contract test passes for ACME and ZeroSSL.
-- [ ] No key, signature or upstream message appears in errors, logs or audit entries.
-- [ ] Provider lists in 2.5 and documentation in 5.3 are updated.
-- [ ] The reporter has been asked to test, and the PR states whether live issuance is confirmed.
-
-**Definition of Done (CLAUDE.md), run once by `qa-security`:**
+**Definition of Done (CLAUDE.md), run once by `qa-security` after the rebase:**
 
 - [ ] `npx playwright test tests/dns-provider-types.spec.ts --project=firefox`
 - [ ] GORM scan: not triggered, because no model, query or migration changes
 - [ ] `bash scripts/local-patch-report.sh`, with both report files produced and new lines covered
-- [ ] CodeQL Go and JS, and Trivy, because this is a `feat`; zero high or critical. Review scan results for the two new Go modules and the new Caddy module
+- [ ] CodeQL Go and JS, and Trivy, because this is a `feat`: zero high or critical. Include the new Go modules and the new Caddy module
 - [ ] `lefthook run pre-commit`, then `make lint-backend` after the last edit
 - [ ] Backend and frontend coverage at least 85%, all tests passing
 - [ ] `npm run type-check`; backend and frontend builds
 - [ ] No debug output; this spec archived before merge
+
+---
+
+## 9. Decision for the User
+
+| # | Question | Recommendation |
+| --- | --- | --- |
+| D1 | May the comment in section 4 be posted, and may the PR merge without the reporter's confirmation? | **Yes to both.** Merge on the automated gates with `Refs #2438`, and close the issue when issuance is confirmed. Waiting could block the feature indefinitely |
+
+---
+
+## 10. Risks
+
+| Risk | Handling |
+| --- | --- |
+| Live issuance is unproven | 5.2 |
+| The international site refuses the record line | Ask the reporter; if confirmed, fix it upstream |
+| Upstream renames its JSON fields, for example to match its README | The contract test fails on the Renovate PR |
+| Users enter a DNSPod Token | Field hint, guide and the test's message |
+| Tencent uses an error code not listed here | The code is shown under the rule in 3.3, so a user can report it |
+| #2512 changes in review | 1.3, step 2 |
