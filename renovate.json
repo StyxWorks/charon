@@ -42,6 +42,7 @@
   "vulnerabilityAlerts": {
     "enabled": true,
     "dependencyDashboardApproval": false,
+    "prCreation": "immediate",
     "automerge": false,
     "labels": [
       "security",
@@ -985,7 +986,7 @@
         "indirect"
       ],
       "enabled": true,
-      "dependencyDashboardApproval": true,
+      Wikid82
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps"
     },
