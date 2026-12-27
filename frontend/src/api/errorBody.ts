@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios'
 
 import { isRateLimitError, rateLimitMessage } from '../utils/rateLimit'
+import { WRITE_RATE_LIMITS } from './orthrus'
 
 import type { TFunction } from 'i18next'
 
@@ -120,6 +121,29 @@ export function wafErrorMessage(err: unknown, t: TFunction, fallback: string): s
  */
 export function externalProxyBindErrorMessage(err: unknown, t: TFunction): string | null {
   return getApiErrorCode(err, ['external_proxy_bind_invalid'] as const) ? t('hecate.externalProxy.bindInvalid') : null
+}
+
+/**
+ * Text for a refused write-access save. A write request limit outside its bounds (`orthrus_write_rate_invalid`)
+ * gets its translated text. Any other refusal shows the server's own `error` text, and a failure without one
+ * gets the generic save text.
+ * @param err - The value thrown by the save request
+ * @param t - The translation function of the calling component
+ */
+export function writeAccessErrorMessage(err: unknown, t: TFunction): string {
+  if (getApiErrorCode(err, ['orthrus_write_rate_invalid'] as const)) {
+    return t('hecate.writeMode.rateServerInvalid', {
+      burstMin: WRITE_RATE_LIMITS.burst.min,
+      burstMax: WRITE_RATE_LIMITS.burst.max,
+      perMinuteMin: WRITE_RATE_LIMITS.perMinute.min,
+      perMinuteMax: WRITE_RATE_LIMITS.perMinute.max,
+    })
+  }
+  if (isAxiosError<{ error?: unknown }>(err)) {
+    const message = err.response?.data?.error
+    if (typeof message === 'string' && message !== '') return message
+  }
+  return t('hecate.writeMode.saveError')
 }
 
 /**

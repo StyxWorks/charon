@@ -505,6 +505,11 @@
         "issueHint": "O Charon normalmente inclui este banco de dados. Abra uma issue no GitHub para que possamos corrigir isso.",
         "issueLink": "Abrir uma issue",
         "managementScope": "A própria interface do Charon também é afetada: as suas listas de acesso por país também não são aplicadas."
+      },
+      "untrusted_proxy": {
+        "title": "Os endereços dos visitantes podem estar errados",
+        "message": "O Charon pode estar a mostrar o endereço de um proxy em vez do dos seus visitantes. Um administrador pode verificar isto em Security > Proxies confiáveis.",
+        "docsLink": "Como definir proxies confiáveis"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Os endereços de cliente reencaminhados por {{peer}} estão a ser ignorados ({{count}}×, o último {{when}}). O Charon não consegue confirmar que {{peer}} é um proxy reverso, por isso não sugere adicioná-lo a CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Repor o valor predefinido",
       "resetDone": "Lista guardada limpa. Passa a aplicar-se a do ambiente ou a predefinida.",
       "loadError": "Não foi possível carregar a lista de proxies confiáveis.",
-      "docsLink": "Como definir proxies confiáveis"
+      "docsLink": "Como definir proxies confiáveis",
+      "detectedProxy": "Os pedidos chegam através de {{address}}, que não é confiável, por isso o Charon mostra o endereço dele em vez do dos seus visitantes.",
+      "addConsequence": "O Charon passará então a acreditar em todos os endereços de visitantes que {{address}} enviar. Adicione-o apenas se for o seu proxy.",
+      "detectedNotAttached": "Não o adicione se for um router ou outro dispositivo que apenas deixa passar os visitantes.",
+      "detectedGateway": "Chegam pedidos com um endereço reencaminhado através de {{address}}, um gateway de rede. Confie nele apenas se o seu proxy for executado no próprio servidor e os visitantes não puderem chegar ao Charon de outra forma.",
+      "detectedUnknown": "Chegam pedidos com um endereço reencaminhado através de {{address}}. O Charon não conseguiu determinar se é um proxy.",
+      "trustedGateway": "A sua lista inclui um gateway de rede ({{addresses}}). Os visitantes que chegam através dele podem escolher o endereço que o Charon regista. Mantenha-o apenas se o seu proxy for executado no próprio servidor e os visitantes não puderem chegar ao Charon de outra forma.",
+      "addToList": "Adicionar à lista"
     }
   },
   "accessLists": {
@@ -2738,7 +2751,16 @@
       "reconnectNotice": "Write mode change will take effect on next agent reconnect.",
       "viewAuditLog": "View write-access audit log",
       "disableConfirm": "Disable",
-      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect."
+      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect.",
+      "rateHeading": "Write request limit",
+      "rateBurstLabel": "Requests at once",
+      "ratePerMinuteLabel": "Requests per minute",
+      "rateRange": "{{min}} to {{max}}",
+      "rateInvalid": "Enter a whole number from {{min}} to {{max}}.",
+      "rateHelp": "Replacing one container takes about 5 requests. If a tool stops partway through a large stack, raise the first number: 10 containers need about 50. The limit slows down a faulty or hostile tool. Keep it as low as your stacks allow.",
+      "rateReset": "Reset to defaults",
+      "rateServerInvalid": "Write request limits must be whole numbers: requests at once {{burstMin}} to {{burstMax}}, and requests per minute {{perMinuteMin}} to {{perMinuteMax}}.",
+      "saveError": "The write access settings could not be saved. Try again."
     }
   },
   "feedback": {

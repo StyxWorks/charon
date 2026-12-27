@@ -505,6 +505,11 @@
         "issueHint": "يتضمن Charon عادةً قاعدة البيانات هذه. يرجى فتح issue على GitHub حتى نتمكن من إصلاح ذلك.",
         "issueLink": "فتح issue",
         "managementScope": "تتأثر واجهة Charon نفسها أيضًا: قوائم الوصول حسب الدولة الخاصة بها لا تُطبَّق كذلك."
+      },
+      "untrusted_proxy": {
+        "title": "قد تكون عناوين الزوار غير صحيحة",
+        "message": "ربما يعرض Charon عنوان وكيل بدلاً من عناوين زوارك. يمكن للمسؤول التحقق من ذلك ضمن Security > الوكلاء الموثوقون.",
+        "docsLink": "كيفية ضبط الوكلاء الموثوقين"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "يتم تجاهل عناوين العملاء المُعاد توجيهها من {{peer}} ({{count}}×، آخر مرة {{when}}). لا يستطيع Charon التأكد من أن {{peer}} وكيل عكسي، لذلك لا يقترح إضافته إلى CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "إعادة التعيين إلى الافتراضي",
       "resetDone": "تم مسح القائمة المحفوظة. تُطبَّق الآن قائمة البيئة أو الإعداد الافتراضي.",
       "loadError": "تعذّر تحميل قائمة الوكلاء الموثوقين.",
-      "docsLink": "كيفية ضبط الوكلاء الموثوقين"
+      "docsLink": "كيفية ضبط الوكلاء الموثوقين",
+      "detectedProxy": "تصل الطلبات عبر {{address}}، وهو غير موثوق، لذلك يعرض Charon عنوانه بدلاً من عناوين زوارك.",
+      "addConsequence": "سيصدّق Charon عندئذٍ كل عنوان زائر يرسله {{address}}. أضفه فقط إذا كان الوكيل الخاص بك.",
+      "detectedNotAttached": "لا تضفه إذا كان موجّهًا (راوتر) أو جهازًا آخر يقتصر دوره على تمرير الزوار.",
+      "detectedGateway": "تصل طلبات تحمل عنوانًا مُعاد توجيهه عبر {{address}}، وهو بوابة شبكة. ثق به فقط إذا كان الوكيل يعمل على الخادم نفسه ولا يمكن للزوار الوصول إلى Charon بطريقة أخرى.",
+      "detectedUnknown": "تصل طلبات تحمل عنوانًا مُعاد توجيهه عبر {{address}}. لم يتمكن Charon من تحديد ما إذا كان وكيلاً.",
+      "trustedGateway": "تتضمن قائمتك بوابة شبكة ({{addresses}}). يمكن للزوار القادمين من خلالها اختيار العنوان الذي يسجله Charon. أبقِها فقط إذا كان الوكيل يعمل على الخادم نفسه ولا يمكن للزوار الوصول إلى Charon بطريقة أخرى.",
+      "addToList": "إضافة إلى القائمة"
     }
   },
   "accessLists": {
@@ -2738,7 +2751,16 @@
       "reconnectNotice": "Write mode change will take effect on next agent reconnect.",
       "viewAuditLog": "View write-access audit log",
       "disableConfirm": "Disable",
-      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect."
+      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect.",
+      "rateHeading": "Write request limit",
+      "rateBurstLabel": "Requests at once",
+      "ratePerMinuteLabel": "Requests per minute",
+      "rateRange": "{{min}} to {{max}}",
+      "rateInvalid": "Enter a whole number from {{min}} to {{max}}.",
+      "rateHelp": "Replacing one container takes about 5 requests. If a tool stops partway through a large stack, raise the first number: 10 containers need about 50. The limit slows down a faulty or hostile tool. Keep it as low as your stacks allow.",
+      "rateReset": "Reset to defaults",
+      "rateServerInvalid": "Write request limits must be whole numbers: requests at once {{burstMin}} to {{burstMax}}, and requests per minute {{perMinuteMin}} to {{perMinuteMax}}.",
+      "saveError": "The write access settings could not be saved. Try again."
     }
   },
   "feedback": {

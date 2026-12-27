@@ -148,9 +148,7 @@ func TestAppriseDispatch_EndToEndRequestShape(t *testing.T) {
 func TestAppriseDispatch_InvalidConfiguredDefaultSendsNothing(t *testing.T) {
 	cfg := appriseServiceConfig{BaseURL: "http://apprise.test:8000", ConfigKey: "charon", NotifyType: "loud"}
 	provider := appriseDispatchProvider(t, cfg, "", "minimal", "")
-	rt, err := sendGuardedApprise(t, provider, notify.Message{Body: "hi", EventType: "test"})
-	require.Error(t, err)
-	assert.Empty(t, rt.requests)
+	requireBuildSettingError(t, provider, "apprise", "notify_type")
 }
 
 // The Apprise sender is handed the stored, validated config as a map. Dispatch never reads the URL column.

@@ -9,7 +9,7 @@
  * English labels below come from the en locale (security.trustedProxies.*) and must be kept in sync with it.
  */
 
-import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
+import { request as playwrightRequest, type APIRequestContext, type Page } from '@playwright/test';
 import { test, expect, loginUser, TEST_PASSWORD } from '../fixtures/auth-fixtures';
 import { STORAGE_STATE } from '../constants';
 import { suppressChangelogModal } from '../utils/api-helpers';
@@ -244,5 +244,168 @@ test.describe('Trusted proxies API contract', () => {
     expect(response.ok()).toBe(true);
     const body = await readTrustedProxies(api);
     expect(body.source).not.toBe('setting');
+  });
+});
+
+/** Untrusted proxy notice (GitHub #2456). Names and texts come from the en locale. */
+const ADD_NAME = 'Add to list';
+const DETECTED_ADDRESS = '172.18.0.5';
+const GATEWAY_ADDRESS = '172.17.0.1';
+const TRUSTED_GATEWAY_ADDRESS = '172.18.0.1';
+const PROXY_NOTICE = `Requests arrive through ${DETECTED_ADDRESS}, which is not trusted, so Charon shows its address instead of your visitors'.`;
+const ADD_CONSEQUENCE = `Charon will then believe every visitor address that ${DETECTED_ADDRESS} sends. Add it only if it is your proxy.`;
+const NOT_ATTACHED_WARNING = 'Do not add it if it is a router or another device that only passes visitors on.';
+const GATEWAY_NOTICE = `Requests with a forwarded address arrive through ${GATEWAY_ADDRESS}, a network gateway. Trust it only if your proxy runs on the server itself and visitors cannot reach Charon another way.`;
+const UNKNOWN_NOTICE = `Requests with a forwarded address arrive through ${DETECTED_ADDRESS}. Charon could not tell whether it is a proxy.`;
+const GATEWAY_CAUTION = `Your list includes a network gateway (${TRUSTED_GATEWAY_ADDRESS}). Visitors who arrive through it can choose the address Charon records. Keep it only if your proxy runs on the server itself and visitors cannot reach Charon another way.`;
+const BELL_MESSAGE =
+  "Charon may be showing a proxy's address instead of your visitors'. An administrator can check this under Security > Trusted proxies.";
+/** Text typed but not saved, which "Add to list" must keep. */
+const UNSAVED_DRAFT = `${PROXY_ENTRY}\n${OTHER_PROXY_ENTRY}`;
+
+interface DetectedProxy {
+  address: string;
+  kind: 'proxy' | 'gateway' | 'unknown';
+  attached: boolean;
+  requests: number;
+  forwarded_requests: number;
+  last_seen: string;
+}
+
+type DetectionBody = TrustedProxiesBody & {
+  detected_proxies: DetectedProxy[];
+  trusted_gateways: string[];
+};
+
+function detected(address: string, kind: DetectedProxy['kind'], attached: boolean): DetectedProxy {
+  return { address, kind, attached, requests: 415, forwarded_requests: 412, last_seen: '2026-12-26T10:00:00Z' };
+}
+
+/**
+ * Answers the trust list read with a fixed detection result. Writes are recorded and aborted, so the server's list
+ * is never touched. Returns the methods of the attempted writes.
+ */
+async function mockDetection(page: Page, overrides: Partial<DetectionBody>): Promise<string[]> {
+  const writes: string[] = [];
+  const body: DetectionBody = {
+    proxies: [PROXY_ENTRY],
+    source: 'setting',
+    dropped_entries: [],
+    always_trusted: LOOPBACK_ENTRIES,
+    api_layer: [],
+    warnings: [],
+    detected_proxies: [],
+    trusted_gateways: [],
+    ...overrides,
+  };
+
+  await page.route(`**${TRUSTED_PROXIES_PATH}`, async (route) => {
+    const method = route.request().method();
+    if (method === 'GET') {
+      await route.fulfill({ json: body });
+      return;
+    }
+    writes.push(method);
+    await route.abort();
+  });
+
+  return writes;
+}
+
+test.describe('Untrusted proxy notice', () => {
+  test('An attached proxy is named with its consequence, and Add to list fills the box without saving', async ({ page }) => {
+    const writes = await mockDetection(page, { detected_proxies: [detected(DETECTED_ADDRESS, 'proxy', true)] });
+    await page.goto('/security');
+
+    const card = page.getByRole('region', { name: CARD_NAME });
+    const field = card.getByRole('textbox', { name: FIELD_NAME });
+    const add = card.getByRole('button', { name: ADD_NAME });
+
+    await test.step('The notice, the consequence and the button are shown', async () => {
+      await expect(card).toContainText(PROXY_NOTICE);
+      await expect(card).toContainText(ADD_CONSEQUENCE);
+      await expect(card).not.toContainText(NOT_ATTACHED_WARNING);
+      await expect(card).toMatchAriaSnapshot(`
+        - region "${CARD_NAME}":
+          - button "${ADD_NAME}"
+      `);
+    });
+
+    await test.step('Add to list appends a line and keeps the unsaved text', async () => {
+      await field.fill(UNSAVED_DRAFT);
+      await add.click();
+      await expect(field).toHaveValue(`${UNSAVED_DRAFT}\n${DETECTED_ADDRESS}`);
+      await expect(add).toBeDisabled();
+    });
+
+    await test.step('Nothing is submitted until the administrator presses Save', async () => {
+      await expect(card.getByRole('status')).toHaveCount(0);
+      expect(writes).toEqual([]);
+    });
+  });
+
+  test('Add to list is disabled while the draft already has the address as a host range', async ({ page }) => {
+    await mockDetection(page, { detected_proxies: [detected(DETECTED_ADDRESS, 'proxy', true)] });
+    await page.goto('/security');
+
+    const card = page.getByRole('region', { name: CARD_NAME });
+    const add = card.getByRole('button', { name: ADD_NAME });
+
+    await expect(add).toBeEnabled();
+    await card.getByRole('textbox', { name: FIELD_NAME }).fill(`${DETECTED_ADDRESS}/32`);
+    await expect(add).toBeDisabled();
+  });
+
+  test('A proxy that is not attached also warns against adding one that visitors use', async ({ page }) => {
+    await mockDetection(page, { detected_proxies: [detected(DETECTED_ADDRESS, 'proxy', false)] });
+    await page.goto('/security');
+
+    const card = page.getByRole('region', { name: CARD_NAME });
+
+    await expect(card).toContainText(PROXY_NOTICE);
+    await expect(card).toContainText(ADD_CONSEQUENCE);
+    await expect(card).toContainText(NOT_ATTACHED_WARNING);
+    await expect(card.getByRole('button', { name: ADD_NAME })).toBeEnabled();
+  });
+
+  test('A network gateway is reported without a button', async ({ page }) => {
+    await mockDetection(page, { detected_proxies: [detected(GATEWAY_ADDRESS, 'gateway', false)] });
+    await page.goto('/security');
+
+    const card = page.getByRole('region', { name: CARD_NAME });
+
+    await expect(card).toContainText(GATEWAY_NOTICE);
+    await expect(card.getByRole('button', { name: ADD_NAME })).toHaveCount(0);
+  });
+
+  test('An address that cannot be classed is reported without a button', async ({ page }) => {
+    await mockDetection(page, { detected_proxies: [detected(DETECTED_ADDRESS, 'unknown', false)] });
+    await page.goto('/security');
+
+    const card = page.getByRole('region', { name: CARD_NAME });
+
+    await expect(card).toContainText(UNKNOWN_NOTICE);
+    await expect(card.getByRole('button', { name: ADD_NAME })).toHaveCount(0);
+  });
+
+  test('A trusted network gateway raises a caution', async ({ page }) => {
+    await mockDetection(page, { trusted_gateways: [TRUSTED_GATEWAY_ADDRESS] });
+    await page.goto('/security');
+
+    await expect(page.getByRole('region', { name: CARD_NAME })).toContainText(GATEWAY_CAUTION);
+  });
+
+  test('The bell warning carries no address and links only to the documentation', async ({ page }) => {
+    await page.route('**/api/v1/notifications/alerts', (route) =>
+      route.fulfill({ json: { alerts: [{ key: 'untrusted_proxy', severity: 'warning' }] } })
+    );
+    await page.goto('/security');
+
+    await page.getByRole('button', { name: /^Notifications, \d+ new$/ }).click();
+    const alerts = page.getByRole('region', { name: 'Needs attention' });
+
+    await expect(alerts).toContainText(BELL_MESSAGE);
+    await expect(alerts.getByRole('link')).toHaveCount(1);
+    await expect(alerts.getByRole('link')).toHaveAttribute('href', /trusted-proxies/);
   });
 });

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/security"
 	"github.com/styxworks/charon/backend/internal/security/selfhop"
 )
 
@@ -24,13 +25,18 @@ var placeholderToken = regexp.MustCompile(`\{[A-Za-z][A-Za-z0-9_.-]*\}`)
 // value Caddy fills per request or a variable a handler sets. Anything else fails TestGeneratedPlaceholdersAreKnown,
 // so a new placeholder is reviewed before it ships.
 var knownPlaceholders = map[string]bool{
-	"http.vars.client_ip":      true, // the visitor address Caddy decided on (every proxy check and forwarded client header)
-	"http.request.remote.host": true, // the TCP peer, sent on the self-proxy hop only
-	"http.request.host":        true,
-	"http.request.scheme":      true,
-	"http.request.uri":         true,
-	"http.request.local.port":  true,
-	"geoip2.country_code":      true, // set by the geoip2 handler for country lists
+	"http.vars.client_ip":         true, // the visitor address Caddy decided on (every proxy check and forwarded client header)
+	"http.request.remote.host":    true, // the TCP peer, sent on the self-proxy hop only. clientAddressRoute matches it but never emits it as a value
+	"http.request.host":           true,
+	"http.request.scheme":         true,
+	"http.request.uri":            true,
+	"http.request.local.port":     true,
+	"geoip2.country_code":         true, // set by the geoip2 handler for country lists
+	"http.regexp.charon_chain.1":  true, // the forwarded address clientAddressRoute picked, one group per address form
+	"http.regexp.charon_chain.2":  true,
+	"http.regexp.charon_chain.3":  true,
+	"http.regexp.charon_mapped.1": true, // the IPv4 address addressFormRoute read from an IPv4-mapped one
+	"http.regexp.charon_peer.1":   true, // the TCP peer without its zone, used when no forwarded address is usable
 }
 
 // knownPlaceholderPrefixes cover families of request values: headers the proxy forwards by name.
@@ -81,7 +87,7 @@ func hasKnownPrefix(name string) bool {
 
 // featureRichConfig generates a configuration with every feature that emits placeholders: every access-list type,
 // the rate limit with a bypass list, a self-proxy host with the standard and application headers, a WebSocket host,
-// CrowdSec and the WAF.
+// CrowdSec, the WAF and a configured trusted proxy.
 func featureRichConfig(t *testing.T) []byte {
 	t.Helper()
 	secret, err := selfhop.NewSecret()
@@ -134,7 +140,8 @@ func featureRichConfig(t *testing.T) []byte {
 	cfg, err := GenerateConfig(hosts, "/data/caddy/data", "", "/frontend/dist", "", false,
 		true, true, true, true, "203.0.113.10", nil, nil, nil, sec, nil,
 		WithSelfHop(context.Background(), SelfHopSettings{Secret: secret, Port: "8080"}), WithGeoIPDatabase("/data/geoip/GeoLite2-Country.mmdb", true),
-		WithBouncerKeyPath(t.TempDir()+"/bouncer_key"))
+		WithBouncerKeyPath(t.TempDir()+"/bouncer_key"),
+		WithTrustedProxies(append(security.AlwaysTrustedProxies(), "10.77.0.0/16", "10.77.9.9/32")))
 	require.NoError(t, err)
 	raw, err := json.Marshal(cfg)
 	require.NoError(t, err)
@@ -147,11 +154,12 @@ func TestGeneratedPlaceholdersAreKnown(t *testing.T) {
 	raw := featureRichConfig(t)
 	assert.Empty(t, unknownPlaceholders(t, raw), "unknown placeholders in the generated configuration")
 
-	for _, must := range []string{"{http.vars.client_ip}", "{http.request.remote.host}", "{http.request.header.X-Forwarded-For}", "{geoip2.country_code}"} {
+	for _, must := range []string{"{http.vars.client_ip}", "{http.request.remote.host}", "{http.request.header.X-Forwarded-For}", "{geoip2.country_code}",
+		"{http.regexp.charon_chain.1}{http.regexp.charon_chain.2}{http.regexp.charon_chain.3}", "{http.regexp.charon_peer.1}", "{http.regexp.charon_mapped.1}"} {
 		assert.Contains(t, string(raw), must)
 	}
 	assert.NotContains(t, string(raw), "{http.request.client_ip}", "the placeholder for the client address is http.vars.client_ip")
-	assert.NotContains(t, string(raw), `"remote_ip"`, "proxy checks judge the client_ip matcher")
+	assert.Equal(t, 1, strings.Count(string(raw), `"remote_ip"`), "only clientAddressRoute reads the connection address; proxy checks judge the client_ip matcher")
 }
 
 // TestUnknownPlaceholdersAreReported: a placeholder outside the allowlist, including the non-existent request form, is

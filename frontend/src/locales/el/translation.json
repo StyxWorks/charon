@@ -505,6 +505,11 @@
         "issueHint": "Το Charon συνήθως περιλαμβάνει αυτή τη βάση δεδομένων. Ανοίξτε ένα issue στο GitHub ώστε να μπορέσουμε να το διορθώσουμε.",
         "issueLink": "Άνοιγμα issue",
         "managementScope": "Επηρεάζεται και η δική σας διεπαφή του Charon: οι λίστες πρόσβασης ανά χώρα δεν εφαρμόζονται ούτε εκεί."
+      },
+      "untrusted_proxy": {
+        "title": "Οι διευθύνσεις επισκεπτών ίσως είναι λανθασμένες",
+        "message": "Το Charon ίσως εμφανίζει τη διεύθυνση ενός διακομιστή μεσολάβησης αντί για των επισκεπτών σας. Ένας διαχειριστής μπορεί να το ελέγξει στην ενότητα Security > Αξιόπιστοι διακομιστές μεσολάβησης.",
+        "docsLink": "Πώς ορίζετε αξιόπιστους διακομιστές μεσολάβησης"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Οι προωθημένες διευθύνσεις πελατών από {{peer}} αγνοούνται ({{count}}×, τελευταία φορά {{when}}). Το Charon δεν μπορεί να επιβεβαιώσει ότι το {{peer}} είναι αντίστροφος διακομιστής μεσολάβησης, γι' αυτό δεν προτείνει την προσθήκη του στο CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Επαναφορά στην προεπιλογή",
       "resetDone": "Η αποθηκευμένη λίστα διαγράφηκε. Ισχύει τώρα η λίστα του περιβάλλοντος ή η προεπιλογή.",
       "loadError": "Η λίστα αξιόπιστων διακομιστών μεσολάβησης δεν μπόρεσε να φορτωθεί.",
-      "docsLink": "Πώς ορίζετε αξιόπιστους διακομιστές μεσολάβησης"
+      "docsLink": "Πώς ορίζετε αξιόπιστους διακομιστές μεσολάβησης",
+      "detectedProxy": "Τα αιτήματα φτάνουν μέσω της διεύθυνσης {{address}}, η οποία δεν είναι αξιόπιστη, οπότε το Charon εμφανίζει τη δική της διεύθυνση αντί για των επισκεπτών σας.",
+      "addConsequence": "Το Charon θα θεωρεί τότε σωστή κάθε διεύθυνση επισκέπτη που στέλνει η {{address}}. Προσθέστε την μόνο αν είναι ο δικός σας διακομιστής μεσολάβησης.",
+      "detectedNotAttached": "Μην την προσθέσετε αν είναι δρομολογητής ή άλλη συσκευή που απλώς προωθεί τους επισκέπτες.",
+      "detectedGateway": "Αιτήματα με προωθημένη διεύθυνση φτάνουν μέσω της {{address}}, μιας πύλης δικτύου. Θεωρήστε την αξιόπιστη μόνο αν ο διακομιστής μεσολάβησης εκτελείται στον ίδιο τον διακομιστή και οι επισκέπτες δεν μπορούν να φτάσουν στο Charon με άλλον τρόπο.",
+      "detectedUnknown": "Αιτήματα με προωθημένη διεύθυνση φτάνουν μέσω της {{address}}. Το Charon δεν μπόρεσε να διαπιστώσει αν είναι διακομιστής μεσολάβησης.",
+      "trustedGateway": "Η λίστα σας περιλαμβάνει μια πύλη δικτύου ({{addresses}}). Οι επισκέπτες που φτάνουν μέσω αυτής μπορούν να επιλέξουν τη διεύθυνση που καταγράφει το Charon. Κρατήστε την μόνο αν ο διακομιστής μεσολάβησης εκτελείται στον ίδιο τον διακομιστή και οι επισκέπτες δεν μπορούν να φτάσουν στο Charon με άλλον τρόπο.",
+      "addToList": "Προσθήκη στη λίστα"
     }
   },
   "accessLists": {
@@ -2738,7 +2751,16 @@
       "reconnectNotice": "Write mode change will take effect on next agent reconnect.",
       "viewAuditLog": "View write-access audit log",
       "disableConfirm": "Disable",
-      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect."
+      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect.",
+      "rateHeading": "Write request limit",
+      "rateBurstLabel": "Requests at once",
+      "ratePerMinuteLabel": "Requests per minute",
+      "rateRange": "{{min}} to {{max}}",
+      "rateInvalid": "Enter a whole number from {{min}} to {{max}}.",
+      "rateHelp": "Replacing one container takes about 5 requests. If a tool stops partway through a large stack, raise the first number: 10 containers need about 50. The limit slows down a faulty or hostile tool. Keep it as low as your stacks allow.",
+      "rateReset": "Reset to defaults",
+      "rateServerInvalid": "Write request limits must be whole numbers: requests at once {{burstMin}} to {{burstMax}}, and requests per minute {{perMinuteMin}} to {{perMinuteMax}}.",
+      "saveError": "The write access settings could not be saved. Try again."
     }
   },
   "feedback": {

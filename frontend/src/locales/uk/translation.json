@@ -505,6 +505,11 @@
         "issueHint": "Зазвичай Charon містить цю базу даних. Створіть, будь ласка, issue на GitHub, щоб ми могли це виправити.",
         "issueLink": "Створити issue",
         "managementScope": "Уражено також власний інтерфейс Charon: його списки доступу за країнами теж не застосовуються."
+      },
+      "untrusted_proxy": {
+        "title": "Адреси відвідувачів можуть бути неправильними",
+        "message": "Можливо, Charon показує адресу проксі замість адрес відвідувачів. Адміністратор може перевірити це в розділі Security > Довірені проксі.",
+        "docsLink": "Як налаштувати довірені проксі"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Передані адреси клієнтів від {{peer}} ігноруються ({{count}}×, востаннє {{when}}). Charon не може підтвердити, що {{peer}} — зворотний проксі, тому не пропонує додати його до CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Скинути до типового",
       "resetDone": "Збережений список очищено. Тепер застосовується список із середовища або типове значення.",
       "loadError": "Не вдалося завантажити список довірених проксі.",
-      "docsLink": "Як налаштувати довірені проксі"
+      "docsLink": "Як налаштувати довірені проксі",
+      "detectedProxy": "Запити надходять через {{address}}, який не є довіреним, тому Charon показує його адресу замість адрес відвідувачів.",
+      "addConsequence": "Після цього Charon віритиме кожній адресі відвідувача, яку надсилає {{address}}. Додавайте його, лише якщо це ваш проксі.",
+      "detectedNotAttached": "Не додавайте його, якщо це маршрутизатор або інший пристрій, який лише пропускає відвідувачів далі.",
+      "detectedGateway": "Запити з переданою адресою надходять через {{address}} — це мережевий шлюз. Довіряйте йому, лише якщо ваш проксі працює на самому сервері й відвідувачі не можуть потрапити до Charon іншим шляхом.",
+      "detectedUnknown": "Запити з переданою адресою надходять через {{address}}. Charon не зміг визначити, чи це проксі.",
+      "trustedGateway": "Ваш список містить мережевий шлюз ({{addresses}}). Відвідувачі, які приходять через нього, можуть самі обирати адресу, яку записує Charon. Залишайте його, лише якщо ваш проксі працює на самому сервері й відвідувачі не можуть потрапити до Charon іншим шляхом.",
+      "addToList": "Додати до списку"
     }
   },
   "accessLists": {
@@ -2738,7 +2751,16 @@
       "reconnectNotice": "Write mode change will take effect on next agent reconnect.",
       "viewAuditLog": "View write-access audit log",
       "disableConfirm": "Disable",
-      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect."
+      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect.",
+      "rateHeading": "Write request limit",
+      "rateBurstLabel": "Requests at once",
+      "ratePerMinuteLabel": "Requests per minute",
+      "rateRange": "{{min}} to {{max}}",
+      "rateInvalid": "Enter a whole number from {{min}} to {{max}}.",
+      "rateHelp": "Replacing one container takes about 5 requests. If a tool stops partway through a large stack, raise the first number: 10 containers need about 50. The limit slows down a faulty or hostile tool. Keep it as low as your stacks allow.",
+      "rateReset": "Reset to defaults",
+      "rateServerInvalid": "Write request limits must be whole numbers: requests at once {{burstMin}} to {{burstMax}}, and requests per minute {{perMinuteMin}} to {{perMinuteMax}}.",
+      "saveError": "The write access settings could not be saved. Try again."
     }
   },
   "feedback": {

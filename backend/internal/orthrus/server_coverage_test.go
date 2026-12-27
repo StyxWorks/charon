@@ -26,7 +26,7 @@ func TestOrthrusServer_GetSession_KnownUUID(t *testing.T) {
 	serverConn, done := testWSPair(t)
 	defer done()
 
-	sess, err := NewAgentSession("sess-uuid", "sess-agent", false, nil, serverConn)
+	sess, err := NewAgentSession("sess-uuid", "sess-agent", WriteAccess{}, nil, serverConn)
 	require.NoError(t, err)
 	defer func() { _ = sess.Close() }()
 
@@ -45,7 +45,7 @@ func TestOrthrusServer_GetProxyAddr_SessionExists_NoProxy(t *testing.T) {
 	serverConn, done := testWSPair(t)
 	defer done()
 
-	sess, err := NewAgentSession("no-proxy-uuid", "agent", false, nil, serverConn)
+	sess, err := NewAgentSession("no-proxy-uuid", "agent", WriteAccess{}, nil, serverConn)
 	require.NoError(t, err)
 	defer func() { _ = sess.Close() }()
 
@@ -64,7 +64,7 @@ func TestOrthrusServer_GetProxyAddr_SessionExists_WithProxy(t *testing.T) {
 	serverConn, done := testWSPair(t)
 	defer done()
 
-	sess, err := NewAgentSession("with-proxy-uuid", "agent", false, nil, serverConn)
+	sess, err := NewAgentSession("with-proxy-uuid", "agent", WriteAccess{}, nil, serverConn)
 	require.NoError(t, err)
 	defer func() { _ = sess.Close() }()
 
@@ -87,7 +87,7 @@ func TestOrthrusServer_DisconnectAgent_WithSession(t *testing.T) {
 	serverConn, done := testWSPair(t)
 	defer done()
 
-	sess, err := NewAgentSession("disc-uuid", "disc-agent", false, nil, serverConn)
+	sess, err := NewAgentSession("disc-uuid", "disc-agent", WriteAccess{}, nil, serverConn)
 	require.NoError(t, err)
 
 	srv.sessions.Store("disc-uuid", sess)
@@ -195,7 +195,7 @@ func TestOrthrusServer_WatchHeartbeat_ClosedSession_ExitsAndMarksOffline(t *test
 	serverConn, done := testWSPair(t)
 	defer done()
 
-	sess, err := NewAgentSession("wh-uuid", "wh-agent", false, nil, serverConn)
+	sess, err := NewAgentSession("wh-uuid", "wh-agent", WriteAccess{}, nil, serverConn)
 	require.NoError(t, err)
 
 	// Close session immediately so IsAlive() returns false on first tick.
@@ -381,7 +381,7 @@ func TestHandleWebSocket_DisplacesExistingSession(t *testing.T) {
 	// prior connection that has not yet been cleaned up.
 	oldConn, oldCleanup := testWSPair(t)
 	defer oldCleanup()
-	oldSess, err := NewAgentSession("displace-uuid", "displace-agent", false, nil, oldConn)
+	oldSess, err := NewAgentSession("displace-uuid", "displace-agent", WriteAccess{}, nil, oldConn)
 	require.NoError(t, err)
 	srv.sessions.Store("displace-uuid", oldSess)
 
@@ -419,7 +419,7 @@ func TestOrthrusServer_RestoreFixup_DisconnectsEverySession(t *testing.T) {
 	for _, agentUUID := range []string{"restore-one", "restore-two"} {
 		serverConn, done := testWSPair(t)
 		t.Cleanup(done)
-		sess, err := NewAgentSession(agentUUID, agentUUID, false, nil, serverConn)
+		sess, err := NewAgentSession(agentUUID, agentUUID, WriteAccess{}, nil, serverConn)
 		require.NoError(t, err)
 		srv.sessions.Store(agentUUID, sess)
 	}

@@ -505,6 +505,11 @@
         "issueHint": "Charon genellikle bu veritabanını içerir. Düzeltebilmemiz için lütfen GitHub’da bir issue açın.",
         "issueLink": "Issue aç",
         "managementScope": "Charon'un kendi arayüzü de etkileniyor: oradaki ülke erişim listeleri de uygulanmıyor."
+      },
+      "untrusted_proxy": {
+        "title": "Ziyaretçi adresleri yanlış olabilir",
+        "message": "Charon, ziyaretçilerinizin adresi yerine bir proxy'nin adresini gösteriyor olabilir. Bir yönetici bunu Security > Güvenilen proxy'ler bölümünden kontrol edebilir.",
+        "docsLink": "Güvenilen proxy'ler nasıl ayarlanır"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "{{peer}} adresinden iletilen istemci adresleri yok sayılıyor ({{count}}×, son: {{when}}). Charon, {{peer}} adresinin bir ters proxy olduğunu doğrulayamadığı için CHARON_TRUSTED_PROXIES listesine eklenmesini önermiyor."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Varsayılana sıfırla",
       "resetDone": "Kaydedilen liste temizlendi. Artık ortamdaki liste veya varsayılan geçerli.",
       "loadError": "Güvenilen proxy listesi yüklenemedi.",
-      "docsLink": "Güvenilen proxy'ler nasıl ayarlanır"
+      "docsLink": "Güvenilen proxy'ler nasıl ayarlanır",
+      "detectedProxy": "İstekler, güvenilmeyen {{address}} üzerinden geliyor; bu nedenle Charon ziyaretçilerinizin adresi yerine bu adresi gösteriyor.",
+      "addConsequence": "Charon bundan sonra {{address}} tarafından gönderilen her ziyaretçi adresine inanır. Yalnızca kendi proxy'nizse ekleyin.",
+      "detectedNotAttached": "Bir yönlendiriciyse veya ziyaretçileri yalnızca ileten başka bir cihazsa eklemeyin.",
+      "detectedGateway": "İletilen adres içeren istekler, bir ağ geçidi olan {{address}} üzerinden geliyor. Yalnızca proxy'niz sunucunun kendisinde çalışıyorsa ve ziyaretçiler Charon'a başka bir yoldan ulaşamıyorsa güvenin.",
+      "detectedUnknown": "İletilen adres içeren istekler {{address}} üzerinden geliyor. Charon bunun bir proxy olup olmadığını belirleyemedi.",
+      "trustedGateway": "Listeniz bir ağ geçidi içeriyor ({{addresses}}). Bu geçit üzerinden gelen ziyaretçiler, Charon'un kaydettiği adresi seçebilir. Yalnızca proxy'niz sunucunun kendisinde çalışıyorsa ve ziyaretçiler Charon'a başka bir yoldan ulaşamıyorsa listede tutun.",
+      "addToList": "Listeye ekle"
     }
   },
   "accessLists": {
@@ -2738,7 +2751,16 @@
       "reconnectNotice": "Write mode change will take effect on next agent reconnect.",
       "viewAuditLog": "View write-access audit log",
       "disableConfirm": "Disable",
-      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect."
+      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect.",
+      "rateHeading": "Write request limit",
+      "rateBurstLabel": "Requests at once",
+      "ratePerMinuteLabel": "Requests per minute",
+      "rateRange": "{{min}} to {{max}}",
+      "rateInvalid": "Enter a whole number from {{min}} to {{max}}.",
+      "rateHelp": "Replacing one container takes about 5 requests. If a tool stops partway through a large stack, raise the first number: 10 containers need about 50. The limit slows down a faulty or hostile tool. Keep it as low as your stacks allow.",
+      "rateReset": "Reset to defaults",
+      "rateServerInvalid": "Write request limits must be whole numbers: requests at once {{burstMin}} to {{burstMax}}, and requests per minute {{perMinuteMin}} to {{perMinuteMax}}.",
+      "saveError": "The write access settings could not be saved. Try again."
     }
   },
   "feedback": {

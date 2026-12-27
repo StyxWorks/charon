@@ -1,100 +1,78 @@
-# QA Report: What a Backup Restore Keeps (`fix/restore-account-settings`)
+# QA Report: Untrusted Proxy Notice (`feat/detect-untrusted-proxy`)
 
-- **Date:** 2026-12-24 (second run)
-- **Branch:** `fix/restore-account-settings`, commits `8ad326fb9`, `987afb4f0`, `a04f5e15d` and `6ba98b502`
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for what a restore keeps for accounts, the emergency token and remote agents
+- **Date:** 2026-12-26
+- **Branch:** `feat/detect-untrusted-proxy`, 10 commits, `c819edf1e` to `e5e1e5c36`, compared with `f5edbb9a6`
+- **Issue:** GitHub #2456 (PR 3)
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for a `feat:` change to the backend and frontend, plus a check on an image built from the branch
+- **Tested by:** The automated QA agent (Claude Code)
 
 ## Verdict: PASS
 
-The restore changes pass every check on a running server, and all blocking items are fixed. One backend test outside this change failed in the full run because it depended on timing (F7). It was fixed afterwards in `6ba98b502`, which changes test code only.
-
-| ID | Severity | Status | Summary |
-| --- | --- | --- | --- |
-| F1 | High | Fixed | A live restore with a stored emergency token is applied at once |
-| F2 | High (blocks CI) | Fixed | Patch coverage is now 98.9% (was 86.0%) |
-| F3 | Medium (tests) | Fixed | `tests/uptime-orthrus.spec.ts` passes and is in the CI list |
-| F4 | Medium | Fixed | Both kinds of restore treat a backup without some tables the same way |
-| F5 | Low | Fixed | Every agent is shown as offline after a restore until it connects again |
-| F6 | Medium | Tracked in #2424, not from this branch | The emergency token management API answers 403 to a signed-in administrator |
-| F7 | Medium (blocks CI at times) | Fixed, not from this branch | One audit log test depended on timing |
-
-### F7: Audit log test that depended on timing
-
-- **What:** `TestSecurityService_LogAudit_ChannelFullFallsBackToSyncWrite` failed once in the full run with `Condition never satisfied`.
-- **Where:** `backend/internal/services/security_service_test.go:801`. This branch does not change that file or `security_service.go`.
-- **Cause:** The test fills the audit queue and expects it to be full, but the background worker is already emptying it. The test's own record then waits behind 99 others. The test allows 1 second. In a measurement under load the record was stored after 3.7 seconds. No record was lost, so the application is not at fault.
-- **Also:** In 6 of 8 measurements without load the queue was not full, so the test often does not reach the code it is named after.
-- **Fix:** The test now uses a service without a running worker, so the queue stays full, and reads the stored record directly after `LogAudit` returns. Two other tests in the same file now wait for the queue to drain instead of pausing for a fixed time.
-- **After the fix:** The three tests passed 50 times in a row with `-race`, and 10 times under processor load. The whole services package passed without `-race`, and `make lint-backend` reported 0 issues. The full `-race` coverage run was not repeated.
+Every check that was run passed, and no code was changed during QA. The open points in section 4 are low severity and do not block the pull request.
 
 ## 1. Definition of Done
 
 | Step | Result | Numbers / notes |
 | --- | --- | --- |
-| Playwright, targeted (Firefox, one worker, one group at a time) | PASS | 184 passed, 0 failed, 0 skipped |
-| GORM scan | PASS | 0 critical, 0 high, 0 medium |
-| Backend tests with `-race` | PASS after fix | 1 test failed (F7), no data race reported; see F7 for the re-run |
-| Backend coverage | PASS | 94.7% statements, 93.7% lines (minimum 87%) |
-| Patch coverage, from `origin/development` | PASS | 98.9%, 356 of 360 lines |
-| Frontend tests, types and build | Not run | No frontend file changed |
-| Lefthook pre-commit on the 24 changed files | PASS | 13 passed, 10 had no matching files |
-| `go build ./...` | PASS | |
-| `make lint-backend` (run last) | PASS | 0 issues |
-| CodeQL and Trivy | Left to CI | Fix with no new feature |
+| Backend tests with `-race` and coverage | PASS | 0 failed, no data race reported. 94.7% statements, 93.8% lines (minimum 87%) |
+| Frontend tests and coverage | PASS | 448 files, 5711 passed, 2 todo. 93.74% lines, 87.88% branches |
+| Patch coverage, baseline `f5edbb9a6...HEAD` | PASS | 99.4% (483 of 486). Backend 99.3%, frontend 100% |
+| `make lint-backend` | PASS | 0 issues |
+| `go build ./...`, frontend type check and build | PASS | |
+| Lefthook pre-commit on all changed files | PASS | Semgrep 0 findings, no files modified. ESLint shows existing `no-skipped-test` warnings in the E2E tests |
+| Playwright, `trusted-proxies` (security-tests project, Firefox) | PASS | 18 passed, including 2 setup steps |
+| Playwright, `auth-rate-limit` (Firefox) | PASS | 8 passed, including the sign-in step |
+| CodeQL Go and JavaScript | PASS | 0 blocking. JavaScript: 0 results. Go: 1 result that was already suppressed before this branch |
+| Trivy, repository (vulnerabilities and secrets) | PASS | 0 high or critical |
+| Trivy, built image (vulnerabilities and secrets, `.trivyignore` applied) | PASS | 0 high or critical |
+| Documentation site, strict build | PASS | No issues found |
 
-Lines without a test: `backend/internal/orthrus/restore_fixup.go` 21-22 and `backend/internal/database/account_sessions.go` 244-245.
+- Backend tests ran in three runs, split with `scripts/ci/shard-go-packages.sh` as CI does. The profiles were merged with `scripts/ci/merge-go-coverage.sh` and checked with `scripts/ci/go-coverage-gate.sh`.
+- Uncovered changed lines: `interface_driver_linux.go` 14-15 and `host_networks.go` 191.
+- Playwright ran against a throwaway container from an image of this branch, on loopback ports 18456 to 18458, because port 8080 is in use. The matching Firefox build was installed first.
 
-Playwright specs in this run: the five `orthrus-*` specs and `uptime-orthrus` (79 tests), the six `tasks/backups-*` specs and `integration/backup-restore-e2e` (105 tests). The sign-in, user management and `security-tests` specs passed in the first run, on the earlier commits, and were not run again.
+## 2. Behaviour check on the built image
 
-The slow services test package is tracked in #2425, and other browser tests that CI does not run in #2426.
+Throwaway containers on their own network. A second nginx container, not on the trusted list, forwarded requests with `X-Forwarded-For` to a proxy host.
 
-## 2. Checks on a running server
-
-The agent was the real agent program. The restart-time restores used backups with an older layout.
-
-### Same server
-
-| Check | Live restore | Restart-time restore |
+| Step | Detected proxies | Bell alert |
 | --- | --- | --- |
-| Applied without a restart, with a current emergency token stored | PASS | - |
-| The current emergency token is kept | PASS | PASS |
-| A disabled account stays disabled, and the administrator stays signed in | PASS | PASS |
-| Permitted hosts stay as they are now, in both permission modes | PASS | PASS |
-| An agent keeps its current write access and external proxy port, with write access on and off | PASS | PASS |
-| An agent deleted since the backup comes back offline, with both settings off | PASS | PASS |
-| All agents are offline first, and a connected agent is online again after it reconnects | PASS | PASS |
-| The current write access is in force after the agent reconnects | PASS | PASS |
+| Start | None | None |
+| 10 requests through the proxy (below the threshold of 20) | None | None |
+| 40 requests in total | Proxy address, kind `proxy`, attached, 40 of 40 forwarded | `untrusted_proxy`, warning, with no address |
+| 30 more requests from the host through the published port | The proxy, then the network gateway, kind `gateway` | Unchanged |
+| Proxy address saved as trusted | Gateway only | Cleared |
+| 25 more requests through the trusted proxy | Gateway only | None |
+| Gateway also saved as trusted | None; `trusted_gateways` lists it | Not checked |
 
-### Backups without some tables
+After the proxy was trusted, the access log showed the visitor's address as `client_ip` and the proxy as `remote_ip`.
 
-| Missing in the backup | Live restore | Restart-time restore |
+## 3. Security review
+
+- No model, query or migration changes, so the GORM scan was not triggered.
+- No suppression files changed, so no suppression audit was needed.
+- Charon never adds an address to the trusted list on its own. Saving remains an administrator action.
+- `detected_proxies` and `trusted_gateways` are removed from replies to non-administrators. The bell alert carries no address or count.
+- The observer keeps at most 64 addresses in memory, only private ones, and drops them after 24 hours without a forwarded request.
+- No Gotify token handling is touched.
+
+## 4. Open points
+
+| Severity | Point | Suggested action |
 | --- | --- | --- |
-| Emergency tokens | PASS, current token kept | PASS, current token kept |
-| Permitted hosts | PASS, current lists kept | PASS, current lists kept |
-| Agents | PASS, no agents afterwards, as documented | PASS, no agents afterwards, as documented |
-| All three | Not tried | PASS |
-| Several account, token and agent columns | - | PASS, filled in |
+| Low, predates this branch | Three entries in `.github/codeql/codeql-suppressions.yml` have a review date of 2027-01-01, six days after this run (one of them is the `go/cookie-secure-not-set` result above) | Re-review and re-date them before that day |
+| Low, accepted design | Established entries are not evicted, so 64 private addresses that each send forwarded requests would fill the observer and hide a real proxy until they expire. The list is only a notice, and the documentation says it may not show every proxy | None required |
 
-After each restart-time restore the server was started once more. It started without errors, the tables, columns and indexes were the same as in a normal database, and the database integrity check passed.
+`origin/development` has moved past `f5edbb9a6` with dependency and image pin updates that only change the `Dockerfile`. This run did not include them.
 
-### Rebuilt server
+## 5. Not run
 
-| Check | Live restore | Restart-time restore |
-| --- | --- | --- |
-| Agents take the key, write access and external proxy port from the backup | PASS | PASS |
-| An agent connects with the key from the backup, and its write access is in force | PASS | PASS |
-| Without a current emergency token, the backup's token works | PASS | PASS |
-| With a current emergency token, the current one is kept | PASS | First run only |
+- Chromium, WebKit and the rest of the Playwright suite: left to CI.
+- The `docker-rebuild-e2e` skill: it needs port 8080. The image was built with `docker build`.
+- `make lint-agent`, `make lint-plugins` and agent tests: those directories are unchanged.
+- Grype, `govulncheck` and `npm audit`.
+- The behaviour check did not cover Podman, host networking, a proxy on a network that is not attached, or the 24-hour expiry.
 
-### Checked in the first run only, on the earlier commits
+## 6. Clean-up
 
-Upgrade from the previous version, an account whose role changed, an account removed since the backup, a host that comes back, the case where no enabled administrator would be left, and closing the connection of a deleted agent. All passed.
-
-**Documentation:** `docs/features/backup-restore.md` and `ARCHITECTURE.md` match what was seen.
-
-## 3. Not tested
-
-- Other browsers and the full Playwright suite (CI).
-- The restore through the page on the separate test server: those checks used the API.
-- Encrypted and remote backups.
-- A current database that cannot be read at the restart (unit test only).
+All test containers, networks and the test image were removed. Nothing was pruned, so the Docker build cache remains. The test runs rewrote git-ignored files: coverage output, `test-results/`, CodeQL databases and results, `docs-site/docs/` and the sign-in state in `playwright/.auth/`.

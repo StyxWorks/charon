@@ -4,8 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import * as api from '../../api/system'
-import { ALERT_PRESENTATION } from '../../constants/alerts'
-import { GEOIP_TROUBLESHOOTING_DOCS_URL } from '../../constants/docs'
+import { GEOIP_TROUBLESHOOTING_DOCS_URL, TRUSTED_PROXIES_DOCS_URL } from '../../constants/docs'
 import { GITHUB_BUG_REPORT_URL } from '../../constants/links'
 import NotificationCenter from '../NotificationCenter'
 
@@ -467,24 +466,21 @@ describe('NotificationCenter', () => {
       expect(row).toHaveClass(background)
     })
 
-    it('omits the issue link for a registered alert that does not ask for one', async () => {
+    it('shows the untrusted proxy warning with a docs link only', async () => {
       const user = userEvent.setup()
-      const presentation = ALERT_PRESENTATION.geoip_unavailable
-      const originalShowIssueLink = presentation.showIssueLink
-      Object.assign(presentation, { showIssueLink: false })
-      try {
-        vi.mocked(api.getNotifications).mockResolvedValue([])
-        vi.mocked(api.getActiveAlerts).mockResolvedValue([geoipAlert])
-        render(<NotificationCenter />, { wrapper: createWrapper() })
+      vi.mocked(api.getNotifications).mockResolvedValue([])
+      vi.mocked(api.getActiveAlerts).mockResolvedValue([{ key: 'untrusted_proxy', severity: 'warning' }])
+      render(<NotificationCenter />, { wrapper: createWrapper() })
 
-        await openBell(user)
+      await openBell(user)
 
-        const region = await screen.findByRole('region', { name: 'Needs attention' })
-        expect(within(region).getByRole('link', { name: /How to provide the database/ })).toBeInTheDocument()
-        expect(within(region).queryByRole('link', { name: /Open an issue/ })).toBeNull()
-      } finally {
-        Object.assign(presentation, { showIssueLink: originalShowIssueLink })
-      }
+      const region = await screen.findByRole('region', { name: 'Needs attention' })
+      expect(region).toHaveTextContent(
+        "Charon may be showing a proxy's address instead of your visitors'. An administrator can check this under Security > Trusted proxies.",
+      )
+      const links = within(region).getAllByRole('link')
+      expect(links).toHaveLength(1)
+      expect(links[0]).toHaveAttribute('href', TRUSTED_PROXIES_DOCS_URL)
     })
 
     it('hides the Mark all read control and the empty state when only an alert is present', async () => {

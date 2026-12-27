@@ -20,6 +20,8 @@ const MOCK_AGENT_BASE = {
   updated_at: '2025-01-01T00:00:00Z',
   external_proxy_port: 2375,
   write_enabled: false,
+  write_rate_burst: 5,
+  write_rate_per_minute: 30,
 };
 
 const MOCK_AGENT_WRITE_ENABLED = {
@@ -27,11 +29,24 @@ const MOCK_AGENT_WRITE_ENABLED = {
   write_enabled: true,
 };
 
+// Write-rate limits stored on the row, distinct from the defaults so a PATCH
+// or a reconnect comparison cannot pass by coincidentally matching 5/30.
+const MOCK_AGENT_CUSTOM_LIMITS = {
+  ...MOCK_AGENT_WRITE_ENABLED,
+  write_rate_burst: 50,
+  write_rate_per_minute: 60,
+};
+
 const MOCK_PROXY_STATUS_WRITE_OFF = {
   agent_uuid: MOCK_AGENT_UUID,
   configured_port: 2375,
   configured_write_enabled: false,
   active_write_enabled: false,
+  configured_write_rate_burst: 5,
+  configured_write_rate_per_minute: 30,
+  // Active limits are 0 when the agent is offline or has write access off.
+  active_write_rate_burst: 0,
+  active_write_rate_per_minute: 0,
   agent_online: true,
   active: true,
   active_port: 2375,
@@ -43,6 +58,18 @@ const MOCK_PROXY_STATUS_WRITE_ON_PENDING_RECONNECT = {
   ...MOCK_PROXY_STATUS_WRITE_OFF,
   configured_write_enabled: true,
   active_write_enabled: false, // agent hasn't reconnected since the flag was set
+};
+
+// Write access is live, but the session still runs the old limits (5/30)
+// while the row now stores 50/60.
+const MOCK_PROXY_STATUS_LIMITS_PENDING_RECONNECT = {
+  ...MOCK_PROXY_STATUS_WRITE_OFF,
+  configured_write_enabled: true,
+  active_write_enabled: true,
+  configured_write_rate_burst: 50,
+  configured_write_rate_per_minute: 60,
+  active_write_rate_burst: 5,
+  active_write_rate_per_minute: 30,
 };
 
 async function setupAgentPage(
@@ -277,6 +304,153 @@ test.describe('Orthrus Write Mode', () => {
         await expect(page).toHaveURL(
           new RegExp(`/audit-logs\\?.*resource_uuid=${MOCK_AGENT_UUID}.*event_category=orthrus_write`),
         );
+      });
+    },
+  );
+
+  test(
+    'changing the write-rate burst and per-minute limits PATCHes both new fields',
+    async ({ page }) => {
+      const patchBodies: Record<string, unknown>[] = [];
+
+      await setupAgentPage(page, [MOCK_AGENT_WRITE_ENABLED], {
+        ...MOCK_PROXY_STATUS_WRITE_OFF,
+        configured_write_enabled: true,
+        active_write_enabled: true,
+        active_write_rate_burst: 5,
+        active_write_rate_per_minute: 30,
+      });
+      await page.route(ORTHRUS_AGENT_API, async (route) => {
+        if (route.request().method() === 'PATCH') {
+          patchBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+          await route.fulfill({ json: { ...MOCK_AGENT_CUSTOM_LIMITS } });
+        } else {
+          await route.continue();
+        }
+      });
+
+      const dialog = await openWriteModeDialog(page, MOCK_AGENT_NAME);
+      const burstInput = dialog.getByRole('spinbutton', { name: /requests at once/i });
+      const perMinuteInput = dialog.getByRole('spinbutton', { name: /requests per minute/i });
+
+      await test.step('Enter 50 requests at once and 60 requests per minute', async () => {
+        await burstInput.fill('50');
+        await perMinuteInput.fill('60');
+        await expect(burstInput).toHaveValue('50');
+        await expect(perMinuteInput).toHaveValue('60');
+      });
+
+      await test.step('Save sends both new fields and no write_enabled (toggle unchanged)', async () => {
+        const patchRequest = page.waitForRequest((req) => req.method() === 'PATCH' && req.url().includes('/api/v1/orthrus/agents/'));
+        await dialog.getByRole('button', { name: /save|enable/i }).click();
+        const body = (await patchRequest).postDataJSON() as Record<string, unknown>;
+
+        expect(body.write_rate_burst).toBe(50);
+        expect(body.write_rate_per_minute).toBe(60);
+        expect(body).not.toHaveProperty('write_enabled');
+      });
+
+      await test.step('Dialog closes on success', async () => {
+        await expect(dialog).not.toBeVisible({ timeout: 5000 });
+        expect(patchBodies).toHaveLength(1);
+      });
+    },
+  );
+
+  test(
+    'out-of-range write-rate limits block Save with an inline error and send no request',
+    async ({ page }) => {
+      const patchBodies: Record<string, unknown>[] = [];
+
+      await setupAgentPage(page, [MOCK_AGENT_WRITE_ENABLED], {
+        ...MOCK_PROXY_STATUS_WRITE_OFF,
+        configured_write_enabled: true,
+        active_write_enabled: true,
+        active_write_rate_burst: 5,
+        active_write_rate_per_minute: 30,
+      });
+      await page.route(ORTHRUS_AGENT_API, async (route) => {
+        if (route.request().method() === 'PATCH') {
+          patchBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+          await route.fulfill({ json: MOCK_AGENT_WRITE_ENABLED });
+        } else {
+          await route.continue();
+        }
+      });
+
+      const dialog = await openWriteModeDialog(page, MOCK_AGENT_NAME);
+      const burstInput = dialog.getByRole('spinbutton', { name: /requests at once/i });
+      const perMinuteInput = dialog.getByRole('spinbutton', { name: /requests per minute/i });
+      const saveButton = dialog.getByRole('button', { name: /save|enable/i });
+
+      await test.step('Burst of 0 is refused and Save is disabled', async () => {
+        await burstInput.fill('0');
+        await expect(burstInput).toHaveAttribute('aria-invalid', 'true');
+        await expect(saveButton).toBeDisabled();
+      });
+
+      await test.step('Burst of 101 is refused and Save is disabled', async () => {
+        await burstInput.fill('101');
+        await expect(burstInput).toHaveAttribute('aria-invalid', 'true');
+        await expect(saveButton).toBeDisabled();
+      });
+
+      await test.step('Empty and decimal values are refused', async () => {
+        await burstInput.fill('');
+        await expect(burstInput).toHaveAttribute('aria-invalid', 'true');
+        await expect(saveButton).toBeDisabled();
+
+        await burstInput.fill('2.5');
+        await expect(burstInput).toHaveAttribute('aria-invalid', 'true');
+        await expect(saveButton).toBeDisabled();
+      });
+
+      await test.step('Per-minute of 121 is refused and Save is disabled', async () => {
+        await burstInput.fill('5');
+        await expect(burstInput).not.toHaveAttribute('aria-invalid', 'true');
+        await perMinuteInput.fill('121');
+        await expect(perMinuteInput).toHaveAttribute('aria-invalid', 'true');
+        await expect(saveButton).toBeDisabled();
+      });
+
+      await test.step('No PATCH was sent for any rejected value', async () => {
+        expect(patchBodies).toHaveLength(0);
+      });
+    },
+  );
+
+  test(
+    'write-rate limit fields are hidden while write access is off and shown once it is on',
+    async ({ page }) => {
+      await setupAgentPage(page, [MOCK_AGENT_BASE], MOCK_PROXY_STATUS_WRITE_OFF);
+
+      const dialog = await openWriteModeDialog(page, MOCK_AGENT_NAME);
+      const burstInput = dialog.getByRole('spinbutton', { name: /requests at once/i });
+      const perMinuteInput = dialog.getByRole('spinbutton', { name: /requests per minute/i });
+
+      await test.step('Both limit fields are hidden while write access is off', async () => {
+        await expect(dialog.getByRole('switch')).not.toBeChecked();
+        await expect(burstInput).toBeHidden();
+        await expect(perMinuteInput).toBeHidden();
+      });
+
+      await test.step('Both limit fields appear once write access is toggled on', async () => {
+        await toggleLabel(dialog.getByRole('switch')).click();
+        await expect(burstInput).toBeVisible();
+        await expect(perMinuteInput).toBeVisible();
+      });
+    },
+  );
+
+  test(
+    'reconnect notice shown when the live session uses different write-rate limits than the saved ones',
+    async ({ page }) => {
+      await setupAgentPage(page, [MOCK_AGENT_CUSTOM_LIMITS], MOCK_PROXY_STATUS_LIMITS_PENDING_RECONNECT);
+
+      const dialog = await openWriteModeDialog(page, MOCK_AGENT_NAME);
+
+      await test.step('Reconnect notice shown while the active limits differ from the stored 50/60', async () => {
+        await expect(dialog.getByText(/next agent reconnect/i)).toBeVisible({ timeout: 5000 });
       });
     },
   );

@@ -505,6 +505,11 @@
         "issueHint": "Charon inkluderer normalt denne databasen. Åpne en sak på GitHub, så vi kan rette opp i dette.",
         "issueLink": "Åpne en sak",
         "managementScope": "Charons eget grensesnitt er også berørt: landlistene der håndheves heller ikke."
+      },
+      "untrusted_proxy": {
+        "title": "Adressene til besøkende kan være feil",
+        "message": "Charon viser kanskje adressen til en proxy i stedet for adressene til de besøkende. En administrator kan kontrollere dette under Security > Klarerte proxyer.",
+        "docsLink": "Slik angir du klarerte proxyer"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Videresendte klientadresser fra {{peer}} ignoreres ({{count}}×, sist {{when}}). Charon kan ikke bekrefte at {{peer}} er en omvendt proxy, og foreslår derfor ikke å legge den til i CHARON_TRUSTED_PROXIES."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Tilbakestill til standard",
       "resetDone": "Lagret liste er tømt. Listen fra miljøet eller standarden gjelder nå.",
       "loadError": "Listen over klarerte proxyer kunne ikke lastes.",
-      "docsLink": "Slik angir du klarerte proxyer"
+      "docsLink": "Slik angir du klarerte proxyer",
+      "detectedProxy": "Forespørsler kommer via {{address}}, som ikke er klarert, så Charon viser den adressen i stedet for adressene til de besøkende.",
+      "addConsequence": "Charon vil da stole på alle adresser til besøkende som {{address}} sender. Legg den bare til hvis det er din egen proxy.",
+      "detectedNotAttached": "Ikke legg den til hvis det er en ruter eller en annen enhet som bare sender besøkende videre.",
+      "detectedGateway": "Forespørsler med en videresendt adresse kommer via {{address}}, en nettverksgateway. Stol bare på den hvis proxyen din kjører på selve serveren og besøkende ikke kan nå Charon på annen måte.",
+      "detectedUnknown": "Forespørsler med en videresendt adresse kommer via {{address}}. Charon kunne ikke avgjøre om det er en proxy.",
+      "trustedGateway": "Listen din inneholder en nettverksgateway ({{addresses}}). Besøkende som kommer gjennom den, kan velge adressen Charon registrerer. Behold den bare hvis proxyen din kjører på selve serveren og besøkende ikke kan nå Charon på annen måte.",
+      "addToList": "Legg til i listen"
     }
   },
   "accessLists": {
@@ -2738,7 +2751,16 @@
       "reconnectNotice": "Write mode change will take effect on next agent reconnect.",
       "viewAuditLog": "View write-access audit log",
       "disableConfirm": "Disable",
-      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect."
+      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect.",
+      "rateHeading": "Write request limit",
+      "rateBurstLabel": "Requests at once",
+      "ratePerMinuteLabel": "Requests per minute",
+      "rateRange": "{{min}} to {{max}}",
+      "rateInvalid": "Enter a whole number from {{min}} to {{max}}.",
+      "rateHelp": "Replacing one container takes about 5 requests. If a tool stops partway through a large stack, raise the first number: 10 containers need about 50. The limit slows down a faulty or hostile tool. Keep it as low as your stacks allow.",
+      "rateReset": "Reset to defaults",
+      "rateServerInvalid": "Write request limits must be whole numbers: requests at once {{burstMin}} to {{burstMax}}, and requests per minute {{perMinuteMin}} to {{perMinuteMax}}.",
+      "saveError": "The write access settings could not be saved. Try again."
     }
   },
   "feedback": {

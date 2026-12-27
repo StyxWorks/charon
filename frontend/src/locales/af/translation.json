@@ -505,6 +505,11 @@
         "issueHint": "Charon sluit gewoonlik hierdie databasis in. Maak asseblief ’n GitHub-issue oop sodat ons dit kan regmaak.",
         "issueLink": "Maak ’n issue oop",
         "managementScope": "Charon se eie koppelvlak word ook geraak: die landtoegangslyste daarvan word ook nie afgedwing nie."
+      },
+      "untrusted_proxy": {
+        "title": "Besoekersadresse is dalk verkeerd",
+        "message": "Charon wys dalk 'n proxy se adres in plaas van jou besoekers s'n. 'n Administrateur kan dit nagaan onder Security > Vertroude proxies.",
+        "docsLink": "Hoe om vertroude proxies in te stel"
       }
     }
   },
@@ -710,7 +715,8 @@
         "public": "public address"
       },
       "docsLink": "Learn more in the documentation",
-      "loadError": "Login protection status could not be loaded."
+      "loadError": "Login protection status could not be loaded.",
+      "untrustedLocal": "Aangestuurde kliëntadresse van {{peer}} word geïgnoreer ({{count}}×, laas {{when}}). Charon kan nie bevestig dat {{peer}} 'n omgekeerde proxy is nie en stel dus nie voor dat dit by CHARON_TRUSTED_PROXIES gevoeg word nie."
     },
     "settingUpdated": "Security setting updated",
     "settingUpdateFailed": "Failed to update setting: {{error}}",
@@ -813,7 +819,14 @@
       "reset": "Herstel na verstek",
       "resetDone": "Gestoorde lys uitgevee. Die omgewingslys of die verstek is nou van toepassing.",
       "loadError": "Die lys van vertroude proxies kon nie gelaai word nie.",
-      "docsLink": "Hoe om vertroude proxies in te stel"
+      "docsLink": "Hoe om vertroude proxies in te stel",
+      "detectedProxy": "Versoeke kom aan deur {{address}}, wat nie vertrou word nie, dus wys Charon daardie adres in plaas van jou besoekers s'n.",
+      "addConsequence": "Charon sal dan elke besoekersadres glo wat {{address}} stuur. Voeg dit slegs by as dit jou proxy is.",
+      "detectedNotAttached": "Moet dit nie byvoeg as dit 'n roeteerder of 'n ander toestel is wat besoekers slegs deurstuur nie.",
+      "detectedGateway": "Versoeke met 'n aangestuurde adres kom aan deur {{address}}, 'n netwerkpoort (gateway). Vertrou dit slegs as jou proxy op die bediener self loop en besoekers Charon nie op 'n ander manier kan bereik nie.",
+      "detectedUnknown": "Versoeke met 'n aangestuurde adres kom aan deur {{address}}. Charon kon nie bepaal of dit 'n proxy is nie.",
+      "trustedGateway": "Jou lys bevat 'n netwerkpoort (gateway) ({{addresses}}). Besoekers wat daardeur aankom, kan die adres kies wat Charon aanteken. Hou dit slegs as jou proxy op die bediener self loop en besoekers Charon nie op 'n ander manier kan bereik nie.",
+      "addToList": "Voeg by lys"
     }
   },
   "accessLists": {
@@ -2738,7 +2751,16 @@
       "reconnectNotice": "Write mode change will take effect on next agent reconnect.",
       "viewAuditLog": "View write-access audit log",
       "disableConfirm": "Disable",
-      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect."
+      "restartRequiredToast": "\"{{name}}\" is connected — restart the Orthrus agent on its remote machine for the write-mode change to take effect.",
+      "rateHeading": "Write request limit",
+      "rateBurstLabel": "Requests at once",
+      "ratePerMinuteLabel": "Requests per minute",
+      "rateRange": "{{min}} to {{max}}",
+      "rateInvalid": "Enter a whole number from {{min}} to {{max}}.",
+      "rateHelp": "Replacing one container takes about 5 requests. If a tool stops partway through a large stack, raise the first number: 10 containers need about 50. The limit slows down a faulty or hostile tool. Keep it as low as your stacks allow.",
+      "rateReset": "Reset to defaults",
+      "rateServerInvalid": "Write request limits must be whole numbers: requests at once {{burstMin}} to {{burstMax}}, and requests per minute {{perMinuteMin}} to {{perMinuteMax}}.",
+      "saveError": "The write access settings could not be saved. Try again."
     }
   },
   "feedback": {

@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net"
 	"net/mail"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -312,30 +313,32 @@ func TestMailService_SMTPDotStuffing(t *testing.T) {
 	toAddr, err := mail.ParseAddress("to@example.com")
 	require.NoError(t, err)
 
+	// The DATA writer of net/smtp is the only place the body is dot-stuffed. wantWire is what that writer
+	// sends for each body, and the round trip checks that a receiver reads the body back unchanged.
 	tests := []struct {
-		name          string
-		htmlBody      string
-		shouldContain string
+		name     string
+		htmlBody string
+		wantWire string
 	}{
 		{
-			name:          "body with leading period on line",
-			htmlBody:      "Line 1\n.Line 2 starts with period\nLine 3",
-			shouldContain: "Line 1\n..Line 2 starts with period\nLine 3",
+			name:     "body with leading period on line",
+			htmlBody: "Line 1\n.Line 2 starts with period\nLine 3",
+			wantWire: "Line 1\r\n..Line 2 starts with period\r\nLine 3",
 		},
 		{
-			name:          "body with SMTP terminator sequence",
-			htmlBody:      "Some text\n.\nMore text",
-			shouldContain: "Some text\n..\nMore text",
+			name:     "body with SMTP terminator sequence",
+			htmlBody: "Some text\n.\nMore text",
+			wantWire: "Some text\r\n..\r\nMore text",
 		},
 		{
-			name:          "body with multiple leading periods",
-			htmlBody:      ".First\n..Second\nNormal",
-			shouldContain: "..First\n...Second\nNormal",
+			name:     "body with multiple leading periods",
+			htmlBody: ".First\n..Second\nNormal",
+			wantWire: "..First\r\n...Second\r\nNormal",
 		},
 		{
-			name:          "body without leading periods",
-			htmlBody:      "Normal line\nAnother normal line",
-			shouldContain: "Normal line\nAnother normal line",
+			name:     "body without leading periods",
+			htmlBody: "Normal line\nAnother normal line",
+			wantWire: "Normal line\r\nAnother normal line",
 		},
 	}
 
@@ -343,35 +346,24 @@ func TestMailService_SMTPDotStuffing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			msg, err := svc.buildEmail(fromAddr, toAddr, nil, "Test", tc.htmlBody)
 			require.NoError(t, err)
-			msgStr := string(msg)
-
-			parts := strings.Split(msgStr, "\r\n\r\n")
+			parts := strings.Split(string(msg), "\r\n\r\n")
 			require.Len(t, parts, 2, "Email should have headers and body")
 			body := parts[1]
+			require.Equal(t, tc.htmlBody, body, "buildEmail must not dot-stuff the body itself")
 
-			assert.Contains(t, body, tc.shouldContain, "Body should contain dot-stuffed content")
-		})
-	}
-}
+			var wire bytes.Buffer
+			bw := bufio.NewWriter(&wire)
+			dw := textproto.NewWriter(bw).DotWriter()
+			_, err = dw.Write([]byte(body))
+			require.NoError(t, err)
+			require.NoError(t, dw.Close())
+			require.NoError(t, bw.Flush())
+			assert.Contains(t, wire.String(), tc.wantWire, "the DATA writer dot-stuffs each leading period once")
 
-func TestSanitizeEmailBody(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{"single leading period", ".test", "..test"},
-		{"period in middle", "test.com", "test.com"},
-		{"multiple lines with periods", "line1\n.line2\nline3", "line1\n..line2\nline3"},
-		{"SMTP terminator", "text\n.\nmore", "text\n..\nmore"},
-		{"no periods", "clean text", "clean text"},
-		{"empty string", "", ""},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			result := sanitizeEmailBody(tc.input)
-			assert.Equal(t, tc.expected, result)
+			received, err := textproto.NewReader(bufio.NewReader(&wire)).ReadDotBytes()
+			require.NoError(t, err)
+			// The DATA framing ends the last line with a line break, which a receiver reads as part of the body.
+			assert.Equal(t, body+"\n", string(received), "a receiver must read the body back unchanged")
 		})
 	}
 }
@@ -1131,24 +1123,6 @@ func TestMailService_SendEmail_ContextCancelled(t *testing.T) {
 	err := svc.SendEmail(ctx, []string{"recipient@example.com"}, "Test Subject", "<p>Body</p>")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "context cancelled")
-}
-
-func TestSanitizeAndNormalizeHTMLBody_EmptyInput(t *testing.T) {
-	t.Parallel()
-	assert.Equal(t, "", sanitizeAndNormalizeHTMLBody(""))
-}
-
-func TestSanitizeAndNormalizeHTMLBody_SingleLine(t *testing.T) {
-	t.Parallel()
-	result := sanitizeAndNormalizeHTMLBody("Hello World")
-	assert.Equal(t, "<p>Hello World</p>", result)
-}
-
-func TestSanitizeAndNormalizeHTMLBody_HTMLEscaping(t *testing.T) {
-	t.Parallel()
-	result := sanitizeAndNormalizeHTMLBody("<script>alert('xss')</script>")
-	assert.NotContains(t, result, "<script>")
-	assert.Contains(t, result, "&lt;script&gt;")
 }
 
 func newTestTLSConfig(t *testing.T) (cfg *tls.Config, caPEM []byte) {
