@@ -354,6 +354,7 @@ func TestDNSProviderHandler_Create(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.JSONEq(t, `{"error":"Unsupported DNS provider type"}`, w.Body.String())
 		mockService.AssertExpectations(t)
 	})
 
@@ -369,7 +370,7 @@ func TestDNSProviderHandler_Create(t *testing.T) {
 			Credentials:  map[string]string{},
 		}
 
-		mockService.On("Create", mock.Anything, reqBody).Return(nil, services.ErrInvalidCredentials)
+		mockService.On("Create", mock.Anything, reqBody).Return(nil, wrappedInvalidCredentials())
 
 		body, _ := json.Marshal(reqBody)
 		w := httptest.NewRecorder()
@@ -378,6 +379,7 @@ func TestDNSProviderHandler_Create(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.JSONEq(t, `{"error":"invalid credentials: port must be between 1 and 65535"}`, w.Body.String())
 		mockService.AssertExpectations(t)
 	})
 }
@@ -888,6 +890,17 @@ func TestDNSProviderHandler_TestInvalidID(t *testing.T) {
 	mockService.AssertExpectations(t)
 }
 
+// wrappedInvalidCredentials and wrappedEncryptionFailure return errors in the
+// shape the service returns them: always wrapped, never the bare sentinel
+// (GitHub #2491).
+func wrappedInvalidCredentials() error {
+	return fmt.Errorf("%w: port must be between 1 and 65535", services.ErrInvalidCredentials)
+}
+
+func wrappedEncryptionFailure() error {
+	return fmt.Errorf("%w: cipher detail", services.ErrEncryptionFailed)
+}
+
 func TestDNSProviderHandler_CreateEncryptionFailure(t *testing.T) {
 	mockService := new(MockDNSProviderService)
 	handler := NewDNSProviderHandler(mockService)
@@ -900,7 +913,7 @@ func TestDNSProviderHandler_CreateEncryptionFailure(t *testing.T) {
 		Credentials:  map[string]string{"api_token": "token"},
 	}
 
-	mockService.On("Create", mock.Anything, reqBody).Return(nil, services.ErrEncryptionFailed)
+	mockService.On("Create", mock.Anything, reqBody).Return(nil, wrappedEncryptionFailure())
 
 	body, _ := json.Marshal(reqBody)
 	w := httptest.NewRecorder()
@@ -909,6 +922,8 @@ func TestDNSProviderHandler_CreateEncryptionFailure(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"error":"Failed to encrypt credentials"}`, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "cipher detail")
 	mockService.AssertExpectations(t)
 }
 
@@ -930,7 +945,7 @@ func TestDNSProviderHandler_UpdateEncryptionFailure(t *testing.T) {
 
 	// resolveProvider calls Get first
 	mockService.On("Get", mock.Anything, uint(1)).Return(existingProvider, nil)
-	mockService.On("Update", mock.Anything, uint(1), reqBody).Return(nil, services.ErrEncryptionFailed)
+	mockService.On("Update", mock.Anything, uint(1), reqBody).Return(nil, wrappedEncryptionFailure())
 
 	body, _ := json.Marshal(reqBody)
 	w := httptest.NewRecorder()
@@ -939,6 +954,8 @@ func TestDNSProviderHandler_UpdateEncryptionFailure(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"error":"Failed to encrypt credentials"}`, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "cipher detail")
 	mockService.AssertExpectations(t)
 }
 
@@ -1050,7 +1067,7 @@ func TestDNSProviderHandler_UpdateInvalidCredentials(t *testing.T) {
 
 	// resolveProvider calls Get first
 	mockService.On("Get", mock.Anything, uint(1)).Return(existingProvider, nil)
-	mockService.On("Update", mock.Anything, uint(1), reqBody).Return(nil, services.ErrInvalidCredentials)
+	mockService.On("Update", mock.Anything, uint(1), reqBody).Return(nil, wrappedInvalidCredentials())
 
 	body, _ := json.Marshal(reqBody)
 	w := httptest.NewRecorder()
@@ -1059,7 +1076,7 @@ func TestDNSProviderHandler_UpdateInvalidCredentials(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "Invalid credentials")
+	assert.JSONEq(t, `{"error":"invalid credentials: port must be between 1 and 65535"}`, w.Body.String())
 	mockService.AssertExpectations(t)
 }
 
@@ -1115,8 +1132,9 @@ func TestDNSProviderHandler_UpdateGenericError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "unknown database error")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"error":"Could not save the DNS provider."}`, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "unknown database error")
 	mockService.AssertExpectations(t)
 }
 
@@ -1141,8 +1159,9 @@ func TestDNSProviderHandler_CreateGenericError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "unknown database error")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"error":"Could not save the DNS provider."}`, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "unknown database error")
 	mockService.AssertExpectations(t)
 }
 
@@ -1266,5 +1285,70 @@ func TestDNSProviderHandler_DeleteInUseIsConflict(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, w.Code)
 	assert.Contains(t, w.Body.String(), `"error_code":"dns_provider_in_use"`)
 	assert.Contains(t, w.Body.String(), "used by 3 host(s)")
+	mockService.AssertExpectations(t)
+}
+
+// TestDNSProviderHandler_WrappedNotFound checks that a provider deleted between
+// the lookup and the action answers 404 (GitHub #2491).
+func TestDNSProviderHandler_WrappedNotFound(t *testing.T) {
+	notFound := fmt.Errorf("%w: detail", services.ErrDNSProviderNotFound)
+	mockService := new(MockDNSProviderService)
+	mockService.On("Get", mock.Anything, uint(1)).Return(&models.DNSProvider{ID: 1}, nil)
+	mockService.On("Update", mock.Anything, uint(1), mock.Anything).Return(nil, notFound)
+	mockService.On("Delete", mock.Anything, uint(1)).Return(notFound)
+	mockService.On("Test", mock.Anything, uint(1)).Return(nil, notFound)
+
+	handler := NewDNSProviderHandler(mockService)
+	router := gin.New()
+	router.PUT("/dns-providers/:id", handler.Update)
+	router.DELETE("/dns-providers/:id", handler.Delete)
+	router.POST("/dns-providers/:id/test", handler.Test)
+
+	for _, tt := range []struct{ method, path string }{
+		{"PUT", "/dns-providers/1"},
+		{"DELETE", "/dns-providers/1"},
+		{"POST", "/dns-providers/1/test"},
+	} {
+		t.Run(tt.method, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(tt.method, tt.path, bytes.NewBufferString(`{}`))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusNotFound, w.Code)
+			assert.JSONEq(t, `{"error":"DNS provider not found"}`, w.Body.String())
+		})
+	}
+	mockService.AssertExpectations(t)
+}
+
+// TestDNSProviderHandler_LookupError checks that a storage failure while the
+// provider is looked up is not blamed on the request (GitHub #2491).
+func TestDNSProviderHandler_LookupError(t *testing.T) {
+	mockService := new(MockDNSProviderService)
+	mockService.On("Get", mock.Anything, uint(1)).Return(nil, errors.New("unknown database error"))
+
+	handler := NewDNSProviderHandler(mockService)
+	router := gin.New()
+	router.GET("/dns-providers/:id", handler.Get)
+	router.PUT("/dns-providers/:id", handler.Update)
+	router.DELETE("/dns-providers/:id", handler.Delete)
+	router.POST("/dns-providers/:id/test", handler.Test)
+
+	for _, tt := range []struct{ method, path string }{
+		{"GET", "/dns-providers/1"},
+		{"PUT", "/dns-providers/1"},
+		{"DELETE", "/dns-providers/1"},
+		{"POST", "/dns-providers/1/test"},
+	} {
+		t.Run(tt.method, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(tt.method, tt.path, http.NoBody)
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
+			assert.JSONEq(t, `{"error":"Failed to retrieve DNS provider"}`, w.Body.String())
+		})
+	}
 	mockService.AssertExpectations(t)
 }

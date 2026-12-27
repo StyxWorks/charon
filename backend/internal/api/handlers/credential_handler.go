@@ -79,11 +79,11 @@ func (h *CredentialHandler) List(c *gin.Context) {
 
 	credentials, err := h.credentialService.List(c.Request.Context(), providerID)
 	if err != nil {
-		if err == services.ErrDNSProviderNotFound {
+		if errors.Is(err, services.ErrDNSProviderNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
 			return
 		}
-		if err == services.ErrMultiCredentialNotEnabled {
+		if errors.Is(err, services.ErrMultiCredentialNotEnabled) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Multi-credential mode not enabled for this provider"})
 			return
 		}
@@ -108,20 +108,20 @@ func (h *CredentialHandler) Create(c *gin.Context) {
 
 	credential, err := h.credentialService.Create(c.Request.Context(), providerID, req)
 	if err != nil {
-		if err == services.ErrDNSProviderNotFound {
+		if errors.Is(err, services.ErrDNSProviderNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
 			return
 		}
-		if err == services.ErrMultiCredentialNotEnabled {
+		if errors.Is(err, services.ErrMultiCredentialNotEnabled) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Multi-credential mode not enabled for this provider"})
 			return
 		}
-		if err == services.ErrInvalidProviderType || err == services.ErrInvalidCredentials {
+		if errors.Is(err, services.ErrInvalidProviderType) || errors.Is(err, services.ErrInvalidCredentials) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		if err == services.ErrEncryptionFailed {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to encrypt credentials"})
+		if errors.Is(err, services.ErrEncryptionFailed) {
+			respondInternalError(c, "Failed to encrypt credentials", err)
 			return
 		}
 		respondInternalError(c, "Could not create the credential.", err)
@@ -145,7 +145,7 @@ func (h *CredentialHandler) Get(c *gin.Context) {
 
 	credential, err := h.credentialService.Get(c.Request.Context(), providerID, credentialID)
 	if err != nil {
-		if err == services.ErrCredentialNotFound {
+		if errors.Is(err, services.ErrCredentialNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Credential not found"})
 			return
 		}
@@ -175,16 +175,16 @@ func (h *CredentialHandler) Update(c *gin.Context) {
 
 	credential, err := h.credentialService.Update(c.Request.Context(), providerID, credentialID, req)
 	if err != nil {
-		if err == services.ErrCredentialNotFound {
+		if errors.Is(err, services.ErrCredentialNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Credential not found"})
 			return
 		}
-		if err == services.ErrInvalidProviderType || err == services.ErrInvalidCredentials {
+		if errors.Is(err, services.ErrInvalidProviderType) || errors.Is(err, services.ErrInvalidCredentials) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		if err == services.ErrEncryptionFailed {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to encrypt credentials"})
+		if errors.Is(err, services.ErrEncryptionFailed) {
+			respondInternalError(c, "Failed to encrypt credentials", err)
 			return
 		}
 		respondInternalError(c, "Could not update the credential.", err)
@@ -207,7 +207,7 @@ func (h *CredentialHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.credentialService.Delete(c.Request.Context(), providerID, credentialID); err != nil {
-		if err == services.ErrCredentialNotFound {
+		if errors.Is(err, services.ErrCredentialNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Credential not found"})
 			return
 		}
@@ -232,7 +232,7 @@ func (h *CredentialHandler) Test(c *gin.Context) {
 
 	result, err := h.credentialService.Test(c.Request.Context(), providerID, credentialID)
 	if err != nil {
-		if err == services.ErrCredentialNotFound {
+		if errors.Is(err, services.ErrCredentialNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Credential not found"})
 			return
 		}
@@ -251,7 +251,7 @@ func (h *CredentialHandler) EnableMultiCredentials(c *gin.Context) {
 	}
 
 	if err := h.credentialService.EnableMultiCredentials(c.Request.Context(), providerID); err != nil {
-		if err == services.ErrDNSProviderNotFound {
+		if errors.Is(err, services.ErrDNSProviderNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "DNS provider not found"})
 			return
 		}

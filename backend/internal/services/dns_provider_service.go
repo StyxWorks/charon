@@ -31,8 +31,9 @@ var (
 	ErrDNSProviderNotFound = errors.New("dns provider not found")
 	// ErrInvalidProviderType is returned when an unsupported provider type is specified.
 	ErrInvalidProviderType = errors.New("invalid provider type")
-	// ErrInvalidCredentials is returned when required credentials are missing.
-	ErrInvalidCredentials = errors.New("invalid credentials: missing required fields")
+	// ErrInvalidCredentials is returned, wrapped with the failed rule, when
+	// credentials do not pass the provider's validation.
+	ErrInvalidCredentials = errors.New("invalid credentials")
 	// ErrEncryptionFailed is returned when credential encryption fails.
 	ErrEncryptionFailed = errors.New("failed to encrypt credentials")
 	// ErrDecryptionFailed is returned when credential decryption fails.

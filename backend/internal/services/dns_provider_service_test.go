@@ -2066,3 +2066,11 @@ func TestDNSProviderService_StoredLoopbackEndpointIsNotRevalidatedOnRead(t *test
 
 	assert.Zero(t, fake.validateCalls.Load(), "reading stored credentials must not run endpoint validation")
 }
+
+// The message must name the failed rule and nothing else, because the API
+// returns it to the user (GitHub #2491).
+func TestValidateCredentials_MessageNamesTheFailedRule(t *testing.T) {
+	err := validateCredentials("cloudflare", map[string]string{})
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	assert.EqualError(t, err, "invalid credentials: api_token is required")
+}
