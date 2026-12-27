@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-7315033abb2a8f55
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:449ba8b529a396cebee360309819d27d9a291e3c44cfcd920abc76f787411b1d
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-95e08cda03092b1e
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:5cf25b6461a9795650643b2f4f9c1e1be964a6862526fb76dc0b640dad42de6e
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -131,10 +131,10 @@ ARG CADDY_GEOIP2_VERSION=1.4.0
 # renovate: datasource=go depName=github.com/mholt/caddy-ratelimit
 ARG CADDY_RATELIMIT_VERSION=0.1.0
 # ---- DNS-01 Challenge Provider Modules (github.com/caddy-dns/*) ----
-# Curated set of 27 DNS provider modules compiled into xcaddy so
+# Curated set of 28 DNS provider modules compiled into xcaddy so
 # backend/pkg/dnsprovider/builtin/*.go's BuildCaddyConfig() output (module ID
 # "dns.providers.<name>") actually resolves at Caddy admin-API /load time.
-# Fixes GitHub #1361. 10 have full Charon backend/UI support (existing
+# Fixes GitHub #1361. 11 have full Charon backend/UI support (existing
 # built-in providers); 17 are Caddy-module-only, tracked for backend/UI in
 # GitHub #1374. Notes below cover an upstream import-path gotcha (hetzner /v2 path) and five
 # modules pinned to pseudo-versions (no upstream tags). Three modules from
@@ -198,6 +198,8 @@ ARG CADDY_DNS_LOOPIA_VERSION=1.0.1
 ARG CADDY_DNS_BUNNY_VERSION=1.2.0
 # renovate: datasource=go depName=github.com/caddy-dns/vercel
 ARG CADDY_DNS_VERCEL_VERSION=0.0.2
+# renovate: datasource=go depName=github.com/caddy-dns/tencentcloud
+ARG CADDY_DNS_TENCENTCLOUD_VERSION=0.4.3
 # NOTE: transip, exoscale, and civo were dropped from this module set (build
 # gate discovery, GitHub #1361) — the "blocked upstream" category explains why. All three are currently un-buildable
 # alongside the rest of this set: MVS resolves the shared
@@ -527,6 +529,7 @@ ARG CADDY_DNS_INWX_VERSION
 ARG CADDY_DNS_LOOPIA_VERSION
 ARG CADDY_DNS_BUNNY_VERSION
 ARG CADDY_DNS_VERCEL_VERSION
+ARG CADDY_DNS_TENCENTCLOUD_VERSION
 ARG LIBDNS_NAMEDOTCOM_VERSION
 ARG LIBDNS_VERCEL_VERSION
 ARG CADDY_DNS_DNSIMPLE_GO_VERSION
@@ -633,6 +636,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
             --with github.com/caddy-dns/bunny@v${CADDY_DNS_BUNNY_VERSION} \
             --with github.com/caddy-dns/vercel@v${CADDY_DNS_VERCEL_VERSION} \
             --with github.com/libdns/vercel@v${LIBDNS_VERCEL_VERSION} \
+            --with github.com/caddy-dns/tencentcloud@v${CADDY_DNS_TENCENTCLOUD_VERSION} \
             --output /tmp/caddy-initial; \
         # Find the build directory created by xcaddy
         BUILDDIR=$(ls -td /tmp/buildenv_* 2>/dev/null | head -1); \

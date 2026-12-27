@@ -2531,6 +2531,7 @@
       "hetzner": "Hetzner",
       "vultr": "Vultr",
       "dnsimple": "DNSimple",
+      "tencentcloud": "Tencent Cloud DNSPod",
       "manual": "Manual (No Automation)",
       "webhook": "Webhook (HTTP)",
       "rfc2136": "RFC 2136 (Dynamic DNS)",

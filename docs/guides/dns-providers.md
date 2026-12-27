@@ -16,7 +16,7 @@ If you don't need wildcard domains, you can skip DNS providers entirely — Char
 
 ## Providers You Can Connect Today
 
-These 10 providers work out of the box. Connect one from the **DNS Providers** page in the Charon UI and you're ready to issue wildcard certificates. Charon also works with self-hosted DNS servers that use RFC 2136, and with the PowerDNS plugin (see [DNS Provider Types](../features/dns-providers.md)).
+These 11 providers work out of the box. Connect one from the **DNS Providers** page in the Charon UI and you're ready to issue wildcard certificates. Charon also works with self-hosted DNS servers that use RFC 2136, and with the PowerDNS plugin (see [DNS Provider Types](../features/dns-providers.md)).
 
 | Provider | Setup Guide |
 | ---------- | ------------- |
@@ -30,6 +30,7 @@ These 10 providers work out of the box. Connect one from the **DNS Providers** p
 | Hetzner | [Documentation](https://caddyserver.com/docs/modules/dns.providers.hetzner) |
 | Vultr | [Documentation](https://caddyserver.com/docs/modules/dns.providers.vultr) |
 | DNSimple | [Documentation](https://caddyserver.com/docs/modules/dns.providers.dnsimple) |
+| Tencent Cloud DNSPod | [Tencent Cloud DNSPod Setup](dns-providers/tencent-cloud-dnspod.md) |
 
 > **Not yet able to issue wildcard certificates:** the **Manual**, **Webhook** and **Script** provider types. Charon cannot create the verification record for them yet, so it refuses to use them for a wildcard host (`*.example.com`). You can still see them in the list, and a host that already uses one keeps its name. To get a wildcard certificate, choose one of the providers above instead.
 
@@ -187,6 +188,7 @@ For detailed troubleshooting, see [DNS Challenges Troubleshooting](../troublesho
 - [Cloudflare Setup Guide](dns-providers/cloudflare.md)
 - [AWS Route 53 Setup Guide](dns-providers/route53.md)
 - [DigitalOcean Setup Guide](dns-providers/digitalocean.md)
+- [Tencent Cloud DNSPod Setup Guide](dns-providers/tencent-cloud-dnspod.md)
 
 ## Related Documentation
 

@@ -39,7 +39,7 @@ Charon bridges the gap between simple solutions (like Nginx Proxy Manager) and c
 
 - **Web-Based Proxy Management:** No config file editing required
 - **Automatic HTTPS:** Let's Encrypt and ZeroSSL integration with auto-renewal
-- **DNS Challenge Support:** 11 DNS providers out of the box for wildcard certificates
+- **DNS Challenge Support:** 12 DNS providers out of the box for wildcard certificates
 - **Docker Auto-Discovery:** One-click proxy setup for Docker containers
 - **Cerberus Security Suite:** WAF, ACL, CrowdSec, Rate Limiting
 - **Real-Time Monitoring:** Live logs, uptime tracking, and notifications
@@ -1324,7 +1324,7 @@ docker exec charon /app/scripts/restore-backup.sh \
 
 1. **DNS Providers:**
    - Interface-based design for DNS-01 challenge providers
-   - Current: 10 built-in providers plus RFC 2136 (Cloudflare, Route53, etc.)
+   - Current: 11 built-in providers plus RFC 2136 (Cloudflare, Route53, etc.)
    - Future: Dynamic plugin loading for custom providers
 
 2. **Notification Channels:**

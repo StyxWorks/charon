@@ -719,6 +719,7 @@ func TestProviderRegistration(t *testing.T) {
 		"hetzner",
 		"vultr",
 		"dnsimple",
+		"tencentcloud",
 	}
 
 	for _, providerType := range providers {

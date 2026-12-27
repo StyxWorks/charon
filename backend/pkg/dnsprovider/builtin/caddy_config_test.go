@@ -17,6 +17,7 @@ var (
 
 // TestBuildCaddyConfig_ExactFields pins the module field names: Caddy refuses the
 // whole configuration when a provider sends a field its module does not know (GitHub #2488).
+// It also calls TestCredentials, so a provider whose connection test uses the network has its own test.
 func TestBuildCaddyConfig_ExactFields(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -129,7 +130,7 @@ func TestValidateCredentials_BlankRequiredFields(t *testing.T) {
 	providers := []dnsprovider.ProviderPlugin{
 		&CloudflareProvider{}, &Route53Provider{}, &DigitalOceanProvider{}, &AzureProvider{},
 		&NamecheapProvider{}, &GoDaddyProvider{}, &HetznerProvider{}, &VultrProvider{}, &DNSimpleProvider{},
-		&GoogleCloudDNSProvider{},
+		&GoogleCloudDNSProvider{}, &TencentCloudProvider{},
 	}
 
 	for _, provider := range providers {

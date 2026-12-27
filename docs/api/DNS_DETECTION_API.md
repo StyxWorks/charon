@@ -152,9 +152,29 @@ Returns the list of all built-in nameserver patterns used for detection.
     {
       "pattern": "dnsimple.com",
       "provider_type": "dnsimple"
+    },
+    {
+      "pattern": "dnspod.net",
+      "provider_type": "tencentcloud"
+    },
+    {
+      "pattern": "dnsv2.com",
+      "provider_type": "tencentcloud"
+    },
+    {
+      "pattern": "dnsv3.com",
+      "provider_type": "tencentcloud"
+    },
+    {
+      "pattern": "dnsv4.com",
+      "provider_type": "tencentcloud"
+    },
+    {
+      "pattern": "dnsv5.com",
+      "provider_type": "tencentcloud"
     }
   ],
-  "total": 12
+  "total": 17
 }
 ```
 
@@ -176,6 +196,7 @@ The detection system recognizes these DNS providers:
 | **Hetzner** | `hydrogen.ns.hetzner.com` |
 | **Vultr** | `ns1.vultr.com` |
 | **DNSimple** | `ns1.dnsimple.com` |
+| **Tencent Cloud DNSPod** | `ns1.dnspod.net` |
 
 ---
 

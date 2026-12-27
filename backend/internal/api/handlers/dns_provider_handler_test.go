@@ -709,7 +709,7 @@ func TestDNSProviderHandler_GetTypes(t *testing.T) {
 		// Expected built-in types
 		expectedTypes := []string{
 			"cloudflare", "route53", "digitalocean", "googleclouddns",
-			"namecheap", "godaddy", "azure", "hetzner", "vultr", "dnsimple",
+			"namecheap", "godaddy", "azure", "hetzner", "vultr", "dnsimple", "tencentcloud",
 		}
 
 		for _, expected := range expectedTypes {

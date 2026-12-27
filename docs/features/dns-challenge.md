@@ -1,6 +1,6 @@
 # DNS Challenge (DNS-01) for SSL Certificates
 
-Charon supports **DNS-01 challenge validation** for issuing SSL/TLS certificates, enabling wildcard certificates and secure automation through 11 DNS providers that work out of the box, plus the PowerDNS plugin.
+Charon supports **DNS-01 challenge validation** for issuing SSL/TLS certificates, enabling wildcard certificates and secure automation through 12 DNS providers that work out of the box, plus the PowerDNS plugin.
 
 ## Table of Contents
 
@@ -49,7 +49,7 @@ The DNS-01 challenge is an ACME (Automatic Certificate Management Environment) v
 | Feature | Description |
 | --------- | ------------- |
 | **Wildcard Certificates** | Issue certificates for `*.example.com` |
-| **11 DNS Providers** | Built-in support for major DNS services and your own DNS server (RFC 2136) |
+| **12 DNS Providers** | Built-in support for major DNS services and your own DNS server (RFC 2136) |
 | **Secure Credentials** | AES-256-GCM encryption with automatic key rotation |
 | **Plugin Architecture** | Extend with custom DNS providers as plugins. Plugins must be rebuilt for each Charon release |
 | **Built-in Providers** | Charon creates and removes the verification records for you, for the providers listed below |
@@ -108,6 +108,7 @@ These providers work out of the box:
 | **Azure DNS** | Needs a service principal | [Azure Setup Guide](#azure-setup) |
 | **Hetzner** | Needs a token from the Hetzner Cloud Console | Hint on the form |
 | **Vultr** | Needs an API key | Hint on the form |
+| **Tencent Cloud DNSPod** | Needs a SecretId and SecretKey from Tencent Cloud, not a DNSPod Token | [Tencent Cloud DNSPod Setup Guide](../guides/dns-providers/tencent-cloud-dnspod.md) |
 | **Namecheap** | API access must be enabled in your account | Hint on the form |
 | **GoDaddy** | Needs an API key and secret | Hint on the form |
 | **DNSimple** | Needs an API token **and** an Account ID | Hint on the form |
