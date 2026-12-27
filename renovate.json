@@ -986,7 +986,6 @@
         "indirect"
       ],
       "enabled": true,
-      Wikid82
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps"
     },
