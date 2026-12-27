@@ -6,6 +6,8 @@
     ":separateMultipleMajorReleases",
     "helpers:pinGitHubActionDigests"
   ],
+  "reviewers": ["Wikid82"],
+  "assignees": ["Wikid82"],
   "baseBranchPatterns": [
     "development"
   ],
@@ -20,7 +22,8 @@
   "dependencyDashboard": {
     "enabled": true
   },
-  "dependencyDashboardApproval": true,
+  "dependencyDashboardApproval": false,
+  "prCreation": "immediate",
   "labels": [
     "dependencies"
   ],
@@ -39,6 +42,7 @@
   "vulnerabilityAlerts": {
     "enabled": true,
     "dependencyDashboardApproval": false,
+    "prCreation": "immediate",
     "automerge": false,
     "labels": [
       "security",
@@ -982,7 +986,7 @@
         "indirect"
       ],
       "enabled": true,
-      "dependencyDashboardApproval": true,
+      Wikid82
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps"
     },
@@ -1052,7 +1056,7 @@
       ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps",
-      "automerge": true,
+      "automerge": false,
       "dependencyDashboardApproval": false
     },
     {
@@ -1083,7 +1087,7 @@
       ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps",
-      "automerge": true,
+      "automerge": false,
       "dependencyDashboardApproval": false
     },
     {
@@ -1108,7 +1112,7 @@
       ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps",
-      "automerge": true,
+      "automerge": false,
       "dependencyDashboardApproval": false
     },
     {
@@ -1136,7 +1140,7 @@
       ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps",
-      "automerge": true,
+      "automerge": false,
       "dependencyDashboardApproval": false
     },
     {

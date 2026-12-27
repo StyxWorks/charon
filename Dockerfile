@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-324cbd824f16bb70
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:ca8a3a716af435bb87e3226006eebb92c7df2f127b79fb9be6919e72abd624cb
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-7315033abb2a8f55
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:449ba8b529a396cebee360309819d27d9a291e3c44cfcd920abc76f787411b1d
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -98,7 +98,7 @@ ARG KLAUSPOST_COMPRESS_VERSION=1.21.0
 # Shared buger/jsonparser pin — consumed by BOTH the caddy-builder and the
 # crowdsec-builder stages so the two never drift (GHSA-6g7g-w4f8-9c9x).
 # renovate: datasource=go depName=github.com/buger/jsonparser
-ARG JSONPARSER_VERSION=1.7.0
+ARG JSONPARSER_VERSION=1.8.0
 # renovate: datasource=go depName=google.golang.org/grpc
 ARG GRPC_VERSION=1.83.2
 # renovate: datasource=npm depName=npm
@@ -688,7 +688,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # renovate: datasource=go depName=github.com/emersion/go-smtp
         _retry go get github.com/emersion/go-smtp@v0.26.0; \
         # renovate: datasource=go depName=github.com/russellhaering/goxmldsig
-        _retry go get github.com/russellhaering/goxmldsig@v1.6.1; \
+        _retry go get github.com/russellhaering/goxmldsig@v1.6.2; \
         # CVE-2026-32952: go-ntlmssp DoS via malicious NTLM challenge response
         # Affects /usr/bin/caddy (transitive dependency). Fix available at v0.1.1.
         # renovate: datasource=go depName=github.com/smallstep/certificates
@@ -1089,7 +1089,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # /app/geoip/.missing so the runtime can report it. The database lives in /app/geoip, outside the data volume, so a
 # volume mounted over /app/data does not hide it. Operators can place a newer copy in /app/data/geoip, which takes
 # precedence. The build does not fail: the image then ships without a database and country access lists refuse requests.
-ARG GEOLITE2_COUNTRY_SHA256=de67280f64400fb01000c536aa32a0df09c97430b8e3bd13a7611c0d0bbb5fbd
+ARG GEOLITE2_COUNTRY_SHA256=693c29da33f7e439593c34f7d0ad78626450379905c014997e6d45939f9a4603
 RUN mkdir -p /app/geoip && \
     db=/app/geoip/GeoLite2-Country.mmdb && \
     if [ "$CI" = "true" ] || [ "$CI" = "1" ]; then \

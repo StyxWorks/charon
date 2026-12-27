@@ -745,7 +745,7 @@ test.describe('Apprise Notification Provider', () => {
         const body = await listResponse.text();
         expect(body).not.toContain(STORED_PASSWORD);
         expect(body).not.toContain(`${BASIC_AUTH_USERNAME}:${STORED_PASSWORD}`);
-        expect(body).not.toContain('"token"');
+        expect(body).not.toContain('"token":');
 
         const providers = JSON.parse(body) as ProviderRecord[];
         expect(providers).toContainEqual(expect.objectContaining({ id: providerId, has_token: true }));

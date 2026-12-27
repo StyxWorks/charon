@@ -38,7 +38,7 @@ func TestCredentialRestoreFixups_RegisteredOrder(t *testing.T) {
 	for _, fixup := range credentialRestoreFixups(nil) {
 		names = append(names, fixup.name)
 	}
-	assert.Equal(t, []string{"stored_secrets", "console_enrollment_key"}, names)
+	assert.Equal(t, []string{"stored_secrets", "notification_provider_settings", "console_enrollment_key"}, names)
 }
 
 // TestCredentialRestoreFixups_SealsKeylessBackupOnKeyedInstall covers a backup whose credentials were
@@ -58,6 +58,8 @@ func TestCredentialRestoreFixups_SealsKeylessBackupOnKeyedInstall(t *testing.T) 
 	require.NoError(t, db.First(&provider, "id = ?", "gotify-restored").Error)
 	assert.Empty(t, provider.LegacyToken)
 	assert.NotEmpty(t, provider.TokenEnc)
+	assert.Empty(t, provider.URL, "a restored row is moved to the sealed form in the same pass")
+	assert.Equal(t, 1, provider.SettingsVersion)
 
 	var sub models.WebPushSubscription
 	require.NoError(t, db.First(&sub, "id = ?", "sub-restored").Error)
@@ -83,7 +85,9 @@ func TestCredentialRestoreFixups_KeylessRestoreLeavesValuesAsEntered(t *testing.
 
 	var provider models.NotificationProvider
 	require.NoError(t, db.First(&provider, "id = ?", "keyless").Error)
-	assert.Equal(t, "as-entered", provider.LegacyToken)
+	assert.JSONEq(t, `{"v":1,"settings":{"token":"as-entered"}}`, provider.LegacyToken)
+	assert.JSONEq(t, `{"values":{"base_url":"https://gotify.example.test"},"secret_keys":["token"]}`, provider.ServiceConfig)
+	assert.Empty(t, provider.URL)
 	assert.Empty(t, provider.TokenEnc)
 }
 

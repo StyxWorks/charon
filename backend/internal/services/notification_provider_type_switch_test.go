@@ -17,12 +17,12 @@ func switchOffProviderType(t *testing.T, svc *NotificationService, flagKey strin
 	require.NoError(t, svc.DB.Create(&models.Setting{Key: flagKey, Value: "false"}).Error)
 }
 
-func TestCheckProviderTypeSwitch_OnAndUnknownAndDiscordPass(t *testing.T) {
+func TestCheckProviderTypeSwitch_OnAndUnknownPass(t *testing.T) {
 	db := setupNotificationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.Setting{}))
 	svc := NewNotificationService(db, nil)
 
-	// Enabled by default, a type without a switch, and an unknown type are not refused by the switch.
+	// A type that is on by default and an unknown type are not refused by the switch.
 	assert.NoError(t, svc.CheckProviderTypeSwitch("email"))
 	assert.NoError(t, svc.CheckProviderTypeSwitch("discord"))
 	assert.NoError(t, svc.CheckProviderTypeSwitch("generic"))
@@ -38,7 +38,7 @@ func TestCheckProviderTypeSwitch_OffRefusesWithFixedMessage(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
 	assert.Equal(t,
-		`Test not sent: notifications to apprise are switched off. Switch them on with the feature flag API: PUT /api/v1/feature-flags with {"feature.notifications.service.apprise.enabled": true}.`,
+		"Notifications to Apprise are switched off. An admin can switch them on under Settings > Notifications > Provider types.",
 		err.Error())
 }
 
@@ -53,8 +53,7 @@ func (rt *switchOffCountingRoundTripper) RoundTrip(*http.Request) (*http.Respons
 }
 
 // TestSwitchedOffProviderTypesSendNothing runs the Send Test entry point of every supported type with its switch off.
-// Each refusal must come before any check or request, so the counting transport must see nothing. Discord has no
-// switch, so for it the table asserts that the switch does not refuse it.
+// Each refusal must come before any check or request, so the counting transport must see nothing.
 func TestSwitchedOffProviderTypesSendNothing(t *testing.T) {
 	for _, providerType := range SupportedNotificationProviderTypes() {
 		t.Run(providerType, func(t *testing.T) {
@@ -65,10 +64,6 @@ func TestSwitchedOffProviderTypesSendNothing(t *testing.T) {
 			require.NoError(t, db.AutoMigrate(&models.Setting{}, &models.NotificationProvider{}, &models.WebPushSubscription{}))
 			rt := &switchOffCountingRoundTripper{}
 			svc := NewNotificationService(db, nil, WithNotifyTransportWrapper(newWebPushTestWrapper(rt)))
-			if spec.FlagKey == "" {
-				assert.NoError(t, svc.CheckProviderTypeSwitch(providerType))
-				return
-			}
 			switchOffProviderType(t, svc, spec.FlagKey)
 
 			var err error
@@ -88,6 +83,24 @@ func TestSwitchedOffProviderTypesSendNothing(t *testing.T) {
 
 			assert.ErrorIs(t, err, ErrProviderTypeDisabled)
 			assert.Zero(t, rt.requests.Load(), "a switched-off type sends no request")
+		})
+	}
+}
+
+// TestProviderReceives_FollowsTheTypeSwitch covers event sending, which asks providerReceives before every dispatch.
+func TestProviderReceives_FollowsTheTypeSwitch(t *testing.T) {
+	for _, providerType := range SupportedNotificationProviderTypes() {
+		t.Run(providerType, func(t *testing.T) {
+			svc := newProviderTypeSwitchService(t)
+			spec, _ := lookupProviderType(providerType)
+			provider := models.NotificationProvider{Type: providerType, Enabled: true, NotifyUptime: true}
+			assert.Equal(t, spec.DefaultEnabled, svc.providerReceives(provider, "uptime"))
+
+			for _, enabled := range []bool{false, true} {
+				_, _, err := svc.SetProviderTypeEnabled(providerType, enabled)
+				require.NoError(t, err)
+				assert.Equal(t, enabled, svc.providerReceives(provider, "uptime"))
+			}
 		})
 	}
 }

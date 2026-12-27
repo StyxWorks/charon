@@ -27,6 +27,7 @@ const (
 	startupReasonSavedTemplate   = "saved template cannot be sent"
 	startupReasonMissingTemplate = "saved template no longer exists"
 	startupReasonNtfyTopic       = "ntfy server URL has no usable topic"
+	startupReasonSettings        = "saved settings cannot be read"
 )
 
 // WarnUnsendableProviderTemplates logs one warning for each enabled provider whose custom or saved template fails the
@@ -87,7 +88,9 @@ func (s *NotificationService) startupTemplateFailure(ctx context.Context, p mode
 	}
 	if checkErr == nil && normalizeProviderType(resolved.Type) == "ntfy" {
 		// The topic depends on the provider's own URL, so it is checked per provider, not per template text.
-		checkErr = s.checkNtfyTopic(resolved, realisticProbeMessages(resolved.Type))
+		if resolved, checkErr = s.providerWithCredential(resolved); checkErr == nil {
+			checkErr = s.checkNtfyTopic(resolved, realisticProbeMessages(resolved.Type))
+		}
 	}
 	return startupFailureReason(p, checkErr)
 }
@@ -100,6 +103,9 @@ func startupFailureReason(p models.NotificationProvider, err error) (string, boo
 	}
 	if errors.Is(err, errNtfyTopicUnusable) {
 		return startupReasonNtfyTopic, true
+	}
+	if errors.Is(err, ErrProviderCredentialUnreadable) {
+		return startupReasonSettings, true
 	}
 	if errors.Is(err, ErrSavedTemplateUnreadable) {
 		logger.Log().WithField("provider", util.SanitizeForLog(p.Name)).Error(startupTemplateUnreadableMessage)

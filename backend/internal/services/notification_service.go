@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	neturl "net/url"
-	"regexp"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -62,9 +60,8 @@ type NotificationService struct {
 	DB *gorm.DB
 	// notifyWrapper overrides the per-dispatch wrapper (wrapperFor). It is nil in production and set
 	// only by WithNotifyTransportWrapper in tests.
-	notifyWrapper    *transport.Wrapper
-	mailService      MailServiceInterface
-	validateSlackURL func(string) error
+	notifyWrapper *transport.Wrapper
+	mailService   MailServiceInterface
 	// envAllowHTTP is the CHARON_ENV / CHARON_NOTIFY_ALLOW_HTTP resolution, read once at construction.
 	envAllowHTTP bool
 	// reservedGuard refuses destinations that are this machine on a port Charon keeps for itself.
@@ -98,14 +95,6 @@ func WithSecretCipher(c crypto.VersionedCipher) NotificationServiceOption {
 	}
 }
 
-// WithSlackURLValidator overrides the Slack webhook URL validator. Intended for use
-// in tests that need to bypass real URL validation without mutating shared state.
-func WithSlackURLValidator(fn func(string) error) NotificationServiceOption {
-	return func(s *NotificationService) {
-		s.validateSlackURL = fn
-	}
-}
-
 // WithNotifyTransportWrapper overrides the *transport.Wrapper used to
 // dispatch notifications through the extracted notify module's provider
 // packages (buildNotifySender, notify_provider_adapter.go). Intended for
@@ -120,11 +109,10 @@ func WithNotifyTransportWrapper(w *transport.Wrapper) NotificationServiceOption 
 
 func NewNotificationService(db *gorm.DB, mailService MailServiceInterface, opts ...NotificationServiceOption) *NotificationService {
 	s := &NotificationService{
-		DB:               db,
-		mailService:      mailService,
-		envAllowHTTP:     resolveNotifyAllowHTTP(),
-		reservedGuard:    NewReservedListenerGuard(db),
-		validateSlackURL: validateSlackWebhookURL,
+		DB:            db,
+		mailService:   mailService,
+		envAllowHTTP:  resolveNotifyAllowHTTP(),
+		reservedGuard: NewReservedListenerGuard(db),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -139,29 +127,6 @@ func (s *NotificationService) privateDestinationsAllowed() bool {
 		return false
 	}
 	return s.getFeatureFlagValue(NotificationAllowPrivateDestinationsKey, false)
-}
-
-// providerChecksDestinationOnSave reports whether a provider type's address is checked when the provider is saved.
-// These are the address-based types that have no other save-time check.
-func providerChecksDestinationOnSave(providerType string) bool {
-	switch normalizeProviderType(providerType) {
-	case "webhook", "gotify", "ntfy":
-		return true
-	}
-	return false
-}
-
-// checkProviderDestination runs the save-time address check. previous is the stored provider on update and nil on
-// create. An update that leaves the address unchanged is not re-checked, so a provider whose address has since become
-// unreachable can still be renamed or switched off.
-func (s *NotificationService) checkProviderDestination(provider, previous *models.NotificationProvider) error {
-	if !providerChecksDestinationOnSave(provider.Type) {
-		return nil
-	}
-	if previous != nil && strings.TrimSpace(previous.URL) == strings.TrimSpace(provider.URL) {
-		return nil
-	}
-	return validateProviderDestination(provider.URL, s.addressPolicyFor(provider.Type))
 }
 
 // addressPolicyFor resolves the outbound address policy for one provider type. The opt-in is read only for
@@ -192,58 +157,6 @@ func (s *NotificationService) wrapperFor(providerType string) *transport.Wrapper
 	return newNotifyTransportWrapper(s.addressPolicyFor(providerType), s.reservedGuard.Check, notifyTransportProfileFor(providerType))
 }
 
-var allowedDiscordWebhookHosts = map[string]struct{}{
-	"discord.com":        {},
-	"canary.discord.com": {},
-}
-
-var slackWebhookRegex = regexp.MustCompile(`^https://hooks\.slack\.com/services/T[A-Za-z0-9_-]+/B[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$`)
-
-func validateSlackWebhookURL(rawURL string) error {
-	if !slackWebhookRegex.MatchString(rawURL) {
-		return fmt.Errorf("invalid Slack webhook URL: must match https://hooks.slack.com/services/T.../B.../xxx")
-	}
-	return nil
-}
-
-func validateDiscordWebhookURL(rawURL string) error {
-	parsedURL, err := neturl.Parse(rawURL)
-	if err != nil {
-		return fmt.Errorf("invalid Discord webhook URL: failed to parse URL; use the HTTPS webhook URL provided by Discord")
-	}
-
-	if strings.EqualFold(parsedURL.Scheme, "discord") {
-		return nil
-	}
-
-	if !strings.EqualFold(parsedURL.Scheme, "https") {
-		return fmt.Errorf("invalid Discord webhook URL: URL must use HTTPS and the hostname URL provided by Discord")
-	}
-
-	hostname := strings.ToLower(parsedURL.Hostname())
-	if hostname == "" {
-		return fmt.Errorf("invalid Discord webhook URL: missing hostname; use the HTTPS webhook URL provided by Discord")
-	}
-
-	if net.ParseIP(hostname) != nil {
-		return fmt.Errorf("invalid Discord webhook URL: IP address hosts are not allowed; use the hostname URL provided by Discord (discord.com or canary.discord.com)")
-	}
-
-	if _, ok := allowedDiscordWebhookHosts[hostname]; !ok {
-		return fmt.Errorf("invalid Discord webhook URL: host must be discord.com or canary.discord.com; use the hostname URL provided by Discord")
-	}
-
-	return nil
-}
-
-func validateDiscordProviderURL(providerType, rawURL string) error {
-	if !strings.EqualFold(providerType, "discord") {
-		return nil
-	}
-
-	return validateDiscordWebhookURL(rawURL)
-}
-
 // supportsJSONTemplates returns true if the provider type can use JSON templates.
 // The legacy "generic" alias is accepted here only (see legacyJSONTemplateAliases).
 func supportsJSONTemplates(providerType string) bool {
@@ -267,17 +180,14 @@ func (s *NotificationService) isDispatchEnabled(providerType string) bool {
 	if !ok {
 		return false
 	}
-	if spec.FlagKey == "" {
-		return true
-	}
-	return s.getFeatureFlagValue(spec.FlagKey, spec.FlagDefault)
+	return s.getFeatureFlagValue(spec.FlagKey, spec.DefaultEnabled)
 }
 
-// ErrProviderTypeDisabled marks a test send refused because sending to the provider's type is switched off.
+// ErrProviderTypeDisabled marks a create or test send refused because the provider's type is switched off.
 var ErrProviderTypeDisabled = errors.New("notification provider type is switched off")
 
-// providerTypeDisabledError carries the fixed answer for a switched-off type. It names the type and the feature
-// flag API call that switches it on, because there is no UI toggle.
+// providerTypeDisabledError carries the fixed answer for a switched-off type. It names the type and where an
+// admin switches it on.
 type providerTypeDisabledError struct {
 	message string
 }
@@ -286,17 +196,16 @@ func (e *providerTypeDisabledError) Error() string { return e.message }
 
 func (e *providerTypeDisabledError) Unwrap() error { return ErrProviderTypeDisabled }
 
-// CheckProviderTypeSwitch refuses a test send when sending to providerType is switched off. It reads the same
-// switch dispatch reads. Unknown types and types without a switch pass, so the type checks still answer them.
+// CheckProviderTypeSwitch refuses a create or test send when providerType is switched off. It reads the same
+// switch dispatch reads. Unknown types pass, so the type checks still answer them.
 func (s *NotificationService) CheckProviderTypeSwitch(providerType string) error {
-	normalized := normalizeProviderType(providerType)
-	spec, ok := lookupProviderType(normalized)
-	if !ok || spec.FlagKey == "" || s.isDispatchEnabled(normalized) {
+	spec, ok := lookupProviderType(providerType)
+	if !ok || s.isDispatchEnabled(spec.Type) {
 		return nil
 	}
 	return &providerTypeDisabledError{message: fmt.Sprintf(
-		`Test not sent: notifications to %s are switched off. Switch them on with the feature flag API: PUT /api/v1/feature-flags with {"%s": true}.`,
-		normalized, spec.FlagKey)}
+		"Notifications to %s are switched off. An admin can switch them on under Settings > Notifications > Provider types.",
+		spec.DisplayName)}
 }
 
 // providerBoxTicked reports whether the provider's notification box for eventType is ticked. Unknown event
@@ -342,13 +251,9 @@ func (s *NotificationService) warnDispatchSwitchOff(providerType string, spec pr
 }
 
 func (s *NotificationService) getFeatureFlagValue(key string, fallback bool) bool {
-	var setting models.Setting
-	err := s.DB.Where("key = ?", key).First(&setting).Error
-	if err != nil {
-		return fallback
-	}
-
-	return parseFeatureFlag(setting.Value)
+	// On a read error value is already the fallback.
+	value, _ := s.readBoolSetting(key, fallback)
+	return value
 }
 
 // parseFeatureFlag reads a stored boolean setting: "1", "true" or "yes" (any case, surrounding space ignored) are on.
@@ -602,10 +507,6 @@ func emailTemplateForEventType(eventType string) string {
 	}
 }
 
-// validateDiscordProviderURLFunc is a test hook for Discord webhook URL validation.
-// In tests, you can override this to bypass strict hostname checks for localhost testing.
-var validateDiscordProviderURLFunc = validateDiscordProviderURL
-
 func (s *NotificationService) TestProvider(provider models.NotificationProvider) error {
 	return s.TestProviderContext(context.Background(), provider)
 }
@@ -620,16 +521,16 @@ func (s *NotificationService) TestProviderContext(ctx context.Context, provider 
 		return err
 	}
 
-	if err := validateDiscordProviderURLFunc(providerType, provider.URL); err != nil {
-		return err
-	}
-
 	if !supportsJSONTemplates(providerType) {
 		return fmt.Errorf("provider type %q does not support JSON templates", providerType)
 	}
 
 	// Refused before any destination is checked or request is made, so a broken stored template sends nothing.
 	if err := s.CheckProviderTemplateContext(ctx, provider); err != nil {
+		return err
+	}
+	provider, err := s.providerWithCredential(provider)
+	if err != nil {
 		return err
 	}
 	if normalizeProviderType(provider.Type) == "ntfy" {
@@ -642,14 +543,10 @@ func (s *NotificationService) TestProviderContext(ctx context.Context, provider 
 	return s.testProviderViaNotify(provider)
 }
 
-// testProviderViaNotify sends a test notification through the extracted
-// notify module (buildNotifySender, notify_provider_adapter.go).
+// testProviderViaNotify sends a test notification for an opened provider through the
+// extracted notify module (buildNotifySender, notify_provider_adapter.go).
 func (s *NotificationService) testProviderViaNotify(provider models.NotificationProvider) error {
-	provider, err := s.providerWithCredential(provider)
-	if err != nil {
-		return err
-	}
-	provider, err = s.resolveSavedTemplate(provider)
+	provider, err := s.resolveSavedTemplate(provider)
 	if err != nil {
 		return err
 	}
@@ -852,9 +749,15 @@ func (s *NotificationService) checkSavedTemplateText(ctx context.Context, templa
 	}
 	// The topic comes from each ntfy provider's own URL, so it is checked per provider (E8.3). A type already refused
 	// above is not counted again. A provider that already has no usable topic under its stored template was broken
-	// before this edit, so the edit did not cause it and it does not block the edit.
-	for _, p := range linked {
-		if normalizeProviderType(p.Type) != "ntfy" || refusedTypes["ntfy"] {
+	// before this edit, so the edit did not cause it and it does not block the edit. Neither does a provider whose
+	// credential cannot be opened: it cannot send at all.
+	for _, row := range linked {
+		if normalizeProviderType(row.Type) != "ntfy" || refusedTypes["ntfy"] {
+			continue
+		}
+		p, err := s.providerWithCredential(row)
+		if err != nil {
+			logger.Log().WithError(err).WithField("provider_id", p.ID).Warn("Notification provider skipped in the template check: its stored credential could not be opened")
 			continue
 		}
 		messages := realisticProbeMessages(p.Type)
@@ -864,7 +767,7 @@ func (s *NotificationService) checkSavedTemplateText(ctx context.Context, templa
 		probe := p
 		probe.Template = "custom"
 		probe.Config = text
-		err := s.checkNtfyTopic(probe, messages)
+		err = s.checkNtfyTopic(probe, messages)
 		if err == nil {
 			continue
 		}
@@ -1031,27 +934,24 @@ func (s *NotificationService) CreateProviderContext(ctx context.Context, provide
 		return fmt.Errorf("unsupported provider type")
 	}
 
-	if err := validateDiscordProviderURLFunc(provider.Type, provider.URL); err != nil {
-		return legacyProviderValidationError(err)
-	}
-
-	// A required credential is checked before any type-specific validation, so a blank one is always a form
-	// error on the token field and never reaches code that assumes it is present.
-	if providerTokenRequired(provider.Type) && strings.TrimSpace(provider.Token) == "" {
-		return &ProviderValidationError{Field: "token", Message: missingTokenMessage(provider.Type)}
-	}
-
-	if err := s.checkProviderDestination(provider, nil); err != nil {
+	if err := s.CheckProviderTypeSwitch(provider.Type); err != nil {
 		return err
 	}
-
-	if provider.Type == "slack" {
-		if err := s.validateSlackURL(strings.TrimSpace(provider.Token)); err != nil {
-			return legacyProviderValidationError(err)
+	if spec, generated := lookupGeneratedEntry(provider.Type); generated {
+		if _, err := s.prepareGeneratedSave(ctx, spec, provider, nil); err != nil {
+			return err
 		}
+	} else if err := s.prepareDedicatedCreate(ctx, provider); err != nil {
+		return err
 	}
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		return CreateKeepingSent(tx, provider, sentColumns)
+	})
+}
 
-	if !ProviderTypeHasToken(provider.Type) {
+// prepareDedicatedCreate checks a new provider of a type with its own screen and seals its credential.
+func (s *NotificationService) prepareDedicatedCreate(ctx context.Context, provider *models.NotificationProvider) error {
+	if spec, _ := lookupProviderType(provider.Type); !spec.HasToken {
 		provider.Token = ""
 	}
 
@@ -1084,15 +984,7 @@ func (s *NotificationService) CreateProviderContext(ctx context.Context, provide
 	if err := s.validateCustomProviderTemplate(ctx, provider, nil); err != nil {
 		return err
 	}
-	if err := s.checkNtfyTopicOnSave(provider, nil); err != nil {
-		return err
-	}
-	if err := s.sealProviderToken(provider); err != nil {
-		return err
-	}
-	return s.DB.Transaction(func(tx *gorm.DB) error {
-		return CreateKeepingSent(tx, provider, sentColumns)
-	})
+	return s.sealProviderToken(provider)
 }
 
 func (s *NotificationService) UpdateProvider(provider *models.NotificationProvider) error {
@@ -1117,48 +1009,67 @@ func (s *NotificationService) UpdateProviderContext(ctx context.Context, provide
 		return fmt.Errorf("unsupported provider type")
 	}
 
-	if err := validateDiscordProviderURLFunc(provider.Type, provider.URL); err != nil {
-		return legacyProviderValidationError(err)
-	}
-
-	if err := s.checkProviderDestination(provider, &existing); err != nil {
+	updates := map[string]any{}
+	if spec, generated := lookupGeneratedEntry(provider.Type); generated {
+		changed, err := s.prepareGeneratedSave(ctx, spec, provider, &existing)
+		if err != nil {
+			return err
+		}
+		if changed {
+			setCredentialUpdates(updates, provider)
+			updates["url"] = provider.URL
+			updates["legacy_url"] = provider.LegacyURL
+			updates["service_config"] = provider.ServiceConfig
+			updates["settings_version"] = provider.SettingsVersion
+		}
+	} else if err := s.prepareDedicatedUpdate(ctx, provider, existing, updates); err != nil {
 		return err
 	}
 
+	maps.Copy(updates, map[string]any{
+		"name":                               provider.Name,
+		"type":                               provider.Type,
+		"config":                             provider.Config,
+		"template":                           provider.Template,
+		"enabled":                            provider.Enabled,
+		"notify_proxy_hosts":                 provider.NotifyProxyHosts,
+		"notify_remote_servers":              provider.NotifyRemoteServers,
+		"notify_domains":                     provider.NotifyDomains,
+		"notify_certs":                       provider.NotifyCerts,
+		"notify_uptime":                      provider.NotifyUptime,
+		"notify_security_waf_blocks":         provider.NotifySecurityWAFBlocks,
+		"notify_security_acl_denies":         provider.NotifySecurityACLDenies,
+		"notify_security_rate_limit_hits":    provider.NotifySecurityRateLimitHits,
+		"notify_security_crowdsec_decisions": provider.NotifySecurityCrowdSecDecisions,
+	})
+	return s.writeProviderUpdate(provider.ID, existing, updates)
+}
+
+// setCredentialUpdates adds the credential columns of provider to updates.
+func setCredentialUpdates(updates map[string]any, provider *models.NotificationProvider) {
+	updates["token"] = provider.LegacyToken
+	updates["token_enc"] = provider.TokenEnc
+	updates["token_key_version"] = provider.TokenKeyVersion
+}
+
+// prepareDedicatedUpdate checks an update of a type with its own screen, and adds the columns only such a type
+// writes to updates.
+func (s *NotificationService) prepareDedicatedUpdate(ctx context.Context, provider *models.NotificationProvider, existing models.NotificationProvider, updates map[string]any) error {
+	spec, _ := lookupProviderType(provider.Type)
 	// The stored credential is kept when the request sends none, unless clear_token removes it. A type
 	// without a credential keeps nothing. Only a new credential is sealed and written.
 	credential := provider.Token
 	sentToken := strings.TrimSpace(credential) != ""
-	clearCredential, err := tokenClearRequested(provider.Type, provider.ClearToken, sentToken)
+	clearCredential, err := tokenClearRequested(spec, provider.ClearToken, sentToken)
 	if err != nil {
 		return err
 	}
 	replaceCredential := true
 	switch {
-	case !ProviderTypeHasToken(provider.Type):
+	case !spec.HasToken:
 		credential = ""
 	case !sentToken:
 		replaceCredential = false
-	}
-
-	// A stored credential follows the server URL only while the origin stays the same. Any other change needs
-	// a credential in this request, or clear_token to remove it.
-	if providerBindsTokenToOrigin(provider.Type) && existing.HasStoredToken() && !replaceCredential && !clearCredential &&
-		originChanged(existing.URL, provider.URL) {
-		return &ProviderValidationError{Field: "token", Message: "Enter the token again, or remove it, when changing the server URL"}
-	}
-
-	if provider.Type == "slack" && replaceCredential {
-		// An unreadable stored credential never equals the new one, so the new one is validated.
-		existingToken, openErr := s.openProviderToken(existing)
-		if openErr != nil {
-			existingToken = ""
-		}
-		if strings.TrimSpace(credential) != existingToken {
-			if err := s.validateSlackURL(strings.TrimSpace(credential)); err != nil {
-				return legacyProviderValidationError(err)
-			}
-		}
 	}
 
 	if provider.Type == pingletProviderType {
@@ -1176,52 +1087,26 @@ func (s *NotificationService) UpdateProviderContext(ctx context.Context, provide
 	if err := s.validateCustomProviderTemplate(ctx, provider, &existing); err != nil {
 		return err
 	}
-	if err := s.checkNtfyTopicOnSave(provider, &existing); err != nil {
-		return err
-	}
 
 	// The answer reflects the stored credential, whether or not this request replaced it.
 	provider.TokenEnc, provider.TokenKeyVersion, provider.LegacyToken = existing.TokenEnc, existing.TokenKeyVersion, existing.LegacyToken
-	if clearCredential {
-		provider.TokenEnc, provider.TokenKeyVersion, provider.LegacyToken = "", 0, ""
-	}
-	updates := map[string]any{
-		"name":                               provider.Name,
-		"type":                               provider.Type,
-		"url":                                provider.URL,
-		"config":                             provider.Config,
-		"template":                           provider.Template,
-		"enabled":                            provider.Enabled,
-		"notify_proxy_hosts":                 provider.NotifyProxyHosts,
-		"notify_remote_servers":              provider.NotifyRemoteServers,
-		"notify_domains":                     provider.NotifyDomains,
-		"notify_certs":                       provider.NotifyCerts,
-		"notify_uptime":                      provider.NotifyUptime,
-		"notify_security_waf_blocks":         provider.NotifySecurityWAFBlocks,
-		"notify_security_acl_denies":         provider.NotifySecurityACLDenies,
-		"notify_security_rate_limit_hits":    provider.NotifySecurityRateLimitHits,
-		"notify_security_crowdsec_decisions": provider.NotifySecurityCrowdSecDecisions,
-	}
-	if providerHasTypedSettings(provider.Type) {
+	updates["url"] = provider.URL
+	if spec.TypedSettings {
 		// A typed-settings type owns service_config; every other type's stored value is left as it is.
 		updates["service_config"] = provider.ServiceConfig
 	}
-	if replaceCredential {
+	switch {
+	case replaceCredential:
 		provider.Token = credential
 		if err := s.sealProviderToken(provider); err != nil {
 			return err
 		}
-		updates["token"] = provider.LegacyToken
-		updates["token_enc"] = provider.TokenEnc
-		updates["token_key_version"] = provider.TokenKeyVersion
+		setCredentialUpdates(updates, provider)
+	case clearCredential:
+		provider.TokenEnc, provider.TokenKeyVersion, provider.LegacyToken = "", 0, ""
+		setCredentialUpdates(updates, provider)
 	}
-	if clearCredential {
-		updates["token"] = ""
-		updates["token_enc"] = ""
-		updates["token_key_version"] = 0
-	}
-
-	return s.writeProviderUpdate(provider.ID, existing, updates)
+	return nil
 }
 
 // ErrProviderChanged is returned when a provider row changed between the read and the write of an update. The
@@ -1229,7 +1114,7 @@ func (s *NotificationService) UpdateProviderContext(ctx context.Context, provide
 var ErrProviderChanged = errors.New("notification provider changed while it was being saved")
 
 // writeProviderUpdate applies updates only while the columns that validation read are unchanged: the server
-// address, the stored credential columns and the typed service config. A row changed by another request
+// address, the stored credential columns, the service config and the form they are stored in. A row changed by another request
 // makes the write match nothing, which is reported as ErrProviderChanged.
 func (s *NotificationService) writeProviderUpdate(id string, existing models.NotificationProvider, updates map[string]any) error {
 	result := s.DB.Model(&models.NotificationProvider{}).
@@ -1238,6 +1123,7 @@ func (s *NotificationService) writeProviderUpdate(id string, existing models.Not
 			existing.URL, existing.LegacyToken, existing.TokenEnc).
 		Where("COALESCE(token_key_version, 0) = ? AND COALESCE(service_config, '') = ?",
 			existing.TokenKeyVersion, existing.ServiceConfig).
+		Where("COALESCE(settings_version, 0) = ?", existing.SettingsVersion).
 		Updates(updates)
 	if result.Error != nil {
 		return fmt.Errorf("update notification provider: %w", result.Error)
@@ -1251,14 +1137,14 @@ func (s *NotificationService) writeProviderUpdate(id string, existing models.Not
 // tokenClearRequested validates a clear_token update and reports whether the stored credential is removed. A
 // request that also sends a token is refused, and so is one for a type whose credential is required. A type
 // with no credential has nothing to remove, so the flag changes nothing there.
-func tokenClearRequested(providerType string, clearToken, sentToken bool) (bool, error) {
+func tokenClearRequested(spec providerTypeSpec, clearToken, sentToken bool) (bool, error) {
 	if !clearToken {
 		return false, nil
 	}
 	if sentToken {
 		return false, &ProviderValidationError{Field: "token", Message: "Clear the saved token or enter a new one, not both"}
 	}
-	if ProviderTypeHasToken(providerType) && !providerTokenRemovable(providerType) {
+	if spec.HasToken && !spec.TokenOptional {
 		return false, &ProviderValidationError{Field: "token", Message: "This provider needs its token, so the token cannot be removed"}
 	}
 	return true, nil
@@ -1617,13 +1503,6 @@ func (s *NotificationService) EnsureNotifyOnlyProviderMigration(ctx context.Cont
 // opened with the configured encryption keys. The handler answers it with a named code.
 var ErrProviderCredentialUnreadable = errors.New("stored provider credential could not be opened")
 
-// ProviderTypeHasToken reports whether a provider type carries a credential (token, bot
-// token, API token, VAPID private key or webhook URL that is stored as a credential).
-func ProviderTypeHasToken(providerType string) bool {
-	spec, _ := lookupProviderType(providerType)
-	return spec.HasToken
-}
-
 // legacyProviderValidationMessage is the response text every provider validation failure returned
 // before ProviderValidationError existed. Clients rely on it, so it must not change.
 const legacyProviderValidationMessage = "Notification provider validation failed"
@@ -1675,7 +1554,7 @@ func (s *NotificationService) openProviderToken(p models.NotificationProvider) (
 }
 
 // providerWithCredential returns a copy of p with its stored credential opened into Token,
-// the in-memory field the notify adapters read. A credential that cannot be opened is
+// and, for a generated type, its settings into OpenedSettings. A credential that cannot be opened is
 // reported as ErrProviderCredentialUnreadable.
 func (s *NotificationService) providerWithCredential(p models.NotificationProvider) (models.NotificationProvider, error) {
 	token, err := s.openProviderToken(p)
@@ -1683,6 +1562,14 @@ func (s *NotificationService) providerWithCredential(p models.NotificationProvid
 		return p, fmt.Errorf("%w: %w", ErrProviderCredentialUnreadable, err)
 	}
 	p.Token = token
+	if _, ok := lookupGeneratedEntry(p.Type); !ok {
+		return p, nil
+	}
+	settings, err := readProviderSettings(p, token)
+	if err != nil {
+		return p, err
+	}
+	p.OpenedSettings = settings
 	return p, nil
 }
 

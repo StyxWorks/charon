@@ -1324,8 +1324,8 @@ func TestNotificationService_EnsureNotifyOnlyProviderMigration_PreservesLegacyUR
 	// Create provider with URL but no legacy_url
 	provider := models.NotificationProvider{
 		Name:    "Test Provider",
-		Type:    "webhook",
-		URL:     "http://old-url.com/webhook",
+		Type:    "email",
+		URL:     "ops@example.com",
 		Enabled: true,
 	}
 	require.NoError(t, db.Create(&provider).Error)
@@ -1337,7 +1337,7 @@ func TestNotificationService_EnsureNotifyOnlyProviderMigration_PreservesLegacyUR
 	// Verify legacy_url is preserved
 	var updated models.NotificationProvider
 	require.NoError(t, db.First(&updated, "id = ?", provider.ID).Error)
-	assert.Equal(t, "http://old-url.com/webhook", updated.LegacyURL)
+	assert.Equal(t, "ops@example.com", updated.LegacyURL)
 }
 
 func TestNotificationService_EnsureNotifyOnlyProviderMigration_SkipsIfLegacyURLExists(t *testing.T) {
@@ -2032,7 +2032,8 @@ func TestSlackWebhookURLValidation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateSlackWebhookURL(tt.url)
+			svc := NewNotificationService(setupNotificationTestDB(t), nil)
+			err := svc.CreateProvider(&models.NotificationProvider{Name: "slack", Type: "slack", Token: tt.url})
 			if tt.wantErr {
 				assert.Error(t, err)
 			} else {
@@ -2040,30 +2041,6 @@ func TestSlackWebhookURLValidation(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestSlackWebhookURLValidation_RejectsHTTP(t *testing.T) {
-	err := validateSlackWebhookURL("http://hooks.slack.com/services/T00000/B00000/token123")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid Slack webhook URL")
-}
-
-func TestSlackWebhookURLValidation_RejectsIPAddress(t *testing.T) {
-	err := validateSlackWebhookURL("https://192.168.1.1/services/T00000/B00000/token123")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid Slack webhook URL")
-}
-
-func TestSlackWebhookURLValidation_RejectsWrongHost(t *testing.T) {
-	err := validateSlackWebhookURL("https://evil.com/services/T00000/B00000/token123")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid Slack webhook URL")
-}
-
-func TestSlackWebhookURLValidation_RejectsQueryParams(t *testing.T) {
-	err := validateSlackWebhookURL("https://hooks.slack.com/services/T00000/B00000/token123?token=leak")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid Slack webhook URL")
 }
 
 func TestNotificationService_CreateProvider_Slack(t *testing.T) {
@@ -2081,8 +2058,8 @@ func TestNotificationService_CreateProvider_Slack(t *testing.T) {
 
 	var saved models.NotificationProvider
 	require.NoError(t, db.Where("id = ?", provider.ID).First(&saved).Error)
-	assert.Equal(t, "https://hooks.slack.com/services/T00000/B00000/xxxx", saved.LegacyToken)
-	assert.Equal(t, "#alerts", saved.URL)
+	assert.Equal(t, "https://hooks.slack.com/services/T00000/B00000/xxxx", openedSetting(t, svc, provider.ID, "webhook_url"))
+	assert.Empty(t, saved.URL, "Slack never used the url column, so nothing of it is kept")
 	assert.Equal(t, "slack", saved.Type)
 }
 
@@ -2133,11 +2110,8 @@ func TestNotificationService_UpdateProvider_Slack_PreservesToken(t *testing.T) {
 // after Slack's cutover to the extracted notify module
 // (buildNotifySender). Slack's own webhook validation
 // (providers/slack.ValidateWebhookURL) only accepts hooks.slack.com URLs
-// matching the standard incoming-webhook shape — the same shape Charon's
-// own validateSlackWebhookURL already enforced — so an httptest.Server URL
-// (as used before cutover, via a WithSlackURLValidator override that only
-// gated the old service-level check) can no longer stand in for a Slack
-// webhook. A capturing fake RoundTripper via WithNotifyTransportWrapper
+// matching the standard incoming-webhook shape, so an httptest.Server URL can not
+// stand in for a Slack webhook. A capturing fake RoundTripper via WithNotifyTransportWrapper
 // replaces it, matching the pattern used for Discord's tests.
 func TestNotificationService_TestProvider_Slack(t *testing.T) {
 	db := setupNotificationTestDB(t)
@@ -2277,7 +2251,7 @@ func TestCreateProvider_RequiredTokenMissingIsValidationError(t *testing.T) {
 	}{
 		{name: "telegram", provider: models.NotificationProvider{Name: "tg", Type: "telegram"}},
 		{name: "telegram whitespace", provider: models.NotificationProvider{Name: "tg", Type: "telegram", Token: " \t"}},
-		{name: "pushover", provider: models.NotificationProvider{Name: "po", Type: "pushover"}},
+		{name: "pushover", provider: models.NotificationProvider{Name: "po", Type: "pushover", URL: "user-key"}},
 		{name: "slack", provider: models.NotificationProvider{Name: "sl", Type: "slack", URL: "#alerts"}},
 	}
 
@@ -2328,17 +2302,15 @@ func TestCreateProvider_WebPushNeedsNoAdminToken(t *testing.T) {
 
 func TestUpdateProvider_Telegram_BlankTokenKeepsStoredToken(t *testing.T) {
 	svc := NewNotificationService(setupNotificationTestDB(t), nil, WithSecretCipher(storedSecretCipher(t)))
-	provider := models.NotificationProvider{Name: "tg", Type: "telegram", Token: "123456:stored-bot-token"}
+	provider := models.NotificationProvider{Name: "tg", Type: "telegram", URL: "987654321", Token: "123456:stored-bot-token"}
 	require.NoError(t, svc.CreateProvider(&provider))
 
 	update := models.NotificationProvider{ID: provider.ID, Name: "renamed", Type: "telegram", Token: ""}
 	require.NoError(t, svc.UpdateProvider(&update))
 
 	stored := reloadProvider(t, svc, provider.ID)
-	token, err := svc.openProviderToken(stored)
-	require.NoError(t, err)
 	assert.Equal(t, "renamed", stored.Name)
-	assert.Equal(t, "123456:stored-bot-token", token)
+	assert.Equal(t, "123456:stored-bot-token", openedSetting(t, svc, provider.ID, "bot_token"))
 }
 
 func TestCreateProvider_Slack_InvalidTokenRejected(t *testing.T) {

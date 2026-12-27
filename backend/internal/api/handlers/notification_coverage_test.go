@@ -1004,7 +1004,8 @@ func TestNotificationProviderHandler_Update_GotifyKeepsExistingToken(t *testing.
 
 	var updated models.NotificationProvider
 	require.NoError(t, db.Where("id = ?", "gotify-keep-token").First(&updated).Error)
-	assert.Equal(t, "existing-secret-token", updated.LegacyToken)
+	assert.JSONEq(t, `{"v":1,"settings":{"token":"existing-secret-token"}}`, updated.LegacyToken)
+	assert.JSONEq(t, `{"values":{"base_url":"https://203.0.113.10/new"},"secret_keys":["token"]}`, updated.ServiceConfig)
 }
 
 func TestNotificationProviderHandler_Test_ReadDBError(t *testing.T) {

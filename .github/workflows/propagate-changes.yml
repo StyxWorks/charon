@@ -197,12 +197,11 @@ jobs:
                   head: src,
                   base: base,
                   body,
-                  // Sensitive-path PRs stay draft for a human to review and merge
-                  // manually. Safe PRs are opened ready-for-review and we attempt to
-                  // enable native auto-merge on them below.
-                  draft: isSensitive,
+                  // Always open ready-for-review. Sensitive-path PRs skip auto-merge
+                  // below and carry a manual-review warning in the body.
+                  draft: false,
                 });
-                core.info(`Created PR #${pr.data.number} to merge ${src} into ${base}${isSensitive ? ' (draft, flagged for manual review)' : ''}`);
+                core.info(`Created PR #${pr.data.number} to merge ${src} into ${base}${isSensitive ? ' (flagged for manual review)' : ''}`);
                 // Add an 'auto-propagate' label to the created PR and create the label if missing
                 try {
                   try {
@@ -213,6 +212,28 @@ jobs:
                   await github.rest.issues.addLabels({ owner: context.repo.owner, repo: context.repo.repo, issue_number: pr.data.number, labels: ['auto-propagate'] });
                 } catch (labelErr) {
                   core.warning('Failed to ensure or add auto-propagate label: ' + labelErr.message);
+                }
+
+                try {
+                  await github.rest.issues.addAssignees({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: pr.data.number,
+                    assignees: ['Wikid82'],
+                  });
+                } catch (assignErr) {
+                  core.warning('Failed to add assignee to PR: ' + assignErr.message);
+                }
+
+                try {
+                  await github.rest.pulls.requestReviewers({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    pull_number: pr.data.number,
+                    reviewers: ['Wikid82'],
+                  });
+                } catch (reviewErr) {
+                  core.warning('Failed to request reviewer on PR: ' + reviewErr.message);
                 }
 
                 // Attempt to enable GitHub's native auto-merge for safe (non-sensitive)

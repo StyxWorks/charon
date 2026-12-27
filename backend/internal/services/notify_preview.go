@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -22,47 +23,63 @@ var ErrPreviewUnavailable = errors.New("provider type has no JSON body to previe
 // saved-template preview) and Web Push, whose real body is encrypted.
 const previewWebhookType = "webhook"
 
-// previewPlaceholders are the fixed destinations and credentials a preview sends to. They never come from a stored
-// row, so a preview reads no credential and never names a real server. The ntfy destination ends in a topic, as a
-// real one must.
-var previewPlaceholders = map[string]struct{ URL, Key string }{
-	"discord":  {URL: "https://discord.com/api/webhooks/1000000000000000000/preview", Key: ""},
-	"slack":    {URL: "", Key: "https://hooks.slack.com/services/T0000000000/B0000000000/preview"},
-	"gotify":   {URL: "https://gotify.example", Key: "preview-token"},
-	"pushover": {URL: "preview-user-key", Key: "preview-api-token"},
-	"ntfy":     {URL: "https://ntfy.example/my-topic", Key: "preview-token"},
-	"telegram": {URL: "1000000", Key: "1000000:preview-token"},
-	"webhook":  {URL: "https://webhook.example/preview", Key: ""},
-}
-
-// previewProviderFor returns the copy of p that a preview sends: the type it renders as, the placeholder destination
-// and credential for that type, and the stored selector and custom text unchanged.
+// previewProviderFor returns the copy of p that a preview sends: the type it renders as, the example settings of that
+// type, and the stored selector and custom text unchanged. Nothing comes from a stored row, so a preview reads no
+// credential and never names a real server.
 func previewProviderFor(p models.NotificationProvider) models.NotificationProvider {
-	providerType := normalizeProviderType(p.Type)
-	if providerType == "" || providerType == "generic" || providerType == "webpush" {
-		providerType = previewWebhookType
-	}
-	placeholder, ok := previewPlaceholders[providerType]
+	spec, ok := lookupGeneratedEntry(p.Type)
 	if !ok {
-		placeholder = previewPlaceholders[previewWebhookType]
+		spec, _ = lookupGeneratedEntry(previewWebhookType)
 	}
-	p.Type = providerType
-	p.URL = placeholder.URL
-	p.Token = placeholder.Key
-	p.TokenEnc = ""
-	p.LegacyToken = ""
+	p.Type = spec.Type
+	p.URL, p.Token, p.TokenEnc, p.LegacyToken = "", "", "", ""
+	p.SettingsVersion = columnSettingsVersion
+	p.OpenedSettings = exampleSettings(spec)
 	return p
 }
 
-// previewProviderForForm is previewProviderFor for the preview endpoints. An ntfy preview keeps the URL typed in the
-// form when one is entered (E8.2), so its topic, and any problem with it, match a real send. The URL is never dialled:
-// the preview transport captures the request. Every other type, and a blank ntfy URL, keep the placeholder.
-func previewProviderForForm(p models.NotificationProvider) models.NotificationProvider {
-	preview := previewProviderFor(p)
-	if preview.Type == "ntfy" && strings.TrimSpace(p.URL) != "" {
-		preview.URL = strings.TrimSpace(p.URL)
+// previewProviderForForm is previewProviderFor for the preview endpoints. Settings typed in the form replace the
+// examples, so what depends on them, such as an ntfy topic (E8.2), matches a real send. An address is never dialled:
+// the preview transport captures the request.
+func previewProviderForForm(p models.NotificationProvider) (models.NotificationProvider, error) {
+	typed, err := formSettings(p)
+	if err != nil {
+		return p, err
 	}
-	return preview
+	preview := previewProviderFor(p)
+	maps.Copy(preview.OpenedSettings, typed)
+	return preview, nil
+}
+
+// formSettings returns the settings typed in a preview form. In the older request shape only the ntfy address
+// counts: it holds the topic, and no other type's body depends on what that shape can send.
+func formSettings(p models.NotificationProvider) (map[string]any, error) {
+	spec, ok := lookupGeneratedEntry(p.Type)
+	if !ok {
+		return nil, nil
+	}
+	if p.Settings != nil {
+		return normalizeProviderSettings(spec, p.Settings)
+	}
+	if address := strings.TrimSpace(p.URL); spec.Type == "ntfy" && address != "" {
+		return legacyProviderSettings(spec.Type, address, ""), nil
+	}
+	return nil, nil
+}
+
+// CheckPreviewForm refuses a preview form whose settings do not fit its type, or whose type is not the type of the
+// saved provider it names.
+func (s *NotificationService) CheckPreviewForm(p models.NotificationProvider) error {
+	stored, err := s.savedProvider(p.ID)
+	if err != nil {
+		return err
+	}
+	formType := normalizeProviderType(p.Type)
+	if stored != nil && formType != "" && formType != normalizeProviderType(stored.Type) {
+		return &ProviderValidationError{Field: "type", Message: "The provider type does not match the saved provider"}
+	}
+	_, err = formSettings(p)
+	return err
 }
 
 // previewCapture is the HTTP round tripper of a preview. It keeps the body and content type the sender posts and
@@ -134,7 +151,10 @@ func renderPreviewPost(p models.NotificationProvider, msg notify.Message) (body,
 // the body a real send posts for p with the sample data in data. An ntfy message too long for its JSON endpoint is
 // posted as plain text, so it is returned as that text with no parsed value (E8.2).
 func renderJSONPreview(p models.NotificationProvider, data map[string]any) (resp string, parsed any, err error) {
-	preview := previewProviderForForm(p)
+	preview, err := previewProviderForForm(p)
+	if err != nil {
+		return "", nil, err
+	}
 	resp, contentType, err := renderPreviewPost(preview, previewMessageFor(preview.Type, data))
 	if err != nil {
 		return "", nil, fmt.Errorf("render %s preview: %w", preview.Type, err)

@@ -10,17 +10,18 @@ import (
 )
 
 func TestUpdateProvider_OriginChangeWithBlankOrUnparsableStoredURLRequiresToken(t *testing.T) {
-	for name, storedURL := range map[string]string{"blank": "", "unparsable": "https://[::1"} {
+	for name, storedConfig := range map[string]string{
+		"blank":      `{"values":{},"secret_keys":["token"]}`,
+		"unparsable": `{"values":{"base_url":"https://[::1"},"secret_keys":["token"]}`,
+	} {
 		t.Run(name, func(t *testing.T) {
 			svc, created := createdTokenProvider(t, "gotify")
-			require.NoError(t, svc.DB.Exec("UPDATE notification_providers SET url = ? WHERE id = ?", storedURL, created.ID).Error)
+			require.NoError(t, svc.DB.Exec("UPDATE notification_providers SET service_config = ? WHERE id = ?", storedConfig, created.ID).Error)
 
 			update := updateProviderURL(created, "https://gotify-other.lan/")
 			requireValidationField(t, svc.UpdateProvider(&update), "token")
 
-			token, err := svc.openProviderToken(reloadProvider(t, svc, created.ID))
-			require.NoError(t, err)
-			assert.Equal(t, "stored:credential", token)
+			assert.Equal(t, "stored:credential", openedSetting(t, svc, created.ID, "token"))
 		})
 	}
 }
@@ -29,11 +30,16 @@ func TestUpdateProvider_ClearTokenWhenStoredCredentialCannotBeOpened(t *testing.
 	svc, created := createdTokenProvider(t, "ntfy")
 	require.NoError(t, svc.DB.Exec("UPDATE notification_providers SET token_enc = ? WHERE id = ?", "not-a-valid-ciphertext", created.ID).Error)
 
-	update := updateProviderURL(created, created.URL)
+	// The address of ntfy is in the same credential, so it must be entered again too.
+	blank := updateProviderURL(created, "")
+	blank.ClearToken = true
+	requireValidationField(t, svc.UpdateProvider(&blank), providerURLField)
+
+	update := updateProviderURL(created, createdServerURL("ntfy"))
 	update.ClearToken = true
 	require.NoError(t, svc.UpdateProvider(&update))
-	stored := reloadProvider(t, svc, created.ID)
-	assert.False(t, stored.HasStoredToken())
+	assert.Empty(t, openedSetting(t, svc, created.ID, "token"))
+	assert.Equal(t, createdServerURL("ntfy"), openedSetting(t, svc, created.ID, "url"))
 }
 
 func TestUpdateProvider_LegacyPlaintextCredentialFollowsTheOriginRule(t *testing.T) {
@@ -48,5 +54,5 @@ func TestUpdateProvider_LegacyPlaintextCredentialFollowsTheOriginRule(t *testing
 
 	same := updateProviderURL(&provider, "https://gotify.lan/other")
 	require.NoError(t, svc.UpdateProvider(&same))
-	assert.Equal(t, "legacy:credential", readRawProviderSecret(t, svc.DB, provider.ID).Token)
+	assert.Equal(t, "legacy:credential", openedSetting(t, svc, provider.ID, "token"))
 }

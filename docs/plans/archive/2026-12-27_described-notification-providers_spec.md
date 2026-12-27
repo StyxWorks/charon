@@ -188,7 +188,7 @@ func lookupProviderType(providerType string) (providerTypeSpec, bool)
 | `FlagKey` | The ten existing keys stay as they are. **Every other type**, so Discord, Matrix, Notifiarr and all future ones, uses `feature.notifications.provider_type.<type>.enabled` |
 | `DefaultEnabled` | The 11 types supported today |
 | `LegacyDetailed` | discord, slack, gotify, webhook, telegram, pushover, ntfy |
-| Reviewed recipient settings | `telegram.chat_id`, `pushover.user_key`, `matrix.room_id`, `notifiarr.channel_id` |
+| Reviewed recipient settings | `telegram.chat_id`, `pushover.user_key`, `matrix.room_id`, `notifiarr.channel_id`, `gotify.token`. Added during commit 2: Hermes v0.12.1 marks `gotify.token` as a destination even though it is a secret, not a URL; without review it would fail closed into "address" and get URL/origin-change treatment it was never designed for |
 | Dedicated rows, with today's token and template values | email, webpush, apprise, pinglet |
 
 The recipient list makes R5 fail closed. A future `server` or `region` setting that is text or a select, and that Hermes marks as a destination, counts as an address until someone reviews it.
@@ -650,8 +650,8 @@ No new docs page, so no navigation change. No change expected to `.gitignore`, `
 | 1 | `test: add specs for described notification providers` | The two new specs as `test.fixme` | none |
 | 2 | `refactor: build a notification provider catalogue from provider descriptions` | Catalogue and golden file, **beside** the existing table. Nothing in production uses it yet. Same imports | none |
 | 3 | `refactor: read notification provider settings in one place` | `legacyProviderSettings`, `providerSettings`, `OpenedSettings`, and every reader in 3.2.1 moved to them. Still version 0 storage. One small behaviour change, listed below | 2 |
-| 4 | `feat(security): encrypt more notification provider settings at rest` | Column, sealed form, migration, save flow, request/response shape, blanked columns, old request mapping, removal of the old policy fields | 3 |
-| 5 | `feat: let admins choose which notification provider types are offered` | `providers/all`, **golden file updated with Matrix and Notifiarr**, `provider-types` endpoints, flags for all types, create refusal, audit | 4 |
+| 4 | `feat(security): encrypt more notification provider settings at rest` | Column, sealed form, migration, save flow, request/response shape, blanked columns, old request mapping, removal of the old policy fields. **Landed early, because the save flow needed them:** the read-only `GET provider-types` endpoint, refusing to create a provider while its type is off (all types, including dedicated and Web Push set-up), and Discord's new switch key (already in the catalogue policy since commit 2) | 3 |
+| 5 | `feat: let admins choose which notification provider types are offered` | Production `providers/all` import (brings Matrix and Notifiarr into the running app; the golden file has covered them since commit 2's test-only import), `PUT provider-types/:type` switch endpoint and its audit entry, flags for all types. `GET provider-types` and create-refusal already shipped in commit 4 | 4 |
 | 6 | `feat: draw notification provider forms from provider descriptions` | API client, hook, `GeneratedProviderFields`, `ProviderForm` extraction, page, existing E2E specs updated | 5 |
 | 7 | `feat: add a screen to switch notification provider types on and off` | Page, route, link, locale files | 5, 6 |
 | 8 | `docs: explain notification provider types and saved settings` | Enable the new specs, documentation | 1-7 |

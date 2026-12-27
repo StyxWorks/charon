@@ -59,6 +59,10 @@ vi.mock('../pages/SystemSettings', () => ({
   default: () => <p>System settings section</p>,
 }))
 
+vi.mock('../pages/NotificationProviderTypes', () => ({
+  default: () => <h2>Provider types page</h2>,
+}))
+
 const renderAt = (path: string) => {
   window.history.pushState({}, '', path)
   return render(<App />)
@@ -135,6 +139,19 @@ describe('App routing for admin and user roles', () => {
 
     expect(await screen.findByRole('heading', { name: 'Settings page' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/settings')
+  })
+
+  it('opens the provider types page for an admin and sends a user role to the dashboard', async () => {
+    authState.user = { user_id: 1, role: 'admin' }
+    const { unmount } = renderAt('/settings/notifications/provider-types')
+    expect(await screen.findByRole('heading', { name: 'Provider types page' })).toBeInTheDocument()
+    unmount()
+
+    authState.user = { user_id: 3, role: 'user' }
+    renderAt('/settings/notifications/provider-types')
+    expect(await screen.findByRole('heading', { name: 'Dashboard page' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+    expect(screen.queryByRole('heading', { name: 'Provider types page' })).not.toBeInTheDocument()
   })
 
   it('renders the dashboard for a user role at /', async () => {

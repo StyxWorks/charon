@@ -3,18 +3,28 @@
  * The modal has been removed; settings are now managed on /settings/notifications.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { getProviderTypes } from '../../api/notificationProviderTypes';
 import * as notificationsApi from '../../api/notifications';
 import Notifications from '../../pages/Notifications';
 import { createTestQueryClient } from '../../test/createTestQueryClient';
+import { providerTypesFixture } from '../../test-utils/notificationProviderTypes';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+vi.mock('../../api/notificationProviderTypes', async () => {
+  const actual = await vi.importActual('../../api/notificationProviderTypes');
+  return {
+    ...actual,
+    getProviderTypes: vi.fn(),
+  };
+});
 
 vi.mock('../../api/notifications', async () => {
   const actual = await vi.importActual('../../api/notifications');
@@ -43,6 +53,7 @@ describe('Security Notification Settings on Notifications page', () => {
     vi.mocked(notificationsApi.getProviders).mockResolvedValue([]);
     vi.mocked(notificationsApi.getTemplates).mockResolvedValue([]);
     vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([]);
+    vi.mocked(getProviderTypes).mockResolvedValue(providerTypesFixture);
   });
 
   const renderPage = () =>
@@ -90,11 +101,12 @@ describe('Security Notification Settings on Notifications page', () => {
     await user.click(await screen.findByTestId('add-provider-btn'));
 
     const typeSelect = screen.getByTestId('provider-type') as HTMLSelectElement;
-    expect(Array.from(typeSelect.options).map((option) => option.value)).toEqual(['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'apprise']);
+    expect(Array.from(typeSelect.options).map((option) => option.value)).toEqual(['apprise', 'discord', 'email', 'gotify', 'ntfy', 'pinglet', 'pushover', 'slack', 'telegram', 'webhook']);
     expect(typeSelect.value).toBe('discord');
 
-    const webhookInput = screen.getByTestId('provider-url') as HTMLInputElement;
+    const webhookInput = screen.getByTestId('provider-setting-webhook_url') as HTMLInputElement;
     expect(webhookInput.placeholder).toContain('discord.com/api/webhooks');
-    expect(screen.queryByRole('link')).toBeNull();
+    // Unlike Apprise, which links out to its docs, Discord's generated form has no external link.
+    expect(within(screen.getByTestId('provider-form')).queryByRole('link')).toBeNull();
   });
 });

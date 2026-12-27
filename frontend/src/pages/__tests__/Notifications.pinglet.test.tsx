@@ -2,7 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { getProviderTypes } from '../../api/notificationProviderTypes'
 import * as notificationsApi from '../../api/notifications'
+import { providerTypesFixture } from '../../test-utils/notificationProviderTypes'
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import { toast } from '../../utils/toast'
 import Notifications from '../Notifications'
@@ -13,6 +15,10 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
   }),
+}))
+
+vi.mock('../../api/notificationProviderTypes', () => ({
+  getProviderTypes: vi.fn(),
 }))
 
 vi.mock('../../api/notifications', () => ({
@@ -72,6 +78,7 @@ const storedPinglet: NotificationProvider = {
 }
 
 const setupMocks = (providers: NotificationProvider[] = []) => {
+  vi.mocked(getProviderTypes).mockResolvedValue(providerTypesFixture)
   vi.mocked(notificationsApi.getProviders).mockResolvedValue(providers)
   vi.mocked(notificationsApi.getTemplates).mockResolvedValue([])
   vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
@@ -243,7 +250,7 @@ describe('Notifications page with a Pinglet provider', () => {
     await user.selectOptions(screen.getByTestId('provider-type'), 'discord')
 
     expect(screen.queryByTestId('provider-pinglet-namespace')).not.toBeInTheDocument()
-    expect(screen.getByTestId('provider-url')).toBeInTheDocument()
+    expect(screen.getByTestId('provider-setting-webhook_url')).toBeInTheDocument()
     expect(screen.queryByTestId('provider-gotify-token')).not.toBeInTheDocument()
   })
 })

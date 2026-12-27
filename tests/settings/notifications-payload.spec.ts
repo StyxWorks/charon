@@ -1,5 +1,6 @@
 import { test, expect, loginUser } from '../fixtures/auth-fixtures';
 import { request as playwrightRequest } from '@playwright/test';
+import { asStoredProvider } from '../utils/notification-provider-mocks';
 import { waitForLoadingComplete } from '../utils/wait-helpers';
 
 const SETTINGS_FLAGS_ENDPOINT = '/api/v1/settings';
@@ -70,7 +71,7 @@ test.describe('Notifications Payload Matrix', () => {
           const payload = (await request.postDataJSON()) as Record<string, unknown>;
           const created = {
             id: `provider-${createdProviders.length + 1}`,
-            ...payload,
+            ...asStoredProvider(payload),
           };
           createdProviders.push(created);
           await route.fulfill({
@@ -85,38 +86,38 @@ test.describe('Notifications Payload Matrix', () => {
       });
     });
 
-    const scenarios = [
+    const scenarios: Array<{ type: string; name: string; settings: Record<string, string> }> = [
       {
         type: 'discord',
         name: `discord-matrix-${Date.now()}`,
-        url: 'https://discord.com/api/webhooks/123/discordtoken',
+        settings: { webhook_url: 'https://discord.com/api/webhooks/123/discordtoken' },
       },
       {
         type: 'gotify',
         name: `gotify-matrix-${Date.now()}`,
-        url: 'https://gotify.example.com/message',
+        settings: { base_url: 'https://gotify.example.com', token: '  gotify-secret-token  ' },
       },
       {
         type: 'webhook',
         name: `webhook-matrix-${Date.now()}`,
-        url: 'https://example.com/notify',
+        settings: { url: 'https://example.com/notify' },
       },
       {
         type: 'telegram',
         name: `telegram-matrix-${Date.now()}`,
-        url: '987654321',
+        settings: { chat_id: '987654321', bot_token: 'bot123456789:ABCdefGHI' },
       },
       {
         type: 'slack',
         name: `slack-matrix-${Date.now()}`,
-        url: '#slack-alerts',
+        settings: { webhook_url: 'https://hooks.slack.com/services/T00000000/B00000000/xxxxxxxxxxxxxxxxxxxx' },
       },
       {
         type: 'ntfy',
         name: `ntfy-matrix-${Date.now()}`,
-        url: 'https://ntfy.sh/my-topic',
+        settings: { url: 'https://ntfy.sh/my-topic', token: 'tk_ntfy_matrix_token' },
       },
-    ] as const;
+    ];
 
     for (const scenario of scenarios) {
       await test.step(`Create ${scenario.type} provider and capture outgoing payload`, async () => {
@@ -124,22 +125,8 @@ test.describe('Notifications Payload Matrix', () => {
 
         await page.getByTestId('provider-name').fill(scenario.name);
         await page.getByTestId('provider-type').selectOption(scenario.type);
-        await page.getByTestId('provider-url').fill(scenario.url);
-
-        if (scenario.type === 'gotify') {
-          await page.getByTestId('provider-gotify-token').fill('  gotify-secret-token  ');
-        }
-
-        if (scenario.type === 'telegram') {
-          await page.getByTestId('provider-gotify-token').fill('bot123456789:ABCdefGHI');
-        }
-
-        if (scenario.type === 'slack') {
-          await page.getByTestId('provider-gotify-token').fill('https://hooks.slack.com/services/T00000000/B00000000/xxxxxxxxxxxxxxxxxxxx');
-        }
-
-        if (scenario.type === 'ntfy') {
-          await page.getByTestId('provider-gotify-token').fill('tk_ntfy_matrix_token');
+        for (const [key, value] of Object.entries(scenario.settings)) {
+          await page.getByTestId(`provider-setting-${key}`).fill(value);
         }
 
         // Wait for each POST to be issued before the next iteration so the
@@ -156,38 +143,17 @@ test.describe('Notifications Payload Matrix', () => {
     await test.step('Verify payload contract per provider type', async () => {
       expect(capturedCreatePayloads).toHaveLength(6);
 
-      const discordPayload = capturedCreatePayloads.find((payload) => payload.type === 'discord');
-      expect(discordPayload).toBeTruthy();
-      expect(discordPayload?.token).toBeUndefined();
-      expect(discordPayload?.gotify_token).toBeUndefined();
-
-      const gotifyPayload = capturedCreatePayloads.find((payload) => payload.type === 'gotify');
-      expect(gotifyPayload).toBeTruthy();
-      expect(gotifyPayload?.token).toBe('gotify-secret-token');
-      expect(gotifyPayload?.gotify_token).toBeUndefined();
+      for (const scenario of scenarios) {
+        const payload = capturedCreatePayloads.find((candidate) => candidate.type === scenario.type);
+        const trimmed = Object.fromEntries(Object.entries(scenario.settings).map(([key, value]) => [key, value.trim()]));
+        expect(payload?.settings, `${scenario.type} settings`).toEqual(trimmed);
+        expect(payload).not.toHaveProperty('url');
+        expect(payload).not.toHaveProperty('token');
+        expect(payload).not.toHaveProperty('gotify_token');
+      }
 
       const webhookPayload = capturedCreatePayloads.find((payload) => payload.type === 'webhook');
-      expect(webhookPayload).toBeTruthy();
-      expect(webhookPayload?.token).toBeUndefined();
       expect(typeof webhookPayload?.config).toBe('string');
-
-      const telegramPayload = capturedCreatePayloads.find((payload) => payload.type === 'telegram');
-      expect(telegramPayload).toBeTruthy();
-      expect(telegramPayload?.token).toBe('bot123456789:ABCdefGHI');
-      expect(telegramPayload?.gotify_token).toBeUndefined();
-      expect(telegramPayload?.url).toBe('987654321');
-
-      const slackPayload = capturedCreatePayloads.find((payload) => payload.type === 'slack');
-      expect(slackPayload).toBeTruthy();
-      expect(slackPayload?.token).toBe('https://hooks.slack.com/services/T00000000/B00000000/xxxxxxxxxxxxxxxxxxxx');
-      expect(slackPayload?.gotify_token).toBeUndefined();
-      expect(slackPayload?.url).toBe('#slack-alerts');
-
-      const ntfyPayload = capturedCreatePayloads.find((payload) => payload.type === 'ntfy');
-      expect(ntfyPayload).toBeTruthy();
-      expect(ntfyPayload?.token).toBe('tk_ntfy_matrix_token');
-      expect(ntfyPayload?.gotify_token).toBeUndefined();
-      expect(ntfyPayload?.url).toBe('https://ntfy.sh/my-topic');
     });
   });
 
@@ -244,7 +210,7 @@ test.describe('Notifications Payload Matrix', () => {
     });
 
     await test.step('Validate required field errors and no outbound create', async () => {
-      await expect(page.getByTestId('provider-url-error')).toBeVisible();
+      await expect(page.getByTestId('provider-setting-webhook_url-error')).toBeVisible();
       await expect(page.getByTestId('provider-name')).toHaveAttribute('aria-invalid', 'true');
       expect(createCalled).toBeFalsy();
     });
@@ -307,15 +273,7 @@ test.describe('Notifications Payload Matrix', () => {
       await page.route('**/api/v1/notifications/providers', async (route, request) => {
         if (request.method() === 'POST') {
           const payload = (await request.postDataJSON()) as Record<string, unknown>;
-          // Simulate backend: strip token from stored/listed provider (json:"-")
-          const created = {
-            id: 'gotify-transform-id',
-            name: payload.name,
-            type: payload.type,
-            url: payload.url,
-            enabled: true,
-            has_token: true,
-          };
+          const created = { id: 'gotify-transform-id', ...asStoredProvider(payload), enabled: true };
           providers.splice(0, providers.length, created);
           await route.fulfill({
             status: 201,
@@ -358,8 +316,8 @@ test.describe('Notifications Payload Matrix', () => {
       await page.getByRole('button', { name: /add.*provider/i }).click();
       await page.getByTestId('provider-type').selectOption('gotify');
       await page.getByTestId('provider-name').fill(gotifyName);
-      await page.getByTestId('provider-url').fill('https://gotify.example.com/message');
-      await page.getByTestId('provider-gotify-token').fill('super-secret-token');
+      await page.getByTestId('provider-setting-base_url').fill('https://gotify.example.com');
+      await page.getByTestId('provider-setting-token').fill('super-secret-token');
 
       const previewResponsePromise = page.waitForResponse(
         (response) =>
@@ -393,13 +351,12 @@ test.describe('Notifications Payload Matrix', () => {
     await test.step('Assert token is not sent on preview/test payloads', async () => {
       expect(capturedPreviewPayload).toBeTruthy();
       expect(capturedPreviewPayload?.type).toBe('gotify');
-      expect(capturedPreviewPayload?.token).toBeUndefined();
-      expect(capturedPreviewPayload?.gotify_token).toBeUndefined();
+      expect(JSON.stringify(capturedPreviewPayload)).not.toContain('super-secret-token');
 
       expect(capturedTestPayload).toBeTruthy();
       expect(capturedTestPayload?.type).toBe('gotify');
-      expect(capturedTestPayload?.token).toBeUndefined();
-      expect(capturedTestPayload?.gotify_token).toBeUndefined();
+      expect(capturedTestPayload).not.toHaveProperty('settings');
+      expect(JSON.stringify(capturedTestPayload)).not.toContain('super-secret-token');
     });
   });
 
@@ -511,7 +468,7 @@ test.describe('Notifications Payload Matrix', () => {
         if (request.method() === 'POST') {
           const payload = (await request.postDataJSON()) as Record<string, unknown>;
           providerCounter++;
-          const created = { id: `retry-provider-${providerCounter}`, ...payload, enabled: true };
+          const created = { id: `retry-provider-${providerCounter}`, ...asStoredProvider(payload), enabled: true };
           providers.push(created);
           await route.fulfill({
             status: 201,
@@ -557,7 +514,7 @@ test.describe('Notifications Payload Matrix', () => {
       await page.getByRole('button', { name: /add.*provider/i }).click();
       await page.getByTestId('provider-type').selectOption('webhook');
       await page.getByTestId('provider-name').fill('retry-split-non-retryable');
-      await page.getByTestId('provider-url').fill('https://non-retryable.example.invalid/notify');
+      await page.getByTestId('provider-setting-url').fill('https://non-retryable.example.invalid/notify');
       await page.getByTestId('provider-save-btn').click();
     });
 
@@ -589,7 +546,7 @@ test.describe('Notifications Payload Matrix', () => {
       await page.getByRole('button', { name: /add.*provider/i }).click();
       await page.getByTestId('provider-type').selectOption('webhook');
       await page.getByTestId('provider-name').fill('retry-split-retryable');
-      await page.getByTestId('provider-url').fill('https://retryable.example.invalid/notify');
+      await page.getByTestId('provider-setting-url').fill('https://retryable.example.invalid/notify');
       await page.getByTestId('provider-save-btn').click();
     });
 
@@ -691,7 +648,7 @@ test.describe('Notifications Payload Matrix', () => {
       await page.keyboard.press('Tab');
       await page.keyboard.press('Enter');
 
-      const tokenInput = page.getByTestId('provider-gotify-token');
+      const tokenInput = page.getByTestId('provider-setting-token');
       await expect(tokenInput).toBeVisible();
       await expect(tokenInput).toHaveValue('');
 

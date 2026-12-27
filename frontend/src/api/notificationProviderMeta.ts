@@ -1,153 +1,83 @@
-import type { TFunction } from 'i18next';
-
 /**
- * Single source of truth for notification provider types on the frontend.
+ * Metadata for the notification provider types that have their own form fields. Every other type is drawn from
+ * the description the server returns (see `notificationProviderTypes.ts`).
  *
  * Lives outside `api/notifications.ts` so UI components can import the helpers
  * without pulling in the HTTP client, and so page tests that mock the API module
  * still get the real metadata.
  */
 
-/** Placeholder shown in the URL input: either a translated key or a fixed literal. */
-type UrlPlaceholder = { i18nKey: string } | { literal: string };
+/** The admin screen on which provider types are switched on and off. */
+export const PROVIDER_TYPES_PATH = '/settings/notifications/provider-types';
 
-interface ProviderTypeMeta {
+interface DedicatedTypeMeta {
   /** The form shows a credential field. False for webpush, whose key is server-generated. */
   userEntersToken: boolean;
-  jsonTemplates: boolean;
-  /** i18n key for the credential label. Used when `userEntersToken` is true. */
+  /** i18n key for the credential label. */
   tokenLabelKey?: string;
-  /** i18n key for the credential placeholder. Used when `userEntersToken` is true. */
+  /** i18n key for the credential placeholder. */
   tokenPlaceholderKey?: string;
-  urlPlaceholder: UrlPlaceholder;
-  /** The type renders its own settings component; hide the generic URL and token blocks. */
-  dedicatedFields?: boolean;
+  /** Example text for the URL input, for the type that uses it. */
+  urlPlaceholder?: string;
+  /** Settings travel in a typed object of their own, and the server derives the display URL. */
+  typedSettings?: boolean;
   /** The server accepts clear_token to remove a stored credential for this type. */
   removableToken?: boolean;
 }
 
-const GOTIFY_TOKEN_LABEL_KEY = 'notificationProviders.gotifyToken';
-const GOTIFY_TOKEN_PLACEHOLDER_KEY = 'notificationProviders.gotifyTokenPlaceholder';
-const WEBHOOK_URL_PLACEHOLDER: UrlPlaceholder = { literal: 'https://example.com/webhook' };
-
-export const PROVIDER_TYPE_META = {
-  discord: {
-    userEntersToken: false,
-    jsonTemplates: true,
-    urlPlaceholder: { literal: 'https://discord.com/api/webhooks/...' },
-  },
-  gotify: {
-    userEntersToken: true,
-    jsonTemplates: true,
-    tokenLabelKey: GOTIFY_TOKEN_LABEL_KEY,
-    tokenPlaceholderKey: GOTIFY_TOKEN_PLACEHOLDER_KEY,
-    urlPlaceholder: { literal: 'https://gotify.example.com/message' },
-    removableToken: true,
-  },
-  webhook: {
-    userEntersToken: false,
-    jsonTemplates: true,
-    urlPlaceholder: WEBHOOK_URL_PLACEHOLDER,
-  },
+export const DEDICATED_PROVIDER_META = {
   email: {
     userEntersToken: false,
-    jsonTemplates: false,
-    urlPlaceholder: { literal: 'user@example.com, admin@example.com' },
-  },
-  telegram: {
-    userEntersToken: true,
-    jsonTemplates: true,
-    tokenLabelKey: 'notificationProviders.telegramBotToken',
-    tokenPlaceholderKey: 'notificationProviders.telegramBotTokenPlaceholder',
-    urlPlaceholder: { literal: '987654321' },
-  },
-  slack: {
-    userEntersToken: true,
-    jsonTemplates: true,
-    tokenLabelKey: 'notificationProviders.slackWebhookUrl',
-    tokenPlaceholderKey: 'notificationProviders.slackWebhookUrlPlaceholder',
-    urlPlaceholder: { literal: '#general' },
-  },
-  pushover: {
-    userEntersToken: true,
-    jsonTemplates: true,
-    tokenLabelKey: 'notificationProviders.pushoverApiToken',
-    tokenPlaceholderKey: 'notificationProviders.pushoverApiTokenPlaceholder',
-    urlPlaceholder: { i18nKey: 'notificationProviders.pushoverUserKeyPlaceholder' },
-  },
-  ntfy: {
-    userEntersToken: true,
-    jsonTemplates: true,
-    tokenLabelKey: 'notificationProviders.ntfyAccessToken',
-    tokenPlaceholderKey: 'notificationProviders.ntfyAccessTokenPlaceholder',
-    urlPlaceholder: { literal: 'https://ntfy.sh/my-topic' },
-    removableToken: true,
+    urlPlaceholder: 'user@example.com, admin@example.com',
   },
   pinglet: {
     userEntersToken: true,
-    jsonTemplates: true,
     tokenLabelKey: 'notificationProviders.pingletApiKey',
     tokenPlaceholderKey: 'notificationProviders.pingletApiKeyPlaceholder',
-    // The generic URL field is hidden for Pinglet: the server derives the display URL.
-    urlPlaceholder: { literal: '' },
-    dedicatedFields: true,
+    typedSettings: true,
   },
   apprise: {
     userEntersToken: true,
-    jsonTemplates: true,
     // Basic Auth is entered as username and password in AppriseProviderFields and packed into the token.
-    urlPlaceholder: { literal: '' },
-    dedicatedFields: true,
+    typedSettings: true,
     removableToken: true,
   },
   webpush: {
     userEntersToken: false,
-    jsonTemplates: true,
-    urlPlaceholder: WEBHOOK_URL_PLACEHOLDER,
   },
-} as const satisfies Record<string, ProviderTypeMeta>;
+} as const satisfies Record<string, DedicatedTypeMeta>;
 
-export type SupportedNotificationProviderType = keyof typeof PROVIDER_TYPE_META;
+export type DedicatedProviderType = keyof typeof DEDICATED_PROVIDER_META;
 
-export const SUPPORTED_NOTIFICATION_PROVIDER_TYPES: readonly SupportedNotificationProviderType[] =
-  Object.keys(PROVIDER_TYPE_META) as SupportedNotificationProviderType[];
-
-/** Type guard for a lower-case provider type. Callers normalise case first. */
-export const isSupportedNotificationProviderType = (type: string | undefined): type is SupportedNotificationProviderType =>
-  typeof type === 'string' && (SUPPORTED_NOTIFICATION_PROVIDER_TYPES as readonly string[]).includes(type);
-
-/** Metadata for a provider type, matched case-insensitively. Undefined for unknown types. */
-const metaFor = (type: string | undefined): ProviderTypeMeta | undefined => {
-  const normalized = type?.toLowerCase();
-  return isSupportedNotificationProviderType(normalized) ? PROVIDER_TYPE_META[normalized] : undefined;
+/** Metadata for a dedicated type, matched case-insensitively. Undefined for every other type. */
+const metaFor = (type: string | undefined): DedicatedTypeMeta | undefined => {
+  const normalized = type?.toLowerCase() ?? '';
+  return Object.hasOwn(DEDICATED_PROVIDER_META, normalized)
+    ? DEDICATED_PROVIDER_META[normalized as DedicatedProviderType]
+    : undefined;
 };
 
-/** True when the form shows a credential field for this type. */
+/** True for a type with its own form fields and request shape. */
+export const isDedicatedProviderType = (type: string | undefined): boolean => metaFor(type) !== undefined;
+
+/** True when the user enters a credential that travels in `token`. */
 export const providerUserEntersToken = (type: string | undefined): boolean =>
   metaFor(type)?.userEntersToken ?? false;
 
-/** True when the type renders its own settings component, so the generic URL and token blocks are hidden. */
-export const providerHasDedicatedFields = (type: string | undefined): boolean =>
-  metaFor(type)?.dedicatedFields ?? false;
+/** True when the type sends a typed settings object instead of a URL. */
+export const providerHasTypedSettings = (type: string | undefined): boolean =>
+  metaFor(type)?.typedSettings ?? false;
 
 /** True when a stored credential can be removed with clear_token for this type. */
 export const providerCanRemoveToken = (type: string | undefined): boolean =>
   metaFor(type)?.removableToken ?? false;
 
-/** True when the type can use a JSON payload template. */
-export const providerSupportsJSONTemplates = (type: string | undefined): boolean =>
-  metaFor(type)?.jsonTemplates ?? false;
+/** i18n key for the credential label. Empty for a type without one. */
+export const providerTokenLabelKey = (type: string | undefined): string => metaFor(type)?.tokenLabelKey ?? '';
 
-/** i18n key for the credential label. Unknown types fall back to the Gotify label. */
-export const providerTokenLabelKey = (type: string | undefined): string =>
-  metaFor(type)?.tokenLabelKey ?? GOTIFY_TOKEN_LABEL_KEY;
-
-/** i18n key for the credential placeholder. Unknown types fall back to the Gotify placeholder. */
+/** i18n key for the credential placeholder. Empty for a type without one. */
 export const providerTokenPlaceholderKey = (type: string | undefined): string =>
-  metaFor(type)?.tokenPlaceholderKey ?? GOTIFY_TOKEN_PLACEHOLDER_KEY;
+  metaFor(type)?.tokenPlaceholderKey ?? '';
 
-/** Translated or literal URL placeholder. Unknown types fall back to the generic webhook example. */
-export const providerUrlPlaceholder = (t: TFunction, type: string | undefined): string => {
-  const placeholder = (metaFor(type) ?? PROVIDER_TYPE_META.webhook).urlPlaceholder;
-  return 'i18nKey' in placeholder ? t(placeholder.i18nKey) : placeholder.literal;
-};
+/** Example text for the URL input. Empty for a type without one. */
+export const providerUrlPlaceholder = (type: string | undefined): string => metaFor(type)?.urlPlaceholder ?? '';

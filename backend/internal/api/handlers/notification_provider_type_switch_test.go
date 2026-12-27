@@ -44,8 +44,7 @@ func TestNotificationProviderHandler_Test_SwitchedOffEmailAnswersTypeDisabled(t 
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "PROVIDER_TYPE_DISABLED", resp["code"])
 	assert.Equal(t, "validation", resp["category"])
-	assert.Contains(t, resp["error"], "notifications to email are switched off")
-	assert.Contains(t, resp["error"], "feature.notifications.service.email.enabled")
+	assert.Equal(t, "Notifications to Email are switched off. An admin can switch them on under Settings > Notifications > Provider types.", resp["error"])
 }
 
 func TestNotificationProviderHandler_Test_SwitchedOffStoredProviderChecksBeforeConfig(t *testing.T) {

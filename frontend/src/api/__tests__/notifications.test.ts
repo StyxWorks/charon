@@ -53,8 +53,6 @@ describe('notifications api', () => {
     await testProvider({ id: '2', name: 'test', type: 'discord' })
     expect(client.post).toHaveBeenCalledWith('/notifications/providers/test', { id: '2', name: 'test', type: 'discord' })
 
-    await expect(createProvider({ name: 'x', type: 'pagerduty' })).rejects.toThrow('Unsupported notification provider type: pagerduty')
-    await expect(updateProvider('2', { name: 'updated', type: 'generic' })).rejects.toThrow('Unsupported notification provider type: generic')
     await testProvider({ id: '2', name: 'test', type: 'telegram' })
     expect(client.post).toHaveBeenCalledWith('/notifications/providers/test', { id: '2', name: 'test', type: 'telegram' })
   })
@@ -141,8 +139,8 @@ describe('provider write sanitizer for apprise', () => {
 
   it('drops the apprise settings for every other type', async () => {
     vi.mocked(client.post).mockResolvedValue({ data: {} })
-    await createProvider({ name: 'n', type: 'discord', url: 'https://discord.com/api/webhooks/x', apprise })
-    expect(client.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'discord', url: 'https://discord.com/api/webhooks/x' })
+    await createProvider({ name: 'n', type: 'email', url: 'admin@example.com', apprise })
+    expect(client.post).toHaveBeenCalledWith('/notifications/providers', { name: 'n', type: 'email', url: 'admin@example.com' })
   })
 
   it('sends the apprise settings without a token when none is entered', async () => {

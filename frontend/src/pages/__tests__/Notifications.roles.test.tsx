@@ -2,7 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { getProviderTypes } from '../../api/notificationProviderTypes'
 import * as notificationsApi from '../../api/notifications'
+import { providerTypesFixture } from '../../test-utils/notificationProviderTypes'
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import Notifications from '../Notifications'
 
@@ -14,8 +16,11 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 
+vi.mock('../../api/notificationProviderTypes', () => ({
+  getProviderTypes: vi.fn(),
+}))
+
 vi.mock('../../api/notifications', () => ({
-  SUPPORTED_NOTIFICATION_PROVIDER_TYPES: ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'webpush'],
   getProviders: vi.fn(),
   getNotificationNetworkSettings: vi.fn(),
   updateNotificationNetworkSettings: vi.fn(),
@@ -67,6 +72,7 @@ const redactedProvider: NotificationProvider = {
 }
 
 const setupProviders = (providers: NotificationProvider[]) => {
+  vi.mocked(getProviderTypes).mockResolvedValue(providerTypesFixture)
   vi.mocked(notificationsApi.getProviders).mockResolvedValue(providers)
   vi.mocked(notificationsApi.getTemplates).mockResolvedValue([])
   vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
@@ -164,17 +170,17 @@ describe('Notifications page roles', () => {
       roleState.role = 'admin'
     })
 
-    it('shows the stored URL on the row and keeps the test and preview buttons', async () => {
+    it('says the address is saved and keeps the test and preview buttons', async () => {
       const user = userEvent.setup({ delay: null })
-      setupProviders([{ ...redactedProvider, url: 'https://discord.com/api/webhooks/abc', has_url: undefined }])
+      setupProviders([{ ...redactedProvider, settings: {}, stored_secrets: ['webhook_url'], has_url: undefined }])
       renderWithQueryClient(<Notifications />)
 
       const row = await screen.findByTestId('provider-row-provider-1')
-      expect(within(row).getByText('https://discord.com/api/webhooks/abc')).toBeInTheDocument()
+      expect(await within(row).findByText('notificationProviders.addressSaved')).toBeInTheDocument()
       expect(within(row).getByRole('button', { name: 'notificationProviders.sendTest' })).toBeInTheDocument()
 
       await openEditFor(user, 'provider-1')
-      expect(screen.getByTestId('provider-url')).not.toBeDisabled()
+      expect(screen.getByTestId('provider-setting-webhook_url')).not.toBeDisabled()
       expect(screen.getByTestId('provider-test-btn')).toBeInTheDocument()
       expect(screen.getByTestId('provider-preview-btn')).toBeInTheDocument()
     })

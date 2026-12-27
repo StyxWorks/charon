@@ -491,6 +491,28 @@ jobs:
 
               core.info('Labels added successfully');
 
+              try {
+                await github.rest.issues.addAssignees({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.data.number,
+                  assignees: ['Wikid82'],
+                });
+              } catch (assignErr) {
+                core.warning(`Failed to add assignee to PR #${pr.data.number}: ${assignErr.message}`);
+              }
+
+              try {
+                await github.rest.pulls.requestReviewers({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.data.number,
+                  reviewers: ['Wikid82'],
+                });
+              } catch (reviewErr) {
+                core.warning(`Failed to request reviewer on PR #${pr.data.number}: ${reviewErr.message}`);
+              }
+
             } catch (error) {
               core.setFailed(`Failed to create PR: ${error.message}`);
             }

@@ -2,15 +2,20 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { getProviderTypes } from '../../api/notificationProviderTypes'
 import * as notificationsApi from '../../api/notifications'
+import { providerTypesFixture } from '../../test-utils/notificationProviderTypes'
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import { toast } from '../../utils/toast'
 import Notifications from '../Notifications'
 
 import type { NotificationProvider, WebPushSubscription } from '../../api/notifications'
 
+vi.mock('../../api/notificationProviderTypes', () => ({
+  getProviderTypes: vi.fn(),
+}))
+
 vi.mock('../../api/notifications', () => ({
-  SUPPORTED_NOTIFICATION_PROVIDER_TYPES: ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'webpush'],
   getProviders: vi.fn(),
   getNotificationNetworkSettings: vi.fn(),
   updateNotificationNetworkSettings: vi.fn(),
@@ -111,6 +116,7 @@ const setSupportsWebPush = (supported: boolean) => {
 
 const setupMocks = (options: { providers?: NotificationProvider[]; role?: 'admin' | 'user'; subscriptions?: WebPushSubscription[] } = {}) => {
   const { providers = [], role = 'admin', subscriptions = [] } = options
+  vi.mocked(getProviderTypes).mockResolvedValue(providerTypesFixture)
   vi.mocked(notificationsApi.getProviders).mockResolvedValue(providers)
   vi.mocked(notificationsApi.getTemplates).mockResolvedValue([])
   vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
