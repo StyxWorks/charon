@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798386311429,
+  "lastUpdate": 1798387671487,
   "repoUrl": "https://github.com/StyxWorks/charon",
   "entries": {
     "Go Benchmark": [
@@ -40992,6 +40992,702 @@ window.BENCHMARK_DATA = {
             "value": 0,
             "unit": "allocs/op",
             "extra": "17096432 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "jhatfield82@gmail.com",
+            "name": "Jeremy Hatfield",
+            "username": "Wikid82"
+          },
+          "committer": {
+            "email": "jhatfield82@gmail.com",
+            "name": "Jeremy Hatfield",
+            "username": "Wikid82"
+          },
+          "distinct": true,
+          "id": "1d7f3bfc0a144ca50372d8d3a7af58b500d41156",
+          "message": "chore: add CODEOWNERS entry in legacy-owner-refs.allowlist",
+          "timestamp": "2026-12-27T16:01:44Z",
+          "tree_id": "fead30715be1f2e1408333363eb34c497409e244",
+          "url": "https://github.com/StyxWorks/charon/commit/1d7f3bfc0a144ca50372d8d3a7af58b500d41156"
+        },
+        "date": 1798387670393,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkVerify/cached (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 14685,
+            "unit": "ns/op\t   11991 B/op\t     108 allocs/op",
+            "extra": "81394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/cached (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 14685,
+            "unit": "ns/op",
+            "extra": "81394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/cached (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 11991,
+            "unit": "B/op",
+            "extra": "81394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/cached (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 108,
+            "unit": "allocs/op",
+            "extra": "81394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/uncached (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 181903,
+            "unit": "ns/op\t   77786 B/op\t     843 allocs/op",
+            "extra": "6361 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/uncached (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 181903,
+            "unit": "ns/op",
+            "extra": "6361 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/uncached (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 77786,
+            "unit": "B/op",
+            "extra": "6361 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVerify/uncached (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 843,
+            "unit": "allocs/op",
+            "extra": "6361 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 132896,
+            "unit": "ns/op\t   45696 B/op\t     664 allocs/op",
+            "extra": "8702 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 132896,
+            "unit": "ns/op",
+            "extra": "8702 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 45696,
+            "unit": "B/op",
+            "extra": "8702 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 664,
+            "unit": "allocs/op",
+            "extra": "8702 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_NoSettings (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 90465,
+            "unit": "ns/op\t   40990 B/op\t     516 allocs/op",
+            "extra": "13309 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_NoSettings (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 90465,
+            "unit": "ns/op",
+            "extra": "13309 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_NoSettings (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 40990,
+            "unit": "B/op",
+            "extra": "13309 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_NoSettings (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 516,
+            "unit": "allocs/op",
+            "extra": "13309 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 269764,
+            "unit": "ns/op\t   98824 B/op\t    2036 allocs/op",
+            "extra": "4291 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 269764,
+            "unit": "ns/op",
+            "extra": "4291 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 98824,
+            "unit": "B/op",
+            "extra": "4291 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 2036,
+            "unit": "allocs/op",
+            "extra": "4291 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListRuleSets (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 103198,
+            "unit": "ns/op\t   49632 B/op\t     894 allocs/op",
+            "extra": "10000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListRuleSets (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 103198,
+            "unit": "ns/op",
+            "extra": "10000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListRuleSets (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 49632,
+            "unit": "B/op",
+            "extra": "10000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListRuleSets (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 894,
+            "unit": "allocs/op",
+            "extra": "10000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetConfig (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 48231,
+            "unit": "ns/op\t   20245 B/op\t     223 allocs/op",
+            "extra": "26323 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetConfig (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 48231,
+            "unit": "ns/op",
+            "extra": "26323 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetConfig (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 20245,
+            "unit": "B/op",
+            "extra": "26323 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetConfig (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 223,
+            "unit": "allocs/op",
+            "extra": "26323 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_Parallel (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 74701,
+            "unit": "ns/op\t   38797 B/op\t     520 allocs/op",
+            "extra": "15064 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 74701,
+            "unit": "ns/op",
+            "extra": "15064 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 38797,
+            "unit": "B/op",
+            "extra": "15064 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_GetStatus_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 520,
+            "unit": "allocs/op",
+            "extra": "15064 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions_Parallel (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 135864,
+            "unit": "ns/op\t   98480 B/op\t    2038 allocs/op",
+            "extra": "7898 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 135864,
+            "unit": "ns/op",
+            "extra": "7898 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 98480,
+            "unit": "B/op",
+            "extra": "7898 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ListDecisions_Parallel (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 2038,
+            "unit": "allocs/op",
+            "extra": "7898 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ManySettingsLookups (github.com/styxworks/charon/backend/internal/api/handlers)",
+            "value": 134633,
+            "unit": "ns/op\t   45774 B/op\t     669 allocs/op",
+            "extra": "8716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ManySettingsLookups (github.com/styxworks/charon/backend/internal/api/handlers) - ns/op",
+            "value": 134633,
+            "unit": "ns/op",
+            "extra": "8716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ManySettingsLookups (github.com/styxworks/charon/backend/internal/api/handlers) - B/op",
+            "value": 45774,
+            "unit": "B/op",
+            "extra": "8716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSecurityHandler_ManySettingsLookups (github.com/styxworks/charon/backend/internal/api/handlers) - allocs/op",
+            "value": 669,
+            "unit": "allocs/op",
+            "extra": "8716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/asset (github.com/styxworks/charon/backend/internal/caddy)",
+            "value": 14084,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "86052 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/asset (github.com/styxworks/charon/backend/internal/caddy) - ns/op",
+            "value": 14084,
+            "unit": "ns/op",
+            "extra": "86052 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/asset (github.com/styxworks/charon/backend/internal/caddy) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "86052 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/asset (github.com/styxworks/charon/backend/internal/caddy) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "86052 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/query (github.com/styxworks/charon/backend/internal/caddy)",
+            "value": 110399,
+            "unit": "ns/op\t       3 B/op\t       0 allocs/op",
+            "extra": "10000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/query (github.com/styxworks/charon/backend/internal/caddy) - ns/op",
+            "value": 110399,
+            "unit": "ns/op",
+            "extra": "10000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/query (github.com/styxworks/charon/backend/internal/caddy) - B/op",
+            "value": 3,
+            "unit": "B/op",
+            "extra": "10000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRequestFilter/query (github.com/styxworks/charon/backend/internal/caddy) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "10000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkEncrypt (github.com/styxworks/charon/backend/internal/crypto)",
+            "value": 808.9,
+            "unit": "ns/op\t    1696 B/op\t       6 allocs/op",
+            "extra": "1639756 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkEncrypt (github.com/styxworks/charon/backend/internal/crypto) - ns/op",
+            "value": 808.9,
+            "unit": "ns/op",
+            "extra": "1639756 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkEncrypt (github.com/styxworks/charon/backend/internal/crypto) - B/op",
+            "value": 1696,
+            "unit": "B/op",
+            "extra": "1639756 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkEncrypt (github.com/styxworks/charon/backend/internal/crypto) - allocs/op",
+            "value": 6,
+            "unit": "allocs/op",
+            "extra": "1639756 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDecrypt (github.com/styxworks/charon/backend/internal/crypto)",
+            "value": 637,
+            "unit": "ns/op\t    1472 B/op\t       4 allocs/op",
+            "extra": "1927882 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDecrypt (github.com/styxworks/charon/backend/internal/crypto) - ns/op",
+            "value": 637,
+            "unit": "ns/op",
+            "extra": "1927882 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDecrypt (github.com/styxworks/charon/backend/internal/crypto) - B/op",
+            "value": 1472,
+            "unit": "B/op",
+            "extra": "1927882 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDecrypt (github.com/styxworks/charon/backend/internal/crypto) - allocs/op",
+            "value": 4,
+            "unit": "allocs/op",
+            "extra": "1927882 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient (github.com/styxworks/charon/backend/internal/network)",
+            "value": 8.109,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "148420334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 8.109,
+            "unit": "ns/op",
+            "extra": "148420334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "148420334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "148420334 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient_Request (github.com/styxworks/charon/backend/internal/network)",
+            "value": 110429,
+            "unit": "ns/op\t   17890 B/op\t     126 allocs/op",
+            "extra": "9972 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient_Request (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 110429,
+            "unit": "ns/op",
+            "extra": "9972 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient_Request (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 17890,
+            "unit": "B/op",
+            "extra": "9972 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewInternalServiceHTTPClient_Request (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 126,
+            "unit": "allocs/op",
+            "extra": "9972 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Private (github.com/styxworks/charon/backend/internal/network)",
+            "value": 69.39,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "17338394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Private (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 69.39,
+            "unit": "ns/op",
+            "extra": "17338394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Private (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "17338394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Private (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "17338394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Public (github.com/styxworks/charon/backend/internal/network)",
+            "value": 116.9,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "10312110 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Public (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 116.9,
+            "unit": "ns/op",
+            "extra": "10312110 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Public (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "10312110 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv4Public (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "10312110 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv6 (github.com/styxworks/charon/backend/internal/network)",
+            "value": 117.9,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "10191667 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv6 (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 117.9,
+            "unit": "ns/op",
+            "extra": "10191667 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv6 (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "10191667 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP_IPv6 (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "10191667 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewSafeHTTPClient (github.com/styxworks/charon/backend/internal/network)",
+            "value": 246,
+            "unit": "ns/op\t     856 B/op\t       8 allocs/op",
+            "extra": "5096398 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewSafeHTTPClient (github.com/styxworks/charon/backend/internal/network) - ns/op",
+            "value": 246,
+            "unit": "ns/op",
+            "extra": "5096398 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewSafeHTTPClient (github.com/styxworks/charon/backend/internal/network) - B/op",
+            "value": 856,
+            "unit": "B/op",
+            "extra": "5096398 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewSafeHTTPClient (github.com/styxworks/charon/backend/internal/network) - allocs/op",
+            "value": 8,
+            "unit": "allocs/op",
+            "extra": "5096398 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFormatDuration (github.com/styxworks/charon/backend/internal/services)",
+            "value": 95.05,
+            "unit": "ns/op\t       8 B/op\t       1 allocs/op",
+            "extra": "12538060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFormatDuration (github.com/styxworks/charon/backend/internal/services) - ns/op",
+            "value": 95.05,
+            "unit": "ns/op",
+            "extra": "12538060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFormatDuration (github.com/styxworks/charon/backend/internal/services) - B/op",
+            "value": 8,
+            "unit": "B/op",
+            "extra": "12538060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFormatDuration (github.com/styxworks/charon/backend/internal/services) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "12538060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractPort (github.com/styxworks/charon/backend/internal/services)",
+            "value": 378,
+            "unit": "ns/op\t     204 B/op\t       9 allocs/op",
+            "extra": "3162284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractPort (github.com/styxworks/charon/backend/internal/services) - ns/op",
+            "value": 378,
+            "unit": "ns/op",
+            "extra": "3162284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractPort (github.com/styxworks/charon/backend/internal/services) - B/op",
+            "value": 204,
+            "unit": "B/op",
+            "extra": "3162284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractPort (github.com/styxworks/charon/backend/internal/services) - allocs/op",
+            "value": 9,
+            "unit": "allocs/op",
+            "extra": "3162284 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_IsConfigured (github.com/styxworks/charon/backend/internal/services)",
+            "value": 26009,
+            "unit": "ns/op\t    9202 B/op\t     218 allocs/op",
+            "extra": "45738 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_IsConfigured (github.com/styxworks/charon/backend/internal/services) - ns/op",
+            "value": 26009,
+            "unit": "ns/op",
+            "extra": "45738 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_IsConfigured (github.com/styxworks/charon/backend/internal/services) - B/op",
+            "value": 9202,
+            "unit": "B/op",
+            "extra": "45738 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_IsConfigured (github.com/styxworks/charon/backend/internal/services) - allocs/op",
+            "value": 218,
+            "unit": "allocs/op",
+            "extra": "45738 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_BuildEmail (github.com/styxworks/charon/backend/internal/services)",
+            "value": 393.1,
+            "unit": "ns/op\t     488 B/op\t       5 allocs/op",
+            "extra": "3053377 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_BuildEmail (github.com/styxworks/charon/backend/internal/services) - ns/op",
+            "value": 393.1,
+            "unit": "ns/op",
+            "extra": "3053377 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_BuildEmail (github.com/styxworks/charon/backend/internal/services) - B/op",
+            "value": 488,
+            "unit": "B/op",
+            "extra": "3053377 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMailService_BuildEmail (github.com/styxworks/charon/backend/internal/services) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "3053377 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/equal (github.com/styxworks/charon/backend/internal/util)",
+            "value": 15.07,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "79515654 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/equal (github.com/styxworks/charon/backend/internal/util) - ns/op",
+            "value": 15.07,
+            "unit": "ns/op",
+            "extra": "79515654 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/equal (github.com/styxworks/charon/backend/internal/util) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "79515654 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/equal (github.com/styxworks/charon/backend/internal/util) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "79515654 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_first_char (github.com/styxworks/charon/backend/internal/util)",
+            "value": 14.77,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "87928758 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_first_char (github.com/styxworks/charon/backend/internal/util) - ns/op",
+            "value": 14.77,
+            "unit": "ns/op",
+            "extra": "87928758 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_first_char (github.com/styxworks/charon/backend/internal/util) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "87928758 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_first_char (github.com/styxworks/charon/backend/internal/util) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "87928758 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_last_char (github.com/styxworks/charon/backend/internal/util)",
+            "value": 14.23,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "81726716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_last_char (github.com/styxworks/charon/backend/internal/util) - ns/op",
+            "value": 14.23,
+            "unit": "ns/op",
+            "extra": "81726716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_last_char (github.com/styxworks/charon/backend/internal/util) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "81726716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConstantTimeCompare/different_last_char (github.com/styxworks/charon/backend/internal/util) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "81726716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP (github.com/styxworks/charon/backend/internal/utils)",
+            "value": 65.93,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "17527662 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP (github.com/styxworks/charon/backend/internal/utils) - ns/op",
+            "value": 65.93,
+            "unit": "ns/op",
+            "extra": "17527662 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP (github.com/styxworks/charon/backend/internal/utils) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "17527662 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsPrivateIP (github.com/styxworks/charon/backend/internal/utils) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "17527662 times\n4 procs"
           }
         ]
       }
