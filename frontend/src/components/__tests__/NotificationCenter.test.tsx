@@ -450,25 +450,21 @@ describe('NotificationCenter', () => {
       expect(await screen.findByRole('region', { name: 'Needs attention' })).toHaveTextContent(GEOIP_TITLE)
     })
 
-    it('uses a severity-based background for each alert row', async () => {
+    it.each([
+      { severity: 'error', background: 'bg-red-50' },
+      { severity: 'warning', background: 'bg-yellow-50' },
+      { severity: 'success', background: 'bg-green-50' },
+      { severity: 'info', background: 'bg-blue-50' },
+    ] as const)('uses a $background row for a $severity alert', async ({ severity, background }) => {
       const user = userEvent.setup()
-      const rowFor = (region: HTMLElement) => within(region).getByText(GEOIP_TITLE).closest('.px-4')
-
       vi.mocked(api.getNotifications).mockResolvedValue([])
-      vi.mocked(api.getActiveAlerts).mockResolvedValue([{ ...geoipAlert, severity: 'error' }])
-      const errorRender = render(<NotificationCenter />, { wrapper: createWrapper() })
-      await openBell(user)
-      const errorRow = rowFor(await screen.findByRole('region', { name: 'Needs attention' }))
-      expect(errorRow).toHaveClass('bg-red-50')
-      expect(errorRow).not.toHaveClass('bg-yellow-50')
-      errorRender.unmount()
-
-      vi.mocked(api.getActiveAlerts).mockResolvedValue([{ ...geoipAlert, severity: 'warning' }])
+      vi.mocked(api.getActiveAlerts).mockResolvedValue([{ ...geoipAlert, severity }])
       render(<NotificationCenter />, { wrapper: createWrapper() })
       await openBell(user)
-      const warningRow = rowFor(await screen.findByRole('region', { name: 'Needs attention' }))
-      expect(warningRow).toHaveClass('bg-yellow-50')
-      expect(warningRow).not.toHaveClass('bg-red-50')
+
+      const row = await screen.findByTestId('active-alert-row')
+      expect(row).toHaveTextContent(GEOIP_TITLE)
+      expect(row).toHaveClass(background)
     })
 
     it('omits the issue link for a registered alert that does not ask for one', async () => {
