@@ -1,7 +1,6 @@
 package builtin
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -18,8 +17,8 @@ func (p *HetznerProvider) Metadata() dnsprovider.ProviderMetadata {
 	return dnsprovider.ProviderMetadata{
 		Type:             "hetzner",
 		Name:             "Hetzner",
-		Description:      "Hetzner DNS with API token authentication",
-		DocumentationURL: "https://dns.hetzner.com/api-docs",
+		Description:      "Hetzner DNS with Cloud API token authentication",
+		DocumentationURL: "https://console.hetzner.com/",
 		IsBuiltIn:        true,
 		Version:          "1.0.0",
 	}
@@ -39,8 +38,8 @@ func (p *HetznerProvider) RequiredCredentialFields() []dnsprovider.CredentialFie
 			Name:        "api_token",
 			Label:       "API Token",
 			Type:        "password",
-			Placeholder: "Enter your Hetzner DNS API token",
-			Hint:        "Generate from Hetzner DNS Console",
+			Placeholder: "Enter your Hetzner Cloud API token",
+			Hint:        "Create a Read & Write token in the Hetzner Cloud Console (Security > API Tokens). Tokens from the old DNS Console do not work.",
 		},
 	}
 }
@@ -50,10 +49,7 @@ func (p *HetznerProvider) OptionalCredentialFields() []dnsprovider.CredentialFie
 }
 
 func (p *HetznerProvider) ValidateCredentials(creds map[string]string) error {
-	if creds["api_token"] == "" {
-		return fmt.Errorf("api_token is required")
-	}
-	return nil
+	return requireCredentials(creds, "api_token")
 }
 
 func (p *HetznerProvider) TestCredentials(creds map[string]string) error {
@@ -67,7 +63,7 @@ func (p *HetznerProvider) SupportsMultiCredential() bool {
 func (p *HetznerProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
 	return map[string]any{
 		"name":      "hetzner",
-		"api_token": creds["api_token"],
+		"api_token": credential(creds, "api_token"),
 	}
 }
 

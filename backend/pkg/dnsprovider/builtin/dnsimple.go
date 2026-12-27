@@ -1,7 +1,6 @@
 package builtin
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -58,10 +57,7 @@ func (p *DNSimpleProvider) OptionalCredentialFields() []dnsprovider.CredentialFi
 }
 
 func (p *DNSimpleProvider) ValidateCredentials(creds map[string]string) error {
-	if creds["api_token"] == "" {
-		return fmt.Errorf("api_token is required")
-	}
-	return nil
+	return requireCredentials(creds, "api_token")
 }
 
 func (p *DNSimpleProvider) TestCredentials(creds map[string]string) error {
@@ -74,10 +70,10 @@ func (p *DNSimpleProvider) SupportsMultiCredential() bool {
 
 func (p *DNSimpleProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
 	config := map[string]any{
-		"name":      "dnsimple",
-		"api_token": creds["api_token"],
+		"name":             "dnsimple",
+		"api_access_token": credential(creds, "api_token"),
 	}
-	if accountID := creds["account_id"]; accountID != "" {
+	if accountID := credential(creds, "account_id"); accountID != "" {
 		config["account_id"] = accountID
 	}
 	return config

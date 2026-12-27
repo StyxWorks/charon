@@ -470,7 +470,7 @@ export function generateDNSProviderData(
   switch (providerType) {
     case 'cloudflare':
       baseData.credentials = {
-        api_token: `test-token-${id}`,
+        api_token: `e2e-test-cloudflare-token-${id}`,
       };
       break;
     case 'route53':

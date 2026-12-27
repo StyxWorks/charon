@@ -38,11 +38,8 @@ func TestCloudflareProvider(t *testing.T) {
 	}
 
 	optional := p.OptionalCredentialFields()
-	if len(optional) != 1 {
-		t.Errorf("expected 1 optional field, got %d", len(optional))
-	}
-	if optional[0].Name != "zone_id" {
-		t.Errorf("expected zone_id field, got %s", optional[0].Name)
+	if len(optional) != 0 {
+		t.Errorf("expected no optional fields, got %d", len(optional))
 	}
 
 	// Test credential validation
@@ -51,7 +48,7 @@ func TestCloudflareProvider(t *testing.T) {
 		t.Error("expected validation error for empty credentials")
 	}
 
-	err = p.ValidateCredentials(map[string]string{"api_token": "test"})
+	err = p.ValidateCredentials(map[string]string{"api_token": fakeCloudflareToken})
 	if err != nil {
 		t.Errorf("validation failed: %v", err)
 	}
@@ -60,11 +57,11 @@ func TestCloudflareProvider(t *testing.T) {
 		t.Error("expected SupportsMultiCredential to be false")
 	}
 
-	config := p.BuildCaddyConfig(map[string]string{"api_token": "test"})
+	config := p.BuildCaddyConfig(map[string]string{"api_token": fakeCloudflareToken})
 	if config["name"] != "cloudflare" {
 		t.Error("expected caddy config name to be cloudflare")
 	}
-	if config["api_token"] != "test" {
+	if config["api_token"] != fakeCloudflareToken {
 		t.Error("expected api_token in caddy config")
 	}
 

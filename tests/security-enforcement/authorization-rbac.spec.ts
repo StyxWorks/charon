@@ -5,6 +5,7 @@
 import { test, expect, request as playwrightRequest, type APIRequestContext, type APIResponse } from '@playwright/test';
 import { STORAGE_STATE, TEST_PASSWORD as SETUP_ADMIN_PASSWORD } from '../constants';
 import { TestDataManager } from '../utils/TestDataManager';
+import { WELL_FORMED_CLOUDFLARE_TOKEN } from '../utils/dns-provider-form';
 import { TEST_PASSWORD, loginUser, type TestUser } from '../fixtures/auth-fixtures';
 import { waitForLoadingComplete, waitForModal } from '../utils/wait-helpers';
 import { deleteAccessList } from '../utils/proxy-refusal-helpers';
@@ -790,7 +791,7 @@ test.describe('Standard user management permissions (PR 32)', () => {
     const provider = await testData.createDNSProvider({
       name: `standard-user-dns-${Date.now()}`,
       providerType: 'cloudflare',
-      credentials: { api_token: 'standard-user-probe-token' },
+      credentials: { api_token: WELL_FORMED_CLOUDFLARE_TOKEN },
     });
     dnsProviderRef = provider.id;
     expect(dnsProviderRef, 'DNS provider reference').toBeTruthy();
@@ -936,7 +937,7 @@ test.describe('Standard user management permissions (PR 32)', () => {
         data: {
           label,
           zone_filter: 'example.test',
-          credentials: { api_token: 'standard-user-probe-token' },
+          credentials: { api_token: WELL_FORMED_CLOUDFLARE_TOKEN },
           enabled: true,
         },
       });

@@ -467,7 +467,7 @@ func setupCredentialHandlerTestWithCtx(t *testing.T) (*gin.Engine, *gorm.DB, *mo
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -506,7 +506,7 @@ func TestCredentialHandler_Update_InvalidProviderType(t *testing.T) {
 	encryptor, _ := crypto.NewEncryptionService(testKey)
 
 	// Create provider with invalid type
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -526,7 +526,7 @@ func TestCredentialHandler_Update_InvalidProviderType(t *testing.T) {
 	t.Cleanup(credService.Close)
 	createReq := services.CreateCredentialRequest{
 		Label:       "Original",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 
 	// This should fail because provider type doesn't exist
@@ -609,7 +609,7 @@ func TestSettingsHandler_MaskPasswordForTestFunction(t *testing.T) {
 func TestCredentialHandler_Update_NotFoundError(t *testing.T) {
 	router, _, provider := setupCredentialHandlerTestWithCtx(t)
 
-	updateBody := `{"label":"Updated","credentials":{"api_token":"new-token"}}`
+	updateBody := `{"label":"Updated","credentials":{"api_token":"` + testutil.CloudflareToken("new-token") + `"}}`
 	url := fmt.Sprintf("/api/v1/dns-providers/%d/credentials/9999", provider.ID)
 	req, _ := http.NewRequest("PUT", url, strings.NewReader(updateBody))
 	req.Header.Set("Content-Type", "application/json")
@@ -629,7 +629,7 @@ func TestCredentialHandler_Update_MalformedJSON(t *testing.T) {
 	t.Cleanup(credService.Close)
 	created, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Malformed JSON Target",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 

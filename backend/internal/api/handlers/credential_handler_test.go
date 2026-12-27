@@ -62,7 +62,7 @@ func setupCredentialHandlerTest(t *testing.T) (*gin.Engine, *gorm.DB, *models.DN
 	require.NoError(t, err)
 
 	// Create test provider with multi-credential enabled
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -113,7 +113,7 @@ func TestCredentialHandler_Create(t *testing.T) {
 		"label":       "Test Credential",
 		"zone_filter": "example.com",
 		"credentials": map[string]string{
-			"api_token": "test-token-123",
+			"api_token": testutil.CloudflareToken("test-token-123"),
 		},
 		"propagation_timeout": 180,
 		"polling_interval":    10,
@@ -141,7 +141,7 @@ func TestCredentialHandler_Create_InvalidProviderID(t *testing.T) {
 
 	reqBody := map[string]interface{}{
 		"label":       "Test",
-		"credentials": map[string]string{"api_token": "token"},
+		"credentials": map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	body, _ := json.Marshal(reqBody)
 
@@ -160,7 +160,7 @@ func TestCredentialHandler_Create_ByProviderUUID(t *testing.T) {
 		"label":       "UUID Resolved Credential",
 		"zone_filter": "example.com",
 		"credentials": map[string]string{
-			"api_token": "test-token-123",
+			"api_token": testutil.CloudflareToken("test-token-123"),
 		},
 	}
 	body, _ := json.Marshal(reqBody)
@@ -189,7 +189,7 @@ func TestCredentialHandler_List_ByProviderUUID(t *testing.T) {
 
 	_, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Credential A",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 	time.Sleep(10 * time.Millisecond)
@@ -224,7 +224,7 @@ func TestCredentialHandler_EnableMultiCredentials_ByProviderUUID(t *testing.T) {
 
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -264,7 +264,7 @@ func TestCredentialHandler_List(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		req := services.CreateCredentialRequest{
 			Label:       "Credential " + string(rune('A'+i)),
-			Credentials: map[string]string{"api_token": "token"},
+			Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 		}
 		_, err := credService.Create(testContext(), provider.ID, req)
 		require.NoError(t, err)
@@ -298,7 +298,7 @@ func TestCredentialHandler_Get(t *testing.T) {
 
 	createReq := services.CreateCredentialRequest{
 		Label:       "Test Credential",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
@@ -341,7 +341,7 @@ func TestCredentialHandler_Update(t *testing.T) {
 
 	createReq := services.CreateCredentialRequest{
 		Label:       "Original",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
@@ -382,7 +382,7 @@ func TestCredentialHandler_Delete(t *testing.T) {
 
 	createReq := services.CreateCredentialRequest{
 		Label:       "To Delete",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
@@ -409,7 +409,7 @@ func TestCredentialHandler_Test(t *testing.T) {
 
 	createReq := services.CreateCredentialRequest{
 		Label:       "Test",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
@@ -432,7 +432,7 @@ func TestCredentialHandler_EnableMultiCredentials(t *testing.T) {
 	// Create provider without multi-credential enabled
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -499,7 +499,7 @@ func TestCredentialHandler_List_MultiCredentialNotEnabled(t *testing.T) {
 	// Create provider without multi-credential mode
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -528,7 +528,7 @@ func TestCredentialHandler_Create_ProviderNotFound(t *testing.T) {
 
 	reqBody := map[string]interface{}{
 		"label":       "Test",
-		"credentials": map[string]string{"api_token": "token"},
+		"credentials": map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	body, _ := json.Marshal(reqBody)
 
@@ -547,7 +547,7 @@ func TestCredentialHandler_Create_MultiCredentialNotEnabled(t *testing.T) {
 	// Create provider without multi-credential mode
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -564,7 +564,7 @@ func TestCredentialHandler_Create_MultiCredentialNotEnabled(t *testing.T) {
 
 	reqBody := map[string]interface{}{
 		"label":       "Test",
-		"credentials": map[string]string{"api_token": "token"},
+		"credentials": map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	body, _ := json.Marshal(reqBody)
 
@@ -614,7 +614,7 @@ func TestCredentialHandler_Create_InvalidProviderType(t *testing.T) {
 	// Create provider with invalid provider type
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -631,7 +631,7 @@ func TestCredentialHandler_Create_InvalidProviderType(t *testing.T) {
 
 	reqBody := map[string]interface{}{
 		"label":       "Test",
-		"credentials": map[string]string{"api_token": "token"},
+		"credentials": map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	body, _ := json.Marshal(reqBody)
 
@@ -723,7 +723,7 @@ func TestCredentialHandler_Update_InvalidJSON(t *testing.T) {
 	t.Cleanup(credService.Close)
 	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Invalid JSON Target",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -844,7 +844,7 @@ func TestCredentialHandler_Create_EncryptionError(t *testing.T) {
 
 	body, _ := json.Marshal(map[string]interface{}{
 		"label":       "Test Credential",
-		"credentials": map[string]string{"api_token": "test-token"},
+		"credentials": map[string]string{"api_token": testutil.CloudflareToken("test-token")},
 	})
 	url := fmt.Sprintf("/api/v1/dns-providers/%d/credentials", provider.ID)
 	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
@@ -870,7 +870,7 @@ func TestCredentialHandler_Update_EncryptionError(t *testing.T) {
 	require.NoError(t, db.Create(credential).Error)
 
 	body, _ := json.Marshal(map[string]interface{}{
-		"credentials": map[string]string{"api_token": "new-token"},
+		"credentials": map[string]string{"api_token": testutil.CloudflareToken("new-token")},
 	})
 	url := fmt.Sprintf("/api/v1/dns-providers/%d/credentials/%d", provider.ID, credential.ID)
 	req, _ := http.NewRequest("PUT", url, bytes.NewBuffer(body))
@@ -907,7 +907,7 @@ func TestCredentialHandler_Update_InvalidProviderType(t *testing.T) {
 	// Create provider with invalid provider type
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -937,7 +937,7 @@ func TestCredentialHandler_Update_InvalidProviderType(t *testing.T) {
 
 	updateBody := map[string]interface{}{
 		"label":       "Updated Label",
-		"credentials": map[string]string{"api_token": "new-token"},
+		"credentials": map[string]string{"api_token": testutil.CloudflareToken("new-token")},
 	}
 	body, _ := json.Marshal(updateBody)
 
@@ -959,7 +959,7 @@ func TestCredentialHandler_Update_InvalidCredentials(t *testing.T) {
 	// Create a provider with cloudflare type
 	testKey := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	encryptor, _ := crypto.NewEncryptionService(testKey)
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -1010,7 +1010,7 @@ func TestCredentialHandler_Create_EmptyLabel(t *testing.T) {
 
 	reqBody := map[string]interface{}{
 		"label":       "",
-		"credentials": map[string]string{"api_token": "token"},
+		"credentials": map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	body, _ := json.Marshal(reqBody)
 
@@ -1037,7 +1037,7 @@ func TestCredentialHandler_Update_WithZoneFilter(t *testing.T) {
 	createReq := services.CreateCredentialRequest{
 		Label:       "Test Credential",
 		ZoneFilter:  "example.com",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := credService.Create(testContext(), provider.ID, createReq)
 	require.NoError(t, err)
@@ -1107,7 +1107,7 @@ func TestCredentialHandler_Get_ByCredentialUUID(t *testing.T) {
 
 	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "UUID Resolved Credential",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1150,7 +1150,7 @@ func TestCredentialHandler_Get_CredentialUUID_WrongProvider(t *testing.T) {
 	t.Cleanup(credService.Close)
 
 	// A second, unrelated provider with its own credential.
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 	otherProvider := &models.DNSProvider{
@@ -1166,7 +1166,7 @@ func TestCredentialHandler_Get_CredentialUUID_WrongProvider(t *testing.T) {
 
 	otherCred, err := credService.Create(testContext(), otherProvider.ID, services.CreateCredentialRequest{
 		Label:       "Other Provider Credential",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1205,7 +1205,7 @@ func TestCredentialHandler_Update_ByCredentialUUID(t *testing.T) {
 
 	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Original",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1238,7 +1238,7 @@ func TestCredentialHandler_Delete_ByCredentialUUID(t *testing.T) {
 
 	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "To Delete via UUID",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1265,7 +1265,7 @@ func TestCredentialHandler_Test_ByCredentialUUID(t *testing.T) {
 
 	created, err := credService.Create(testContext(), provider.ID, services.CreateCredentialRequest{
 		Label:       "Test via UUID",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
@@ -1357,7 +1357,7 @@ func TestCredentialHandler_WrappedServiceErrors(t *testing.T) {
 			router.Handle(tt.method, tt.path, func(c *gin.Context) { tt.action(handler, c) })
 
 			url := strings.NewReplacer(":id", provider.UUID, ":cred_id", "1").Replace(tt.path)
-			body := `{"label":"Zone","credentials":{"api_token":"token"}}`
+			body := `{"label":"Zone","credentials":{"api_token":"` + testutil.CloudflareToken("token") + `"}}`
 			req, _ := http.NewRequest(tt.method, url, strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()

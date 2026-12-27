@@ -24,6 +24,7 @@ import { test, expect, loginUser } from '../fixtures/auth-fixtures';
 import { generateDomain } from '../fixtures/test-data';
 import { generateProxyHost } from '../fixtures/proxy-hosts';
 import { waitForLoadingComplete, waitForDebounce } from '../utils/wait-helpers';
+import { WELL_FORMED_CLOUDFLARE_TOKEN } from '../utils/dns-provider-form';
 
 /**
  * Dismiss the "New Base Domain Detected" dialog if it appears after typing
@@ -64,7 +65,7 @@ test.describe('Wildcard DNS-01 Certificate Save (Regression #1361)', () => {
           // test can even reach the "no rollback" assertion. It's still a
           // fake credential — no real Cloudflare API call happens in this
           // flow, only local config provisioning.
-          api_token: 'e2e-test-cloudflare-fake-api-token-1234',
+          api_token: WELL_FORMED_CLOUDFLARE_TOKEN,
         },
       });
       expect(dnsProvider.id).toBeTruthy();

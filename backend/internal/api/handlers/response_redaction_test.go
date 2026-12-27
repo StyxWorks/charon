@@ -284,7 +284,7 @@ func setupCredentialRedactionRouter(t *testing.T, role string) (*gin.Engine, *go
 	created, err := credService.Create(context.Background(), provider.ID, services.CreateCredentialRequest{
 		Label:       "cred-one",
 		ZoneFilter:  "example.test",
-		Credentials: map[string]string{"api_token": "t"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("t")},
 		Enabled:     true,
 	})
 	require.NoError(t, err)

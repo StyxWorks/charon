@@ -2,6 +2,7 @@
 package custom
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -161,7 +162,7 @@ func (p *WebhookProvider) ValidateCredentials(creds map[string]string) error {
 	if timeoutStr := strings.TrimSpace(creds["timeout_seconds"]); timeoutStr != "" {
 		timeout, err := strconv.Atoi(timeoutStr)
 		if err != nil {
-			return fmt.Errorf("timeout_seconds must be a number: %w", err)
+			return errors.New("timeout_seconds must be a number")
 		}
 		if timeout < WebhookMinTimeoutSeconds || timeout > WebhookMaxTimeoutSeconds {
 			return fmt.Errorf("timeout_seconds must be between %d and %d", WebhookMinTimeoutSeconds, WebhookMaxTimeoutSeconds)
@@ -172,7 +173,7 @@ func (p *WebhookProvider) ValidateCredentials(creds map[string]string) error {
 	if retryStr := strings.TrimSpace(creds["retry_count"]); retryStr != "" {
 		retry, err := strconv.Atoi(retryStr)
 		if err != nil {
-			return fmt.Errorf("retry_count must be a number: %w", err)
+			return errors.New("retry_count must be a number")
 		}
 		if retry < WebhookMinRetryCount || retry > WebhookMaxRetryCount {
 			return fmt.Errorf("retry_count must be between %d and %d", WebhookMinRetryCount, WebhookMaxRetryCount)
@@ -207,7 +208,7 @@ func (p *WebhookProvider) validateWebhookURL(rawURL, fieldName string) error {
 	// Parse URL first for basic validation
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return fmt.Errorf("%s has invalid URL format: %w", fieldName, err)
+		return fmt.Errorf("%s has invalid URL format", fieldName)
 	}
 
 	// Validate scheme

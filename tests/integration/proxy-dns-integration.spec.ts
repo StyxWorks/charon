@@ -21,6 +21,7 @@ import {
   waitForAPIResponse,
   waitForResourceInUI,
 } from '../utils/wait-helpers';
+import { WELL_FORMED_CLOUDFLARE_TOKEN } from '../utils/dns-provider-form';
 
 /**
  * DNS Provider types supported by the system
@@ -118,7 +119,7 @@ test.describe('Proxy + DNS Provider Integration', () => {
           providerType: 'cloudflare',
           name: 'Cloudflare-DNS-Test',
           credentials: {
-            api_token: 'test-cloudflare-token-placeholder',
+            api_token: WELL_FORMED_CLOUDFLARE_TOKEN,
           },
         });
         expect(id).toBeTruthy();
@@ -279,7 +280,7 @@ test.describe('Proxy + DNS Provider Integration', () => {
         providerType: 'cloudflare',
         name: 'Update-Credentials-DNS',
         credentials: {
-          api_token: 'initial-token',
+          api_token: WELL_FORMED_CLOUDFLARE_TOKEN,
         },
       });
 
@@ -294,7 +295,7 @@ test.describe('Proxy + DNS Provider Integration', () => {
             provider_type: 'cloudflare',
             name: updatedName,
             credentials: {
-              api_token: 'updated-token',
+              api_token: `${WELL_FORMED_CLOUDFLARE_TOKEN}-updated`,
             },
           },
           headers: buildAuthHeaders(token),
@@ -363,7 +364,7 @@ test.describe('Proxy + DNS Provider Integration', () => {
       await testData.createDNSProvider({
         providerType: 'cloudflare',
         name: 'List-Test-DNS-2',
-        credentials: { api_token: 'test-token' },
+        credentials: { api_token: WELL_FORMED_CLOUDFLARE_TOKEN },
       });
 
       await test.step('Navigate to DNS providers', async () => {

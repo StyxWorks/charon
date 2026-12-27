@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -76,9 +77,11 @@ func TestBuildCaddyConfigDefaultsServerID(t *testing.T) {
 	p := &PowerDNSProvider{}
 	creds := map[string]string{"api_url": "https://pdns.example.com:8081", "api_key": "k"}
 
-	cfg := p.BuildCaddyConfig(creds)
-	if cfg["name"] != "powerdns" || cfg["server_id"] != "localhost" || cfg["api_url"] != creds["api_url"] {
-		t.Fatalf("unexpected config: %v", cfg)
+	want := map[string]any{
+		"name": "powerdns", "server_url": creds["api_url"], "api_token": "k", "server_id": "localhost",
+	}
+	if cfg := p.BuildCaddyConfig(creds); !reflect.DeepEqual(cfg, want) {
+		t.Fatalf("BuildCaddyConfig() = %v, want %v", cfg, want)
 	}
 
 	creds["server_id"] = "pdns1"

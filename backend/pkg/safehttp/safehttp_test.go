@@ -445,3 +445,21 @@ func TestIsNonCanonicalNumericHost_EdgeCases(t *testing.T) {
 		}
 	}
 }
+
+// Validation messages reach API clients, and the URL may hold a secret (GitHub #2491).
+func TestValidateURLSyntax_ErrorsOmitSubmittedValue(t *testing.T) {
+	for raw, marker := range map[string]string{
+		"https://user:s3cr3t/x@pdns.example.com": "s3cr3t",
+		"s3cr3t://pdns.example.com":              "s3cr3t",
+		"https://pdns.example.com:70999":         "70999",
+	} {
+		_, err := ValidateURLSyntax(raw, PrivateNetworkOK())
+		if err == nil {
+			t.Errorf("%q accepted", raw)
+			continue
+		}
+		if strings.Contains(err.Error(), marker) {
+			t.Errorf("error repeats the submitted value: %q", err)
+		}
+	}
+}

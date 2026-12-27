@@ -35,7 +35,7 @@ export const mockCloudflareProvider = {
   name: 'Test Cloudflare',
   provider_type: 'cloudflare',
   credentials: {
-    api_token: 'test-token-12345',
+    api_token: 'e2e-test-cloudflare-fake-api-token-1234',
   },
 };
 
@@ -223,7 +223,7 @@ export function generateDnsProvider(
   let credentials: Record<string, string>;
   switch (providerType) {
     case 'cloudflare':
-      credentials = { api_token: `test-token-${uniqueId}` };
+      credentials = { api_token: `e2e-test-cloudflare-token-${uniqueId}` };
       break;
     case 'route53':
       credentials = {

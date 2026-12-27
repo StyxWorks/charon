@@ -51,7 +51,7 @@ func setupCredentialTestDB(t *testing.T) (*gorm.DB, *crypto.EncryptionService) {
 }
 
 func createTestProvider(t *testing.T, db *gorm.DB, encryptor *crypto.EncryptionService, multiCred bool) *models.DNSProvider {
-	creds := map[string]string{"api_token": "test-token"}
+	creds := map[string]string{"api_token": testutil.CloudflareToken("test-token")}
 	credsJSON, _ := json.Marshal(creds)
 	encrypted, _ := encryptor.Encrypt(credsJSON)
 
@@ -85,7 +85,7 @@ func TestCredentialService_Create(t *testing.T) {
 		Label:      "Production Credential",
 		ZoneFilter: "example.com",
 		Credentials: map[string]string{
-			"api_token": "prod-token-123",
+			"api_token": testutil.CloudflareToken("prod-token-123"),
 		},
 		PropagationTimeout: 180,
 		PollingInterval:    10,
@@ -116,7 +116,7 @@ func TestCredentialService_Create_MultiCredentialNotEnabled(t *testing.T) {
 
 	req := services.CreateCredentialRequest{
 		Label:       "Test",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 
 	_, err := service.Create(ctx, provider.ID, req)
@@ -153,7 +153,7 @@ func TestCredentialService_List(t *testing.T) {
 		req := services.CreateCredentialRequest{
 			Label:       "Credential " + string(rune('A'+i)),
 			ZoneFilter:  "",
-			Credentials: map[string]string{"api_token": "token"},
+			Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 		}
 		_, err := service.Create(ctx, provider.ID, req)
 		require.NoError(t, err)
@@ -177,7 +177,7 @@ func TestCredentialService_Get(t *testing.T) {
 
 	req := services.CreateCredentialRequest{
 		Label:       "Test",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -211,7 +211,7 @@ func TestCredentialService_Update(t *testing.T) {
 	req := services.CreateCredentialRequest{
 		Label:       "Original",
 		ZoneFilter:  "example.com",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -242,7 +242,7 @@ func TestCredentialService_Delete(t *testing.T) {
 
 	req := services.CreateCredentialRequest{
 		Label:       "To Delete",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -264,7 +264,7 @@ func TestCredentialService_Test(t *testing.T) {
 
 	req := services.CreateCredentialRequest{
 		Label:       "Test",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	created, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -287,7 +287,7 @@ func TestCredentialService_GetCredentialForDomain_ExactMatch(t *testing.T) {
 	req := services.CreateCredentialRequest{
 		Label:       "Exact Match",
 		ZoneFilter:  "example.com",
-		Credentials: map[string]string{"api_token": "exact-token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("exact-token")},
 	}
 	exactCred, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -296,7 +296,7 @@ func TestCredentialService_GetCredentialForDomain_ExactMatch(t *testing.T) {
 	req2 := services.CreateCredentialRequest{
 		Label:       "Catch All",
 		ZoneFilter:  "",
-		Credentials: map[string]string{"api_token": "catchall-token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("catchall-token")},
 	}
 	_, err = service.Create(ctx, provider.ID, req2)
 	require.NoError(t, err)
@@ -320,7 +320,7 @@ func TestCredentialService_GetCredentialForDomain_WildcardMatch(t *testing.T) {
 	req := services.CreateCredentialRequest{
 		Label:       "Wildcard",
 		ZoneFilter:  "*.example.com",
-		Credentials: map[string]string{"api_token": "wildcard-token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("wildcard-token")},
 	}
 	wildcardCred, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -329,7 +329,7 @@ func TestCredentialService_GetCredentialForDomain_WildcardMatch(t *testing.T) {
 	req2 := services.CreateCredentialRequest{
 		Label:       "Catch All",
 		ZoneFilter:  "",
-		Credentials: map[string]string{"api_token": "catchall-token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("catchall-token")},
 	}
 	_, err = service.Create(ctx, provider.ID, req2)
 	require.NoError(t, err)
@@ -353,7 +353,7 @@ func TestCredentialService_GetCredentialForDomain_CatchAll(t *testing.T) {
 	req := services.CreateCredentialRequest{
 		Label:       "Catch All",
 		ZoneFilter:  "",
-		Credentials: map[string]string{"api_token": "catchall-token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("catchall-token")},
 	}
 	catchallCred, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -377,7 +377,7 @@ func TestCredentialService_GetCredentialForDomain_NoMatch(t *testing.T) {
 	req := services.CreateCredentialRequest{
 		Label:       "Specific",
 		ZoneFilter:  "example.com",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	}
 	_, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -413,7 +413,7 @@ func TestCredentialService_GetCredentialForDomain_MultipleZones(t *testing.T) {
 	req := services.CreateCredentialRequest{
 		Label:       "Multi-Zone",
 		ZoneFilter:  "example.com,example.org",
-		Credentials: map[string]string{"api_token": "multi-token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("multi-token")},
 	}
 	multiCred, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -504,7 +504,7 @@ func TestCredentialService_GetCredentialForDomain_IDN(t *testing.T) {
 	req := services.CreateCredentialRequest{
 		Label:       "IDN Domain",
 		ZoneFilter:  "xn--e1afmkfd.xn--p1ai", // пример.рф in punycode
-		Credentials: map[string]string{"api_token": "idn-token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("idn-token")},
 	}
 	idnCred, err := service.Create(ctx, provider.ID, req)
 	require.NoError(t, err)
@@ -531,13 +531,13 @@ func TestCredentialService_ResolveID(t *testing.T) {
 
 	created, err := service.Create(ctx, provider.ID, services.CreateCredentialRequest{
 		Label:       "Resolve Target",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
 	otherCred, err := service.Create(ctx, otherProvider.ID, services.CreateCredentialRequest{
 		Label:       "Other Provider Credential",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.NoError(t, err)
 
