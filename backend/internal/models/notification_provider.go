@@ -36,6 +36,18 @@ type NotificationProvider struct {
 	// by the handler and never stored as a column.
 	Apprise *AppriseSettings `json:"apprise,omitempty" gorm:"-"`
 
+	// OpenedSettings holds the settings of a generated provider type, secrets included, once the stored
+	// credential has been opened. In memory only: never stored and never in a response.
+	OpenedSettings map[string]any `gorm:"-" json:"-"`
+
+	// Settings carries the settings of a generated provider type. On a request it holds what the client sent,
+	// secrets included. In a response it holds the stored settings that are not secret.
+	Settings map[string]any `gorm:"-" json:"settings,omitempty"`
+	// StoredSecrets lists, in a response, the keys of the secret settings that have a stored value.
+	StoredSecrets []string `gorm:"-" json:"stored_secrets,omitempty"`
+	// ClearSettings lists, on an update request, the keys of the stored secret settings to remove.
+	ClearSettings []string `gorm:"-" json:"-"`
+
 	// Notification Preferences
 	NotifyProxyHosts    bool `json:"notify_proxy_hosts" gorm:"default:true"`
 	NotifyRemoteServers bool `json:"notify_remote_servers" gorm:"default:true"`
@@ -56,10 +68,14 @@ type NotificationProvider struct {
 	UpdatedAt time.Time `json:"updated_at"`
 
 	// Encrypted credential: TokenEnc holds the ciphertext and TokenKeyVersion its key version.
-	// Writers keep exactly one of TokenEnc and LegacyToken non-empty. The columns are declared
-	// last so an upgraded table has the same column order as a fresh one.
+	// Writers keep at most one of TokenEnc and LegacyToken non-empty. The columns are declared
+	// last, in the order they were added, so an upgraded table has the same column order as a fresh one.
 	TokenEnc        string `gorm:"column:token_enc;type:text" json:"-"`
 	TokenKeyVersion int    `gorm:"column:token_key_version;not null;default:0" json:"-"`
+
+	// SettingsVersion is 0 while settings are in url/token, and 1 when they are in service_config and the
+	// sealed credential.
+	SettingsVersion int `gorm:"column:settings_version;not null;default:0" json:"-"`
 }
 
 // PingletSettings is the client-facing shape of a Pinglet provider's settings. It is not persisted

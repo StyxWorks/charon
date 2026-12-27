@@ -4,13 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strconv"
-	"time"
 
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
-
-	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/network"
 	"github.com/styxworks/charon/backend/internal/security"
 )
@@ -121,15 +115,11 @@ type NotificationNetworkSettings struct {
 // NotificationNetworkSettings returns the stored opt-in. A missing row means off; any other read error is
 // returned to the caller.
 func (s *NotificationService) NotificationNetworkSettings() (NotificationNetworkSettings, error) {
-	var setting models.Setting
-	err := s.DB.Where("key = ?", NotificationAllowPrivateDestinationsKey).First(&setting).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return NotificationNetworkSettings{}, nil
-	}
+	allow, err := s.readBoolSetting(NotificationAllowPrivateDestinationsKey, false)
 	if err != nil {
 		return NotificationNetworkSettings{}, fmt.Errorf("read notification network settings: %w", err)
 	}
-	return NotificationNetworkSettings{AllowPrivateDestinations: parseFeatureFlag(setting.Value)}, nil
+	return NotificationNetworkSettings{AllowPrivateDestinations: allow}, nil
 }
 
 // UpdateNotificationNetworkSettings stores the opt-in and reports whether the stored value changed. A write
@@ -142,19 +132,7 @@ func (s *NotificationService) UpdateNotificationNetworkSettings(in NotificationN
 	if current == in {
 		return false, nil
 	}
-
-	row := models.Setting{
-		Key:       NotificationAllowPrivateDestinationsKey,
-		Value:     strconv.FormatBool(in.AllowPrivateDestinations),
-		Type:      "bool",
-		Category:  "notifications",
-		UpdatedAt: time.Now(),
-	}
-	err = s.DB.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "key"}},
-		DoUpdates: clause.AssignmentColumns([]string{"value", "type", "category", "updated_at"}),
-	}).Create(&row).Error
-	if err != nil {
+	if err := s.saveBoolSetting(NotificationAllowPrivateDestinationsKey, "notifications", in.AllowPrivateDestinations); err != nil {
 		return false, fmt.Errorf("save notification network settings: %w", err)
 	}
 	return true, nil

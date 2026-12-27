@@ -114,14 +114,15 @@ func TestPermissionNotificationProvidersListRedactsForNonAdmin(t *testing.T) {
 
 	h := NewNotificationProviderHandler(services.NewNotificationService(db, nil))
 
-	t.Run("admin keeps every field", func(t *testing.T) {
+	t.Run("admin sees which secrets are stored and no address", func(t *testing.T) {
 		r := roleStampRouter("admin")
 		r.GET("/providers", h.List)
 		rec := getJSON(t, r, "/providers")
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Contains(t, rec.Body.String(), withURL.URL)
-		assert.Contains(t, rec.Body.String(), withURL.LegacyURL)
-		assert.Contains(t, rec.Body.String(), `"service_config":"{\"chat\":\"123\"}"`)
+		assert.Contains(t, rec.Body.String(), `"stored_secrets":["webhook_url"]`)
+		assert.NotContains(t, rec.Body.String(), withURL.URL)
+		assert.NotContains(t, rec.Body.String(), withURL.LegacyURL)
+		assert.NotContains(t, rec.Body.String(), "service_config")
 		assert.NotContains(t, rec.Body.String(), "token-value")
 	})
 
@@ -141,7 +142,7 @@ func TestPermissionNotificationProvidersListRedactsForNonAdmin(t *testing.T) {
 		}
 
 		withURLRow := byName["with-url"]
-		for _, key := range []string{"url", "config", "service_config", "legacy_url"} {
+		for _, key := range []string{"url", "config", "service_config", "legacy_url", "settings", "stored_secrets"} {
 			assert.NotContains(t, withURLRow, key, key)
 		}
 		assert.Equal(t, true, withURLRow["has_url"])

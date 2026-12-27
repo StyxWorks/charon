@@ -138,10 +138,13 @@ type namedRestoreFixup struct {
 }
 
 // credentialRestoreFixups lists the fix-ups for stored credentials, in the order they run after a live restore.
-// A backup taken before the credentials were sealed, or with an enrollment copy, is corrected on restore.
+// A backup taken before the credentials were sealed or moved, or with an enrollment copy, is corrected on restore.
 func credentialRestoreFixups(secrets crypto.VersionedCipher) []namedRestoreFixup {
 	return []namedRestoreFixup{
 		{name: "stored_secrets", run: func(ctx context.Context, db *gorm.DB) error { return sealStoredSecrets(ctx, db, secrets) }},
+		{name: "notification_provider_settings", run: func(ctx context.Context, db *gorm.DB) error {
+			return services.MigrateProviderSettings(ctx, db, secrets)
+		}},
 		{name: "console_enrollment_key", run: clearConsoleEnrollmentKeys},
 	}
 }
@@ -448,6 +451,10 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	// and the values stay readable as entered until the next start.
 	if err := sealStoredSecrets(ctx, db, secrets); err != nil {
 		logger.Log().WithError(err).Warn("Failed to encrypt stored notification and mail credentials; retrying on next start")
+	}
+	// Runs after sealing, so a credential saved before a key was configured is read from its encrypted form.
+	if err := services.MigrateProviderSettings(ctx, db, secrets); err != nil {
+		logger.Log().WithError(err).Warn("Failed to move notification provider settings to their new storage; retrying on next start")
 	}
 	// The console enrollment key is used once, to enroll, so a copy kept by an earlier release is cleared.
 	if err := clearConsoleEnrollmentKeys(ctx, db); err != nil {
@@ -1029,6 +1036,8 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 		// Notification Providers
 		notificationProviderHandler := handlers.NewNotificationProviderHandlerWithDeps(notificationService, securityService, dataRoot)
+		management.GET("/notifications/provider-types", notificationProviderHandler.ListTypes)
+		management.PUT("/notifications/provider-types/:type", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.UpdateType)
 		management.GET("/notifications/providers", notificationProviderHandler.List)
 		management.POST("/notifications/providers", handlers.LimitSmallJSONBody(), notificationProviderHandler.Create)
 		management.PUT("/notifications/providers/:id", handlers.LimitSmallJSONBody(), notificationProviderHandler.Update)

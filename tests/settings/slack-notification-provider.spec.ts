@@ -7,6 +7,7 @@
  */
 
 import { test, expect, loginUser } from '../fixtures/auth-fixtures';
+import { asStoredProvider } from '../utils/notification-provider-mocks';
 import { waitForLoadingComplete } from '../utils/wait-helpers';
 
 function generateProviderName(prefix: string = 'slack-test'): string {
@@ -22,7 +23,7 @@ test.describe('Slack Notification Provider', () => {
   });
 
   test.describe('Form Rendering', () => {
-    test('should show webhook URL field and channel name when slack type selected', async ({ page }) => {
+    test('should show the webhook URL field when slack type selected', async ({ page }) => {
       await test.step('Open Add Provider form', async () => {
         await page.getByRole('button', { name: /add.*provider/i }).click();
         await expect(page.getByTestId('provider-name')).toBeVisible({ timeout: 5000 });
@@ -32,8 +33,8 @@ test.describe('Slack Notification Provider', () => {
         await page.getByTestId('provider-type').selectOption('slack');
       });
 
-      await test.step('Verify webhook URL (token) field is visible', async () => {
-        await expect(page.getByTestId('provider-gotify-token')).toBeVisible();
+      await test.step('Verify webhook URL field is visible', async () => {
+        await expect(page.getByTestId('provider-setting-webhook_url')).toBeVisible();
       });
 
       await test.step('Verify webhook URL field label shows Webhook URL', async () => {
@@ -41,14 +42,9 @@ test.describe('Slack Notification Provider', () => {
         await expect(tokenLabel.first()).toBeVisible();
       });
 
-      await test.step('Verify channel name placeholder', async () => {
-        const urlInput = page.getByTestId('provider-url');
-        await expect(urlInput).toHaveAttribute('placeholder', '#general');
-      });
-
-      await test.step('Verify Channel Name label replaces URL label', async () => {
-        const channelLabel = page.getByText(/channel name/i);
-        await expect(channelLabel.first()).toBeVisible();
+      await test.step('Verify webhook URL placeholder', async () => {
+        const webhookInput = page.getByTestId('provider-setting-webhook_url');
+        await expect(webhookInput).toHaveAttribute('placeholder', /^https:\/\/hooks\.slack\.com\//);
       });
 
       await test.step('Verify JSON template section is shown for slack', async () => {
@@ -68,19 +64,23 @@ test.describe('Slack Notification Provider', () => {
         await expect(page.getByTestId('provider-name')).toBeVisible({ timeout: 5000 });
       });
 
-      await test.step('Verify discord is default without token field', async () => {
+      const webhookInput = page.getByTestId('provider-setting-webhook_url');
+
+      await test.step('Verify discord is default and asks for a Discord webhook', async () => {
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await expect(page.getByTestId('provider-gotify-token')).toHaveCount(0);
+        await expect.poll(() => webhookInput.getAttribute('placeholder')).toContain('discord.com');
+        await webhookInput.fill('https://discord.com/api/webhooks/1/typed-before-switching');
       });
 
-      await test.step('Switch to slack and verify token field appears', async () => {
+      await test.step('Switch to slack and verify an empty Slack webhook field appears', async () => {
         await page.getByTestId('provider-type').selectOption('slack');
-        await expect(page.getByTestId('provider-gotify-token')).toBeVisible();
+        await expect.poll(() => webhookInput.getAttribute('placeholder')).toContain('hooks.slack.com');
+        await expect(webhookInput).toHaveValue('');
       });
 
-      await test.step('Switch back to discord and verify token field hidden', async () => {
+      await test.step('Switch back to discord and verify the Discord field returns', async () => {
         await page.getByTestId('provider-type').selectOption('discord');
-        await expect(page.getByTestId('provider-gotify-token')).toHaveCount(0);
+        await expect.poll(() => webhookInput.getAttribute('placeholder')).toContain('discord.com');
       });
     });
 
@@ -109,12 +109,7 @@ test.describe('Slack Notification Provider', () => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
             capturedPayload = payload;
-            const { token, gotify_token, ...rest } = payload;
-            const created: Record<string, unknown> = {
-              id: 'slack-provider-1',
-              ...rest,
-              ...(token !== undefined || gotify_token !== undefined ? { has_token: true } : {}),
-            };
+            const created = { id: 'slack-provider-1', ...asStoredProvider(payload) };
             createdProviders.push(created);
             await route.fulfill({
               status: 201,
@@ -145,8 +140,7 @@ test.describe('Slack Notification Provider', () => {
 
       await test.step('Fill slack provider form', async () => {
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('#alerts');
-        await page.getByTestId('provider-gotify-token').fill(
+        await page.getByTestId('provider-setting-webhook_url').fill(
           'https://hooks.slack.com/services/T00000000/B00000000/xxxxxxxxxxxxxxxxxxxx'
         );
       });
@@ -177,11 +171,11 @@ test.describe('Slack Notification Provider', () => {
         expect(capturedPayload).toBeTruthy();
         expect(capturedPayload?.type).toBe('slack');
         expect(capturedPayload?.name).toBe(providerName);
-        expect(capturedPayload?.url).toBe('#alerts');
-        expect(capturedPayload?.token).toBe(
-          'https://hooks.slack.com/services/T00000000/B00000000/xxxxxxxxxxxxxxxxxxxx'
-        );
-        expect(capturedPayload?.gotify_token).toBeUndefined();
+        expect(capturedPayload?.settings).toEqual({
+          webhook_url: 'https://hooks.slack.com/services/T00000000/B00000000/xxxxxxxxxxxxxxxxxxxx',
+        });
+        expect(capturedPayload).not.toHaveProperty('url');
+        expect(capturedPayload).not.toHaveProperty('token');
       });
     });
 
@@ -194,7 +188,8 @@ test.describe('Slack Notification Provider', () => {
             id: 'slack-edit-id',
             name: 'Slack Alerts',
             type: 'slack',
-            url: '#alerts',
+            settings: {},
+            stored_secrets: ['webhook_url'],
             has_token: true,
             enabled: true,
             notify_proxy_hosts: true,
@@ -254,7 +249,7 @@ test.describe('Slack Notification Provider', () => {
       });
 
       await test.step('Verify stored token indicator is shown', async () => {
-        await expect(page.getByTestId('gotify-token-stored-indicator')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-webhook_url-stored')).toBeVisible();
       });
 
       await test.step('Update name without changing webhook URL', async () => {
@@ -286,7 +281,8 @@ test.describe('Slack Notification Provider', () => {
         expect(updatedPayload?.type).toBe('slack');
         expect(updatedPayload?.name).toBe('Slack Alerts v2');
         expect(updatedPayload?.token).toBeUndefined();
-        expect(updatedPayload?.gotify_token).toBeUndefined();
+        expect(updatedPayload?.settings ?? {}).not.toHaveProperty('webhook_url');
+        expect(updatedPayload?.clear_settings ?? []).not.toContain('webhook_url');
       });
     });
 
@@ -304,7 +300,8 @@ test.describe('Slack Notification Provider', () => {
                   id: 'slack-test-id',
                   name: 'Slack Test Provider',
                   type: 'slack',
-                  url: '#alerts',
+                  settings: {},
+                  stored_secrets: ['webhook_url'],
                   has_token: true,
                   enabled: true,
                   notify_proxy_hosts: true,
@@ -369,7 +366,9 @@ test.describe('Slack Notification Provider', () => {
                   id: 'slack-delete-id',
                   name: 'Slack To Delete',
                   type: 'slack',
-                  url: '#alerts',
+                  settings: {},
+                  stored_secrets: ['webhook_url'],
+                  has_token: true,
                   enabled: true,
                 },
               ]),
@@ -445,7 +444,8 @@ test.describe('Slack Notification Provider', () => {
                 id: 'slack-sec-id',
                 name: 'Slack Secure',
                 type: 'slack',
-                url: '#alerts',
+                settings: {},
+                stored_secrets: ['webhook_url'],
                 has_token: true,
                 enabled: true,
                 notify_proxy_hosts: true,
@@ -482,8 +482,8 @@ test.describe('Slack Notification Provider', () => {
       });
     });
 
-    test('webhook URL should NOT be present in URL field', async ({ page }) => {
-      await test.step('Mock provider with clean URL field', async () => {
+    test('webhook URL should NOT be shown in the provider row', async ({ page }) => {
+      await test.step('Mock a stored provider', async () => {
         await page.route('**/api/v1/notifications/providers', async (route, request) => {
           if (request.method() === 'GET') {
             await route.fulfill({
@@ -494,7 +494,8 @@ test.describe('Slack Notification Provider', () => {
                   id: 'slack-url-sec-id',
                   name: 'Slack URL Check',
                   type: 'slack',
-                  url: '#alerts',
+                  settings: {},
+                  stored_secrets: ['webhook_url'],
                   has_token: true,
                   enabled: true,
                 },
@@ -506,15 +507,15 @@ test.describe('Slack Notification Provider', () => {
         });
       });
 
-      await test.step('Reload and verify URL field does not contain webhook URL', async () => {
+      await test.step('Reload and verify the row does not contain the webhook URL', async () => {
         await page.reload();
         await waitForLoadingComplete(page);
         await expect(page.getByText('Slack URL Check')).toBeVisible({ timeout: 5000 });
 
         const providerRow = page.getByTestId('provider-row-slack-url-sec-id');
-        const urlText = await providerRow.textContent();
-        expect(urlText).not.toContain('hooks.slack.com');
-        expect(urlText).not.toContain('/services/');
+        const rowText = await providerRow.textContent();
+        expect(rowText).not.toContain('hooks.slack.com');
+        expect(rowText).not.toContain('/services/');
       });
     });
   });

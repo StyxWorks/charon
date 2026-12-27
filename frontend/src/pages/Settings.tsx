@@ -5,13 +5,14 @@ import { Link, Outlet, useLocation } from 'react-router'
 import { PageShell } from '../components/layout/PageShell'
 import { useAuth } from '../hooks/useAuth'
 import { cn } from '../utils/cn'
+import { isPathActive } from '../utils/isPathActive'
 
 export default function Settings() {
   const { t } = useTranslation()
   const location = useLocation()
   const { user } = useAuth()
 
-  const isActive = (path: string) => location.pathname === path
+  const isActive = (path: string) => isPathActive(location.pathname, path)
 
   const navItems = [
     { path: '/settings/system', label: t('settings.system'), icon: Server },

@@ -2,8 +2,10 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
+import { getProviderTypes } from '../../api/notificationProviderTypes'
 import * as notificationsApi from '../../api/notifications'
 import { GENERIC_TEMPLATE_PRESETS } from '../../components/notifications/genericTemplates'
+import { providerTypesFixture, providerTypesWith } from '../../test-utils/notificationProviderTypes'
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
 import { toast } from '../../utils/toast'
 import Notifications from '../Notifications'
@@ -16,8 +18,11 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 
+vi.mock('../../api/notificationProviderTypes', () => ({
+  getProviderTypes: vi.fn(),
+}))
+
 vi.mock('../../api/notifications', () => ({
-  SUPPORTED_NOTIFICATION_PROVIDER_TYPES: ['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'webpush'],
   getProviders: vi.fn(),
   getNotificationNetworkSettings: vi.fn(),
   updateNotificationNetworkSettings: vi.fn(),
@@ -55,7 +60,9 @@ const baseProvider: NotificationProvider = {
   id: 'provider-1',
   name: 'Discord Alerts',
   type: 'discord',
-  url: 'https://discord.com/api/webhooks/abc',
+  settings: {},
+  stored_secrets: ['webhook_url'],
+  has_token: true,
   config: '{"message":"test"}',
   template: 'minimal',
   enabled: true,
@@ -72,6 +79,7 @@ const baseProvider: NotificationProvider = {
 }
 
 const setupMocks = (providers: NotificationProvider[] = []) => {
+  vi.mocked(getProviderTypes).mockResolvedValue(providerTypesFixture)
   vi.mocked(notificationsApi.getProviders).mockResolvedValue(providers)
   vi.mocked(notificationsApi.getTemplates).mockResolvedValue([])
   vi.mocked(notificationsApi.getExternalTemplates).mockResolvedValue([])
@@ -99,10 +107,10 @@ describe('Notifications', () => {
 
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.type(screen.getByTestId('provider-name'), 'Webhook')
-    await user.type(screen.getByTestId('provider-url'), 'ftp://example.com/hook')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'ftp://example.com/hook')
     await user.click(screen.getByTestId('provider-save-btn'))
 
-    expect(screen.getByTestId('provider-url-error')).toHaveTextContent('notificationProviders.invalidUrl')
+    expect(screen.getByTestId('provider-setting-webhook_url-error')).toHaveTextContent('notificationProviders.invalidUrl')
     expect(notificationsApi.createProvider).not.toHaveBeenCalled()
   })
 
@@ -112,10 +120,10 @@ describe('Notifications', () => {
 
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.type(screen.getByTestId('provider-name'), 'Webhook')
-    await user.type(screen.getByTestId('provider-url'), 'not-a-url')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'not-a-url')
     await user.click(screen.getByTestId('provider-save-btn'))
 
-    expect(screen.getByTestId('provider-url-error')).toHaveTextContent('notificationProviders.invalidUrl')
+    expect(screen.getByTestId('provider-setting-webhook_url-error')).toHaveTextContent('notificationProviders.invalidUrl')
     expect(notificationsApi.createProvider).not.toHaveBeenCalled()
   })
 
@@ -125,7 +133,7 @@ describe('Notifications', () => {
 
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.type(screen.getByTestId('provider-name'), 'Webhook')
-    await user.type(screen.getByTestId('provider-url'), 'https://example.com/webhook')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'https://example.com/webhook')
     await user.click(screen.getByTestId('provider-save-btn'))
 
     await waitFor(() => {
@@ -133,7 +141,7 @@ describe('Notifications', () => {
     })
 
     const payload = vi.mocked(notificationsApi.createProvider).mock.calls[0][0]
-    expect(payload.url).toBe('https://example.com/webhook')
+    expect(payload.settings).toEqual({ webhook_url: 'https://example.com/webhook' })
     expect(payload.type).toBe('discord')
   })
 
@@ -143,7 +151,7 @@ describe('Notifications', () => {
 
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.type(screen.getByTestId('provider-name'), 'Webhook')
-    await user.type(screen.getByTestId('provider-url'), 'http://example.com/webhook')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'http://example.com/webhook')
     await user.click(screen.getByTestId('provider-save-btn'))
 
     await waitFor(() => {
@@ -151,11 +159,11 @@ describe('Notifications', () => {
     })
 
     const payload = vi.mocked(notificationsApi.createProvider).mock.calls[0][0]
-    expect(payload.url).toBe('http://example.com/webhook')
+    expect(payload.settings).toEqual({ webhook_url: 'http://example.com/webhook' })
     expect(payload.type).toBe('discord')
   })
 
-  it('shows supported provider type options', async () => {
+  it('offers the switched-on types in the order of the server, without Web Push', async () => {
     const user = userEvent.setup({ delay: null })
     renderWithQueryClient(<Notifications />)
 
@@ -164,8 +172,7 @@ describe('Notifications', () => {
     const typeSelect = screen.getByTestId('provider-type') as HTMLSelectElement
     const options = Array.from(typeSelect.options)
 
-    expect(options).toHaveLength(10)
-    expect(options.map((option) => option.value)).toEqual(['discord', 'gotify', 'webhook', 'email', 'telegram', 'slack', 'pushover', 'ntfy', 'pinglet', 'apprise'])
+    expect(options.map((option) => option.value)).toEqual(['apprise', 'discord', 'email', 'gotify', 'ntfy', 'pinglet', 'pushover', 'slack', 'telegram', 'webhook'])
     expect(typeSelect.disabled).toBe(false)
   })
 
@@ -186,7 +193,7 @@ describe('Notifications', () => {
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.selectOptions(screen.getByTestId('provider-type'), 'webhook')
     await user.type(screen.getByTestId('provider-name'), 'Normalized Provider')
-    await user.type(screen.getByTestId('provider-url'), 'https://example.com/webhook')
+    await user.type(screen.getByTestId('provider-setting-url'), 'https://example.com/webhook')
 
     const typeSelect = screen.getByTestId('provider-type') as HTMLSelectElement
     expect(typeSelect.value).toBe('webhook')
@@ -526,7 +533,7 @@ describe('Notifications', () => {
     await user.click(await screen.findByTestId('add-provider-btn'))
 
     await user.type(screen.getByTestId('provider-name'), 'CrowdSec Alerts')
-    await user.type(screen.getByTestId('provider-url'), 'https://discord.com/api/webhooks/123/abc')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'https://discord.com/api/webhooks/123/abc')
     await user.click(screen.getByTestId('notify-security-crowdsec-decisions'))
     await user.click(screen.getByTestId('provider-save-btn'))
 
@@ -545,8 +552,8 @@ describe('Notifications', () => {
 
     const typeSelect = screen.getByTestId('provider-type') as HTMLSelectElement
     expect(typeSelect.value).toBe('discord')
-    expect(screen.getByTestId('provider-url')).toHaveAttribute('placeholder', 'https://discord.com/api/webhooks/...')
-    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByTestId('provider-setting-webhook_url')).toHaveAttribute('placeholder', 'https://discord.com/api/webhooks/000/not-a-real-token')
+    expect(within(screen.getByTestId('provider-form')).queryByRole('link')).toBeNull()
   })
 
   it('fills the generic starter texts with toJSON values and shows a placeholder that escapes them', async () => {
@@ -568,8 +575,8 @@ describe('Notifications', () => {
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.selectOptions(screen.getByTestId('provider-type'), 'gotify')
     await user.type(screen.getByTestId('provider-name'), 'Gotify Alerts')
-    await user.type(screen.getByTestId('provider-url'), 'https://gotify.example.com/message')
-    await user.type(screen.getByTestId('provider-gotify-token'), 'super-secret-token')
+    await user.type(screen.getByTestId('provider-setting-base_url'), 'https://gotify.example.com')
+    await user.type(screen.getByTestId('provider-setting-token'), 'super-secret-token')
     await user.click(screen.getByTestId('provider-save-btn'))
 
     await waitFor(() => {
@@ -578,7 +585,8 @@ describe('Notifications', () => {
 
     const payload = vi.mocked(notificationsApi.createProvider).mock.calls[0][0]
     expect(payload.type).toBe('gotify')
-    expect(payload.token).toBe('super-secret-token')
+    expect(payload.settings).toEqual({ base_url: 'https://gotify.example.com', token: 'super-secret-token' })
+    expect(payload).not.toHaveProperty('token')
   })
 
   it('uses masked gotify token input and never pre-fills token on edit', async () => {
@@ -586,7 +594,8 @@ describe('Notifications', () => {
       ...baseProvider,
       id: 'provider-gotify',
       type: 'gotify',
-      url: 'https://gotify.example.com/message',
+      settings: { base_url: 'https://gotify.example.com' },
+      stored_secrets: ['token'],
     }
 
     setupMocks([gotifyProvider])
@@ -598,7 +607,7 @@ describe('Notifications', () => {
     const buttons = within(row).getAllByRole('button')
     await user.click(buttons[1])
 
-    const tokenInput = screen.getByTestId('provider-gotify-token') as HTMLInputElement
+    const tokenInput = screen.getByTestId('provider-setting-token') as HTMLInputElement
     expect(tokenInput.type).toBe('password')
     expect(tokenInput.value).toBe('')
   })
@@ -701,7 +710,7 @@ describe('Notifications', () => {
 
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.type(screen.getByTestId('provider-name'), 'Preview Provider')
-    await user.type(screen.getByTestId('provider-url'), 'https://example.com/webhook')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'https://example.com/webhook')
     await user.click(screen.getByTestId('provider-preview-btn'))
 
     await waitFor(() => {
@@ -720,7 +729,7 @@ describe('Notifications', () => {
 
     await user.click(await screen.findByTestId('add-provider-btn'))
     await user.type(screen.getByTestId('provider-name'), 'Parsed Provider')
-    await user.type(screen.getByTestId('provider-url'), 'https://example.com/webhook')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'https://example.com/webhook')
     await user.click(screen.getByTestId('provider-preview-btn'))
 
     expect(await screen.findByText(/parsed-provider-output/)).toBeInTheDocument()
@@ -861,7 +870,8 @@ describe('Notifications', () => {
       ...baseProvider,
       id: 'provider-gotify-has-token',
       type: 'gotify',
-      url: 'https://gotify.example.com/message',
+      settings: { base_url: 'https://gotify.example.com' },
+      stored_secrets: ['token'],
       has_token: true,
     }
 
@@ -874,9 +884,9 @@ describe('Notifications', () => {
     const buttons = within(row).getAllByRole('button')
     await user.click(buttons[1])
 
-    expect(screen.getByTestId('gotify-token-stored-indicator')).toHaveTextContent('notificationProviders.gotifyTokenStored')
-    const tokenInput = screen.getByTestId('provider-gotify-token') as HTMLInputElement
-    expect(tokenInput.placeholder).toBe('notificationProviders.gotifyTokenKeepPlaceholder')
+    expect(screen.getByTestId('provider-setting-token-stored')).toHaveTextContent('notificationProviders.settingStored')
+    const tokenInput = screen.getByTestId('provider-setting-token') as HTMLInputElement
+    expect(tokenInput.placeholder).toBe('')
   })
 
   it('hides token-stored indicator when has_token is false', async () => {
@@ -884,7 +894,8 @@ describe('Notifications', () => {
       ...baseProvider,
       id: 'provider-gotify-no-token',
       type: 'gotify',
-      url: 'https://gotify.example.com/message',
+      settings: { base_url: 'https://gotify.example.com' },
+      stored_secrets: undefined,
       has_token: false,
     }
 
@@ -897,9 +908,9 @@ describe('Notifications', () => {
     const buttons = within(row).getAllByRole('button')
     await user.click(buttons[1])
 
-    expect(screen.queryByTestId('gotify-token-stored-indicator')).toBeNull()
-    const tokenInput = screen.getByTestId('provider-gotify-token') as HTMLInputElement
-    expect(tokenInput.placeholder).toBe('notificationProviders.gotifyTokenPlaceholder')
+    expect(screen.queryByTestId('provider-setting-token-stored')).toBeNull()
+    const tokenInput = screen.getByTestId('provider-setting-token') as HTMLInputElement
+    expect(tokenInput.placeholder).toBe('not-a-real-token')
   })
 
   it('shows error toast when test mutation fails', async () => {
@@ -948,73 +959,283 @@ describe('Notifications', () => {
     expect(screen.getByTestId('provider-config')).toBeInTheDocument()
   })
 
-  it('shows token field when slack type selected', async () => {
-    const user = userEvent.setup({ delay: null })
+  it('drops what was typed for one type when switching to another and back', async () => {
     renderWithQueryClient(<Notifications />)
 
     await user.click(await screen.findByTestId('add-provider-btn'))
-    await user.selectOptions(screen.getByTestId('provider-type'), 'slack')
+    await user.selectOptions(await screen.findByTestId('provider-type'), 'ntfy')
+    await user.type(screen.getByTestId('provider-setting-url'), 'https://ntfy.example.com/secret-topic')
+    await user.type(screen.getByTestId('provider-setting-token'), 'ntfy-secret')
 
-    expect(screen.getByTestId('provider-gotify-token')).toBeInTheDocument()
+    // Gotify also has a token, and the webhook also has a url.
+    await user.selectOptions(screen.getByTestId('provider-type'), 'gotify')
+    expect(screen.getByTestId('provider-setting-token')).toHaveValue('')
+    await user.selectOptions(screen.getByTestId('provider-type'), 'webhook')
+    expect(screen.getByTestId('provider-setting-url')).toHaveValue('')
+    await user.selectOptions(screen.getByTestId('provider-type'), 'ntfy')
+    expect(screen.getByTestId('provider-setting-url')).toHaveValue('')
+    expect(screen.getByTestId('provider-setting-token')).toHaveValue('')
   })
 
-  it('hides token field when switching from slack to discord', async () => {
-    const user = userEvent.setup({ delay: null })
+  it('sends only the settings of the selected type', async () => {
     renderWithQueryClient(<Notifications />)
 
     await user.click(await screen.findByTestId('add-provider-btn'))
+    await user.type(await screen.findByTestId('provider-name'), 'Slack Alerts')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'https://discord.com/api/webhooks/1/leak')
     await user.selectOptions(screen.getByTestId('provider-type'), 'slack')
-    expect(screen.getByTestId('provider-gotify-token')).toBeInTheDocument()
-
-    await user.selectOptions(screen.getByTestId('provider-type'), 'discord')
-    expect(screen.queryByTestId('provider-gotify-token')).toBeNull()
-  })
-
-  it('submits slack provider with token as webhook URL', async () => {
-    const user = userEvent.setup({ delay: null })
-    renderWithQueryClient(<Notifications />)
-
-    await user.click(await screen.findByTestId('add-provider-btn'))
-    await user.selectOptions(screen.getByTestId('provider-type'), 'slack')
-    await user.type(screen.getByTestId('provider-name'), 'Slack Alerts')
-    await user.type(screen.getByTestId('provider-gotify-token'), 'https://hooks.slack.com/services/T00/B00/xxx')
+    await user.type(screen.getByTestId('provider-setting-webhook_url'), 'https://hooks.slack.com/services/T00/B00/xxx')
     await user.click(screen.getByTestId('provider-save-btn'))
 
-    await waitFor(() => {
-      expect(notificationsApi.createProvider).toHaveBeenCalled()
-    })
-
+    await waitFor(() => expect(notificationsApi.createProvider).toHaveBeenCalled())
     const payload = vi.mocked(notificationsApi.createProvider).mock.calls[0][0]
     expect(payload.type).toBe('slack')
-    expect(payload.token).toBe('https://hooks.slack.com/services/T00/B00/xxx')
+    expect(payload.settings).toEqual({ webhook_url: 'https://hooks.slack.com/services/T00/B00/xxx' })
+    expect(payload).not.toHaveProperty('url')
+    expect(payload).not.toHaveProperty('token')
   })
 
-  it('does not require URL for slack', async () => {
-    const user = userEvent.setup({ delay: null })
+  it('refuses a Slack provider without its webhook URL before sending anything', async () => {
     renderWithQueryClient(<Notifications />)
 
     await user.click(await screen.findByTestId('add-provider-btn'))
-    await user.selectOptions(screen.getByTestId('provider-type'), 'slack')
+    await user.selectOptions(await screen.findByTestId('provider-type'), 'slack')
     await user.type(screen.getByTestId('provider-name'), 'Slack No URL')
-    await user.type(screen.getByTestId('provider-gotify-token'), 'https://hooks.slack.com/services/T00/B00/xxx')
     await user.click(screen.getByTestId('provider-save-btn'))
 
-    await waitFor(() => {
-      expect(notificationsApi.createProvider).toHaveBeenCalled()
-    })
-
-    expect(screen.queryByTestId('provider-url-error')).toBeNull()
+    expect(await screen.findByTestId('provider-setting-webhook_url-error')).toHaveTextContent('notificationProviders.urlRequired')
+    expect(notificationsApi.createProvider).not.toHaveBeenCalled()
   })
 
-  it('renders pushover form with API Token field and User Key placeholder', async () => {
-    const user = userEvent.setup({ delay: null })
+  it('keeps the translated labels of the types that had their own fields before', async () => {
     renderWithQueryClient(<Notifications />)
 
     await user.click(await screen.findByTestId('add-provider-btn'))
-    await user.selectOptions(screen.getByTestId('provider-type'), 'pushover')
+    await user.selectOptions(await screen.findByTestId('provider-type'), 'pushover')
 
-    expect(screen.getByTestId('provider-gotify-token')).toBeInTheDocument()
-    expect(screen.getByTestId('provider-url')).toHaveAttribute('placeholder', 'notificationProviders.pushoverUserKeyPlaceholder')
+    expect(screen.getByLabelText(/notificationProviders\.pushoverUserKey/)).toBe(screen.getByTestId('provider-setting-user_key'))
+    expect(screen.getByLabelText(/notificationProviders\.pushoverApiToken/)).toBe(screen.getByTestId('provider-setting-api_token'))
+  })
+
+  describe('provider types from the server', () => {
+    const matrixProvider: NotificationProvider = {
+      ...baseProvider,
+      id: 'provider-matrix',
+      name: 'Matrix Home',
+      type: 'matrix',
+      settings: { base_url: 'https://matrix.example.com', room_id: '!room:example.com' },
+      stored_secrets: ['access_token'],
+    }
+
+    const openEdit = async (id: string) => {
+      const row = await screen.findByTestId(`provider-row-${id}`)
+      await user.click(within(row).getByRole('button', { name: 'common.edit' }))
+    }
+
+    it('starts on the first switched-on type when Discord is off', async () => {
+      vi.mocked(getProviderTypes).mockResolvedValue(providerTypesWith({ discord: false, apprise: false, email: false }))
+      renderWithQueryClient(<Notifications />)
+
+      await user.click(await screen.findByTestId('add-provider-btn'))
+      expect(await screen.findByTestId('provider-type')).toHaveValue('gotify')
+    })
+
+    it('always links an administrator to the provider types screen', async () => {
+      renderWithQueryClient(<Notifications />)
+
+      expect(await screen.findByRole('link', { name: 'notificationProviders.manageProviderTypes' })).toHaveAttribute(
+        'href',
+        '/settings/notifications/provider-types',
+      )
+    })
+
+    it('does not link a standard user to the administrator-only screen', async () => {
+      mockUseAuth.mockReturnValue({ user: { id: 'u2', username: 'user', role: 'user' } })
+      renderWithQueryClient(<Notifications />)
+
+      await screen.findByRole('heading', { name: 'notificationProviders.title' })
+      expect(screen.queryByTestId('manage-provider-types-link')).not.toBeInTheDocument()
+    })
+
+    it('links to the provider types screen when only Web Push is on', async () => {
+      vi.mocked(getProviderTypes).mockResolvedValue(
+        providerTypesFixture.map((type) => ({ ...type, enabled: type.type === 'webpush' })),
+      )
+      renderWithQueryClient(<Notifications />)
+
+      await user.click(await screen.findByTestId('add-provider-btn'))
+      const notice = await screen.findByTestId('provider-types-none')
+      expect(within(notice).getByRole('link', { name: 'notificationProviders.manageProviderTypes' })).toHaveAttribute(
+        'href',
+        '/settings/notifications/provider-types',
+      )
+      expect(screen.queryByTestId('provider-form')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.cancel' }))
+      expect(screen.queryByTestId('provider-types-none')).not.toBeInTheDocument()
+    })
+
+    it('says nothing about a type while the types load, then shows its name', async () => {
+      let resolveTypes: (types: typeof providerTypesFixture) => void = () => {}
+      setupMocks([baseProvider, { ...baseProvider, id: 'legacy', type: 'legacy_sms' }])
+      vi.mocked(getProviderTypes).mockReturnValue(new Promise((resolve) => { resolveTypes = resolve }))
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId('provider-row-legacy')
+      expect(within(row).queryByText('notificationProviders.unknownType')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('provider-deprecated-status-legacy')).not.toBeInTheDocument()
+      await user.click(screen.getByTestId('add-provider-btn'))
+      expect(screen.getByTestId('provider-types-loading')).toBeInTheDocument()
+
+      await act(async () => { resolveTypes(providerTypesFixture) })
+      expect(await within(row).findByText('notificationProviders.unknownType')).toBeInTheDocument()
+      expect(within(screen.getByTestId('provider-row-provider-1')).getByText('Discord')).toBeInTheDocument()
+      expect(screen.getByTestId('provider-form')).toBeInTheDocument()
+    })
+
+    it('labels no type as unknown when the types cannot be loaded, and says so in the form', async () => {
+      setupMocks([baseProvider])
+      vi.mocked(getProviderTypes).mockRejectedValue(new Error('offline'))
+      renderWithQueryClient(<Notifications />)
+
+      await openEdit(baseProvider.id)
+      expect(await screen.findByTestId('provider-types-error')).toHaveTextContent('notificationProviders.typesLoadFailed')
+      expect(screen.queryByText('notificationProviders.unknownType')).not.toBeInTheDocument()
+    })
+
+    it('shows the destination of a row, or that its address is saved, or that its type is off', async () => {
+      setupMocks([baseProvider, matrixProvider, {
+        ...baseProvider,
+        id: 'provider-telegram',
+        type: 'telegram',
+        settings: { chat_id: '987654321' },
+        stored_secrets: ['bot_token'],
+      }])
+      renderWithQueryClient(<Notifications />)
+
+      const telegramRow = await screen.findByTestId('provider-row-provider-telegram')
+      expect(await within(telegramRow).findByText('987654321')).toBeInTheDocument()
+      expect(within(screen.getByTestId('provider-row-provider-1')).getByText('notificationProviders.addressSaved')).toBeInTheDocument()
+      const matrixRow = screen.getByTestId('provider-row-provider-matrix')
+      expect(within(matrixRow).getByText('notificationProviders.typeSwitchedOff')).toBeInTheDocument()
+      expect(within(matrixRow).queryByText('https://matrix.example.com')).not.toBeInTheDocument()
+    })
+
+    it('edits a provider of a switched-off type, without letting the type change', async () => {
+      setupMocks([matrixProvider])
+      renderWithQueryClient(<Notifications />)
+
+      await openEdit(matrixProvider.id)
+      const typeSelect = await screen.findByTestId('provider-type')
+      expect(typeSelect).toBeDisabled()
+      expect(typeSelect).toHaveValue('matrix')
+      expect(screen.getByTestId('provider-setting-room_id')).toHaveValue('!room:example.com')
+
+      await user.selectOptions(screen.getByTestId('provider-setting-msg_type'), 'm.notice')
+      await user.click(screen.getByTestId('provider-save-btn'))
+      await waitFor(() => expect(notificationsApi.updateProvider).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(notificationsApi.updateProvider).mock.calls[0][1]).toMatchObject({
+        type: 'matrix',
+        settings: { base_url: 'https://matrix.example.com', room_id: '!room:example.com', msg_type: 'm.notice' },
+        clear_settings: [],
+      })
+    })
+
+    it('leaves the custom text alone for a type that does not accept the flat starter texts', async () => {
+      vi.mocked(getProviderTypes).mockResolvedValue(providerTypesWith({ matrix: true }))
+      renderWithQueryClient(<Notifications />)
+
+      await user.click(await screen.findByTestId('add-provider-btn'))
+      await user.click(await screen.findByRole('button', { name: 'notificationProviders.detailedTemplate' }))
+      expect(screen.getByTestId('provider-config')).toHaveValue(GENERIC_TEMPLATE_PRESETS.detailed)
+
+      // The starter text of Discord does not follow to Matrix, and Matrix has none of its own.
+      await user.selectOptions(screen.getByTestId('provider-type'), 'matrix')
+      expect(screen.getByTestId('provider-config')).toHaveValue('')
+      await user.click(screen.getByRole('button', { name: 'notificationProviders.minimalTemplate' }))
+      expect(screen.getByTestId('provider-config')).toHaveValue('')
+    })
+  })
+
+  describe('a save the server refuses', () => {
+    const refusal = (field: string | undefined, message: string) =>
+      Object.assign(new Error(message), { isAxiosError: true, response: { status: 400, data: { field } } })
+
+    const saveMatrix = async () => {
+      vi.mocked(getProviderTypes).mockResolvedValue(providerTypesWith({ matrix: true }))
+      renderWithQueryClient(<Notifications />)
+      await user.click(await screen.findByTestId('add-provider-btn'))
+      await user.selectOptions(await screen.findByTestId('provider-type'), 'matrix')
+      await user.type(screen.getByTestId('provider-name'), 'Matrix')
+      await user.type(screen.getByTestId('provider-setting-base_url'), 'https://matrix.example.com')
+      await user.type(screen.getByTestId('provider-setting-room_id'), 'bad-room')
+      await user.type(screen.getByTestId('provider-setting-access_token'), 'tok')
+      await user.click(screen.getByTestId('provider-save-btn'))
+      await waitFor(() => expect(notificationsApi.createProvider).toHaveBeenCalledTimes(1))
+    }
+
+    it('shows the message on the setting it names, focuses it and shows no toast', async () => {
+      vi.mocked(notificationsApi.createProvider).mockRejectedValue(refusal('settings.room_id', 'Room ID is wrong'))
+      await saveMatrix()
+
+      const field = screen.getByTestId('provider-setting-room_id')
+      expect(await screen.findByTestId('provider-setting-room_id-error')).toHaveTextContent('Room ID is wrong')
+      expect(field).toHaveAttribute('aria-invalid', 'true')
+      expect(field).toHaveFocus()
+      expect(toast.error).not.toHaveBeenCalled()
+
+      // Changing the value and saving again sends a new request.
+      await user.type(field, '!room')
+      await user.click(screen.getByTestId('provider-save-btn'))
+      await waitFor(() => expect(notificationsApi.createProvider).toHaveBeenCalledTimes(2))
+    })
+
+    it('opens Advanced to show an error on a setting inside it', async () => {
+      vi.mocked(notificationsApi.createProvider).mockRejectedValue(refusal('settings.msg_type', 'Not a message type'))
+      await saveMatrix()
+
+      expect(await screen.findByTestId('provider-setting-msg_type-error')).toHaveTextContent('Not a message type')
+      expect(screen.getByTestId('provider-matrix-advanced')).toHaveAttribute('open')
+      expect(screen.getByTestId('provider-setting-msg_type')).toHaveFocus()
+    })
+
+    it.each([
+      ['another field', 'config'],
+      ['a setting that is not on the form', 'settings.transport'],
+      ['no field', undefined],
+    ])('shows a toast when the error names %s', async (_label, field) => {
+      vi.mocked(notificationsApi.createProvider).mockRejectedValue(refusal(field, 'Refused'))
+      await saveMatrix()
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Refused'))
+    })
+  })
+
+  describe('preview of a generated type', () => {
+    it('sends the plain settings and a typed address, but no credential', async () => {
+      vi.mocked(notificationsApi.previewProvider).mockResolvedValue({ rendered: 'out' })
+      renderWithQueryClient(<Notifications />)
+
+      await user.click(await screen.findByTestId('add-provider-btn'))
+      await user.selectOptions(await screen.findByTestId('provider-type'), 'ntfy')
+      await user.type(screen.getByTestId('provider-setting-url'), 'https://ntfy.example.com/topic')
+      await user.type(screen.getByTestId('provider-setting-token'), 'secret')
+      await user.click(screen.getByTestId('provider-preview-btn'))
+
+      expect(await screen.findByText('out')).toBeInTheDocument()
+      expect(vi.mocked(notificationsApi.previewProvider).mock.calls[0][0].settings).toEqual({ url: 'https://ntfy.example.com/topic' })
+      expect(screen.queryByTestId('provider-preview-examples-note')).not.toBeInTheDocument()
+    })
+
+    it('says that saved secrets are not used', async () => {
+      vi.mocked(notificationsApi.previewProvider).mockResolvedValue({ rendered: 'out' })
+      setupMocks([baseProvider])
+      renderWithQueryClient(<Notifications />)
+
+      const row = await screen.findByTestId('provider-row-provider-1')
+      await user.click(within(row).getByRole('button', { name: 'common.edit' }))
+      await user.click(await screen.findByTestId('provider-preview-btn'))
+      expect(await screen.findByTestId('provider-preview-examples-note')).toBeInTheDocument()
+    })
   })
 
   it('hides the URL field and shows the Web Push guidance note when editing a webpush provider', async () => {

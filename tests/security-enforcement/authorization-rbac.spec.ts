@@ -958,18 +958,20 @@ test.describe('Standard user management permissions (PR 32)', () => {
     });
 
     test('standard user notification reads hide URL and config, administrator sees them', async () => {
-      const name = `standard-user-webhook-${Date.now()}`;
+      const name = `standard-user-gotify-${Date.now()}`;
       const url = 'https://example.com/standard-user-probe';
+      // gotify is a generated type whose address setting (base_url) is not itself a secret, unlike e.g.
+      // webhook's "url" setting, so an administrator can still read the value back through settings.
       const created = await adminApi.post('/api/v1/notifications/providers', {
-        data: { name, type: 'webhook', url, enabled: true },
+        data: { name, type: 'gotify', url, enabled: true },
       });
-      expect(created.ok(), 'administrator creates a webhook provider').toBe(true);
+      expect(created.ok(), 'administrator creates a gotify provider').toBe(true);
       createdNotificationIds.push(String(((await created.json()) as JsonObject).id));
 
       await test.step('Standard user provider list hides the URL and reports that one is set', async () => {
         const entry = (await listBy(userApi, '/api/v1/notifications/providers')).find((p) => p.name === name);
         expect(entry).toBeDefined();
-        for (const hidden of ['url', 'config', 'service_config', 'legacy_url']) {
+        for (const hidden of ['url', 'config', 'service_config', 'legacy_url', 'settings', 'stored_secrets']) {
           expect(entry).not.toHaveProperty(hidden);
         }
         expect(entry?.has_url).toBe(true);
@@ -977,7 +979,9 @@ test.describe('Standard user management permissions (PR 32)', () => {
 
       await test.step('Administrator provider list includes the URL', async () => {
         const entry = (await listBy(adminApi, '/api/v1/notifications/providers')).find((p) => p.name === name);
-        expect(entry?.url).toBe(url);
+        // The address now lives under settings.base_url, not the legacy top-level url column.
+        expect(entry?.url).toBe('');
+        expect((entry?.settings as JsonObject | undefined)?.base_url).toBe(url);
       });
     });
   });

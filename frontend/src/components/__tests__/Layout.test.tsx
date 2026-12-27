@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { type ReactNode } from 'react'
 import { BrowserRouter } from 'react-router'
@@ -648,6 +648,35 @@ describe('Layout', () => {
       await user.click(await screen.findByRole('button', { name: /hecate/i }))
       const link = await screen.findByRole('link', { name: 'Sources' })
       expect(link).toHaveAttribute('aria-current', 'page')
+    })
+
+    it('keeps the Notifications child link current on the provider types page below it', async () => {
+      window.history.pushState({}, '', '/settings/notifications/provider-types')
+      const user = userEvent.setup()
+
+      renderWithProviders(
+        <Layout>
+          <div>Test Content</div>
+        </Layout>
+      )
+
+      await user.click(await within(screen.getByRole('navigation')).findByRole('button', { name: /settings/i }))
+      expect(await screen.findByRole('link', { name: 'Notifications' })).toHaveAttribute('aria-current', 'page')
+    })
+
+    it('does not mark a child that shares its group path as current on a sibling page', async () => {
+      window.history.pushState({}, '', '/security/waf')
+      const user = userEvent.setup()
+
+      renderWithProviders(
+        <Layout>
+          <div>Test Content</div>
+        </Layout>
+      )
+
+      await user.click(await screen.findByRole('button', { name: /cerberus/i }))
+      const current = screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
+      expect(current.map((link) => link.getAttribute('href'))).toEqual(['/security/waf'])
     })
 
     it('omits aria-current from an expanded child nav link when its path is not active', async () => {

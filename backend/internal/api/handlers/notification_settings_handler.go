@@ -73,24 +73,24 @@ func (h *NotificationSettingsHandler) UpdateNetworkSettings(c *gin.Context) {
 		return
 	}
 	if changed {
-		h.logAudit(c, in)
+		logNotificationAudit(c, h.securitySvc, "notifications_private_destinations", in)
 	}
 	c.JSON(http.StatusOK, in)
 }
 
-// logAudit writes one audit entry for a changed opt-in. A failed audit write is logged and never changes the
-// response.
-func (h *NotificationSettingsHandler) logAudit(c *gin.Context, in services.NotificationNetworkSettings) {
-	if h.securitySvc == nil {
+// logNotificationAudit writes one audit entry for a changed notification setting. A nil securitySvc writes nothing. A
+// failed audit write is logged and never changes the response.
+func logNotificationAudit(c *gin.Context, securitySvc *services.SecurityService, action string, value any) {
+	if securitySvc == nil {
 		return
 	}
-	details, err := json.Marshal(in)
+	details, err := json.Marshal(value)
 	if err != nil {
 		details = []byte("{}")
 	}
-	if auditErr := h.securitySvc.LogAudit(&models.SecurityAudit{
+	if auditErr := securitySvc.LogAudit(&models.SecurityAudit{
 		Actor:         auditActor(c),
-		Action:        "notifications_private_destinations",
+		Action:        action,
 		EventCategory: "notifications",
 		Details:       string(details),
 		IPAddress:     clientaddr.AuditAddr(c),

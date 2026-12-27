@@ -164,7 +164,7 @@ func TestTunnelConfigColumnOrderMatchesAfterUpgrade(t *testing.T) {
 // a freshly migrated one, which is the column layout the previous release left behind.
 func TestCredentialColumnsMatchAfterUpgrade(t *testing.T) {
 	appended := map[string][]string{
-		"notification_providers": {"token_enc", "token_key_version"},
+		"notification_providers": {"token_enc", "token_key_version", "settings_version"},
 		"web_push_subscriptions": {"auth_enc", "auth_key_version"},
 	}
 	for table, columns := range appended {

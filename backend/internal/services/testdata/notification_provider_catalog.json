@@ -1,0 +1,937 @@
+[
+  {
+    "type": "apprise",
+    "classification": "dedicated",
+    "self_hosted": true,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "base_url",
+        "type": "url",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "config_key",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": true,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "urls",
+        "type": "list",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": true,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "tag",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "notify_type",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "format",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "basic_auth_user",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "basic_auth_password",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": true,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "type": "discord",
+    "classification": "generated",
+    "self_hosted": false,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "webhook_url",
+        "type": "url",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "type": "email",
+    "classification": "dedicated",
+    "self_hosted": false,
+    "settings": [
+      {
+        "key": "mailer",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "recipients",
+        "type": "list",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "subject_prefix",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "renderer",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "template_name",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": false,
+        "destination": false
+      }
+    ]
+  },
+  {
+    "type": "gotify",
+    "classification": "generated",
+    "self_hosted": true,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "base_url",
+        "type": "url",
+        "offered": true,
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": "",
+        "former_keys": [
+          "url"
+        ]
+      },
+      {
+        "key": "token",
+        "type": "string",
+        "offered": true,
+        "secret": true,
+        "required": false,
+        "destination": true,
+        "role": "recipient"
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      }
+    ]
+  },
+  {
+    "type": "matrix",
+    "classification": "generated",
+    "self_hosted": true,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "base_url",
+        "type": "url",
+        "offered": true,
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": "",
+        "former_keys": [
+          "homeserver_url"
+        ]
+      },
+      {
+        "key": "room_id",
+        "type": "string",
+        "offered": true,
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "recipient"
+      },
+      {
+        "key": "access_token",
+        "type": "string",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "msg_type",
+        "type": "select",
+        "offered": true,
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "encrypt",
+        "type": "bool",
+        "offered": false,
+        "hidden_reason": "needs a value Charon does not supply",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "encryptor",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      }
+    ]
+  },
+  {
+    "type": "notifiarr",
+    "classification": "generated",
+    "self_hosted": false,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "api_key",
+        "type": "string",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "channel_id",
+        "type": "string",
+        "offered": true,
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "recipient"
+      },
+      {
+        "key": "name",
+        "type": "string",
+        "offered": true,
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "color",
+        "type": "string",
+        "offered": true,
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "base_url",
+        "type": "url",
+        "offered": false,
+        "hidden_reason": "overrides the address of a public service",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": "https://notifiarr.com"
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      }
+    ]
+  },
+  {
+    "type": "ntfy",
+    "classification": "generated",
+    "self_hosted": true,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "url",
+        "type": "url",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "token",
+        "type": "string",
+        "offered": true,
+        "secret": true,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "type": "pinglet",
+    "classification": "dedicated",
+    "self_hosted": true,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "namespace",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "topic",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "api_key",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": true,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "base_url",
+        "type": "url",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": "https://pinglet.dev"
+      },
+      {
+        "key": "priority",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "level",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      }
+    ]
+  },
+  {
+    "type": "pushover",
+    "classification": "generated",
+    "self_hosted": false,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "user_key",
+        "type": "string",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": true,
+        "role": "recipient"
+      },
+      {
+        "key": "api_token",
+        "type": "string",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "base_url",
+        "type": "url",
+        "offered": false,
+        "hidden_reason": "overrides the address of a public service",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": "https://api.pushover.net"
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "type": "slack",
+    "classification": "generated",
+    "self_hosted": false,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "webhook_url",
+        "type": "url",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "type": "telegram",
+    "classification": "generated",
+    "self_hosted": false,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "bot_token",
+        "type": "string",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "chat_id",
+        "type": "string",
+        "offered": true,
+        "secret": false,
+        "required": true,
+        "destination": true,
+        "role": "recipient"
+      },
+      {
+        "key": "base_url",
+        "type": "url",
+        "offered": false,
+        "hidden_reason": "overrides the address of a public service",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": "https://api.telegram.org"
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      }
+    ]
+  },
+  {
+    "type": "webhook",
+    "classification": "generated",
+    "self_hosted": true,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "url",
+        "type": "url",
+        "offered": true,
+        "secret": true,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      }
+    ]
+  },
+  {
+    "type": "webpush",
+    "classification": "dedicated",
+    "self_hosted": false,
+    "settings": [
+      {
+        "key": "transport",
+        "type": "object",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "vapid_public_key",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "vapid_private_key",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": true,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "vapid_subject",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "endpoint",
+        "type": "url",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": true,
+        "required": true,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "p256dh",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": false,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "auth",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "supplied by Charon",
+        "secret": true,
+        "required": true,
+        "destination": false
+      },
+      {
+        "key": "ttl",
+        "type": "number",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "urgency",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "topic",
+        "type": "string",
+        "offered": false,
+        "hidden_reason": "handled by a dedicated screen",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "template",
+        "type": "select",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
+        "key": "custom_template",
+        "type": "multiline",
+        "offered": false,
+        "hidden_reason": "covered by Charon's template controls",
+        "secret": false,
+        "required": false,
+        "destination": false
+      }
+    ]
+  }
+]

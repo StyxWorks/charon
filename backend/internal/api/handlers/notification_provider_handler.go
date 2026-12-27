@@ -34,6 +34,8 @@ type notificationProviderUpsertRequest struct {
 	ClearToken                      bool                    `json:"clear_token,omitempty"`
 	Pinglet                         *models.PingletSettings `json:"pinglet,omitempty"`
 	Apprise                         *models.AppriseSettings `json:"apprise,omitempty"`
+	Settings                        map[string]any          `json:"settings,omitempty"`
+	ClearSettings                   []string                `json:"clear_settings,omitempty"`
 	Enabled                         bool                    `json:"enabled"`
 	NotifyProxyHosts                bool                    `json:"notify_proxy_hosts"`
 	NotifyRemoteServers             bool                    `json:"notify_remote_servers"`
@@ -54,6 +56,8 @@ type notificationProviderTestRequest struct {
 	Config   string `json:"config"`
 	Template string `json:"template"`
 	Token    string `json:"token,omitempty"`
+
+	Settings map[string]any `json:"settings,omitempty"`
 }
 
 func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider {
@@ -65,6 +69,8 @@ func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider
 		Template:                        r.Template,
 		Token:                           strings.TrimSpace(r.Token),
 		ClearToken:                      r.ClearToken,
+		Settings:                        r.Settings,
+		ClearSettings:                   r.ClearSettings,
 		Enabled:                         r.Enabled,
 		NotifyProxyHosts:                r.NotifyProxyHosts,
 		NotifyRemoteServers:             r.NotifyRemoteServers,
@@ -113,8 +119,8 @@ func respondSanitizedProviderError(c *gin.Context, status int, code, category, m
 	c.JSON(status, providerErrorBody(c, code, category, message))
 }
 
-// respondProviderTypeDisabled answers a test refused because sending to the provider's type is switched off.
-// The message is the service's fixed text for that type, so the toast shows how to switch it on.
+// respondProviderTypeDisabled answers a create or test refused because the provider's type is switched off.
+// The message is the service's fixed text for that type, so the toast shows where to switch it on.
 func respondProviderTypeDisabled(c *gin.Context, err error) {
 	respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_TYPE_DISABLED", "validation", err.Error())
 }
@@ -137,11 +143,10 @@ func respondProviderValidationError(c *gin.Context, validationErr *services.Prov
 	c.JSON(http.StatusBadRequest, response)
 }
 
-// presentProvider prepares a stored provider for an API response: it reports whether a credential
-// exists and never returns the credential itself.
+// presentProvider prepares a stored provider for an API response: it reports which secrets exist and never
+// returns one. Dedicated types also get the typed view of their settings.
 func presentProvider(p *models.NotificationProvider) {
-	p.HasToken = p.HasStoredToken()
-	p.Token = ""
+	services.PresentProvider(p)
 	switch p.Type {
 	case "pinglet":
 		p.Pinglet = services.PingletSettingsView(p.ServiceConfig)
@@ -369,6 +374,65 @@ func (h *NotificationProviderHandler) List(c *gin.Context) {
 	jsonListForRole(c, http.StatusOK, providers, notificationProviderRedactedFields, notificationProviderFlags)
 }
 
+// ListTypes returns every provider type Charon can offer, with what a client needs to draw its form. It holds no
+// saved value, so every management role gets the same answer.
+func (h *NotificationProviderHandler) ListTypes(c *gin.Context) {
+	types, err := h.service.ProviderTypes()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list provider types"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"types": types})
+}
+
+// updateProviderTypeRequest is the PUT body. The pointer distinguishes a missing field from false.
+type updateProviderTypeRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+// providerTypeSwitch is a provider type with its switch, as UpdateType answers it and the audit log records it.
+type providerTypeSwitch struct {
+	Type    string `json:"type"`
+	Enabled bool   `json:"enabled"`
+}
+
+// UpdateType switches one provider type on or off. Only admins may write it, and a change is audited.
+// PUT /api/v1/notifications/provider-types/:type (admin only)
+func (h *NotificationProviderHandler) UpdateType(c *gin.Context) {
+	if !requireAdmin(c) {
+		return
+	}
+
+	const invalidMessage = "enabled must be true or false"
+	var req updateProviderTypeRequest
+	if !bindProviderJSON(c, &req, invalidMessage) {
+		return
+	}
+	if req.Enabled == nil {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", invalidMessage)
+		return
+	}
+
+	providerType, changed, err := h.service.SetProviderTypeEnabled(c.Param("type"), *req.Enabled)
+	if errors.Is(err, services.ErrUnsupportedProviderType) {
+		respondSanitizedProviderError(c, http.StatusNotFound, "UNSUPPORTED_PROVIDER_TYPE", "validation", "Unsupported notification provider type")
+		return
+	}
+	if err != nil {
+		if respondPermissionError(c, h.securityService, "notification_provider_type_save_failed", err, h.dataRoot) {
+			return
+		}
+		respondSanitizedProviderError(c, http.StatusInternalServerError, "PROVIDER_TYPE_UPDATE_FAILED", "internal", "Failed to save provider type")
+		return
+	}
+
+	result := providerTypeSwitch{Type: providerType, Enabled: *req.Enabled}
+	if changed {
+		logNotificationAudit(c, h.securityService, "notifications_provider_type", result)
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 // bindProviderJSON binds the request body into obj. A body over its limit is answered 413 request_too_large; any other
 // failure is answered 400 with invalidMessage. It returns false once a response has been sent.
 func bindProviderJSON(c *gin.Context, obj any, invalidMessage string) bool {
@@ -443,6 +507,10 @@ func (h *NotificationProviderHandler) Create(c *gin.Context) {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondProviderValidationError(c, validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrProviderTypeDisabled) {
+			respondProviderTypeDisabled(c, err)
 			return
 		}
 		if respondPermissionError(c, h.securityService, "notification_provider_save_failed", err, h.dataRoot) {
@@ -542,9 +610,10 @@ const providerWriteOnlyFieldMessage = "Provider credentials are accepted only on
 const webPushNoDeviceMessage = "No Web Push device is subscribed for your account. Open Charon in the browser you want to test, and use Enable push notifications on this device in the Web Push section, then test again"
 
 // rejectCredentialInBody answers 400 TOKEN_WRITE_ONLY and reports true when the body carries a
-// non-blank token. Credentials are accepted only on create/update, whatever type the body claims.
-func rejectCredentialInBody(c *gin.Context, token string) bool {
-	if strings.TrimSpace(token) == "" {
+// non-blank token, or a setting that providerType's description marks secret. Credentials are accepted only on
+// create/update, whatever type the body claims. A type with no described settings accepts no settings here.
+func rejectCredentialInBody(c *gin.Context, token, providerType string, settings map[string]any) bool {
+	if strings.TrimSpace(token) == "" && !services.SettingsCarrySecret(providerType, settings) {
 		return false
 	}
 	respondSanitizedProviderError(c, http.StatusBadRequest, "TOKEN_WRITE_ONLY", "validation", providerWriteOnlyFieldMessage)
@@ -557,7 +626,7 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 		return
 	}
 
-	if rejectCredentialInBody(c, req.Token) {
+	if rejectCredentialInBody(c, req.Token, req.Type, req.Settings) {
 		return
 	}
 
@@ -605,9 +674,8 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 		return
 	}
 
-	// The URL check uses the stored type: Slack and Web Push keep their destination elsewhere.
 	storedType := strings.ToLower(strings.TrimSpace(provider.Type))
-	if storedType != "slack" && storedType != "webpush" && strings.TrimSpace(provider.URL) == "" {
+	if !services.ProviderConfigured(provider) {
 		respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_CONFIG_MISSING", "validation", "Trusted provider configuration is incomplete")
 		return
 	}
@@ -665,7 +733,13 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 		return
 	}
 	tokenText, _ := raw["token"].(string)
-	if rejectCredentialInBody(c, tokenText) {
+	providerType, _ := raw["type"].(string)
+	settings, isObject := raw["settings"].(map[string]any)
+	if !isObject && raw["settings"] != nil {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "INVALID_REQUEST", "validation", "Invalid preview payload")
+		return
+	}
+	if rejectCredentialInBody(c, tokenText, providerType, settings) {
 		return
 	}
 
@@ -679,7 +753,10 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 		payload = d
 	}
 	// A custom template or an ntfy topic that is refused is not previewed, so the answer matches what a send would do.
-	err := h.service.CheckProviderTemplateContext(c.Request.Context(), provider)
+	err := h.service.CheckPreviewForm(provider)
+	if err == nil {
+		err = h.service.CheckProviderTemplateContext(c.Request.Context(), provider)
+	}
 	if err == nil {
 		err = h.service.CheckProviderTopic(provider)
 	}
@@ -687,6 +764,11 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
 			respondTemplateCheckFailure(c, "TEMPLATE_PREVIEW_FAILED", validationErr)
+			return
+		}
+		if errors.Is(err, services.ErrProviderCredentialUnreadable) {
+			code, category, message := classifyProviderTestFailure(provider.Type, err)
+			respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
 			return
 		}
 		if errors.Is(err, services.ErrSavedTemplateUnreadable) {
@@ -713,9 +795,9 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 
 // notificationProviderRedactedFields are the provider fields that can carry a
 // webhook secret or a destination. Only administrators receive them.
-var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet", "apprise"}
+var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet", "apprise", "settings", "stored_secrets"}
 
-// notificationProviderFlags tells non-admin callers whether a URL is set without revealing it.
+// notificationProviderFlags tells non-admin callers whether a destination is set without revealing it.
 func notificationProviderFlags(p models.NotificationProvider) map[string]any {
-	return map[string]any{"has_url": p.URL != ""}
+	return map[string]any{"has_url": services.ProviderHasDestination(p)}
 }

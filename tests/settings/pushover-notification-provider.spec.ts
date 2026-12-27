@@ -7,6 +7,7 @@
  */
 
 import { test, expect, loginUser } from '../fixtures/auth-fixtures';
+import { asStoredProvider } from '../utils/notification-provider-mocks';
 import { waitForLoadingComplete } from '../utils/wait-helpers';
 
 function generateProviderName(prefix: string = 'pushover-test'): string {
@@ -33,7 +34,7 @@ test.describe('Pushover Notification Provider', () => {
       });
 
       await test.step('Verify API token field is visible', async () => {
-        await expect(page.getByTestId('provider-gotify-token')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-api_token')).toBeVisible();
       });
 
       await test.step('Verify token field label shows API Token (Application)', async () => {
@@ -42,11 +43,11 @@ test.describe('Pushover Notification Provider', () => {
       });
 
       await test.step('Verify user key placeholder', async () => {
-        const urlInput = page.getByTestId('provider-url');
-        await expect(urlInput).toHaveAttribute('placeholder', 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG');
+        const userKeyInput = page.getByTestId('provider-setting-user_key');
+        await expect(userKeyInput).toHaveAttribute('placeholder', 'not-a-real-user-key');
       });
 
-      await test.step('Verify User Key label replaces URL label', async () => {
+      await test.step('Verify User Key label is shown', async () => {
         const userKeyLabel = page.getByText(/user key/i);
         await expect(userKeyLabel.first()).toBeVisible();
       });
@@ -70,17 +71,17 @@ test.describe('Pushover Notification Provider', () => {
 
       await test.step('Verify discord is default without token field', async () => {
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await expect(page.getByTestId('provider-gotify-token')).toHaveCount(0);
+        await expect(page.getByTestId('provider-setting-api_token')).toHaveCount(0);
       });
 
       await test.step('Switch to pushover and verify token field appears', async () => {
         await page.getByTestId('provider-type').selectOption('pushover');
-        await expect(page.getByTestId('provider-gotify-token')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-api_token')).toBeVisible();
       });
 
       await test.step('Switch back to discord and verify token field hidden', async () => {
         await page.getByTestId('provider-type').selectOption('discord');
-        await expect(page.getByTestId('provider-gotify-token')).toHaveCount(0);
+        await expect(page.getByTestId('provider-setting-api_token')).toHaveCount(0);
       });
     });
 
@@ -109,12 +110,7 @@ test.describe('Pushover Notification Provider', () => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
             capturedPayload = payload;
-            const { token, gotify_token, ...rest } = payload;
-            const created: Record<string, unknown> = {
-              id: 'po-provider-1',
-              ...rest,
-              ...(token !== undefined || gotify_token !== undefined ? { has_token: true } : {}),
-            };
+            const created = { id: 'po-provider-1', ...asStoredProvider(payload) };
             createdProviders.push(created);
             await route.fulfill({
               status: 201,
@@ -145,8 +141,8 @@ test.describe('Pushover Notification Provider', () => {
 
       await test.step('Fill pushover provider form', async () => {
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('uQiRzpo4DXghDmr9QzzfQu27cmVRsG');
-        await page.getByTestId('provider-gotify-token').fill('azGDORePK8gMaC0QOYAMyEEuzJnyUi');
+        await page.getByTestId('provider-setting-user_key').fill('uQiRzpo4DXghDmr9QzzfQu27cmVRsG');
+        await page.getByTestId('provider-setting-api_token').fill('azGDORePK8gMaC0QOYAMyEEuzJnyUi');
       });
 
       await test.step('Configure event notifications', async () => {
@@ -175,9 +171,9 @@ test.describe('Pushover Notification Provider', () => {
         expect(capturedPayload).toBeTruthy();
         expect(capturedPayload?.type).toBe('pushover');
         expect(capturedPayload?.name).toBe(providerName);
-        expect(capturedPayload?.url).toBe('uQiRzpo4DXghDmr9QzzfQu27cmVRsG');
-        expect(capturedPayload?.token).toBe('azGDORePK8gMaC0QOYAMyEEuzJnyUi');
-        expect(capturedPayload?.gotify_token).toBeUndefined();
+        expect(capturedPayload?.settings).toEqual({ user_key: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG', api_token: 'azGDORePK8gMaC0QOYAMyEEuzJnyUi' });
+        expect(capturedPayload).not.toHaveProperty('url');
+        expect(capturedPayload).not.toHaveProperty('token');
       });
     });
 
@@ -190,7 +186,8 @@ test.describe('Pushover Notification Provider', () => {
             id: 'po-edit-id',
             name: 'Pushover Alerts',
             type: 'pushover',
-            url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG',
+            settings: {},
+            stored_secrets: ['user_key', 'api_token'],
             has_token: true,
             enabled: true,
             notify_proxy_hosts: true,
@@ -250,7 +247,7 @@ test.describe('Pushover Notification Provider', () => {
       });
 
       await test.step('Verify stored token indicator is shown', async () => {
-        await expect(page.getByTestId('gotify-token-stored-indicator')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-api_token-stored')).toBeVisible();
       });
 
       await test.step('Update name without changing token', async () => {
@@ -282,7 +279,8 @@ test.describe('Pushover Notification Provider', () => {
         expect(updatedPayload?.type).toBe('pushover');
         expect(updatedPayload?.name).toBe('Pushover Alerts v2');
         expect(updatedPayload?.token).toBeUndefined();
-        expect(updatedPayload?.gotify_token).toBeUndefined();
+        expect(updatedPayload?.settings ?? {}).not.toHaveProperty('api_token');
+        expect(updatedPayload?.clear_settings ?? []).not.toContain('api_token');
       });
     });
 
@@ -300,7 +298,8 @@ test.describe('Pushover Notification Provider', () => {
                   id: 'po-test-id',
                   name: 'Pushover Test Provider',
                   type: 'pushover',
-                  url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG',
+                  settings: {},
+                  stored_secrets: ['user_key', 'api_token'],
                   has_token: true,
                   enabled: true,
                   notify_proxy_hosts: true,
@@ -365,7 +364,9 @@ test.describe('Pushover Notification Provider', () => {
                   id: 'po-delete-id',
                   name: 'Pushover To Delete',
                   type: 'pushover',
-                  url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG',
+                  settings: {},
+                  stored_secrets: ['user_key', 'api_token'],
+                  has_token: true,
                   enabled: true,
                 },
               ]),
@@ -441,7 +442,8 @@ test.describe('Pushover Notification Provider', () => {
                 id: 'po-sec-id',
                 name: 'Pushover Secure',
                 type: 'pushover',
-                url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG',
+                settings: {},
+                stored_secrets: ['user_key', 'api_token'],
                 has_token: true,
                 enabled: true,
                 notify_proxy_hosts: true,
@@ -485,8 +487,8 @@ test.describe('Pushover Notification Provider', () => {
       });
     });
 
-    test('API token should not appear in the url field or any visible field', async ({ page }) => {
-      await test.step('Mock provider with clean URL field', async () => {
+    test('API token should not appear in the provider row', async ({ page }) => {
+      await test.step('Mock a stored provider', async () => {
         await page.route('**/api/v1/notifications/providers', async (route, request) => {
           if (request.method() === 'GET') {
             await route.fulfill({
@@ -497,7 +499,8 @@ test.describe('Pushover Notification Provider', () => {
                   id: 'po-url-sec-id',
                   name: 'Pushover URL Check',
                   type: 'pushover',
-                  url: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG',
+                  settings: {},
+                  stored_secrets: ['user_key', 'api_token'],
                   has_token: true,
                   enabled: true,
                 },
@@ -515,15 +518,15 @@ test.describe('Pushover Notification Provider', () => {
         await expect(page.getByText('Pushover URL Check')).toBeVisible({ timeout: 5000 });
 
         const providerRow = page.getByTestId('provider-row-po-url-sec-id');
-        const urlText = await providerRow.textContent();
-        expect(urlText).not.toContain('azGDORePK8gMaC0QOYAMyEEuzJnyUi');
-        expect(urlText).not.toContain('api.pushover.net');
+        const rowText = await providerRow.textContent();
+        expect(rowText).not.toContain('azGDORePK8gMaC0QOYAMyEEuzJnyUi');
+        expect(rowText).not.toContain('api.pushover.net');
       });
     });
   });
 
   test.describe('Payload Contract', () => {
-    test('POST body should include type=pushover, url field = user key, token field is write-only', async ({ page }) => {
+    test('POST body should include type=pushover, settings carry the user key and the write-only API token', async ({ page }) => {
       const providerName = generateProviderName('po-contract');
       let capturedPayload: Record<string, unknown> | null = null;
       let capturedGetResponse: Array<Record<string, unknown>> | null = null;
@@ -535,12 +538,7 @@ test.describe('Pushover Notification Provider', () => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
             capturedPayload = payload;
-            const { token, gotify_token, ...rest } = payload;
-            const created: Record<string, unknown> = {
-              id: 'po-contract-1',
-              ...rest,
-              has_token: !!(token || gotify_token),
-            };
+            const created = { id: 'po-contract-1', ...asStoredProvider(payload) };
             createdProviders.push(created);
             await route.fulfill({
               status: 201,
@@ -569,8 +567,8 @@ test.describe('Pushover Notification Provider', () => {
         await expect(page.getByTestId('provider-name')).toBeVisible({ timeout: 5000 });
         await page.getByTestId('provider-type').selectOption('pushover');
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('uQiRzpo4DXghDmr9QzzfQu27cmVRsG');
-        await page.getByTestId('provider-gotify-token').fill('azGDORePK8gMaC0QOYAMyEEuzJnyUi');
+        await page.getByTestId('provider-setting-user_key').fill('uQiRzpo4DXghDmr9QzzfQu27cmVRsG');
+        await page.getByTestId('provider-setting-api_token').fill('azGDORePK8gMaC0QOYAMyEEuzJnyUi');
 
         await Promise.all([
           page.waitForResponse(
@@ -583,12 +581,12 @@ test.describe('Pushover Notification Provider', () => {
         ]);
       });
 
-      await test.step('Verify POST payload: type=pushover, url=user key, token=api token', async () => {
+      await test.step('Verify POST payload: type=pushover, settings hold the user key and API token', async () => {
         expect(capturedPayload).toBeTruthy();
         expect(capturedPayload?.type).toBe('pushover');
-        expect(capturedPayload?.url).toBe('uQiRzpo4DXghDmr9QzzfQu27cmVRsG');
-        expect(capturedPayload?.token).toBe('azGDORePK8gMaC0QOYAMyEEuzJnyUi');
-        expect(capturedPayload?.gotify_token).toBeUndefined();
+        expect(capturedPayload?.settings).toEqual({ user_key: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG', api_token: 'azGDORePK8gMaC0QOYAMyEEuzJnyUi' });
+        expect(capturedPayload).not.toHaveProperty('url');
+        expect(capturedPayload).not.toHaveProperty('token');
       });
 
       await test.step('Verify GET response: has_token=true, token value absent', async () => {
