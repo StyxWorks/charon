@@ -9,6 +9,12 @@ import {
   waitForLoadingComplete,
   waitForToast,
 } from './utils/wait-helpers';
+import {
+  openAddProviderDialog,
+  selectProviderType,
+  submitRefusedCloudflareProvider,
+  WELL_FORMED_CLOUDFLARE_TOKEN,
+} from './utils/dns-provider-form';
 
 async function getAuthToken(page: import('@playwright/test').Page): Promise<string> {
   const storageState = await page.request.storageState();
@@ -719,6 +725,115 @@ test.describe('DNS Provider CRUD Operations', () => {
           headers: buildAuthHeaders(token),
         });
       }
+    });
+  });
+});
+
+// Fixme until the fixes for GitHub #2490, #2494 and #2497 land.
+test.describe.fixme('DNS Provider save errors and saved settings', () => {
+  const REFUSED_NAME = 'Refused Cloudflare Provider';
+  const MULTI_NAME = 'Multi Credential Toggle Provider';
+
+  test.afterEach(async ({ page }) => {
+    await deleteDnsProvidersByName(page, [REFUSED_NAME, MULTI_NAME]);
+  });
+
+  test('should show the server message and keep the dialog open when a save is refused', async ({
+    page,
+  }) => {
+    const dialog = await openAddProviderDialog(page);
+
+    await test.step('Submit a token the server refuses', async () => {
+      const response = await submitRefusedCloudflareProvider(page, dialog, REFUSED_NAME);
+      expect(response.status()).toBe(400);
+      const { error } = (await response.json()) as { error: string };
+      expect(error).toMatch(/invalid credentials/i);
+
+      await expect(dialog.getByRole('alert')).toContainText(error);
+    });
+
+    await test.step('Keep the dialog and the typed values', async () => {
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('#provider-name')).toHaveValue(REFUSED_NAME);
+      await expect(dialog).toMatchAriaSnapshot(`
+        - dialog:
+          - alert
+          - button "Cancel"
+          - button "Create"
+      `);
+    });
+  });
+
+  test('should offer no polling interval setting', async ({ page }) => {
+    const dialog = await openAddProviderDialog(page);
+    await selectProviderType(page, dialog, /cloudflare/i);
+
+    await dialog.getByRole('button', { name: /advanced settings/i }).click();
+
+    await expect(dialog.getByRole('spinbutton', { name: /propagation timeout/i })).toBeVisible();
+    await expect(dialog.getByRole('spinbutton', { name: /polling interval/i })).toHaveCount(0);
+  });
+
+  test('should keep multi-credential mode off after saving and reopening', async ({ page }) => {
+    const headers = buildAuthHeaders(await getAuthToken(page));
+    let providerUuid = '';
+
+    await test.step('Create a provider in multi-credential mode through the API', async () => {
+      const createResponse = await page.request.post('/api/v1/dns-providers', {
+        data: {
+          name: MULTI_NAME,
+          provider_type: 'cloudflare',
+          credentials: { api_token: WELL_FORMED_CLOUDFLARE_TOKEN },
+        },
+        headers,
+      });
+      expect(createResponse.ok()).toBeTruthy();
+      providerUuid = ((await createResponse.json()) as { uuid: string }).uuid;
+
+      const enableResponse = await page.request.post(
+        `/api/v1/dns-providers/${providerUuid}/enable-multi-credentials`,
+        { headers }
+      );
+      expect(enableResponse.ok()).toBeTruthy();
+    });
+
+    const dialog = page.getByRole('dialog');
+    const checkbox = dialog.getByRole('checkbox', { name: /use multiple credentials/i });
+    const openEditDialog = async () => {
+      await page.goto('/dns/providers');
+      await waitForLoadingComplete(page);
+      await page
+        .locator('.grid > div')
+        .filter({ hasText: MULTI_NAME })
+        .getByRole('button', { name: /edit/i })
+        .click();
+      await waitForDialog(page);
+    };
+
+    await test.step('Turn the mode off and save', async () => {
+      await openEditDialog();
+      await expect(checkbox).toBeChecked();
+
+      page.once('dialog', (confirmation) => void confirmation.accept());
+      await checkbox.click();
+      await expect(checkbox).not.toBeChecked();
+
+      const updateResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes(`/api/v1/dns-providers/${providerUuid}`) &&
+          response.request().method() === 'PUT'
+      );
+      await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+      expect((await updateResponse).ok()).toBeTruthy();
+      await expect(dialog).toBeHidden();
+    });
+
+    await test.step('Reopen and find the mode still off', async () => {
+      await openEditDialog();
+      await expect(checkbox).not.toBeChecked();
+
+      const response = await page.request.get(`/api/v1/dns-providers/${providerUuid}`, { headers });
+      expect(await response.json()).toMatchObject({ use_multi_credentials: false });
     });
   });
 });

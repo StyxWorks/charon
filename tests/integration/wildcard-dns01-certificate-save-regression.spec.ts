@@ -151,3 +151,60 @@ test.describe('Wildcard DNS-01 Certificate Save (Regression #1361)', () => {
     });
   });
 });
+
+// Fixme until wildcard hosts refuse providers that cannot issue automatically (GitHub #2489).
+test.describe.fixme('Wildcard host with a DNS provider that cannot automate (GitHub #2489)', () => {
+  test('should refuse to save a wildcard proxy host with a Manual provider', async ({
+    page,
+    adminUser,
+    testData,
+  }) => {
+    await loginUser(page, adminUser);
+
+    const provider = await testData.createDNSProvider({
+      providerType: 'manual',
+      name: 'Wildcard-Refused-Manual',
+      credentials: {},
+    });
+    const wildcardDomain = `*.${generateDomain('dns2489')}`;
+
+    await test.step('The API refuses the save and says why', async () => {
+      const token = await page.evaluate(() => localStorage.getItem('charon_auth_token'));
+      const proxyInput = generateProxyHost({ scheme: 'https' });
+
+      const response = await page.request.post('/api/v1/proxy-hosts', {
+        data: {
+          name: `Refused wildcard ${Date.now()}`,
+          domain_names: wildcardDomain,
+          forward_scheme: 'http',
+          forward_host: proxyInput.forwardHost,
+          forward_port: proxyInput.forwardPort,
+          enabled: true,
+          dns_provider_id: provider.id,
+        },
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      expect(response.status()).toBe(400);
+      const { error } = (await response.json()) as { error: string };
+      expect(error).toMatch(/certificate/i);
+    });
+
+    await test.step('The host form does not allow choosing the provider', async () => {
+      await page.goto('/proxy-hosts');
+      await waitForLoadingComplete(page);
+      await getAddHostButton(page).click();
+      const dialog = page.getByRole('dialog');
+
+      await page.locator('#domain-names').click();
+      await page.keyboard.type(wildcardDomain);
+      await page.keyboard.press('Tab');
+      await dismissDomainDialog(page);
+
+      await dialog.getByRole('combobox', { name: /dns provider/i }).click();
+      await expect(
+        page.getByRole('option', { name: new RegExp(provider.name, 'i') })
+      ).toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+});
