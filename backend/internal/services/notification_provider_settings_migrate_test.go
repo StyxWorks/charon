@@ -52,8 +52,9 @@ func createColumnRow(t *testing.T, db *gorm.DB, cipher crypto.VersionedCipher, p
 	return row
 }
 
-// sentTimePattern matches the send time in a body, which differs between two sends of the same message.
-var sentTimePattern = regexp.MustCompile(`"time":"[^"]*",?`)
+// sentTimePattern matches the send time in a body, which differs between two sends of the same message. Hermes's
+// gotify transport writes a space after the colon ("time": "..."); other transports do not, so both are matched.
+var sentTimePattern = regexp.MustCompile(`"time":\s*"[^"]*",?`)
 
 // deliveredRequest sends the test message of a stored provider and returns the request in one comparable text.
 func deliveredRequest(t *testing.T, db *gorm.DB, cipher crypto.VersionedCipher, id string) string {
