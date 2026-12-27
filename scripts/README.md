@@ -75,6 +75,7 @@ the header comment at the top of the file.
 | --- | --- | --- |
 | `generate-changelog.sh` | `docker-build.yml` (setup), `nightly-build.yml` | Writes `backend/internal/changelog/data/changelog.json` from git history. `--current-version X.Y.Z` adds the release being built. `--require-entries` fails when there are no entries. |
 | `ci/check-changelog-data.sh` | Both image builds, and the quality checks | Fails when the data file is missing, malformed, has merge-commit subjects, or (with `--expect-newest`) does not have the expected newest release. |
+| `ci/docker-build-platform.sh` | `docker-build.yml` (build-amd64, build-arm64) | Builds one platform of the image. Same-repo events push by digest and write `digest=` to `$GITHUB_OUTPUT`. Fork PRs push nothing: amd64 loads the image locally for the tester artifact and scan, arm64 builds without output. |
 | `ci/detect-release-commit.sh` | `docker-build.yml` (setup) | Decides whether the commit is a release commit (on `main`, manifest version went up). Prints `is_release` and `version`. |
 | `ci/resolve-build-version.sh` | `docker-build.yml`, `nightly-build.yml`, `Makefile` | Prints the version an image reports, such as `0.46.5+pr.1234`. The channel is set with `--channel`. |
 | `ci/smoke-whats-new.sh` | `docker-build.yml` (before publishing), `nightly-build.yml` | Starts a built image on a temporary volume and checks its version, the What's New list and the new-user popup rules. Needs `docker`, `curl` and `jq`. |
