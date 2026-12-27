@@ -326,7 +326,7 @@ Create a custom IAM policy with these permissions:
 **Which key files work:**
 
 - The file must be a **service account** key (`"type": "service_account"`)
-- The `token_uri` line must point to `googleapis.com`. A key whose `token_uri` points to `accounts.google.com` is refused. Create a new key in the Google Cloud Console and paste that one
+- The `token_uri` line must be an `https` address on `googleapis.com`. Older keys that use exactly `https://accounts.google.com/o/oauth2/token` also work. Any other address is refused. If yours is refused, create a new key in the Google Cloud Console and paste that one
 - Charon needs a project from either the Project ID field or the key file
 
 Charon keeps the key in a private file in its data folder, and removes it once no provider uses it. Editing this provider means pasting the whole key again. See the [Google Cloud DNS guide](../guides/dns-providers/google-cloud-dns.md) for details.
@@ -510,7 +510,7 @@ Charon displays instructions to remove the TXT record after certificate issuance
 | **Cloudflare** | Token expired, or missing the Zone Read or DNS Edit permission. Charon does not support the Global API Key |
 | **Route53** | IAM policy missing required actions, wrong region |
 | **DigitalOcean** | Token has read-only scope (needs write) |
-| **Google Cloud** | Wrong project ID, service account lacks DNS Admin role, or the key file's `token_uri` is not on `googleapis.com` (create a new key) |
+| **Google Cloud** | Wrong project ID, service account lacks DNS Admin role, or the key file's `token_uri` is not a Google address that Charon accepts (create a new key) |
 | **DNSimple** | Account ID missing or wrong |
 
 **Verification Steps**:

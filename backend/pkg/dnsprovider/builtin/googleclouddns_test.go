@@ -113,11 +113,48 @@ func TestGoogleCloudDNSProvider_RefusedKeys(t *testing.T) {
 
 func TestGoogleCloudDNSProvider_AcceptedTokenURI(t *testing.T) {
 	provider := &GoogleCloudDNSProvider{}
-	for _, uri := range []any{nil, "https://oauth2.googleapis.com/token", "https://www.googleapis.com/oauth2/v4/token", "https://googleapis.com/token", "HTTPS://OAuth2.GoogleAPIs.com/token"} {
+	for _, uri := range []any{nil, "https://oauth2.googleapis.com/token", "https://www.googleapis.com/oauth2/v4/token", "https://googleapis.com/token", "https://accounts.google.com/o/oauth2/token", "HTTPS://OAuth2.GoogleAPIs.com/token"} {
 		creds := map[string]string{"service_account_json": testutil.GoogleServiceAccountKey(map[string]any{"token_uri": uri})}
 		if err := provider.TestCredentials(creds); err != nil {
 			t.Errorf("token_uri %v refused: %v", uri, err)
 		}
+	}
+}
+
+// Only the one address in older key files is accepted on accounts.google.com, and only as written.
+func TestGoogleCloudDNSProvider_RefusedLegacyTokenURIVariants(t *testing.T) {
+	provider := &GoogleCloudDNSProvider{}
+	for name, uri := range map[string]string{
+		"sign-in path":       "https://accounts.google.com/o/oauth2/auth",
+		"no path":            "https://accounts.google.com",
+		"longer path":        "https://accounts.google.com/o/oauth2/token/x",
+		"final slash":        "https://accounts.google.com/o/oauth2/token/",
+		"dot segments":       "https://accounts.google.com/x/../o/oauth2/token",
+		"escaped path":       "https://accounts.google.com/o/oauth2%2Ftoken",
+		"plain http":         "http://accounts.google.com/o/oauth2/token",
+		"no scheme":          "//accounts.google.com/o/oauth2/token",
+		"port":               "https://accounts.google.com:443/o/oauth2/token",
+		"user part":          "https://user@accounts.google.com/o/oauth2/token",
+		"query":              "https://accounts.google.com/o/oauth2/token?x=1",
+		"empty query":        "https://accounts.google.com/o/oauth2/token?",
+		"fragment":           "https://accounts.google.com/o/oauth2/token#x",
+		"empty fragment":     "https://accounts.google.com/o/oauth2/token#",
+		"final space":        "https://accounts.google.com/o/oauth2/token ",
+		"other letter case":  "https://Accounts.Google.com/o/oauth2/token",
+		"look-alike suffix":  "https://accounts.google.com.attacker.test/o/oauth2/token",
+		"look-alike prefix":  "https://evilaccounts.google.com/o/oauth2/token",
+		"subdomain":          "https://x.accounts.google.com/o/oauth2/token",
+		"final dot":          "https://accounts.google.com./o/oauth2/token",
+		"parent domain":      "https://google.com/o/oauth2/token",
+		"host as user part":  "https://accounts.google.com@attacker.test/o/oauth2/token",
+		"address in a query": "https://attacker.test/?u=https://accounts.google.com/o/oauth2/token",
+	} {
+		t.Run(name, func(t *testing.T) {
+			creds := map[string]string{"service_account_json": testutil.GoogleServiceAccountKey(map[string]any{"token_uri": uri})}
+			if err := provider.ValidateCredentials(creds); err == nil || !strings.Contains(err.Error(), "token_uri") {
+				t.Errorf("error = %v, want a token_uri error", err)
+			}
+		})
 	}
 }
 

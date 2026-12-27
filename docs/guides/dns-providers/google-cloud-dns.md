@@ -110,7 +110,7 @@ Ensure your domain is properly configured in Cloud DNS:
 ### What Charon accepts
 
 - **A service account key only.** The file must say `"type": "service_account"`. Other kinds of Google credentials are refused.
-- **A key from the usual Google address.** The `token_uri` line must point to `googleapis.com`, as in the example above. A key whose `token_uri` points to `accounts.google.com` is refused. Create a new key in the Google Cloud Console and paste that one instead.
+- **A key from the usual Google address.** The `token_uri` line must be an `https` address on `googleapis.com`, as in the example above. Older keys that use exactly `https://accounts.google.com/o/oauth2/token` also work. Any other address is refused. If yours is refused, create a new key in the Google Cloud Console and paste that one instead.
 - **A project.** Charon needs a project from either the Project ID field or the key file. If neither has one, Charon says which field is missing.
 
 ### How Charon keeps your key

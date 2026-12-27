@@ -25,7 +25,7 @@ Most people keep their saved DNS providers and need to do nothing. The table lis
 | RFC 2136 users whose key uses `hmac-md5` | Create a key with `hmac-sha256` on your DNS server, then save it in Charon |
 | DNSimple users with no Account ID saved | Enter the API token again, together with the Account ID |
 | Google Cloud DNS users whose saved key is not a service account key, or has no project | Paste a service account key. To add a Project ID, paste the key again too |
-| Google Cloud DNS users whose key's `token_uri` points to `accounts.google.com` | Create a new key in the Google Cloud Console and paste it |
+| Google Cloud DNS users whose key's `token_uri` is not on `googleapis.com`. Older keys that use exactly `https://accounts.google.com/o/oauth2/token` keep working | Create a new key in the Google Cloud Console and paste it |
 | Users of Webhook, Script or Manual providers on wildcard hosts | Choose a supported provider for those hosts |
 | Users of any external plugin, PowerDNS included | Rebuild the plugin for this Charon version, and update its signature entry. See [Custom Plugins](../features/custom-plugins.md) |
 

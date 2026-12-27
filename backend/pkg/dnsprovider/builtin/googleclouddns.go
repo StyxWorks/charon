@@ -105,9 +105,16 @@ func parseGoogleKey(creds map[string]string) (key googleServiceAccountKey, proje
 	return key, project, nil
 }
 
+// legacyGoogleTokenURI is the token address in older Google key files. It is matched exactly, because the rest of that
+// host is not a token endpoint.
+const legacyGoogleTokenURI = "https://accounts.google.com/o/oauth2/token" // #nosec G101 -- public token endpoint, not a credential
+
 // isGoogleTokenURI reports whether a signed request may be sent to uri. Any other host would receive a token request
 // signed with the key.
 func isGoogleTokenURI(uri string) bool {
+	if uri == legacyGoogleTokenURI {
+		return true
+	}
 	parsed, err := url.Parse(uri)
 	if err != nil || parsed.Scheme != "https" || parsed.User != nil {
 		return false
