@@ -157,7 +157,6 @@ if (process.argv.includes('--ui')) {
       });
       xvfb.unref();
       process.env.DISPLAY = ':99';
-      // eslint-disable-next-line no-console
       console.log('Started Xvfb on :99 to support Playwright UI (auto-start).');
     } catch (err) {
       throw new Error(
@@ -167,7 +166,8 @@ if (process.argv.includes('--ui')) {
         "  2) Run the UI under Xvfb: `xvfb-run --auto-servernum npx playwright test --ui`\n" +
         "  3) Run headless tests: `npm run e2e`\n\n" +
         "See docs/development/running-e2e.md for details.\n" +
-        `Underlying error: ${err && err.message ? err.message : err}`
+        `Underlying error: ${err && err.message ? err.message : err}`,
+        { cause: err }
       );
     }
   }

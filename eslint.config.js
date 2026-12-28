@@ -3,6 +3,7 @@
 // Deliberately does NOT extend frontend/eslint.config.js: that config is React/Vitest/CSS oriented.
 import js from '@eslint/js';
 import playwright from 'eslint-plugin-playwright';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 /** Generated output and dependency directories that must never be linted. */
@@ -50,6 +51,7 @@ export default tseslint.config(
     name: 'charon/untyped-js',
     files: JS_FILES,
     extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: globals.node },
     rules: {
       'no-unused-vars': 'warn',
     },

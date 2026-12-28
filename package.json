@@ -7,7 +7,7 @@
     "e2e:headed": "PLAYWRIGHT_COVERAGE=0 PLAYWRIGHT_BASE_URL=http://127.0.0.1:8080 PLAYWRIGHT_SKIP_SECURITY_DEPS=1 npx playwright test --project=firefox --headed",
     "e2e:ui:headless-server": "bash ./scripts/run-e2e-ui.sh",
     "e2e:report": "npx playwright show-report",
-    "lint:e2e": "npm run typecheck:e2e && eslint tests --max-warnings 103",
+    "lint:e2e": "npm run typecheck:e2e && eslint tests playwright.config.js --max-warnings 100",
     "typecheck:e2e": "tsc --noEmit -p tests/tsconfig.json",
     "lint:md": "markdownlint-cli2 '**/*.md' '#node_modules/**' '#.venv/**' '#test-results/**' '#codeql-db/**' '#codeql-agent-results/**'",
     "lint:md:fix": "markdownlint-cli2 --fix '**/*.md' '#node_modules/**' '#.venv/**' '#test-results/**' '#codeql-db/**' '#codeql-agent-results/**'"
@@ -38,6 +38,7 @@
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-playwright": "^2.12.3",
+    "globals": "^17.15.1",
     "knip": "^6.59.0",
     "lefthook": "^2.3.3",
     "markdownlint-cli2": "^0.25.0",
