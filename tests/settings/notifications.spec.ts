@@ -310,7 +310,7 @@ test.describe('Notification Providers', () => {
       await test.step('Verify provider type select contains supported options', async () => {
         const providerTypeSelect = page.getByTestId('provider-type');
         await expect(providerTypeSelect.locator('option')).toHaveCount(10);
-        await expect(providerTypeSelect.locator('option')).toHaveText(['Apprise', 'Discord', 'Email', 'Gotify', 'ntfy', 'Pinglet', 'Pushover', 'Slack', 'Telegram', 'Webhook']);
+        await expect(providerTypeSelect.locator('option')).toHaveText(['Apprise API', 'Discord', 'Email', 'Gotify', 'ntfy', 'Pinglet', 'Pushover', 'Slack', 'Telegram', 'Webhook']);
         await expect(providerTypeSelect).toBeEnabled();
       });
     });
