@@ -108,21 +108,46 @@ type certificatePlan struct {
 	issues map[uint]string
 }
 
+// internalPolicy gives the subjects a certificate from Caddy's local authority.
+func internalPolicy(subjects []string) *AutomationPolicy {
+	return &AutomationPolicy{Subjects: subjects, IssuersRaw: []any{map[string]any{"module": "internal"}}}
+}
+
+// withAddressPolicy adds the policy for the IP addresses of the hosts, which get a local certificate whatever the
+// certificate authority settings are: Let's Encrypt issues for an address only with its short-lived profile, and ZeroSSL
+// does not (GitHub #2504). It comes before a policy without subjects, which applies to every name, because Caddy uses the
+// first policy that applies.
+func withAddressPolicy(policies []*AutomationPolicy, cands []*tlsCandidate) []*AutomationPolicy {
+	var addresses []string
+	for _, c := range cands {
+		for _, name := range c.owned {
+			if net.ParseIP(name) != nil {
+				addresses = append(addresses, name)
+			}
+		}
+	}
+	if len(addresses) == 0 {
+		return policies
+	}
+	position := slices.IndexFunc(policies, func(policy *AutomationPolicy) bool { return len(policy.Subjects) == 0 })
+	if position < 0 {
+		position = len(policies)
+	}
+	return slices.Insert(policies, position, internalPolicy(sortedUnique(addresses)))
+}
+
 // planInternalCertificates gives every name a certificate from Caddy's local authority.
 func planInternalCertificates(cands []*tlsCandidate) certificatePlan {
-	internal := func(subjects []string) *AutomationPolicy {
-		return &AutomationPolicy{Subjects: subjects, IssuersRaw: []any{map[string]any{"module": "internal"}}}
-	}
 	dnsNames, httpNames := groupTLSNames(cands)
 	var plan certificatePlan
 	for _, providerID := range slices.Sorted(maps.Keys(dnsNames)) {
-		plan.policies = append(plan.policies, internal(dedupeDomains(dnsNames[providerID])))
+		plan.policies = append(plan.policies, internalPolicy(dedupeDomains(dnsNames[providerID])))
 	}
 	if len(httpNames) > 0 {
-		plan.policies = append(plan.policies, internal(dedupeDomains(httpNames)))
+		plan.policies = append(plan.policies, internalPolicy(dedupeDomains(httpNames)))
 	}
 	if len(plan.policies) == 0 {
-		plan.policies = append(plan.policies, internal(nil))
+		plan.policies = append(plan.policies, internalPolicy(nil))
 	}
 	return plan
 }
@@ -218,8 +243,7 @@ func (p certificatePlan) warnWithoutProvider(customNames []string) {
 
 // groupTLSNames splits the owned names into those of each DNS provider and those for HTTP-01, in the order the config
 // has always used (input order, then redirection hosts). IP addresses are in neither, because DNS-01 cannot issue
-// for them. A host with only addresses has them in the internal policy, and Caddy refuses a config with a name in two
-// policies.
+// for them. withAddressPolicy handles them, and Caddy refuses a config with a name in two policies.
 func groupTLSNames(cands []*tlsCandidate) (dnsNames map[uint][]string, httpNames []string) {
 	dnsNames = make(map[uint][]string)
 	for _, c := range cands {

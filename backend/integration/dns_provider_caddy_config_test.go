@@ -375,6 +375,17 @@ func TestDNSProviderCaddyConfig(t *testing.T) {
 		}
 	}
 
+	// With a policy for the name only, Caddy asks a public authority for the address (GitHub #2504).
+	for _, name := range []string{contractSibling, "nas.local"} {
+		for _, address := range []string{"203.0.113.7", "2001:db8::1"} {
+			for _, mode := range contractModes {
+				t.Run(fmt.Sprintf("address %s next to %s/%s", address, name, mode.name), func(t *testing.T) {
+					checkAddress(t, image, name, address, mode)
+				})
+			}
+		}
+	}
+
 	for _, tt := range contractAuthorities {
 		for _, provider := range []string{"", "cloudflare"} {
 			t.Run(fmt.Sprintf("authorities/%s/provider=%t", tt.name, provider != ""), func(t *testing.T) {
@@ -419,6 +430,26 @@ func checkAuthorities(t *testing.T, image string, tt contractAuthority, provider
 	run := runCaddy(t, image, config, 1)
 	if got := run.refused[name]; !slices.Equal(got, tt.authorities) {
 		t.Errorf("Caddy asked %v for %s, want %v\n%s", got, name, tt.authorities, run.output)
+	}
+}
+
+// checkAddress runs Caddy with a host that has a name and an IP address, and checks that only the local authority issues
+// for the address.
+func checkAddress(t *testing.T, image, name, address string, mode contractMode) {
+	t.Helper()
+	input := contractInput{storageDir: contractStorageDir, email: contractEmail, mode: mode}
+	config := input.generateHosts(t, []models.ProxyHost{contractHost("contract-address", name+","+address, nil)})
+
+	run := runCaddy(t, image, config, 2)
+	// CertMagic replaces the colons of an IPv6 address in the path.
+	if got := run.stored[strings.ReplaceAll(address, ":", "-")]; !slices.Equal(got, []string{"local"}) {
+		t.Errorf("%s has certificates from %v, want one from the local authority", address, got)
+	}
+	if got := run.refused[address]; got != nil {
+		t.Errorf("Caddy asked %v for %s, want only the local authority", got, address)
+	}
+	if t.Failed() {
+		t.Logf("Caddy output:\n%s", run.output)
 	}
 }
 
