@@ -42,6 +42,16 @@ Navigate to **Settings → Default Settings** to choose your SSL provider:
 - **Let's Encrypt Staging**: When testing your setup—certificates are not trusted by browsers but have no rate limits.
 - **ZeroSSL**: When you've hit Let's Encrypt rate limits or prefer an alternative CA.
 
+## Home Network Names (such as nas.local)
+
+Many people give their home devices names like `nas.local` or `router.internal`. These names only work inside your home network, so the public companies that issue certificates will not issue one for them. Charon handles this for you:
+
+- **Charon makes the certificate itself.** It uses its own built-in local certificate authority, which is a private stamp of approval that only your Charon server holds.
+- **These endings get a local certificate:** `.local`, `.internal`, `.home.arpa`, `.localhost`, and the plain name `localhost`. A wildcard with one dot, such as `*.lan`, works the same way.
+- **Other names are unchanged.** A name such as `nas` or `nas.lan` is treated as a public name, as before.
+- **Your browser shows a warning at first.** Browsers do not trust Charon's local stamp until you install it. To remove the warning, install Charon's local certificate on each computer or phone you browse from. Until then, the warning is expected, and you should only click past it on your own home network.
+- **A wildcard you already have covers its names.** If you have a certificate for `*.home.arpa` set up in Charon, a name such as `nas.home.arpa` is covered by that certificate, and Charon does not make a separate one.
+
 ## Dashboard Certificate Status
 
 The **Certificate Status Card** on your dashboard shows:
@@ -102,6 +112,7 @@ You can download a certificate from the Certificates list. Exports that contain 
 | Certificate not issued | Ensure ports 80/443 are accessible from the internet |
 | Rate limit exceeded | Switch to Let's Encrypt Staging or ZeroSSL temporarily |
 | Domain validation failed | Verify DNS points to your Charon server |
+| Browser warns about a home name like `nas.local` | Install Charon's local certificate on that device. See the Home Network Names section above |
 
 ## Related
 
