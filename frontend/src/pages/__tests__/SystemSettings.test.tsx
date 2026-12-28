@@ -8,6 +8,7 @@ import client from '../../api/client'
 import * as featureFlagsApi from '../../api/featureFlags'
 import * as settingsApi from '../../api/settings'
 import { LanguageProvider } from '../../context/LanguageContext'
+import { toast } from '../../utils/toast'
 import SystemSettings from '../SystemSettings'
 
 // Note: react-i18next mock is provided globally by src/test/setup.ts
@@ -16,9 +17,12 @@ import SystemSettings from '../SystemSettings'
 vi.mock('../../api/settings', () => ({
   getSettings: vi.fn(),
   updateSetting: vi.fn(),
+  patchConfig: vi.fn(),
   validatePublicURL: vi.fn(),
   testPublicURL: vi.fn(),
 }))
+
+vi.mock('../../utils/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 // Mutable auth state so tests can exercise the admin-only Database link.
 let mockUser: { role: string } | undefined
@@ -125,29 +129,6 @@ describe('SystemSettings', () => {
         expect(screen.getByText('Auto (Recommended)')).toBeTruthy()
       })
     })
-
-    it('saves SSL provider setting when save button is clicked', async () => {
-      vi.mocked(settingsApi.updateSetting).mockResolvedValue()
-
-      renderWithProviders(<SystemSettings />)
-
-      await waitFor(() => {
-        expect(screen.getByText('SSL Provider')).toBeTruthy()
-      })
-
-      const user = userEvent.setup()
-      const saveButtons = screen.getAllByRole('button', { name: /Save Settings/i })
-      await user.click(saveButtons[0])
-
-      await waitFor(() => {
-        expect(settingsApi.updateSetting).toHaveBeenCalledWith(
-          'caddy.ssl_provider',
-          expect.any(String),
-          'caddy',
-          'string'
-        )
-      })
-    })
   })
 
   describe('General Settings', () => {
@@ -186,84 +167,6 @@ describe('SystemSettings', () => {
       })
     })
 
-    it('saves all settings when save button is clicked', async () => {
-      vi.mocked(settingsApi.updateSetting).mockResolvedValue()
-
-      renderWithProviders(<SystemSettings />)
-
-      await waitFor(() => {
-        expect(screen.getAllByText('Save Settings')).toHaveLength(2)
-      })
-
-      const user = userEvent.setup()
-      const saveButtons = screen.getAllByRole('button', { name: /Save Settings/i })
-      await user.click(saveButtons[0])
-
-      await waitFor(() => {
-        expect(settingsApi.updateSetting).toHaveBeenCalledTimes(5)
-      })
-      expect(settingsApi.updateSetting).toHaveBeenCalledWith(
-          'ui.domain_link_behavior',
-          expect.any(String),
-          'ui',
-          'string'
-        )
-      expect(settingsApi.updateSetting).toHaveBeenCalledWith(
-          'caddy.keepalive_count',
-          '',
-          'caddy',
-          'string'
-        )
-      expect(settingsApi.updateSetting).toHaveBeenCalledWith(
-          'caddy.keepalive_idle',
-          '',
-          'caddy',
-          'string'
-        )
-      expect(settingsApi.updateSetting).toHaveBeenCalledWith(
-          'caddy.ssl_provider',
-          expect.any(String),
-          'caddy',
-          'string'
-        )
-    })
-
-    it('saves keepalive settings when valid values are provided', async () => {
-      vi.mocked(settingsApi.updateSetting).mockResolvedValue()
-
-      renderWithProviders(<SystemSettings />)
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Keepalive Idle (Optional)')).toBeInTheDocument()
-      })
-
-      const user = userEvent.setup()
-      const keepaliveIdleInput = screen.getByLabelText('Keepalive Idle (Optional)')
-      const keepaliveCountInput = screen.getByLabelText('Keepalive Count (Optional)')
-      await user.clear(keepaliveIdleInput)
-      await user.type(keepaliveIdleInput, '30s')
-      await user.clear(keepaliveCountInput)
-      await user.type(keepaliveCountInput, '3')
-
-      const saveButtons = screen.getAllByRole('button', { name: /Save Settings/i })
-      await user.click(saveButtons[0])
-
-      await waitFor(() => {
-        expect(settingsApi.updateSetting).toHaveBeenCalledWith(
-          'caddy.keepalive_idle',
-          '30s',
-          'caddy',
-          'string'
-        )
-      })
-      expect(settingsApi.updateSetting).toHaveBeenCalledWith(
-          'caddy.keepalive_count',
-          '3',
-          'caddy',
-          'string'
-        )
-    })
-
     it('disables save when keepalive values are invalid', async () => {
       renderWithProviders(<SystemSettings />)
 
@@ -282,6 +185,199 @@ describe('SystemSettings', () => {
 
       const saveButtons = screen.getAllByRole('button', { name: /Save Settings/i })
       expect(saveButtons[0]).toBeDisabled()
+    })
+  })
+
+  describe('Saving changed settings', () => {
+    const URL_PLACEHOLDER = 'https://charon.example.com'
+    let stored: settingsApi.SettingsMap
+
+    /** Serves `initial` as the stored settings; an accepted save updates them like the server does. */
+    const seedStored = (initial: settingsApi.SettingsMap) => {
+      stored = initial
+      vi.mocked(settingsApi.getSettings).mockImplementation(async () => ({ ...stored }))
+      vi.mocked(settingsApi.patchConfig).mockImplementation(async (changes) => {
+        stored = { ...stored, ...changes }
+        return { ...stored }
+      })
+    }
+
+    const saveButtons = () => screen.getAllByRole('button', { name: 'Save Settings' })
+    const idleInput = () => screen.findByLabelText('Keepalive Idle (Optional)')
+    const providerSelect = () => screen.getByRole('combobox', { name: /ssl provider/i })
+
+    const selectOption = async (user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement, name: string) => {
+      await user.click(trigger)
+      await user.click(await screen.findByRole('option', { name }))
+    }
+
+    beforeEach(() => {
+      vi.mocked(client.post).mockResolvedValue({ data: { valid: true } })
+      seedStored({
+        'caddy.ssl_provider': 'letsencrypt-staging',
+        'caddy.keepalive_idle': '2m',
+        'caddy.keepalive_count': '5',
+        'ui.domain_link_behavior': 'same_tab',
+        'app.public_url': 'https://old.example.com',
+      })
+    })
+
+    it('sends one request with only the changed fields', async () => {
+      const user = userEvent.setup()
+      renderWithProviders(<SystemSettings />)
+
+      const idle = await idleInput()
+      await waitFor(() => expect(idle).toHaveValue('2m'))
+      await user.clear(idle)
+      await user.type(idle, ' 30s ')
+      await selectOption(user, providerSelect(), "Let's Encrypt (Prod)")
+      await user.click(saveButtons()[0])
+
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('System settings saved'))
+      expect(settingsApi.patchConfig).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(settingsApi.patchConfig).mock.calls[0][0]).toEqual({
+        'caddy.keepalive_idle': '30s',
+        'caddy.ssl_provider': 'letsencrypt-prod',
+      })
+      expect(settingsApi.updateSetting).not.toHaveBeenCalled()
+      expect(idle).toHaveValue('30s')
+      expect(saveButtons()[0]).toBeDisabled()
+    })
+
+    it('sends every field when all of them changed, from the Application URL card too', async () => {
+      const user = userEvent.setup()
+      renderWithProviders(<SystemSettings />)
+
+      const idle = await idleInput()
+      await waitFor(() => expect(idle).toHaveValue('2m'))
+      const count = screen.getByLabelText('Keepalive Count (Optional)')
+      const url = screen.getByPlaceholderText(URL_PLACEHOLDER)
+      await user.clear(idle)
+      await user.clear(count)
+      await user.type(count, '7')
+      await user.clear(url)
+      await user.type(url, 'https://new.example.com')
+      await selectOption(user, providerSelect(), 'Auto (Recommended)')
+      await selectOption(user, screen.getByRole('combobox', { name: /domain link/i }), 'New Tab (Default)')
+      await user.click(saveButtons()[1])
+
+      await waitFor(() => expect(settingsApi.patchConfig).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(settingsApi.patchConfig).mock.calls[0][0]).toEqual({
+        'caddy.ssl_provider': 'auto',
+        'caddy.keepalive_idle': '',
+        'caddy.keepalive_count': '7',
+        'ui.domain_link_behavior': 'new_tab',
+        'app.public_url': 'https://new.example.com',
+      })
+    })
+
+    it.each([
+      ['no saved authority', {}],
+      ['a saved authority the form does not know', { 'caddy.ssl_provider': 'unknown' }],
+    ])('does not send the shown defaults with %s', async (_name, initial) => {
+      seedStored(initial)
+      const user = userEvent.setup()
+      renderWithProviders(<SystemSettings />)
+
+      const idle = await idleInput()
+      expect(providerSelect()).toHaveTextContent('Auto (Recommended)')
+      await user.type(idle, '45s')
+      await waitFor(() => expect(saveButtons()[0]).toBeEnabled())
+      await user.click(saveButtons()[0])
+
+      await waitFor(() => expect(settingsApi.patchConfig).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(settingsApi.patchConfig).mock.calls[0][0]).toEqual({ 'caddy.keepalive_idle': '45s' })
+    })
+
+    it('sends no request without changes, also after a change is undone', async () => {
+      const user = userEvent.setup()
+      renderWithProviders(<SystemSettings />)
+
+      const idle = await idleInput()
+      await waitFor(() => expect(idle).toHaveValue('2m'))
+      for (const button of saveButtons()) expect(button).toBeDisabled()
+
+      await user.type(idle, 's')
+      await user.clear(idle)
+      await user.type(idle, '2m')
+
+      for (const button of saveButtons()) {
+        expect(button).toBeDisabled()
+        await user.click(button)
+      }
+      expect(settingsApi.patchConfig).not.toHaveBeenCalled()
+    })
+
+    it('cannot save before the stored settings are known', async () => {
+      vi.mocked(settingsApi.getSettings).mockRejectedValue(new Error('unavailable'))
+      const user = userEvent.setup()
+      renderWithProviders(<SystemSettings />)
+
+      await user.type(await idleInput(), '45s')
+
+      for (const button of saveButtons()) expect(button).toBeDisabled()
+    })
+
+    it('refuses to save an invalid keepalive value from the Application URL card', async () => {
+      const user = userEvent.setup()
+      renderWithProviders(<SystemSettings />)
+
+      const idle = await idleInput()
+      await waitFor(() => expect(idle).toHaveValue('2m'))
+      await user.type(idle, 'x')
+      await user.click(saveButtons()[1])
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+      expect(settingsApi.patchConfig).not.toHaveBeenCalled()
+    })
+
+    it('shows the reason of a refused save, reads the settings again and keeps the edit', async () => {
+      const reason = 'Failed to apply configuration (previous settings kept): boom'
+      vi.mocked(settingsApi.patchConfig).mockRejectedValue(new Error(reason))
+      const user = userEvent.setup()
+      renderWithProviders(<SystemSettings />)
+
+      const idle = await idleInput()
+      await waitFor(() => expect(idle).toHaveValue('2m'))
+      const readsBefore = vi.mocked(settingsApi.getSettings).mock.calls.length
+      await user.clear(idle)
+      await user.type(idle, '30s')
+      await user.click(saveButtons()[0])
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(`Failed to save settings: ${reason}`)
+      )
+      await waitFor(() =>
+        expect(vi.mocked(settingsApi.getSettings).mock.calls.length).toBeGreaterThan(readsBefore)
+      )
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(idle).toHaveValue('30s')
+      await waitFor(() => expect(saveButtons()[0]).toBeEnabled())
+    })
+
+    it('keeps an edit made while the save is running', async () => {
+      let finish: (saved: settingsApi.SettingsMap) => void = () => {}
+      vi.mocked(settingsApi.patchConfig).mockImplementation(
+        () => new Promise((resolve) => { finish = resolve })
+      )
+      const user = userEvent.setup()
+      renderWithProviders(<SystemSettings />)
+
+      const idle = await idleInput()
+      await waitFor(() => expect(idle).toHaveValue('2m'))
+      const count = screen.getByLabelText('Keepalive Count (Optional)')
+      await user.clear(idle)
+      await user.type(idle, '30s')
+      await user.click(saveButtons()[0])
+      await user.clear(count)
+      await user.type(count, '9')
+      stored = { ...stored, 'caddy.keepalive_idle': '30s' }
+      finish(stored)
+
+      await waitFor(() => expect(toast.success).toHaveBeenCalled())
+      expect(idle).toHaveValue('30s')
+      expect(count).toHaveValue(9)
+      expect(saveButtons()[0]).toBeEnabled()
     })
   })
 

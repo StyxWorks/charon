@@ -7,7 +7,7 @@ import { Link } from 'react-router'
 import client from '../api/client'
 import { getFeatureFlags, updateFeatureFlags } from '../api/featureFlags'
 import { checkHealth } from '../api/health'
-import { getSettings, updateSetting, testPublicURL } from '../api/settings'
+import { getSettings, patchConfig, updateSetting, testPublicURL, type SettingsMap } from '../api/settings'
 import { LanguageSelector } from '../components/LanguageSelector'
 import { ConfigReloadOverlay } from '../components/LoadingStates'
 import { Alert, AlertDescription } from '../components/ui/Alert'
@@ -47,6 +47,33 @@ const UPTIME_BOUNDS: Record<string, { min: number; max: number }> = {
   [UPTIME_SETTING_KEYS.retention]: { min: 1, max: 3650 },
 }
 
+const SSL_PROVIDERS = ['auto', 'letsencrypt-staging', 'letsencrypt-prod', 'zerossl']
+
+/** The settings of the General Configuration and Application URL cards, which are saved together. */
+type GeneralSettingKey =
+  | 'caddy.ssl_provider'
+  | 'caddy.keepalive_idle'
+  | 'caddy.keepalive_count'
+  | 'ui.domain_link_behavior'
+  | 'app.public_url'
+
+type GeneralSettings = Record<GeneralSettingKey, string>
+
+/**
+ * The stored general settings as the form shows them. A missing setting, or a certificate authority the form does not
+ * know, is shown as its default. That default is never saved unless the user picks another value.
+ */
+function storedGeneralSettings(settings: SettingsMap | undefined): GeneralSettings {
+  const sslProvider = settingString(settings, 'caddy.ssl_provider') ?? ''
+  return {
+    'caddy.ssl_provider': SSL_PROVIDERS.includes(sslProvider) ? sslProvider : 'auto',
+    'caddy.keepalive_idle': settingString(settings, 'caddy.keepalive_idle') ?? '',
+    'caddy.keepalive_count': settingString(settings, 'caddy.keepalive_count') ?? '',
+    'ui.domain_link_behavior': settingString(settings, 'ui.domain_link_behavior') || 'new_tab',
+    'app.public_url': settingString(settings, 'app.public_url') ?? '',
+  }
+}
+
 // Loading skeleton for settings
 const SettingsSkeleton = () => (
   <div className="space-y-6">
@@ -73,11 +100,8 @@ export default function SystemSettings() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
   const queryClient = useQueryClient()
-  const [sslProvider, setSslProvider] = useState('auto')
-  const [keepaliveIdle, setKeepaliveIdle] = useState('')
-  const [keepaliveCount, setKeepaliveCount] = useState('')
-  const [domainLinkBehavior, setDomainLinkBehavior] = useState('new_tab')
-  const [publicURL, setPublicURL] = useState('')
+  // Only what the user typed or picked. Every other field shows the stored value.
+  const [generalEdits, setGeneralEdits] = useState<Partial<GeneralSettings>>({})
   const [publicURLValid, setPublicURLValid] = useState<boolean | null>(null)
   const [publicURLSaving, setPublicURLSaving] = useState(false)
 
@@ -88,9 +112,31 @@ export default function SystemSettings() {
   const [uptimeTouched, setUptimeTouched] = useState<Record<string, boolean>>({})
   const [uptimeServerErrors, setUptimeServerErrors] = useState<Record<string, string>>({})
 
+  // Fetch Settings
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: getSettings,
+  })
+
+  const storedGeneral = storedGeneralSettings(settings)
+  const generalValues: GeneralSettings = { ...storedGeneral, ...generalEdits }
+  const publicURL = generalValues['app.public_url']
+
+  const editGeneral = (key: GeneralSettingKey, value: string) =>
+    setGeneralEdits((prev) => ({ ...prev, [key]: value }))
+
+  /** The edited values that differ from the stored ones, trimmed. */
+  const generalChanges = Object.fromEntries(
+    Object.entries(generalEdits)
+      .map(([key, value]) => [key, value.trim()] as const)
+      .filter(([key, value]) => value !== storedGeneral[key as GeneralSettingKey])
+  )
+  // Without the stored settings there is nothing to compare with, so nothing can be saved.
+  const canSaveGeneral = settings !== undefined && Object.keys(generalChanges).length > 0
+
   const keepaliveIdlePattern = /^(?:\d+)(?:ns|us|µs|ms|s|m|h)$/
-  const keepaliveIdleTrimmed = keepaliveIdle.trim()
-  const keepaliveCountTrimmed = keepaliveCount.trim()
+  const keepaliveIdleTrimmed = generalValues['caddy.keepalive_idle'].trim()
+  const keepaliveCountTrimmed = generalValues['caddy.keepalive_count'].trim()
   const keepaliveIdleError =
     keepaliveIdleTrimmed.length > 0 && !keepaliveIdlePattern.test(keepaliveIdleTrimmed)
       ? t('systemSettings.general.keepaliveIdleError')
@@ -107,26 +153,8 @@ export default function SystemSettings() {
   })()
   const hasKeepaliveValidationError = Boolean(keepaliveIdleError || keepaliveCountError)
 
-  // Fetch Settings
-  const { data: settings } = useQuery({
-    queryKey: ['settings'],
-    queryFn: getSettings,
-  })
-
-  // Update local state when settings load
+  // Update the uptime fields when settings load
   useSeedOnChange(settings, (loaded) => {
-    // Default to 'auto' if empty or invalid value
-    const sslProvider = settingString(loaded, 'caddy.ssl_provider')
-    if (sslProvider) {
-      const validProviders = ['auto', 'letsencrypt-staging', 'letsencrypt-prod', 'zerossl']
-      setSslProvider(validProviders.includes(sslProvider) ? sslProvider : 'auto')
-    }
-    setKeepaliveIdle(settingString(loaded, 'caddy.keepalive_idle') ?? '')
-    setKeepaliveCount(settingString(loaded, 'caddy.keepalive_count') ?? '')
-    const domainLinkBehavior = settingString(loaded, 'ui.domain_link_behavior')
-    if (domainLinkBehavior) setDomainLinkBehavior(domainLinkBehavior)
-    const publicURLSetting = settingString(loaded, 'app.public_url')
-    if (publicURLSetting) setPublicURL(publicURLSetting)
     setUptimeInterval(settingString(loaded, UPTIME_SETTING_KEYS.interval) ?? '')
     setUptimeWorkers(settingString(loaded, UPTIME_SETTING_KEYS.workers) ?? '')
     setUptimeRetention(settingString(loaded, UPTIME_SETTING_KEYS.retention) ?? '')
@@ -194,23 +222,26 @@ export default function SystemSettings() {
   } = useSystemUpdates({ enabled: false })
 
   const saveSettingsMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (changes: Record<string, string>) => {
       if (hasKeepaliveValidationError) {
         throw new Error(t('systemSettings.general.keepaliveValidationFailed'))
       }
-
-      await updateSetting('caddy.ssl_provider', sslProvider, 'caddy', 'string')
-      await updateSetting('caddy.keepalive_idle', keepaliveIdleTrimmed, 'caddy', 'string')
-      await updateSetting('caddy.keepalive_count', keepaliveCountTrimmed, 'caddy', 'string')
-      await updateSetting('ui.domain_link_behavior', domainLinkBehavior, 'ui', 'string')
-      await updateSetting('app.public_url', publicURL, 'general', 'string')
+      return patchConfig(changes)
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['settings'] })
+    onSuccess: (saved, changes) => {
+      queryClient.setQueryData<SettingsMap>(['settings'], saved)
+      // The saved fields show the stored value again; a field edited while the save was running keeps its edit.
+      setGeneralEdits((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([key, value]) => value.trim() !== changes[key]))
+      )
       toast.success(t('systemSettings.settingsSaved'))
     },
     onError: (error: Error) => {
+      // The edits stay, so the user can correct them.
       toast.error(t('systemSettings.settingsFailed', { error: error.message }))
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['settings'] })
     },
   })
 
@@ -419,7 +450,10 @@ export default function SystemSettings() {
           <CardContent className="space-y-6">
             <div className="space-y-2">
               <Label htmlFor="ssl-provider">{t('systemSettings.general.sslProvider')}</Label>
-              <Select value={sslProvider} onValueChange={setSslProvider}>
+              <Select
+                value={generalValues['caddy.ssl_provider']}
+                onValueChange={(value) => editGeneral('caddy.ssl_provider', value)}
+              >
                 <SelectTrigger id="ssl-provider">
                   <SelectValue placeholder={t('systemSettings.general.selectSslProvider')} />
                 </SelectTrigger>
@@ -437,7 +471,10 @@ export default function SystemSettings() {
 
             <div className="space-y-2">
               <Label htmlFor="domain-behavior">{t('systemSettings.general.domainLinkBehavior')}</Label>
-              <Select value={domainLinkBehavior} onValueChange={setDomainLinkBehavior}>
+              <Select
+                value={generalValues['ui.domain_link_behavior']}
+                onValueChange={(value) => editGeneral('ui.domain_link_behavior', value)}
+              >
                 <SelectTrigger id="domain-behavior">
                   <SelectValue placeholder={t('systemSettings.general.selectLinkBehavior')} />
                 </SelectTrigger>
@@ -457,8 +494,8 @@ export default function SystemSettings() {
               <Input
                 id="keepalive-idle"
                 type="text"
-                value={keepaliveIdle}
-                onChange={(e) => setKeepaliveIdle(e.target.value)}
+                value={generalValues['caddy.keepalive_idle']}
+                onChange={(e) => editGeneral('caddy.keepalive_idle', e.target.value)}
                 placeholder="2m"
                 error={keepaliveIdleError}
                 helperText={t('systemSettings.general.keepaliveIdleHelper')}
@@ -473,8 +510,8 @@ export default function SystemSettings() {
                 type="number"
                 min={1}
                 max={1000}
-                value={keepaliveCount}
-                onChange={(e) => setKeepaliveCount(e.target.value)}
+                value={generalValues['caddy.keepalive_count']}
+                onChange={(e) => editGeneral('caddy.keepalive_count', e.target.value)}
                 placeholder="3"
                 error={keepaliveCountError}
                 helperText={t('systemSettings.general.keepaliveCountHelper')}
@@ -492,9 +529,9 @@ export default function SystemSettings() {
           </CardContent>
           <CardFooter className="justify-end">
             <Button
-              onClick={() => saveSettingsMutation.mutate()}
+              onClick={() => saveSettingsMutation.mutate(generalChanges)}
               isLoading={saveSettingsMutation.isPending}
-              disabled={hasKeepaliveValidationError}
+              disabled={!canSaveGeneral || hasKeepaliveValidationError}
             >
               <Save className="h-4 w-4 mr-2" />
               {t('systemSettings.saveSettings')}
@@ -523,9 +560,7 @@ export default function SystemSettings() {
                   id="public-url"
                   type="url"
                   value={publicURL}
-                  onChange={(e) => {
-                    setPublicURL(e.target.value)
-                  }}
+                  onChange={(e) => editGeneral('app.public_url', e.target.value)}
                   placeholder="https://charon.example.com"
                   className={cn(
                     publicURLValid === false && 'border-red-500',
@@ -572,8 +607,9 @@ export default function SystemSettings() {
           </CardContent>
           <CardFooter className="justify-end">
             <Button
-              onClick={() => saveSettingsMutation.mutate()}
+              onClick={() => saveSettingsMutation.mutate(generalChanges)}
               isLoading={saveSettingsMutation.isPending}
+              disabled={!canSaveGeneral}
             >
               <Save className="h-4 w-4 mr-2" />
               {t('systemSettings.saveSettings')}
