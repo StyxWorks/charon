@@ -9,7 +9,7 @@ import type { PingletSettings } from '../../api/notifications';
  */
 
 /** Host used when the custom server URL is blank. */
-export const PINGLET_DEFAULT_HOST = 'pinglet.dev';
+const PINGLET_DEFAULT_HOST = 'pinglet.dev';
 
 const NAMESPACE_MAX_LENGTH = 128;
 const API_KEY_MAX_LENGTH = 256;

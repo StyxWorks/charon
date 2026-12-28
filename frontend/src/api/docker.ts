@@ -1,7 +1,7 @@
 import client from './client'
 
 /** Docker port mapping information. */
-export interface DockerPort {
+interface DockerPort {
   private_port: number
   public_port: number
   type: string

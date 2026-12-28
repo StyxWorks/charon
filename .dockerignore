@@ -46,7 +46,6 @@ data/geoip
 frontend/.vite/
 frontend/*.tsbuildinfo
 frontend/frontend/
-frontend/e2e/
 
 # Root-level node artifacts (eslint config runner)
 node_modules/

@@ -6,10 +6,7 @@ import {
   verifyChallenge,
   pollChallenge,
   deleteChallenge,
-  type ManualChallenge,
   type CreateChallengeRequest,
-  type ChallengePollResponse,
-  type ChallengeVerifyResponse,
 } from '../api/manualChallenge'
 
 /** Query key factory for manual challenges */
@@ -105,8 +102,5 @@ export function useManualChallengeMutations() {
 }
 
 export type {
-  ManualChallenge,
   CreateChallengeRequest,
-  ChallengePollResponse,
-  ChallengeVerifyResponse,
 }

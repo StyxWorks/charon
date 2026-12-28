@@ -11,7 +11,7 @@ import { Card, CardContent } from './ui/Card'
  * Full-page view shown while the server optimizes its database. Polls the
  * unauthenticated status route and hands control back when it is no longer active.
  */
-export function MaintenanceView() {
+function MaintenanceView() {
   const { t } = useTranslation()
   const { data } = useMaintenanceStatus(true)
 

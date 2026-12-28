@@ -24,7 +24,7 @@ import { TopAttackingIPsChart } from './TopAttackingIPsChart'
 
 import type { TimeRange } from '../../api/crowdsecDashboard'
 
-export function CrowdSecDashboard() {
+function CrowdSecDashboard() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [range, setRange] = useState<TimeRange>('24h')

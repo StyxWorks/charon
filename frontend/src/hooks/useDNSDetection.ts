@@ -3,8 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   detectDNSProvider,
   getDetectionPatterns,
-  type DetectionResult,
-  type NameserverPattern,
 } from '../api/dnsDetection'
 
 /** Query key factory for DNS detection */
@@ -62,5 +60,3 @@ export function useDetectionPatterns() {
     gcTime: 24 * 60 * 60 * 1000,
   })
 }
-
-export type { DetectionResult, NameserverPattern }

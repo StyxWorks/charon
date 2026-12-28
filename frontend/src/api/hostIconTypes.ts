@@ -31,14 +31,14 @@ export interface IconLinkPreviewResponse {
 }
 
 /** One selfh.st library result. `preview_url` points at jsDelivr and is only ever loaded by the admin picker. */
-export interface IconLibraryEntry {
+interface IconLibraryEntry {
   reference: string
   name: string
   preview_url: string
 }
 
 /** Licence notice that must accompany library results (CC BY 4.0). */
-export interface IconLibraryAttribution {
+interface IconLibraryAttribution {
   text: string
   license: string
   url: string

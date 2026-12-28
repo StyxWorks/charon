@@ -54,7 +54,7 @@ export interface ScenariosData {
   cached: boolean
 }
 
-export interface CrowdSecAlert {
+interface CrowdSecAlert {
   id: number
   scenario: string
   ip: string

@@ -25,7 +25,7 @@ const GEOIP_STATUS_STALE_MS = 60_000
 export const ACCESS_LIST_SELF_CHECK_DEBOUNCE_MS = 500
 
 /** Cache key prefix of the access list self-check (keyed by the debounced draft). */
-export const ACCESS_LIST_SELF_CHECK_QUERY_KEY = ['accessListSelfCheck'] as const
+const ACCESS_LIST_SELF_CHECK_QUERY_KEY = ['accessListSelfCheck'] as const
 
 /** Reads the GeoIP database status (admin only: the caller decides whether to mount the reader). */
 export function useGeoIPStatus() {

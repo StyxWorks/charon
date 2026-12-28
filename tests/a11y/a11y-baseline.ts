@@ -1,4 +1,4 @@
-export interface BaselineEntry {
+interface BaselineEntry {
   ruleId: string;
   pages: string[];
   reason: string;
@@ -6,7 +6,7 @@ export interface BaselineEntry {
   expiresAt?: string;
 }
 
-export const A11Y_BASELINE: BaselineEntry[] = [
+const A11Y_BASELINE: BaselineEntry[] = [
   {
     ruleId: 'color-contrast',
     pages: ['/'],

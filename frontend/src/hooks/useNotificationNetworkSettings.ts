@@ -8,7 +8,7 @@ import {
 } from '../api/notifications';
 import { toast } from '../utils/toast';
 
-export const NOTIFICATION_NETWORK_SETTINGS_QUERY_KEY = ['notificationNetworkSettings'] as const;
+const NOTIFICATION_NETWORK_SETTINGS_QUERY_KEY = ['notificationNetworkSettings'] as const;
 
 /** Reads the private-network notification setting for every signed-in management user. */
 export function useNotificationNetworkSettings() {

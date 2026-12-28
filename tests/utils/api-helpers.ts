@@ -50,15 +50,6 @@ export function getStorageStateAuthHeaders(): Record<string, string> {
 }
 
 /**
- * API error response
- */
-export interface APIError {
-  status: number;
-  message: string;
-  details?: Record<string, unknown>;
-}
-
-/**
  * Authentication response
  */
 export interface AuthResponse {
@@ -107,17 +98,6 @@ export interface ProxyHostResponse {
 }
 
 /**
- * Access list creation data
- */
-export interface AccessListCreateData {
-  name: string;
-  rules: Array<{ type: 'allow' | 'deny'; value: string }>;
-  description?: string;
-  authEnabled?: boolean;
-  authUsers?: Array<{ username: string; password: string }>;
-}
-
-/**
  * Access list response from API
  */
 export interface AccessListResponse {
@@ -129,19 +109,6 @@ export interface AccessListResponse {
   enabled: boolean;
   created_at: string;
   updated_at: string;
-}
-
-/**
- * Certificate creation data
- */
-export interface CertificateCreateData {
-  domains: string[];
-  type: 'letsencrypt' | 'custom';
-  certificate?: string;
-  privateKey?: string;
-  intermediates?: string;
-  dnsProviderId?: string;
-  acmeEmail?: string;
 }
 
 /**
@@ -492,119 +459,6 @@ export async function getProxyHostsViaAPI(
 }
 
 /**
- * Get a single proxy host by ID via API
- * @param request - Playwright APIRequestContext
- * @param id - Proxy host ID or UUID
- * @param token - Authentication token (optional)
- * @returns Proxy host details
- */
-export async function getProxyHostViaAPI(
-  request: APIRequestContext,
-  id: string,
-  token?: string
-): Promise<ProxyHostResponse> {
-  const response = await request.get(`/api/v1/proxy-hosts/${id}`, {
-    headers: getAuthHeaders(token),
-  });
-
-  return parseResponse<ProxyHostResponse>(response);
-}
-
-/**
- * Update a proxy host via API
- * @param request - Playwright APIRequestContext
- * @param id - Proxy host ID or UUID
- * @param data - Updated configuration
- * @param token - Authentication token (optional)
- * @returns Updated proxy host details
- */
-export async function updateProxyHostViaAPI(
-  request: APIRequestContext,
-  id: string,
-  data: Partial<ProxyHostCreateData>,
-  token?: string
-): Promise<ProxyHostResponse> {
-  const response = await request.put(`/api/v1/proxy-hosts/${id}`, {
-    data,
-    headers: getAuthHeaders(token),
-  });
-
-  return parseResponse<ProxyHostResponse>(response);
-}
-
-/**
- * Delete a proxy host via API
- * @param request - Playwright APIRequestContext
- * @param id - Proxy host ID or UUID
- * @param token - Authentication token (optional)
- *
- * @example
- * ```typescript
- * await deleteProxyHostViaAPI(request, 'uuid-123');
- * ```
- */
-export async function deleteProxyHostViaAPI(
-  request: APIRequestContext,
-  id: string,
-  token?: string
-): Promise<void> {
-  const response = await request.delete(`/api/v1/proxy-hosts/${id}`, {
-    headers: getAuthHeaders(token),
-  });
-
-  if (!response.ok() && response.status() !== 404) {
-    throw new Error(
-      `Failed to delete proxy host: ${response.status()} ${await response.text()}`
-    );
-  }
-}
-
-/**
- * Create an access list via API
- * @param request - Playwright APIRequestContext
- * @param data - Access list configuration
- * @param token - Authentication token (optional)
- * @returns Created access list details
- *
- * @example
- * ```typescript
- * const { id } = await createAccessListViaAPI(request, {
- *   name: 'My ACL',
- *   rules: [{ type: 'allow', value: '192.168.1.0/24' }]
- * });
- * ```
- */
-export async function createAccessListViaAPI(
-  request: APIRequestContext,
-  data: AccessListCreateData,
-  token?: string
-): Promise<AccessListResponse> {
-  const response = await request.post('/api/v1/access-lists', {
-    data,
-    headers: getAuthHeaders(token),
-  });
-
-  return parseResponse<AccessListResponse>(response);
-}
-
-/**
- * Get all access lists via API
- * @param request - Playwright APIRequestContext
- * @param token - Authentication token (optional)
- * @returns Array of access lists
- */
-export async function getAccessListsViaAPI(
-  request: APIRequestContext,
-  token?: string
-): Promise<AccessListResponse[]> {
-  const response = await request.get('/api/v1/access-lists', {
-    headers: getAuthHeaders(token),
-  });
-
-  return parseResponse<AccessListResponse[]>(response);
-}
-
-/**
  * Get a single access list by ID via API
  * @param request - Playwright APIRequestContext
  * @param id - Access list ID
@@ -617,28 +471,6 @@ export async function getAccessListViaAPI(
   token?: string
 ): Promise<AccessListResponse> {
   const response = await request.get(`/api/v1/access-lists/${id}`, {
-    headers: getAuthHeaders(token),
-  });
-
-  return parseResponse<AccessListResponse>(response);
-}
-
-/**
- * Update an access list via API
- * @param request - Playwright APIRequestContext
- * @param id - Access list ID
- * @param data - Updated configuration
- * @param token - Authentication token (optional)
- * @returns Updated access list details
- */
-export async function updateAccessListViaAPI(
-  request: APIRequestContext,
-  id: string,
-  data: Partial<AccessListCreateData>,
-  token?: string
-): Promise<AccessListResponse> {
-  const response = await request.put(`/api/v1/access-lists/${id}`, {
-    data,
     headers: getAuthHeaders(token),
   });
 
@@ -668,51 +500,6 @@ export async function deleteAccessListViaAPI(
 }
 
 /**
- * Create a certificate via API
- * @param request - Playwright APIRequestContext
- * @param data - Certificate configuration
- * @param token - Authentication token (optional)
- * @returns Created certificate details
- *
- * @example
- * ```typescript
- * const { id } = await createCertificateViaAPI(request, {
- *   domains: ['app.example.com'],
- *   type: 'letsencrypt'
- * });
- * ```
- */
-export async function createCertificateViaAPI(
-  request: APIRequestContext,
-  data: CertificateCreateData,
-  token?: string
-): Promise<CertificateResponse> {
-  const response = await request.post('/api/v1/certificates', {
-    data,
-    headers: getAuthHeaders(token),
-  });
-
-  return parseResponse<CertificateResponse>(response);
-}
-
-/**
- * Get all certificates via API
- * @param request - Playwright APIRequestContext
- * @param token - Authentication token (optional)
- * @returns Array of certificates
- */
-export async function getCertificatesViaAPI(
-  request: APIRequestContext,
-  token?: string
-): Promise<CertificateResponse[]> {
-  const response = await request.get('/api/v1/certificates', {
-    headers: getAuthHeaders(token),
-  });
-
-  return parseResponse<CertificateResponse[]>(response);
-}
-
-/**
  * Get a single certificate by ID via API
  * @param request - Playwright APIRequestContext
  * @param id - Certificate ID
@@ -725,47 +512,6 @@ export async function getCertificateViaAPI(
   token?: string
 ): Promise<CertificateResponse> {
   const response = await request.get(`/api/v1/certificates/${id}`, {
-    headers: getAuthHeaders(token),
-  });
-
-  return parseResponse<CertificateResponse>(response);
-}
-
-/**
- * Delete a certificate via API
- * @param request - Playwright APIRequestContext
- * @param id - Certificate ID
- * @param token - Authentication token (optional)
- */
-export async function deleteCertificateViaAPI(
-  request: APIRequestContext,
-  id: string,
-  token?: string
-): Promise<void> {
-  const response = await request.delete(`/api/v1/certificates/${id}`, {
-    headers: getAuthHeaders(token),
-  });
-
-  if (!response.ok() && response.status() !== 404) {
-    throw new Error(
-      `Failed to delete certificate: ${response.status()} ${await response.text()}`
-    );
-  }
-}
-
-/**
- * Renew a certificate via API
- * @param request - Playwright APIRequestContext
- * @param id - Certificate ID
- * @param token - Authentication token (optional)
- * @returns Updated certificate details
- */
-export async function renewCertificateViaAPI(
-  request: APIRequestContext,
-  id: string,
-  token?: string
-): Promise<CertificateResponse> {
-  const response = await request.post(`/api/v1/certificates/${id}/renew`, {
     headers: getAuthHeaders(token),
   });
 
@@ -794,7 +540,7 @@ export async function getBackupsViaAPI(
  * @param request - Playwright APIRequestContext
  * @returns Health status
  */
-export async function checkAPIHealth(
+async function checkAPIHealth(
   request: APIRequestContext
 ): Promise<{ status: string; database: string; version?: string }> {
   const response = await request.get('/api/v1/health');
@@ -827,41 +573,4 @@ export async function waitForAPIHealth(
   }
 
   throw new Error(`API not healthy after ${timeout}ms`);
-}
-
-/**
- * Make an authenticated API request with automatic error handling
- * @param request - Playwright APIRequestContext
- * @param method - HTTP method
- * @param path - API path
- * @param options - Request options
- * @returns Parsed response
- */
-export async function apiRequest<T>(
-  request: APIRequestContext,
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-  path: string,
-  options: {
-    data?: unknown;
-    token?: string;
-    params?: Record<string, string>;
-  } = {}
-): Promise<T> {
-  const { data, token, params } = options;
-
-  const requestOptions: Parameters<APIRequestContext['fetch']>[1] = {
-    method,
-    headers: getAuthHeaders(token),
-  };
-
-  if (data) {
-    requestOptions.data = data;
-  }
-
-  if (params) {
-    requestOptions.params = params;
-  }
-
-  const response = await request.fetch(path, requestOptions);
-  return parseResponse<T>(response);
 }

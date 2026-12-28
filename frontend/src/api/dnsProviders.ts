@@ -1,7 +1,7 @@
 import client from './client'
 
 /** Supported DNS provider types */
-export type DNSProviderType =
+type DNSProviderType =
   | 'cloudflare'
   | 'route53'
   | 'digitalocean'

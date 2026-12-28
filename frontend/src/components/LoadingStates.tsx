@@ -295,37 +295,3 @@ export function LoadingOverlay({ message = 'Loading...' }: { message?: string })
     </div>
   )
 }
-
-export function LoadingCard() {
-  return (
-    <div className="bg-slate-800 rounded-lg p-6 animate-pulse">
-      <div className="h-6 bg-slate-700 rounded w-1/3 mb-4"></div>
-      <div className="space-y-3">
-        <div className="h-4 bg-slate-700 rounded w-full"></div>
-        <div className="h-4 bg-slate-700 rounded w-5/6"></div>
-        <div className="h-4 bg-slate-700 rounded w-4/6"></div>
-      </div>
-    </div>
-  )
-}
-
-export function EmptyState({
-  icon = '📦',
-  title,
-  description,
-  action,
-}: {
-  icon?: string
-  title: string
-  description: string
-  action?: React.ReactNode
-}) {
-  return (
-    <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
-      <div className="text-6xl mb-4">{icon}</div>
-      <h3 className="text-xl font-semibold text-slate-200 mb-2">{title}</h3>
-      <p className="text-slate-400 mb-6 max-w-md">{description}</p>
-      {action}
-    </div>
-  )
-}

@@ -1,7 +1,7 @@
 import client from './client'
 
 /** Plugin status types */
-export type PluginStatus = 'pending' | 'loaded' | 'error'
+type PluginStatus = 'pending' | 'loaded' | 'error'
 
 /** Plugin information */
 export interface PluginInfo {

@@ -475,7 +475,7 @@ The `tests/utils/ui-helpers.ts` file provides helpers for reliable Switch/Toggle
 **Solution**: Use the switch helper functions:
 
 ```typescript
-import { clickSwitch, expectSwitchState, toggleSwitch } from '../utils/ui-helpers';
+import { clickSwitch } from '../utils/ui-helpers';
 
 test('should toggle security features', async ({ page }) => {
   await page.goto('/settings');
@@ -485,11 +485,7 @@ test('should toggle security features', async ({ page }) => {
   await clickSwitch(aclSwitch);
 
   // ✅ GOOD: Assert switch state
-  await expectSwitchState(aclSwitch, true);
-
-  // ✅ GOOD: Toggle and get new state
-  const isEnabled = await toggleSwitch(aclSwitch);
-  console.log(`ACL is now ${isEnabled ? 'enabled' : 'disabled'}`);
+  await expect(aclSwitch).toBeChecked();
 
   // ❌ BAD: Direct click (fails in WebKit/Firefox)
   await aclSwitch.click({ force: true }); // Don't use force!

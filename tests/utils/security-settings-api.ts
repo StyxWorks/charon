@@ -13,10 +13,10 @@ import { EMERGENCY_TOKEN } from '../fixtures/security';
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:8080';
 export const PROXY_HOSTS_PATH = '/api/v1/proxy-hosts';
 export const CONFIG_PATH = '/api/v1/security/config';
-export const STATUS_PATH = '/api/v1/security/status';
-export const SETTINGS_PATH = '/api/v1/settings';
+const STATUS_PATH = '/api/v1/security/status';
+const SETTINGS_PATH = '/api/v1/settings';
 export const RULESETS_PATH = '/api/v1/security/rulesets';
-export const EMERGENCY_ENDPOINT_PATH = '/api/v1/emergency/security-reset';
+const EMERGENCY_ENDPOINT_PATH = '/api/v1/emergency/security-reset';
 export const WAF_ENABLE_PATH = '/api/v1/security/waf/enable';
 export const RATE_LIMIT_ENABLE_PATH = '/api/v1/security/rate-limit/enable';
 
@@ -30,17 +30,17 @@ export const RUNNER_WHITELIST = '127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0
 export const RUNNER_WHITELIST_NO_LOOPBACK = '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16';
 
 /** Settings keys that hold the security module switches. The settings API accepts only true or false for them. */
-export const SECURITY_MODULE_SWITCH_KEYS = [
+const SECURITY_MODULE_SWITCH_KEYS = [
   'security.waf.enabled',
   'security.rate_limit.enabled',
   'security.acl.enabled',
 ] as const;
 
 /** Settings keys that hold the module switches, including the Cerberus feature switch. */
-export const MODULE_SETTING_KEYS = ['feature.cerberus.enabled', ...SECURITY_MODULE_SWITCH_KEYS] as const;
+const MODULE_SETTING_KEYS = ['feature.cerberus.enabled', ...SECURITY_MODULE_SWITCH_KEYS] as const;
 
 /** Stored config fields a save may carry. The restore body is built from these. */
-export const CONFIG_FIELDS = [
+const CONFIG_FIELDS = [
   'name',
   'enabled',
   'admin_whitelist',
@@ -61,7 +61,7 @@ export const CONFIG_FIELDS = [
 export type SecurityConfigRow = Record<string, unknown> & { updated_at: string };
 export type SettingValues = Record<string, string>;
 
-export interface EnforcementState {
+interface EnforcementState {
   enabled: boolean;
   enforced?: boolean;
   reason?: string;
@@ -75,10 +75,10 @@ export interface SecurityStatusBody {
   [key: string]: unknown;
 }
 
-export type ModuleSwitchKey = (typeof MODULE_SETTING_KEYS)[number];
+type ModuleSwitchKey = (typeof MODULE_SETTING_KEYS)[number];
 
 /** The state the status endpoint reports for each module switch, which is what the app resolves for it. */
-export type EffectiveModuleStates = Record<ModuleSwitchKey, boolean>;
+type EffectiveModuleStates = Record<ModuleSwitchKey, boolean>;
 
 export interface ModuleSwitchSnapshot {
   /** Raw stored values. '' marks an absent key. */
@@ -200,13 +200,13 @@ export async function writeSettingValue(request: APIRequestContext, key: string,
  * Unlike the stored security config (which only drives the proxy limit), these keys are read by the API limiter itself,
  * so a case that writes them must put them back.
  */
-export const API_RATE_LIMIT_BUDGET_KEYS = [
+const API_RATE_LIMIT_BUDGET_KEYS = [
   'security.rate_limit.requests',
   'security.rate_limit.window',
   'security.rate_limit.burst',
 ] as const;
 
-export type ApiRateLimitBudgetKey = (typeof API_RATE_LIMIT_BUDGET_KEYS)[number];
+type ApiRateLimitBudgetKey = (typeof API_RATE_LIMIT_BUDGET_KEYS)[number];
 export type ApiRateLimitBudget = Record<ApiRateLimitBudgetKey, string>;
 
 /** The values the API limiter uses when no budget setting is stored. */
@@ -300,7 +300,7 @@ function isHttpUrl(value: string): boolean {
  * The API refuses a waf_rules_source that is neither empty, a URL nor an existing rule set name (422). A value left by
  * an earlier test that no longer names a rule set is therefore not restored, and the current value is kept instead.
  */
-export function isRestorableRulesSource(source: unknown, existingRuleSetNames: readonly string[]): boolean {
+function isRestorableRulesSource(source: unknown, existingRuleSetNames: readonly string[]): boolean {
   if (typeof source !== 'string') {
     return false;
   }

@@ -85,7 +85,6 @@ test.describe('ACL Tests', () => {
 | `captureSecurityState` | Snapshot all module states |
 | `restoreSecurityState` | Restore to captured snapshot |
 | `withSecurityEnabled` | Enable modules with guaranteed cleanup |
-| `disableAllSecurityModules` | Emergency reset |
 
 ## API Endpoints Used
 
@@ -128,18 +127,4 @@ curl http://localhost:8080/api/v1/security/status
 curl -X POST http://localhost:8080/api/v1/settings \
   -H "Content-Type: application/json" \
   -d '{"key": "security.acl.enabled", "value": "false"}'
-```
-
-### Complete Reset
-
-Use `disableAllSecurityModules` in global setup to ensure clean slate:
-
-```typescript
-import { disableAllSecurityModules } from './utils/security-helpers';
-
-async function globalSetup() {
-  const context = await request.newContext({ baseURL: '...' });
-  await disableAllSecurityModules(context);
-  await context.dispose();
-}
 ```

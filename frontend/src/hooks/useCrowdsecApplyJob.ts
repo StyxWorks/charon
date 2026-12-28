@@ -15,7 +15,7 @@ import {
 import { isApplyJobTerminal } from '../utils/crowdsecApplyJob'
 import { SECURITY_STATUS_QUERY_KEY } from './useSecurity'
 
-export const APPLY_JOB_QUERY_KEY = ['crowdsec-apply-job'] as const
+const APPLY_JOB_QUERY_KEY = ['crowdsec-apply-job'] as const
 
 const FAST_POLL_MS = 2_000
 const MEDIUM_POLL_MS = 5_000

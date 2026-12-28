@@ -54,7 +54,7 @@ export function useLoginProtectionStatus({ enabled }: { enabled: boolean }) {
 export const TRUSTED_PROXIES_QUERY_KEY = ['trustedProxies'] as const
 
 /** The one query key for the access lists that protect Charon's own interface. */
-export const MANAGEMENT_ACCESS_QUERY_KEY = ['managementAccess'] as const
+const MANAGEMENT_ACCESS_QUERY_KEY = ['managementAccess'] as const
 
 /** Access lists chosen for Charon's own interface; every signed-in user may read it. */
 export function useManagementAccess() {
@@ -104,7 +104,7 @@ export function useResetTrustedProxies() {
 }
 
 /** The one query key for the management API budget. */
-export const API_RATE_LIMIT_QUERY_KEY = ['apiRateLimit'] as const
+const API_RATE_LIMIT_QUERY_KEY = ['apiRateLimit'] as const
 
 /** Management API budget in force. Pass `enabled: false` for non-admins, whose requests would be refused. */
 export function useApiRateLimit({ enabled }: { enabled: boolean }) {

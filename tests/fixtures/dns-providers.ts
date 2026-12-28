@@ -8,120 +8,6 @@
 import * as crypto from 'crypto';
 
 /**
- * Expected provider types from the API
- */
-export const mockProviderTypes = {
-  /** Built-in providers from Lego/Caddy */
-  built_in: [
-    'cloudflare',
-    'route53',
-    'digitalocean',
-    'googleclouddns',
-    'azuredns',
-    'godaddy',
-    'namecheap',
-    'hetzner',
-    'vultr',
-    'dnsimple',
-    'tencentcloud',
-  ],
-  /** Custom providers from Phase 2 */
-  custom: ['manual', 'webhook', 'rfc2136', 'script'],
-};
-
-/**
- * Mock provider data for creating test providers
- */
-export const mockCloudflareProvider = {
-  name: 'Test Cloudflare',
-  provider_type: 'cloudflare',
-  credentials: {
-    api_token: 'e2e-test-cloudflare-fake-api-token-1234',
-  },
-};
-
-export const mockManualProvider = {
-  name: 'Test Manual Provider',
-  provider_type: 'manual',
-  credentials: {},
-};
-
-export const mockWebhookProvider = {
-  name: 'Test Webhook Provider',
-  provider_type: 'webhook',
-  credentials: {
-    create_url: 'https://example.com/dns/create',
-    delete_url: 'https://example.com/dns/delete',
-  },
-};
-
-export const mockRfc2136Provider = {
-  name: 'Test RFC2136 Provider',
-  provider_type: 'rfc2136',
-  credentials: {
-    nameserver: 'ns.example.com:53',
-    tsig_key_name: 'ddns.example.com',
-    tsig_key_secret: 'ZTJlLXRzaWctc2VjcmV0LW5vdC1hLXJlYWwta2V5',
-    tsig_algorithm: 'hmac-sha256',
-  },
-};
-
-export const mockScriptProvider = {
-  name: 'Test Script Provider',
-  provider_type: 'script',
-  credentials: {
-    script_path: '/usr/local/bin/dns-update.sh',
-  },
-};
-
-/**
- * Mock API responses for testing
- */
-export const mockTypesResponse = {
-  types: [
-    {
-      type: 'cloudflare',
-      name: 'Cloudflare',
-      description: 'DNS provider using Cloudflare API',
-      fields: [
-        {
-          name: 'api_token',
-          label: 'API Token',
-          type: 'password',
-          required: true,
-        },
-      ],
-    },
-    {
-      type: 'manual',
-      name: 'Manual (No Automation)',
-      description: 'Manual DNS record creation - no automation',
-      fields: [],
-    },
-    {
-      type: 'webhook',
-      name: 'Webhook (HTTP)',
-      description: 'DNS provider using HTTP webhooks',
-      fields: [
-        {
-          name: 'create_url',
-          label: 'Create URL',
-          type: 'url',
-          required: true,
-        },
-        {
-          name: 'delete_url',
-          label: 'Delete URL',
-          type: 'url',
-          required: true,
-        },
-      ],
-    },
-  ],
-  total: 3,
-};
-
-/**
  * Mock manual DNS challenge data
  */
 export const mockManualChallenge = {
@@ -153,37 +39,9 @@ export const mockVerifiedChallenge = {
 };
 
 /**
- * Helper function to create a mock provider via API
- */
-export async function createTestProvider(
-  request: { post: (url: string, options: { data: unknown }) => Promise<{ ok: () => boolean; json: () => Promise<unknown> }> },
-  providerData: typeof mockManualProvider
-): Promise<{ id: number; uuid: string }> {
-  const response = await request.post('/api/v1/dns-providers', {
-    data: providerData,
-  });
-
-  if (!response.ok()) {
-    throw new Error('Failed to create test provider');
-  }
-
-  return response.json() as Promise<{ id: number; uuid: string }>;
-}
-
-/**
- * Helper function to clean up test provider
- */
-export async function deleteTestProvider(
-  request: { delete: (url: string) => Promise<unknown> },
-  providerId: number
-): Promise<void> {
-  await request.delete(`/api/v1/dns-providers/${providerId}`);
-}
-
-/**
  * DNS provider type options
  */
-export type DnsProviderType = 'cloudflare' | 'manual' | 'route53' | 'webhook' | 'rfc2136' | 'script' | 'digitalocean' | 'googleclouddns' | 'azuredns' | 'godaddy' | 'namecheap' | 'hetzner' | 'vultr' | 'dnsimple' | 'tencentcloud';
+type DnsProviderType = 'cloudflare' | 'manual' | 'route53' | 'webhook' | 'rfc2136' | 'script' | 'digitalocean' | 'googleclouddns' | 'azuredns' | 'godaddy' | 'namecheap' | 'hetzner' | 'vultr' | 'dnsimple' | 'tencentcloud';
 
 /**
  * DNS provider configuration interface
@@ -265,17 +123,4 @@ export function generateDnsProvider(
     credentials,
     ...overrides,
   };
-}
-
-/**
- * Generate multiple unique DNS providers
- * @param count - Number of DNS providers to generate
- * @param overrides - Optional configuration overrides for all providers
- * @returns Array of DnsProviderConfig
- */
-export function generateDnsProviders(
-  count: number,
-  overrides: Partial<DnsProviderConfig> = {}
-): DnsProviderConfig[] {
-  return Array.from({ length: count }, () => generateDnsProvider(overrides));
 }

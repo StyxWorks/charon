@@ -7,7 +7,6 @@ import {
   commitImport,
   cancelImport,
   getImportStatus,
-  type ImportSession,
   type ImportPreview,
   type ImportCommitResult,
 } from '../api/import';
@@ -114,4 +113,4 @@ export function useImport() {
   };
 }
 
-export type { ImportSession, ImportPreview, ImportCommitResult };
+export type { ImportPreview, ImportCommitResult };

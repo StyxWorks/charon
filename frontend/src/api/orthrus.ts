@@ -1,6 +1,6 @@
 import client from './client';
 
-export type OrthrusStatus = 'online' | 'offline' | 'pending';
+type OrthrusStatus = 'online' | 'offline' | 'pending';
 
 export interface OrthrusAgent {
   uuid: string;
@@ -83,11 +83,11 @@ export interface ExternalProxyStatus {
   active_write_rate_per_minute: number;
 }
 
-export type ExternalProxyBindMode = '' | 'auto' | 'all' | 'address' | 'subnet';
+type ExternalProxyBindMode = '' | 'auto' | 'all' | 'address' | 'subnet';
 
-export type LocalNetworkSource = 'default_route' | 'single_interface' | 'loopback_fallback' | 'configured';
+type LocalNetworkSource = 'default_route' | 'single_interface' | 'loopback_fallback' | 'configured';
 
-export interface LocalNetwork {
+interface LocalNetwork {
   interface: string;
   address: string;
   cidr: string;
@@ -107,9 +107,6 @@ export interface ProvisionAgentResponse {
   agent: OrthrusAgent;
   auth_key: string;
 }
-
-/** @deprecated Use ProvisionAgentResponse */
-export type ProvisionResponse = ProvisionAgentResponse;
 
 export interface InstallSnippets {
   docker_compose: string;

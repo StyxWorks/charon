@@ -20,8 +20,3 @@ export async function updateFeatureFlags(payload: Record<string, boolean>) {
   const resp = await client.put('/feature-flags', payload)
   return resp.data
 }
-
-export default {
-  getFeatureFlags,
-  updateFeatureFlags,
-}

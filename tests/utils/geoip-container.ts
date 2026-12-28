@@ -13,7 +13,7 @@
 import { execInContainer, findE2EContainer } from './container-exec';
 
 export const BUNDLED_DATABASE_PATH = '/app/geoip/GeoLite2-Country.mmdb';
-export const DATA_DATABASE_PATH = '/app/data/geoip/GeoLite2-Country.mmdb';
+const DATA_DATABASE_PATH = '/app/data/geoip/GeoLite2-Country.mmdb';
 
 const DATABASE_PATHS: readonly string[] = [BUNDLED_DATABASE_PATH, DATA_DATABASE_PATH];
 const HIDDEN_SUFFIX = '.e2e-hidden';

@@ -1,7 +1,7 @@
 import client from './client';
 
 /** Information about a WebSocket connection. */
-export interface ConnectionInfo {
+interface ConnectionInfo {
   id: string;
   type: 'logs' | 'cerberus';
   connected_at: string;

@@ -3,7 +3,7 @@ import client from './client';
 import type { ImportConflictDetail } from './import';
 
 /** Represents a host parsed from a JSON export. */
-export interface JSONHost {
+interface JSONHost {
   domain_names: string;
   forward_scheme: string;
   forward_host: string;

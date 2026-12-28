@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { getDbHealth, type DBHealthResponse } from '../api/dbHealth'
+import { getDbHealth } from '../api/dbHealth'
 
 /** Query key for the DB integrity/health status (plan §3.10). */
 export const DB_HEALTH_QUERY_KEY = ['db-health']
@@ -19,5 +19,3 @@ export function useDbHealth() {
     staleTime: 60_000,
   })
 }
-
-export type { DBHealthResponse }

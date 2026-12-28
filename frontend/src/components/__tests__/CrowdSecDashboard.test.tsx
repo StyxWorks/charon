@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { renderWithQueryClient } from '../../test-utils/renderWithQueryClient'
-import { CrowdSecDashboard } from '../crowdsec/CrowdSecDashboard'
+import CrowdSecDashboard from '../crowdsec/CrowdSecDashboard'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({

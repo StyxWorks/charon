@@ -5,10 +5,7 @@ import {
   rotateEncryptionKey,
   getRotationHistory,
   validateKeyConfiguration,
-  type RotationStatus,
-  type RotationResult,
   type RotationHistoryEntry,
-  type KeyValidationResult,
 } from '../api/encryption'
 
 /** Query key factory for encryption management */
@@ -72,8 +69,5 @@ export function useValidateKeys() {
 }
 
 export type {
-  RotationStatus,
-  RotationResult,
   RotationHistoryEntry,
-  KeyValidationResult,
 }

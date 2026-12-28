@@ -3,7 +3,7 @@ import * as React from 'react'
 import { cn } from '../../utils/cn'
 import { Button, type ButtonProps } from './Button'
 
-export interface EmptyStateAction {
+interface EmptyStateAction {
   label: string
   onClick: () => void
   variant?: ButtonProps['variant']

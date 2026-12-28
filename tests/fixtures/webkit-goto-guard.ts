@@ -14,7 +14,7 @@ import { errors, type Page } from '@playwright/test';
  */
 
 /** Upper bound for the first navigation attempt, well under the 60s test timeout. */
-export const WEBKIT_GOTO_FIRST_ATTEMPT_MS = 20_000;
+const WEBKIT_GOTO_FIRST_ATTEMPT_MS = 20_000;
 
 /**
  * Wraps `page.goto` on this page instance when the project is WebKit.

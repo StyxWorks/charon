@@ -18,7 +18,7 @@ const labelVariants = cva(
   }
 )
 
-export interface LabelProps
+interface LabelProps
   extends React.LabelHTMLAttributes<HTMLLabelElement>,
     VariantProps<typeof labelVariants> {
   required?: boolean
@@ -42,5 +42,4 @@ const Label = React.forwardRef<HTMLLabelElement, LabelProps>(
 )
 Label.displayName = 'Label'
 
-// eslint-disable-next-line react-refresh/only-export-components
-export { Label, labelVariants }
+export { Label }

@@ -49,7 +49,7 @@ function currentEpochSeconds(): number {
  * Returns a copy of an MMDB file whose metadata `build_epoch` is `epochSeconds`. The value is rewritten in place at its
  * existing width; the function throws when the new value does not fit that width.
  */
-export function withBuildEpoch(database: Buffer, epochSeconds: number): Buffer {
+function withBuildEpoch(database: Buffer, epochSeconds: number): Buffer {
   const out = Buffer.from(database);
 
   const metadataStart = out.lastIndexOf(METADATA_START_MARKER);

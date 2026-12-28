@@ -108,10 +108,10 @@ export interface HubItem {
 }
 
 /** Why a hub item was not installed by a restore. */
-export type HubItemFailureReason = 'not_found' | 'install_failed' | 'verify_failed' | 'not_attempted'
+type HubItemFailureReason = 'not_found' | 'install_failed' | 'verify_failed' | 'not_attempted'
 
 /** A hub item the restore could not install. */
-export interface HubItemFailure extends HubItem {
+interface HubItemFailure extends HubItem {
   reason: HubItemFailureReason
 }
 
@@ -138,7 +138,7 @@ export interface ImportCrowdsecResult {
 }
 
 /** Machine-readable reasons the server gives for refusing an import. */
-export const IMPORT_ERROR_CODES = [
+const IMPORT_ERROR_CODES = [
   'import_flat_archive',
   'import_profile_names_undefined',
   'import_kept_profile_undefined',
@@ -153,7 +153,7 @@ export const IMPORT_ERROR_CODES = [
 export type CrowdsecImportErrorCode = (typeof IMPORT_ERROR_CODES)[number]
 
 /** Error body of a refused import; refusals without a code carry only the English `error`. */
-export interface CrowdsecImportApiError {
+interface CrowdsecImportApiError {
   error: string
   error_code?: CrowdsecImportErrorCode
   /** Notification names behind the two "undefined" refusals (sanitised, at most 50). */
@@ -271,7 +271,7 @@ export async function exportCrowdsecConfig(): Promise<ExportCrowdsecResult> {
 }
 
 /** Machine-readable reasons the server gives for refusing an export. */
-export const EXPORT_ERROR_CODES = ['export_config_unsafe'] as const
+const EXPORT_ERROR_CODES = ['export_config_unsafe'] as const
 
 export type CrowdsecExportErrorCode = (typeof EXPORT_ERROR_CODES)[number]
 
@@ -382,7 +382,7 @@ export async function unbanIP(ip: string): Promise<void> {
   await client.delete(`/admin/crowdsec/ban/${ip.split('/').map(encodeURIComponent).join('/')}`)
 }
 
-export type CrowdSecKeyCheck = 'accepted' | 'rejected' | 'unknown' | 'none'
+type CrowdSecKeyCheck = 'accepted' | 'rejected' | 'unknown' | 'none'
 
 /**
  * CrowdSec API key status information for key rejection notifications.

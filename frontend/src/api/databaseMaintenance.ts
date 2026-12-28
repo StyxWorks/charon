@@ -1,7 +1,7 @@
 import client from './client'
 
 /** Notice codes emitted by `GET /system/database` (GH #1422, plan section 3.7). */
-export type DatabaseNoticeCode =
+type DatabaseNoticeCode =
   | 'restart_to_optimize'
   | 'insufficient_disk'
   | 'disabled_by_env'
@@ -42,7 +42,7 @@ export interface OptimizeRequestResult {
   requested: boolean
 }
 
-export type MaintenancePhase =
+type MaintenancePhase =
   | 'idle'
   | 'planned'
   | 'checking'

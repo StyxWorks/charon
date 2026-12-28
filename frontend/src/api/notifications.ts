@@ -1,11 +1,11 @@
 import client from './client';
 import { isDedicatedProviderType, providerHasTypedSettings, providerUserEntersToken } from './notificationProviderMeta';
 
-export type PingletPriority = '' | 'silent' | 'normal' | 'urgent';
-export type PingletLevel = '' | 'info' | 'success' | 'warning' | 'error';
+type PingletPriority = '' | 'silent' | 'normal' | 'urgent';
+type PingletLevel = '' | 'info' | 'success' | 'warning' | 'error';
 
-export type AppriseNotifyType = '' | 'info' | 'success' | 'warning' | 'failure';
-export type AppriseFormat = '' | 'text' | 'markdown' | 'html';
+type AppriseNotifyType = '' | 'info' | 'success' | 'warning' | 'failure';
+type AppriseFormat = '' | 'text' | 'markdown' | 'html';
 
 /** Typed Apprise settings. Basic Auth credentials are not part of this object; they travel in `token`. */
 export interface AppriseSettings {

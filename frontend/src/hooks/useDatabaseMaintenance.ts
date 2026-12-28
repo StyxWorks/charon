@@ -11,7 +11,7 @@ export const DATABASE_STATUS_QUERY_KEY = ['system-database']
 export const MAINTENANCE_STATUS_QUERY_KEY = ['maintenance-status']
 
 /** Maintenance view poll interval; matches the server-rendered page (plan 3.6). */
-export const MAINTENANCE_POLL_MS = 5000
+const MAINTENANCE_POLL_MS = 5000
 
 /**
  * Data for the Tasks -> Database page. The notice is computed fresh server-side on every call,

@@ -6,13 +6,13 @@ import type { BASIC_AUTH_HOST_CODE_KEYS } from '../api/errorBody'
  */
 
 export const BASIC_AUTH_USERNAME_MAX_LENGTH = 64
-export const BASIC_AUTH_PASSWORD_MIN_RUNES = 8
-export const BASIC_AUTH_PASSWORD_MAX_BYTES = 72
+const BASIC_AUTH_PASSWORD_MIN_RUNES = 8
+const BASIC_AUTH_PASSWORD_MAX_BYTES = 72
 
 /** Error codes the password prompt can report, matching the keys of BASIC_AUTH_HOST_CODE_KEYS. */
-export type BasicAuthErrorCode = keyof typeof BASIC_AUTH_HOST_CODE_KEYS
+type BasicAuthErrorCode = keyof typeof BASIC_AUTH_HOST_CODE_KEYS
 
-export type BasicAuthField = 'username' | 'password'
+type BasicAuthField = 'username' | 'password'
 
 export interface BasicAuthProblem {
   code: BasicAuthErrorCode

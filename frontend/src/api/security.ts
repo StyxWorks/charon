@@ -56,7 +56,7 @@ export interface LoginProtectionBudget {
 }
 
 /** How Charon classes a private address that sends it requests. */
-export type ProxyPeerKind = 'proxy' | 'gateway' | 'unknown'
+type ProxyPeerKind = 'proxy' | 'gateway' | 'unknown'
 
 /**
  * Forwarded client-address headers received from peers that are not trusted proxies.
@@ -316,10 +316,10 @@ export const deleteRuleSet = async (uuid: string) => {
 }
 
 /** Where the proxy's GeoIP database comes from: the image, the data folder, a server-set path, or nothing. */
-export type GeoIPSource = 'bundled' | 'data' | 'custom' | 'none'
+type GeoIPSource = 'bundled' | 'data' | 'custom' | 'none'
 
 /** Why a database cannot be replaced from the UI; empty when it can. */
-export type GeoIPReplaceBlockedReason = '' | 'custom_path_set' | 'data_folder_read_only'
+type GeoIPReplaceBlockedReason = '' | 'custom_path_set' | 'data_folder_read_only'
 
 /** Response of `GET /security/geoip/status`. `reason` is present only while the database is unavailable. */
 export interface GeoIPStatus {
@@ -481,7 +481,7 @@ export const resetTrustedProxies = async (): Promise<TrustedProxiesResponse> => 
 }
 
 /** One access list chosen to protect Charon's own interface (a row of the management set). */
-export type ManagementAccessList = Pick<AccessList, 'uuid' | 'name' | 'type' | 'enabled'>
+type ManagementAccessList = Pick<AccessList, 'uuid' | 'name' | 'type' | 'enabled'>
 
 /**
  * Access lists that protect Charon's own interface (`/security/management-access`). `lists` is the chosen set;

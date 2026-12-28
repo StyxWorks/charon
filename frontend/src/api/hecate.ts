@@ -150,6 +150,7 @@ export const listTailscaleDevices = async (): Promise<TailscaleDevice[]> => {
   return data;
 };
 
+/** @public No UI trigger yet: client for POST /hecate/tailscale/sync, the counterpart of syncNetBird. */
 export const syncTailscale = async (): Promise<TailscaleDevice[]> => {
   const { data } = await client.post<TailscaleDevice[]>('/hecate/tailscale/sync');
   return data;

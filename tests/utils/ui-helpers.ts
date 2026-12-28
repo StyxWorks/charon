@@ -82,24 +82,6 @@ export function getToastLocator(
 }
 
 /**
- * Wait for a toast to appear with specific text and type.
- * Wrapper around getToastLocator with built-in wait.
- *
- * @param page - Playwright Page instance
- * @param text - Text or RegExp to match in toast
- * @param options - Configuration options
- */
-export async function waitForToast(
-  page: Page,
-  text: string | RegExp,
-  options: ToastHelperOptions = {}
-): Promise<void> {
-  const { timeout = 5000 } = options;
-  const toast = getToastLocator(page, text, options);
-  await expect(toast).toBeVisible({ timeout });
-}
-
-/**
  * Options for row-scoped button locator
  */
 export interface RowScopedButtonOptions {
@@ -164,35 +146,6 @@ export function getRowScopedIconButton(
 ): Locator {
   const row = page.getByRole('row').filter({ hasText: rowIdentifier });
   return row.locator(`button:has(svg.${iconClass})`).first();
-}
-
-/**
- * Wait for a certificate form validation message (email field).
- * Targets the visible validation message with proper role/text.
- *
- * @param page - Playwright Page instance
- * @param messagePattern - Pattern to match in validation message
- * @param options - Configuration options
- * @returns Locator for the validation message
- *
- * @example
- * ```typescript
- * const validationMsg = getCertificateValidationMessage(page, /valid.*email/i);
- * await expect(validationMsg).toBeVisible();
- * ```
- */
-export function getCertificateValidationMessage(
-  page: Page,
-  messagePattern: string | RegExp
-): Locator {
-  // Look for validation message in common locations:
-  // 1. Adjacent to input with aria-describedby
-  // 2. Role="alert" or "status" for live region
-  // 3. Common validation message containers
-  return page
-    .locator('[role="alert"], [role="status"], .text-red-500, [class*="error"]')
-    .filter({ hasText: messagePattern })
-    .first();
 }
 
 /**
@@ -303,54 +256,6 @@ export async function clickSwitch(
 
   // Click the label (which triggers the input)
   await labelElement.click();
-}
-
-/**
- * Assert a Switch/Toggle component's checked state.
- *
- * @param locator - Locator for the switch
- * @param expected - Expected checked state (true/false)
- * @param options - Configuration options
- */
-export async function expectSwitchState(
-  locator: Locator,
-  expected: boolean,
-  options: SwitchOptions = {}
-): Promise<void> {
-  const { timeout = 5000 } = options;
-
-  if (expected) {
-    await expect(locator).toBeChecked({ timeout });
-  } else {
-    await expect(locator).not.toBeChecked({ timeout });
-  }
-}
-
-/**
- * Toggle a Switch/Toggle component and verify the state changed.
- * Returns the new checked state.
- *
- * @param locator - Locator for the switch
- * @param options - Configuration options
- * @returns The new checked state after toggle
- */
-export async function toggleSwitch(
-  locator: Locator,
-  options: SwitchOptions = {}
-): Promise<boolean> {
-  const { timeout = 5000 } = options;
-
-  // Get current state
-  const wasChecked = await locator.isChecked();
-
-  // Click to toggle
-  await clickSwitch(locator, options);
-
-  // Verify state changed and return new state
-  const newState = !wasChecked;
-  await expectSwitchState(locator, newState, { timeout });
-
-  return newState;
 }
 
 /**

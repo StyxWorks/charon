@@ -1,10 +1,10 @@
 import client from './client';
 
 /** How a setting is entered. The server offers no other type. */
-export type ProviderSettingType = 'string' | 'url' | 'multiline' | 'select' | 'list' | 'number' | 'bool';
+type ProviderSettingType = 'string' | 'url' | 'multiline' | 'select' | 'list' | 'number' | 'bool';
 
 /** One value of a `select` setting. */
-export interface ProviderSettingChoice {
+interface ProviderSettingChoice {
   value: string;
   label: string;
 }
