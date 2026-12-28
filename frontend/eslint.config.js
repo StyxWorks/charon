@@ -17,6 +17,7 @@ import json from '@eslint/json';
 import markdown from '@eslint/markdown';
 import { fixupPluginRules } from '@eslint/compat';
 import i18nJson from 'eslint-plugin-i18n-json';
+import betterTailwindcss from 'eslint-plugin-better-tailwindcss';
 import path from 'node:path';
 
 // Legacy testing-library warnings tracked in GH #1853. These files keep
@@ -231,6 +232,17 @@ export default tseslint.config(
       'security/detect-unsafe-regex': 'warn',
       'no-unsanitized/method': 'error',
       'no-unsanitized/property': 'error',
+    },
+  },
+
+  // ── Tailwind CSS (dry run — recommended rules at "warn" pending triage) ──
+  {
+    ...betterTailwindcss.configs['recommended-warn'],
+    files: ['**/*.{ts,tsx}'],
+    settings: {
+      'better-tailwindcss': {
+        entryPoint: 'src/index.css',
+      },
     },
   },
 
