@@ -303,8 +303,8 @@ Keep the issue open as a tracker. Not in this batch.
 | PR | Who is affected | Release note |
 | --- | --- | --- |
 | 1 | An ACME email set, and hosts with names such as `nas.local` | These names now get a certificate from Charon's local authority. Browsers warn until its root certificate is trusted. They had no certificate before |
-| 2 | "ZeroSSL" selected | Certificates now come from ZeroSSL, at the next apply. ZeroSSL needs an ACME email. Domains with a CAA record must allow `sectigo.com`. Hosts still using a Let's Encrypt certificate get a new one |
-| 2 | "Auto" | If Let's Encrypt fails, Charon now really tries ZeroSSL and registers the ACME email there. ZeroSSL needs an ACME email, and CAA records must allow `sectigo.com`. To prevent the fallback, select "Let's Encrypt (Prod)" |
+| 2 | "ZeroSSL" selected | Certificates now come from ZeroSSL, after the upgrade restart. Switching on a running system does not reissue at once: hosts keep their Let's Encrypt certificate until Charon restarts or it is due for renewal. ZeroSSL needs an ACME email. Domains with a CAA record must allow `sectigo.com`. From 1 January 2027 a free ZeroSSL account holds 3 certificates in total and no wildcards |
+| 2 | "Auto" | If Let's Encrypt fails, Charon now really tries ZeroSSL and registers the ACME email there. ZeroSSL needs an ACME email, and CAA records must allow `sectigo.com`. Installs that set `CHARON_ACME_STAGING` now use staging only, with no ZeroSSL fallback. The free ZeroSSL plan (3 certificates in total, no wildcards, from 1 January 2027) does not cover wildcards or a fourth certificate. To prevent the fallback, select "Let's Encrypt (Prod)" |
 | 3 | No ACME email **and** staging selected, in the settings or through `CHARON_ACME_STAGING` | **Certificates switch to untrusted staging ones. Before upgrading, select "Let's Encrypt (Prod)"** |
 | 3 | Hosts that mix names and a public IP address | The address gets a local certificate that browsers do not trust. It had no valid certificate before |
 | 3 | API clients that write proxy settings | A value Caddy refuses is now an error and is not saved. A saved ACME email can be changed but not cleared |

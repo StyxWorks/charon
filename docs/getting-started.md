@@ -498,7 +498,7 @@ If you have both, Charon will automatically:
 
 **You don't do anything.** It just works.
 
-By default, Charon uses "Auto" mode. It asks Let's Encrypt first, and if Let's Encrypt cannot issue the certificate, it asks ZeroSSL. ZeroSSL uses the email address you gave Charon during setup, so keep that address working. If a domain has a CAA record, add `sectigo.com` to it so ZeroSSL is allowed. To use Let's Encrypt only, choose "Let's Encrypt (Prod)" in System Settings. You can change this at any time in System Settings.
+By default, Charon uses "Auto (Recommended)" mode. It asks Let's Encrypt first, and if Let's Encrypt cannot issue the certificate, it asks ZeroSSL. ZeroSSL uses the email address you gave Charon during setup, so keep that address working. If a domain has a CAA record, add `sectigo.com` to it so ZeroSSL is allowed. From 1 January 2027, ZeroSSL's free plan holds 3 certificates in total and does not include wildcards, so the ZeroSSL backup will not cover those. To use Let's Encrypt only, choose "Let's Encrypt (Prod)" in Settings → System. You can change this at any time in Settings → System.
 
 **Testing without a domain?** See [Testing SSL Certificates](acme-staging.md) for a practice mode.
 
@@ -528,7 +528,7 @@ Wait 5-10 minutes for it to update.
 
 ### "Can I change which certificate provider is used?"
 
-Yes! Go to **System Settings** and look for the **SSL Provider** dropdown. The default "Auto" mode works best for most users, but you can choose a specific provider if needed. See [Automatic HTTPS Certificates](features.md#-automatic-https-certificates) for details.
+Yes! Go to **Settings → System** and look for the **SSL Provider** dropdown in the **General Configuration** card. The default "Auto (Recommended)" mode works best for most users, but you can choose a specific provider if needed. See [Automatic HTTPS Certificates](features.md#-automatic-https-certificates) for details.
 
 ### "Can I use this for apps on different computers?"
 

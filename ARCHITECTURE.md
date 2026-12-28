@@ -2483,6 +2483,7 @@ curl -X POST https://your-charon-instance/api/v1/backups/backup_2026-01-27_03-00
 3. **Certificate Renewal:**
    - Let's Encrypt rate limits (50 certificates/week per domain)
    - "Auto" falls back to ZeroSSL through its ACME service, which needs the ACME email and a CAA record that allows `sectigo.com` (live ZeroSSL issuance is not yet verified in CI)
+   - ZeroSSL free plan (from 1 January 2027): 3 certificates in total, no wildcards; the fallback does not cover these
    - **Mitigation:** Select "Let's Encrypt (Prod)" to disable the fallback; monitor rate limits
 
 ---
