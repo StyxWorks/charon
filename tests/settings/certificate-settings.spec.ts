@@ -1,8 +1,8 @@
 /**
  * Certificate Settings E2E Tests (Settings > System)
  *
- * Pending until the settings ship: ACME email field (#2503), certificate authority
- * warnings (#2500) and the ZeroSSL free plan warning (#2530).
+ * Covers the ACME email field (#2503), certificate authority warnings (#2500) and
+ * the ZeroSSL free plan warning (#2530).
  *
  * The settings are global, so the tests run serially and put the saved email back.
  * A saved ACME email can be changed but not removed: an install that had none keeps
@@ -59,7 +59,7 @@ async function openSystemSettings(page: Page): Promise<void> {
   await waitForLoadingComplete(page);
 }
 
-test.describe.fixme('Certificate settings', () => {
+test.describe('Certificate settings', () => {
   test.describe.configure({ mode: 'serial' });
 
   let original: Record<string, string> = {};
