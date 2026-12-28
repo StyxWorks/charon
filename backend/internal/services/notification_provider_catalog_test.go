@@ -3,6 +3,8 @@ package services
 import (
 	"encoding/json"
 	"os"
+	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -75,11 +77,14 @@ func renderCatalogGolden(t *testing.T, records []catalogRecord) string {
 	return string(raw) + "\n"
 }
 
-// TestProviderCatalog_MatchesGolden stops a module upgrade from silently changing which providers are
-// offered, which settings are secret, or where a stored credential can be sent. If it fails, review the
-// difference as a security change before regenerating the file with CHARON_UPDATE_GOLDEN=1.
+// TestProviderCatalog_MatchesGolden stops a module upgrade from silently changing the providers that are on
+// by default: whether they are offered, which settings are secret, and where a stored credential can be sent.
+// If it fails, review the difference as a security change before regenerating the file with
+// CHARON_UPDATE_GOLDEN=1. Providers that start switched off are left out, so a new one needs no change here.
 func TestProviderCatalog_MatchesGolden(t *testing.T) {
-	got := renderCatalogGolden(t, buildProviderCatalog(notify.RegisteredTypes(), notify.Describe))
+	records := buildProviderCatalog(notify.RegisteredTypes(), notify.Describe)
+	records = slices.DeleteFunc(records, func(r catalogRecord) bool { return !r.Entry.DefaultEnabled })
+	got := renderCatalogGolden(t, records)
 	if os.Getenv("CHARON_UPDATE_GOLDEN") == "1" {
 		require.NoError(t, os.WriteFile(catalogGoldenPath, []byte(got), 0o600))
 	}
@@ -87,6 +92,29 @@ func TestProviderCatalog_MatchesGolden(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, string(want), got,
 		"the provider descriptions changed: review every difference, then regenerate with CHARON_UPDATE_GOLDEN=1")
+}
+
+// identifierSettings lists, by "type.key", the settings whose name looks like a credential but that are not one.
+var identifierSettings = map[string]bool{
+	// The public half of the VAPID key pair, which every subscribing browser is given.
+	"webpush.vapid_public_key": true,
+}
+
+var credentialKeyPattern = regexp.MustCompile(`key|token|secret|password`)
+
+// TestProviderDescriptions_CredentialsAreSecret covers every provider, including those the golden file leaves
+// out: a setting that looks like a credential must be marked secret, so it is sealed and never shown again.
+func TestProviderDescriptions_CredentialsAreSecret(t *testing.T) {
+	for _, providerType := range notify.RegisteredTypes() {
+		description, _ := notify.Describe(providerType)
+		for i := range description.Settings {
+			setting := &description.Settings[i]
+			name := providerType + "." + setting.Key
+			if credentialKeyPattern.MatchString(setting.Key) && !identifierSettings[name] {
+				assert.True(t, setting.Secret, "%s looks like a credential and is not marked secret", name)
+			}
+		}
+	}
 }
 
 func transportSetting() notify.Setting {

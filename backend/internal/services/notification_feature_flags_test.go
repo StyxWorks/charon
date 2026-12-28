@@ -1,6 +1,7 @@
 package services
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -31,24 +32,35 @@ func TestNotificationFeatureFlagDefaults_OmitsKeysNothingReads(t *testing.T) {
 	assert.True(t, defaults[FlagGotifyServiceEnabled], "gotify sends unless switched off")
 }
 
-// TestNotificationFeatureFlagDefaults_PinsKeysAndDefaults spells out every key and default. A stored switch is found by
-// its key, so a changed key would silently drop an admin's choice.
+// TestNotificationFeatureFlagDefaults_PinsKeysAndDefaults spells out the key of every type that is on by default. A
+// stored switch is found by its key, so a changed key would silently drop an admin's choice. Every other type is off and
+// has the derived key, so a new provider in the module needs no change here.
 func TestNotificationFeatureFlagDefaults_PinsKeysAndDefaults(t *testing.T) {
+	got := NotificationFeatureFlagDefaults()
+	for _, providerType := range SupportedNotificationProviderTypes() {
+		spec := mustSpec(t, providerType)
+		if spec.DefaultEnabled {
+			continue
+		}
+		key := "feature.notifications.provider_type." + providerType + ".enabled"
+		assert.Equal(t, key, spec.FlagKey)
+		assert.Contains(t, got, key)
+	}
+	maps.DeleteFunc(got, func(_ string, on bool) bool { return !on })
+
 	assert.Equal(t, map[string]bool{
-		"feature.notifications.service.email.enabled":           true,
-		"feature.notifications.service.gotify.enabled":          true,
-		"feature.notifications.service.webhook.enabled":         true,
-		"feature.notifications.service.telegram.enabled":        true,
-		"feature.notifications.service.slack.enabled":           true,
-		"feature.notifications.service.pushover.enabled":        true,
-		"feature.notifications.service.ntfy.enabled":            true,
-		"feature.notifications.service.webpush.enabled":         true,
-		"feature.notifications.service.pinglet.enabled":         true,
-		"feature.notifications.service.apprise.enabled":         true,
-		"feature.notifications.provider_type.discord.enabled":   true,
-		"feature.notifications.provider_type.matrix.enabled":    false,
-		"feature.notifications.provider_type.notifiarr.enabled": false,
-	}, NotificationFeatureFlagDefaults())
+		"feature.notifications.service.email.enabled":         true,
+		"feature.notifications.service.gotify.enabled":        true,
+		"feature.notifications.service.webhook.enabled":       true,
+		"feature.notifications.service.telegram.enabled":      true,
+		"feature.notifications.service.slack.enabled":         true,
+		"feature.notifications.service.pushover.enabled":      true,
+		"feature.notifications.service.ntfy.enabled":          true,
+		"feature.notifications.service.webpush.enabled":       true,
+		"feature.notifications.service.pinglet.enabled":       true,
+		"feature.notifications.service.apprise.enabled":       true,
+		"feature.notifications.provider_type.discord.enabled": true,
+	}, got)
 }
 
 func newProviderTypeSwitchService(t *testing.T) *NotificationService {

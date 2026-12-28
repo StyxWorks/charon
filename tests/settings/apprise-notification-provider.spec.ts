@@ -238,7 +238,7 @@ test.describe('Apprise Notification Provider', () => {
 
       await test.step('Verify Apprise option exists in the type select', async () => {
         const typeSelect = page.getByTestId('provider-type');
-        await expect(typeSelect.getByRole('option', { name: 'Apprise', exact: true })).toHaveCount(1);
+        await expect(typeSelect.getByRole('option', { name: 'Apprise API', exact: true })).toHaveCount(1);
       });
     });
 

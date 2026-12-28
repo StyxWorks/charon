@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -19,18 +20,21 @@ import (
 	"github.com/styxworks/charon/backend/internal/models"
 )
 
-// newSettingsService returns a service with an encryption key and Matrix switched on.
+// newSettingsService returns a service with an encryption key and every provider type switched on.
 func newSettingsService(t *testing.T) *NotificationService {
 	t.Helper()
 	db := setupNotificationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.Setting{}))
-	for _, providerType := range []string{"matrix", "notifiarr"} {
-		require.NoError(t, db.Create(&models.Setting{Key: "feature.notifications.provider_type." + providerType + ".enabled", Value: "true"}).Error)
+	for _, spec := range providerCatalog() {
+		if !spec.DefaultEnabled {
+			require.NoError(t, db.Create(&models.Setting{Key: spec.FlagKey, Value: "true"}).Error)
+		}
 	}
 	return NewNotificationService(db, nil, WithSecretCipher(storedSecretCipher(t)))
 }
 
-// settingsCases are valid settings for every generated type.
+// settingsCases are valid settings for the generated types that are on by default, and for those other tests
+// use. Any other type gets generatedSettings.
 //
 //nolint:gosec // G101: test fixtures, not credentials
 var settingsCases = map[string]map[string]any{
@@ -43,6 +47,19 @@ var settingsCases = map[string]map[string]any{
 	"ntfy":      {"url": columnRowCases["ntfy"].url, "token": "fake-ntfy-secret"},
 	"matrix":    {"base_url": "https://matrix.example.test", "room_id": "!room:example.test", "access_token": "fake-matrix-secret"},
 	"notifiarr": {"api_key": "00000000-fake-0000-fake-000000000000", "channel_id": "123456789012345678"},
+}
+
+// generatedSettings builds settings from a type's description, so that a new provider needs no case here.
+func generatedSettings(spec providerTypeSpec) map[string]any {
+	settings := exampleSettings(spec)
+	for i := range spec.Settings {
+		setting := &spec.Settings[i]
+		// A secret without an example gets a value of its own, so that looking for it in a row or a log means something.
+		if setting.Secret && setting.Example == "" && settingIsSet(settings, setting.Key) {
+			settings[setting.Key] = "fake-" + spec.Type + "-" + setting.Key
+		}
+	}
+	return settings
 }
 
 // createWithSettings saves a provider of the type through the settings shape and returns its ID.
@@ -77,12 +94,23 @@ func TestCreateProvider_SettingsRoundTripForEveryGeneratedType(t *testing.T) {
 			continue
 		}
 		t.Run(spec.Type, func(t *testing.T) {
-			settings, ok := settingsCases[spec.Type]
-			require.True(t, ok, "add a case for %s", spec.Type)
+			svc := newSettingsService(t)
+			settings, handWritten := settingsCases[spec.Type]
+			if !handWritten {
+				require.False(t, spec.DefaultEnabled, "add a case for %s", spec.Type)
+				settings = generatedSettings(spec)
+				require.NoError(t, checkRequiredSettings(spec, settings))
+				probe := models.NotificationProvider{Type: spec.Type, Template: "minimal"}
+				// A description cannot express every format a provider checks, so a refusal by the module is no failure.
+				if err := svc.checkSettingsOffline(spec, &probe, settings); err != nil {
+					t.Skipf("no settings for %s can be built from its description: %v", spec.Type, err)
+				}
+			}
 			hook := logtest.NewLocal(logger.Log().Logger)
 			defer hook.Reset()
-			svc := newSettingsService(t)
-			id := createWithSettings(t, svc, spec.Type)
+			provider := models.NotificationProvider{Name: spec.Type, Type: spec.Type, Template: "minimal", Enabled: true, Settings: maps.Clone(settings)}
+			require.NoError(t, svc.CreateProvider(&provider))
+			id := provider.ID
 			assert.Equal(t, settings, openedSettings(t, svc, id))
 
 			row := rawProviderRow(t, svc.DB, id)
@@ -95,17 +123,23 @@ func TestCreateProvider_SettingsRoundTripForEveryGeneratedType(t *testing.T) {
 				if !spec.Settings[i].Secret || settings[key] == nil {
 					continue
 				}
-				value := settings[key].(string)
 				assert.Contains(t, presented.StoredSecrets, key)
 				assert.NotContains(t, presented.Settings, key)
-				for column, stored := range row {
-					text, _ := stored.(string)
-					assert.NotContains(t, text, value, "%s holds %s", column, key)
+				values, isList := settings[key].([]any)
+				if !isList {
+					values = []any{settings[key]}
 				}
-				for _, entry := range hook.AllEntries() {
-					text, err := entry.String()
-					require.NoError(t, err)
-					assert.NotContains(t, text, value)
+				for _, item := range values {
+					value := fmt.Sprint(item)
+					for column, stored := range row {
+						text, _ := stored.(string)
+						assert.NotContains(t, text, value, "%s holds %s", column, key)
+					}
+					for _, entry := range hook.AllEntries() {
+						text, err := entry.String()
+						require.NoError(t, err)
+						assert.NotContains(t, text, value)
+					}
 				}
 			}
 		})

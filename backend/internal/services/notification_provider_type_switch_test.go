@@ -38,7 +38,7 @@ func TestCheckProviderTypeSwitch_OffRefusesWithFixedMessage(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrProviderTypeDisabled)
 	assert.Equal(t,
-		"Notifications to Apprise are switched off. An admin can switch them on under Settings > Notifications > Provider types.",
+		"Notifications to "+mustSpec(t, "apprise").DisplayName+" are switched off. An admin can switch them on under Settings > Notifications > Provider types.",
 		err.Error())
 }
 
