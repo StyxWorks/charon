@@ -1274,7 +1274,7 @@ export default function ProxyHostForm({ host, duplicatedFrom, onSubmit, onCancel
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">Auto-manage with Let's Encrypt (recommended)</SelectItem>
+                <SelectItem value="none">{t('certificates.autoManage')}</SelectItem>
                 {certificates.map(cert => {
                   const token = getEntityToken(cert)
                   if (!token) return null
@@ -1288,7 +1288,7 @@ export default function ProxyHostForm({ host, duplicatedFrom, onSubmit, onCancel
               </SelectContent>
             </Select>
             <p className="text-xs text-gray-500 mt-1">
-              Choose an existing certificate if already issued for these domains, or let Charon request/renew via Let's Encrypt automatically.
+              {t('certificates.autoManageHelp')}
             </p>
           </div>
 

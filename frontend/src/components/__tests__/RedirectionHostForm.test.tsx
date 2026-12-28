@@ -333,7 +333,7 @@ describe('RedirectionHostForm', () => {
       const host = sampleHost({ certificate_id: '   ' })
       renderWithClient(<RedirectionHostForm host={host} onSubmit={mockOnSubmit} onCancel={mockOnCancel} />)
 
-      expect(screen.getByRole('combobox', { name: /certificate/i })).toHaveTextContent(/let's encrypt/i)
+      expect(screen.getByRole('combobox', { name: /certificate/i })).toHaveTextContent(/auto-manage certificate/i)
     })
 
     it('pre-selects the certificate when certificate_id is already an "id:" token', async () => {
@@ -368,7 +368,7 @@ describe('RedirectionHostForm', () => {
 
       await userEvent.click(screen.getByRole('combobox', { name: /certificate/i }))
 
-      expect(await screen.findByRole('option', { name: /let's encrypt/i })).toBeInTheDocument()
+      expect(await screen.findByRole('option', { name: /auto-manage certificate/i })).toBeInTheDocument()
       expect(screen.getByRole('option', { name: /cert 1/i })).toBeInTheDocument()
     })
 
@@ -402,7 +402,7 @@ describe('RedirectionHostForm', () => {
       await userEvent.type(screen.getByLabelText(/target url/i), 'https://elsewhere.example.com')
 
       await selectComboboxOption(/certificate/i, /cert 1/i)
-      await selectComboboxOption(/certificate/i, /let's encrypt/i)
+      await selectComboboxOption(/certificate/i, /auto-manage certificate/i)
       await userEvent.click(screen.getByRole('button', { name: /^save$/i }))
 
       await waitFor(() => {

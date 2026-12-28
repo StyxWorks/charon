@@ -66,6 +66,32 @@ describe('settings API', () => {
     })
   })
 
+  describe('patchConfig', () => {
+    it('should send every changed setting in one nested PATCH /config', async () => {
+      const saved: settings.SettingsMap = { 'caddy.ssl_provider': 'zerossl', 'app.public_url': '' }
+      vi.mocked(client.patch).mockResolvedValue({ data: saved })
+
+      const result = await settings.patchConfig({
+        'caddy.ssl_provider': 'zerossl',
+        'caddy.keepalive_idle': '',
+        'app.public_url': 'https://charon.example.com',
+      })
+
+      expect(client.patch).toHaveBeenCalledTimes(1)
+      expect(client.patch).toHaveBeenCalledWith('/config', {
+        caddy: { ssl_provider: 'zerossl', keepalive_idle: '' },
+        app: { public_url: 'https://charon.example.com' },
+      })
+      expect(result).toEqual(saved)
+    })
+
+    it('should pass a refusal on to the caller', async () => {
+      vi.mocked(client.patch).mockRejectedValue(new Error('refused'))
+
+      await expect(settings.patchConfig({ 'caddy.keepalive_idle': 'x' })).rejects.toThrow('refused')
+    })
+  })
+
   describe('validatePublicURL', () => {
     it('should call POST /settings/validate-url with URL', async () => {
       const mockResponse = { valid: true, normalized: 'https://example.com' }

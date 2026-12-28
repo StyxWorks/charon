@@ -277,49 +277,31 @@ test.describe('Import/Save Route Regression Coverage', () => {
         const saveButton = page.getByRole('button', { name: /save settings/i }).first();
         await expect(saveButton).toBeEnabled();
 
-        const saveResponsePromise = page.waitForResponse((response) => {
-          const request = response.request();
-          let payload: { key?: string; value?: string } | undefined;
-          try {
-            payload = request.postDataJSON() as { key?: string; value?: string };
-          } catch {
-            return false;
-          }
-          return (
-            response.url().includes('/api/v1/settings') &&
-            request.method() === 'POST' &&
-            payload.key === 'caddy.keepalive_idle' &&
-            payload.value === updatedKeepaliveIdle
-          );
-        });
+        const waitForKeepaliveSave = (value: string) =>
+          page.waitForResponse((response) => {
+            const request = response.request();
+            if (!response.url().endsWith('/api/v1/config') || request.method() !== 'PATCH') {
+              return false;
+            }
+            const payload = request.postDataJSON() as { caddy?: { keepalive_idle?: string } };
+            return payload.caddy?.keepalive_idle === value;
+          });
+
+        const saveResponsePromise = waitForKeepaliveSave(updatedKeepaliveIdle);
 
         await saveButton.click();
         const saveResponse = await saveResponsePromise;
-        expectCanonicalSuccess(saveResponse.status(), 'POST /api/v1/settings (caddy.keepalive_idle)');
+        expectCanonicalSuccess(saveResponse.status(), 'PATCH /api/v1/config (caddy.keepalive_idle)');
 
         // Deterministic UI effect: reloading should preserve the value we just saved.
         await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.locator('#keepalive-idle')).toHaveValue(updatedKeepaliveIdle);
 
         await keepaliveIdleInput.fill(originalKeepaliveIdle);
-        const restoreResponsePromise = page.waitForResponse((response) => {
-          const request = response.request();
-          let payload: { key?: string; value?: string } | undefined;
-          try {
-            payload = request.postDataJSON() as { key?: string; value?: string };
-          } catch {
-            return false;
-          }
-          return (
-            response.url().includes('/api/v1/settings') &&
-            request.method() === 'POST' &&
-            payload.key === 'caddy.keepalive_idle' &&
-            payload.value === originalKeepaliveIdle
-          );
-        });
+        const restoreResponsePromise = waitForKeepaliveSave(originalKeepaliveIdle);
         await saveButton.click();
         const restoreResponse = await restoreResponsePromise;
-        expectCanonicalSuccess(restoreResponse.status(), 'POST /api/v1/settings (restore caddy.keepalive_idle)');
+        expectCanonicalSuccess(restoreResponse.status(), 'PATCH /api/v1/config (restore caddy.keepalive_idle)');
 
         const wrongSettingsMethod = await page.request.delete('/api/v1/settings', { headers });
         expectPredictableRouteMiss(wrongSettingsMethod.status());

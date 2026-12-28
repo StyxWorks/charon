@@ -42,16 +42,33 @@ Navigate to **Settings → System** and find the **SSL Provider** dropdown in th
 - **Let's Encrypt (Staging)**: When testing your setup—certificates are not trusted by browsers but have no rate limits.
 - **ZeroSSL**: When you've hit Let's Encrypt rate limits or prefer an alternative CA. ZeroSSL needs an email address (see below).
 
+## Your ACME Email Address
+
+Certificate authorities use this email address to send you notices. Don't count on an expiry warning: Let's Encrypt no longer sends one, so check the certificate list in Charon.
+
+- **Where to change it:** Go to **Settings → System**. Type the address in the **ACME Email** box, which sits directly under **SSL Provider**, then click **Save Settings**. Only administrators can change it.
+- **It takes effect right away.** Charon uses the new address for the next certificate it asks for. Charon does not reissue the certificates you already have.
+- **You can change it, but not remove it.** If an address is already saved, an empty box is refused, and Charon tells you why. Your certificate authority keeps the old account, and Charon does not delete it.
+- **Use a real address you check.** Some certificate authorities refuse made-up addresses such as `admin@example.com`. Type only the address itself, with no name in front and no `{` or `}` characters.
+
+If you have no email address saved, Charon still gets certificates:
+
+- **Auto (Recommended) and Let's Encrypt (Prod)** use Let's Encrypt. There is no ZeroSSL backup.
+- **ZeroSSL** cannot be used without an email, so Charon uses Let's Encrypt instead. Settings → System shows a warning next to the setting.
+- **Let's Encrypt (Staging)** gives you untrusted staging certificates, as described in [Testing SSL Certificates](../acme-staging.md). Before this change, Charon quietly ignored this choice when no email was set and asked for real certificates. If you want trusted certificates, choose **Let's Encrypt (Prod)** before you upgrade.
+
 ## How the ZeroSSL Backup Works
 
 In **Auto (Recommended)** mode, if Let's Encrypt cannot issue a certificate for a domain, Charon asks ZeroSSL instead. ZeroSSL only works if these two things are in place:
 
-- **An email address is set in Charon.** Charon asks for one during setup. Charon uses it to create your ZeroSSL account and to send certificate notices. Without an email, ZeroSSL cannot issue a certificate.
+- **An email address is set in Charon.** Charon asks for one during setup, and you can change it in **Settings → System** (see [Your ACME Email Address](#your-acme-email-address)). Charon uses it to create your ZeroSSL account and to send certificate notices. Without an email, ZeroSSL cannot issue a certificate.
 - **Your domain allows ZeroSSL.** Some domains have a DNS setting called a **CAA record**. It lists which certificate companies may issue certificates for the domain. If your domain has one, add `sectigo.com` to its list. ZeroSSL's certificates come from Sectigo. If you have never set a CAA record, you can skip this step.
 
 **ZeroSSL's free plan has limits.** From 1 January 2027, a free ZeroSSL account can hold 3 certificates in total (across all of your domains, not 3 per domain), and it cannot issue wildcard certificates. This means the ZeroSSL backup will not cover a wildcard certificate, or a fourth certificate on a free account. Check [ZeroSSL's plans page](https://zerossl.com/p/plans-2027) for the current details.
 
 Want Let's Encrypt only? Go to **Settings → System** and choose **Let's Encrypt (Prod)** instead of Auto (Recommended). Charon will then never use ZeroSSL.
+
+Settings save as soon as you click **Save Settings**, and Charon applies them right away. If a certificate or connection setting cannot be applied, none of the changes on the page are saved, and Charon shows you why.
 
 If you switch to **ZeroSSL** on a running system, Charon does not reissue your certificates right away. Existing hosts keep their Let's Encrypt certificate until Charon restarts or that certificate is due for renewal.
 
@@ -64,6 +81,7 @@ Many people give their home devices names like `nas.local` or `router.internal`.
 - **Other names are unchanged.** A name such as `nas` or `nas.lan` is treated as a public name, as before.
 - **Your browser shows a warning at first.** Browsers do not trust Charon's local stamp until you install it. To remove the warning, install Charon's local certificate on each computer or phone you browse from. Until then, the warning is expected, and you should only click past it on your own home network.
 - **A wildcard you already have covers its names.** If you have a certificate for `*.home.arpa` set up in Charon, a name such as `nas.home.arpa` is covered by that certificate, and Charon does not make a separate one.
+- **Public IP addresses on a host that also has a name.** If one host lists a name and an IP address, Charon gives the IP address a local certificate too, in the same way as home names. This does not give HTTPS to a host that has only an IP address. Those hosts are not covered by this change.
 
 **How to get Charon's local certificate:** The file is called `root.crt`. Open a terminal in the folder where you want to save it and run this command (replace `charon` with your container's name if you named it differently):
 

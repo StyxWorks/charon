@@ -52,7 +52,7 @@ vi.mock('../ui/Select', () => {
     children?: React.ReactNode
   }) => {
     const text = findText(children)
-    const isCertificateSelect = text.includes("Let's Encrypt")
+    const isCertificateSelect = text.includes('Auto-manage certificate')
 
     return (
       <div>

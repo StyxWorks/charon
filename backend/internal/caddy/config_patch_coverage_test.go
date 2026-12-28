@@ -175,11 +175,8 @@ func TestGenerateConfig_HTTPChallenge_ExcludesIPDomains(t *testing.T) {
 	require.NotEmpty(t, conf.Apps.TLS.Automation.Policies)
 
 	for _, p := range conf.Apps.TLS.Automation.Policies {
-		if p == nil {
-			continue
-		}
-		for _, s := range p.Subjects {
-			require.NotEqual(t, "192.168.1.1", s)
+		if p.IssuersRaw[0].(map[string]any)["module"] == "acme" {
+			require.NotContains(t, p.Subjects, "192.168.1.1")
 		}
 	}
 }

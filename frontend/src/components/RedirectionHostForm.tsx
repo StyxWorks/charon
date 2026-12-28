@@ -304,7 +304,7 @@ export default function RedirectionHostForm({ host, onSubmit, onCancel }: Redire
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">Auto-manage with Let&apos;s Encrypt (recommended)</SelectItem>
+                <SelectItem value="none">{t('certificates.autoManage')}</SelectItem>
                 {certificates.map((cert: Certificate) => {
                   const token = getEntityToken(cert)
                   if (!token) return null

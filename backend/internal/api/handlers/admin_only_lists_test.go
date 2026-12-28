@@ -113,8 +113,8 @@ func TestListRuleSets_EmptyListStaysAnArrayForStandardUsers(t *testing.T) {
 	assert.Equal(t, []any{}, body["rulesets"])
 }
 
-// TestGetSettings_AdminOnlyKeysAreHiddenFromStandardUsers describes the settings read: an administrator sees the allow-list
-// and the mail server details; any other caller sees <key>.has_value in their place and every other key is unchanged.
+// TestGetSettings_AdminOnlyKeysAreHiddenFromStandardUsers describes the settings read: an administrator sees the allow-list,
+// the mail server details and the ACME email; any other caller sees <key>.has_value in their place and every other key is unchanged.
 func TestGetSettings_AdminOnlyKeysAreHiddenFromStandardUsers(t *testing.T) {
 	db := OpenTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.Setting{}))
@@ -125,6 +125,7 @@ func TestGetSettings_AdminOnlyKeysAreHiddenFromStandardUsers(t *testing.T) {
 		{Key: "smtp_username", Value: "", Category: "smtp", Type: "string"},
 		{Key: "smtp_from_address", Value: "noreply@example.com", Category: "smtp", Type: "string"},
 		{Key: "smtp_encryption", Value: "starttls", Category: "smtp", Type: "string"},
+		{Key: "caddy.acme_email", Value: "certs@example.com", Category: "caddy", Type: "string"},
 		{Key: "app.name", Value: "Charon", Category: "app", Type: "string"},
 	} {
 		require.NoError(t, db.Create(&s).Error)
@@ -136,10 +137,13 @@ func TestGetSettings_AdminOnlyKeysAreHiddenFromStandardUsers(t *testing.T) {
 	adminBody := getJSONBody(t, admin, "/settings")
 	assert.Equal(t, "mail.example.com", adminBody["smtp_host"])
 	assert.Equal(t, "10.0.0.0/8", adminBody["security.admin_whitelist"])
+	assert.Equal(t, "certs@example.com", adminBody["caddy.acme_email"])
 
 	user := roleStampRouter("user")
 	user.GET("/settings", h.GetSettings)
 	userBody := getJSONBody(t, user, "/settings")
+	assert.NotContains(t, userBody, "caddy.acme_email")
+	assert.Equal(t, true, userBody["caddy.acme_email.has_value"])
 	for _, key := range adminOnlySettingKeys {
 		assert.NotContains(t, userBody, key)
 	}

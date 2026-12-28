@@ -58,7 +58,11 @@ func (f zoneFixture) apply(t *testing.T) (dns []zonePolicy, plain []string, issu
 	t.Helper()
 	require.NoError(t, f.manager.ApplyConfig(context.Background()))
 	for _, policy := range f.client.LastLoadedConfig.Apps.TLS.Automation.Policies {
-		challenges, ok := policy.IssuersRaw[0].(map[string]any)["challenges"].(map[string]any)
+		issuer := policy.IssuersRaw[0].(map[string]any)
+		if issuer["module"] == "internal" {
+			continue
+		}
+		challenges, ok := issuer["challenges"].(map[string]any)
 		if !ok {
 			plain = append(plain, policy.Subjects...)
 			continue

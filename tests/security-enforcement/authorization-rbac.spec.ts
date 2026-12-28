@@ -1026,6 +1026,7 @@ test.describe('Standard user management permissions (PR 32)', () => {
         'smtp_username',
         'smtp_from_address',
         'smtp_encryption',
+        'caddy.acme_email',
       ];
 
       const adminResponse = await adminApi.get('/api/v1/settings');

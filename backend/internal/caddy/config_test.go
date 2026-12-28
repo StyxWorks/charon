@@ -1532,8 +1532,8 @@ func TestGenerateConfig_NormalizeAdvancedConfig(t *testing.T) {
 	require.True(t, foundHeaders, "advanced config handler should be present")
 }
 
-// TestGenerateConfig_NoACMEEmailNoTLS verifies no TLS config when no ACME email
-func TestGenerateConfig_NoACMEEmailNoTLS(t *testing.T) {
+// Without an ACME email the names still have a policy, whose issuer has no email (GitHub #2500).
+func TestGenerateConfig_NoACMEEmail(t *testing.T) {
 	hosts := []models.ProxyHost{
 		{
 			UUID:        "uuid-1",
@@ -1548,8 +1548,9 @@ func TestGenerateConfig_NoACMEEmailNoTLS(t *testing.T) {
 	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "", "", "", false, false, false, false, false, "", nil, nil, nil, nil, nil)
 	require.NoError(t, err)
 
-	// TLS automation policies should not be set
-	require.Nil(t, config.Apps.TLS)
+	require.Equal(t, []*AutomationPolicy{{
+		Subjects: []string{"app.example.com"}, IssuersRaw: []any{map[string]any{"module": "acme"}},
+	}}, config.Apps.TLS.Automation.Policies)
 }
 
 // TestGenerateConfig_SecurityDecisionsWithAdminWhitelist verifies admin bypass for blocks

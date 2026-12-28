@@ -180,17 +180,16 @@ func TestLoadDNSProviders_ReadFailure(t *testing.T) {
 	require.Empty(t, configs)
 }
 
-// The reason goes away once an ACME email is set.
-func TestApplyConfig_NoEmailIssue(t *testing.T) {
+// A DNS provider is used with and without an ACME email (GitHub #2500).
+func TestApplyConfig_DNSProviderWithoutEmail(t *testing.T) {
 	f := newIssueFixture(t, models.DNSProvider{UUID: "p", ProviderType: "cloudflare", Enabled: true,
 		CredentialsEncrypted: encryptCredentials(t, map[string]string{"api_token": testutil.CloudflareToken("x")})})
-	email := func(value string) {
-		t.Helper()
+	for _, value := range []string{"", "admin@example.org"} {
 		require.NoError(t, f.db.Model(&models.Setting{}).Where("key = ?", "caddy.acme_email").Update("value", value).Error)
 		require.NoError(t, f.manager.ApplyConfig(context.Background()))
+		require.Empty(t, f.stored(t).ConfigIssue)
+		policies := f.client.LastLoadedConfig.Apps.TLS.Automation.Policies
+		require.Len(t, policies, 1)
+		require.Equal(t, []string{testWildcard}, policies[0].Subjects)
 	}
-	email("")
-	require.Equal(t, issueNoEmail, f.stored(t).ConfigIssue)
-	email("admin@example.org")
-	require.Empty(t, f.stored(t).ConfigIssue)
 }

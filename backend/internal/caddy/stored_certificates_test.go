@@ -41,9 +41,14 @@ func TestIssuerFolders(t *testing.T) {
 		{"both", issuerSettings{acmeEmail: email}, []string{production, zeroSSL}},
 		// A test system must not get trusted certificates from the fallback.
 		{"both staging", issuerSettings{acmeEmail: email, staging: true}, []string{staging}},
-		// Caddy falls back to its default authority, whatever the settings say.
-		{"no email", issuerSettings{sslProvider: "zerossl", staging: true}, []string{production}},
-		{"no email, both", issuerSettings{staging: true}, []string{production}},
+		// ZeroSSL needs an email (GitHub #2500).
+		{"no email, letsencrypt", issuerSettings{sslProvider: "letsencrypt"}, []string{production}},
+		{"no email, staging", issuerSettings{sslProvider: "letsencrypt", staging: true}, []string{staging}},
+		{"no email, zerossl", issuerSettings{sslProvider: "zerossl"}, []string{production}},
+		{"no email, both", issuerSettings{}, []string{production}},
+		{"no email, both staging", issuerSettings{staging: true}, []string{staging}},
+		{"unusable email, zerossl", issuerSettings{acmeEmail: "{x}@example.org", sslProvider: "zerossl"}, []string{production}},
+		{"unusable email, both", issuerSettings{acmeEmail: "{x}@example.org"}, []string{production}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { require.Equal(t, tt.want, tt.settings.issuerFolders()) })
