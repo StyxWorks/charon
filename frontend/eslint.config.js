@@ -18,6 +18,10 @@ import markdown from '@eslint/markdown';
 import { fixupPluginRules } from '@eslint/compat';
 import i18nJson from 'eslint-plugin-i18n-json';
 import betterTailwindcss from 'eslint-plugin-better-tailwindcss';
+import tanstackQuery from '@tanstack/eslint-plugin-query';
+import regexpPlugin from 'eslint-plugin-regexp';
+import reactPerf from 'eslint-plugin-react-perf';
+import eslintReact from '@eslint-react/eslint-plugin';
 import path from 'node:path';
 
 // Legacy testing-library warnings tracked in GH #1853. These files keep
@@ -243,6 +247,57 @@ export default tseslint.config(
       'better-tailwindcss': {
         entryPoint: 'src/index.css',
       },
+    },
+  },
+
+  // ── TanStack Query (dry run — recommended rules at "warn" pending triage) ──
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: tanstackQuery.configs['flat/recommended'][0].plugins,
+    rules: Object.fromEntries(
+      Object.keys(tanstackQuery.configs['flat/recommended'][0].rules).map(
+        name => [name, 'warn']
+      )
+    ),
+  },
+
+  // ── Regexp safety (dry run — recommended rules at "warn" pending triage) ──
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: regexpPlugin.configs['flat/recommended'].plugins,
+    rules: Object.fromEntries(
+      Object.keys(regexpPlugin.configs['flat/recommended'].rules).map(
+        name => [name, 'warn']
+      )
+    ),
+  },
+
+  // ── React render-perf pitfalls (dry run — all rules at "warn" pending triage) ──
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: { 'react-perf': reactPerf },
+    rules: Object.fromEntries(
+      Object.keys(reactPerf.configs.recommended.rules).map(name => [
+        name,
+        'warn',
+      ])
+    ),
+  },
+
+  // ── @eslint-react (dry run — recommended rules at "warn" pending triage) ──
+  // exhaustive-deps is already enforced via eslint-plugin-react-hooks above;
+  // disabled here to avoid duplicate reports of the same issue.
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: eslintReact.configs.recommended.plugins,
+    rules: {
+      ...Object.fromEntries(
+        Object.keys(eslintReact.configs.recommended.rules).map(name => [
+          name,
+          'warn',
+        ])
+      ),
+      '@eslint-react/exhaustive-deps': 'off',
     },
   },
 
