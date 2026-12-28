@@ -1,0 +1,22 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // Root package: the Playwright E2E suite plus repo tooling. frontend/ has its own knip.jsonc.
+  "entry": [
+    // Setup/teardown projects are matched by a regex `testMatch`, which knip cannot resolve.
+    "tests/**/*.setup.ts",
+    // Manual debug config, run with `npx playwright test --config`.
+    "playwright.caddy-debug.config.js",
+    // Loaded with require() from an inline script in .github/workflows/docs-to-issues.yml.
+    "scripts/ci/docs-to-issues.cjs",
+    // Opt-in debugging toolkit documented in docs/testing/debugging-guide.md; imported ad hoc while debugging.
+    "tests/utils/debug-logger.ts",
+    "tests/fixtures/network.ts",
+    "tests/reporters/debug-reporter.ts"
+  ],
+  // Limits the analysis to what this package owns; backend/, docs-site/, .claude/ and generated dirs stay out.
+  "project": ["tests/**/*.{ts,js}", "scripts/**/*.{js,cjs,mjs,ts}", "*.{js,cjs,mjs,ts}"],
+  // Installed by docs-to-issues.yml itself (`npm install --no-save`), so it is not a package dependency.
+  "ignoreDependencies": ["gray-matter"],
+  // System binary used to generate throwaway test certificates, not an npm package.
+  "ignoreBinaries": ["openssl"]
+}

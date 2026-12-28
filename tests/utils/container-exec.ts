@@ -78,7 +78,7 @@ export function execInContainer(container: string, args: readonly string[], opti
   }
 }
 
-export type ContainerHttpMethod = 'GET' | 'POST' | 'DELETE';
+type ContainerHttpMethod = 'GET' | 'POST' | 'DELETE';
 
 export interface ContainerHttpRequest {
   /** Host header. Must not contain CR, LF or spaces. */

@@ -22,7 +22,7 @@ export interface Notification {
 }
 
 /** Severity of an active alert, using the same values as a notification. */
-export type AlertSeverity = Notification['type'];
+type AlertSeverity = Notification['type'];
 
 /** Which part of Charon an alert's affected lists guard. Absent for proxy hosts. */
 export type AlertScope = 'management';
@@ -102,7 +102,7 @@ export const markAllNotificationsRead = async (): Promise<void> => {
  * How the server determined the client address. "unknown" means the request was relayed
  * without a verified client address, so ip is empty.
  */
-export type MyIPSource = 'direct' | 'forwarded' | 'unknown';
+type MyIPSource = 'direct' | 'forwarded' | 'unknown';
 
 /** Response containing the client's public IP address. */
 export interface MyIPResponse {

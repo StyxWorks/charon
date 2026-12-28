@@ -11,9 +11,6 @@ import {
   testDNSProviderCredentials,
   type DNSProvider,
   type DNSProviderRequest,
-  type DNSProviderTypeInfo,
-  type DNSProviderField,
-  type DNSTestResult,
   type UpdateDNSProviderRequest,
 } from '../api/dnsProviders'
 import { dnsProviderQueryKeys, invalidateDNSProvider } from './dnsQueryKeys'
@@ -107,8 +104,5 @@ export function useDNSProviderMutations() {
 export type {
   DNSProvider,
   DNSProviderRequest,
-  DNSProviderTypeInfo,
-  DNSProviderField,
-  DNSTestResult,
   UpdateDNSProviderRequest,
 }

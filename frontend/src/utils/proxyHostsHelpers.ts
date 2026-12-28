@@ -138,5 +138,3 @@ export async function applyBulkSettingsToHosts(options: {
   setApplyProgress?.(null)
   return { errors, completed }
 }
-
-export default {}

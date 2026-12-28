@@ -4,9 +4,9 @@
  * shows that string as one choice of a small select, so these helpers convert both ways.
  */
 
-export const ALL_NETWORKS_BIND = '0.0.0.0';
+const ALL_NETWORKS_BIND = '0.0.0.0';
 
-export type BindChoiceKind = 'auto' | 'all' | 'network' | 'custom';
+type BindChoiceKind = 'auto' | 'all' | 'network' | 'custom';
 
 export interface BindChoice {
   kind: BindChoiceKind;

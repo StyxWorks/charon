@@ -3,7 +3,7 @@ import { expect } from '../fixtures/test';
 import { waitForDialog, waitForLoadingComplete } from './wait-helpers';
 
 /** A token Caddy's Cloudflare module rejects on format, so the server refuses the save. */
-export const MALFORMED_CLOUDFLARE_TOKEN = 'not-a-valid-token';
+const MALFORMED_CLOUDFLARE_TOKEN = 'not-a-valid-token';
 
 /** A fake token that passes the Cloudflare module's format check (35-50 characters). */
 export const WELL_FORMED_CLOUDFLARE_TOKEN = 'e2e-test-cloudflare-fake-api-token-1234';

@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 
 import { redirectionHostsApi, type RedirectionHost } from '../api/redirectionHosts';
 
-export const REDIRECTION_HOSTS_QUERY_KEY = ['redirection-hosts'];
+const REDIRECTION_HOSTS_QUERY_KEY = ['redirection-hosts'];
 
 export function useRedirectionHosts() {
   return useQuery({

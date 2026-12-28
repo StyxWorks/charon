@@ -24,7 +24,7 @@ export const PRESET_ERROR_CODES = [
 export type CrowdsecPresetErrorCode = (typeof PRESET_ERROR_CODES)[number]
 
 /** Error body returned by the preset endpoints. */
-export interface CrowdsecPresetApiError {
+interface CrowdsecPresetApiError {
   error: string
   error_code?: CrowdsecPresetErrorCode
   /** `type/name` of each edited item behind a `preset_local_modified` outcome. */
@@ -194,15 +194,13 @@ export async function getCrowdsecPresetCache(slug: string, type?: string) {
 }
 
 /** States of a background preset install job. */
-export const APPLY_JOB_STATES = ['queued', 'running', 'verifying', 'succeeded', 'failed', 'timed_out', 'cancelled'] as const
-export type CrowdsecApplyJobState = (typeof APPLY_JOB_STATES)[number]
+export type CrowdsecApplyJobState = 'queued' | 'running' | 'verifying' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled'
 
 /** Phases a background install moves through. */
-export const APPLY_JOB_PHASES = ['preflight', 'snapshot', 'install', 'verify', 'reload', 'rollback'] as const
-export type CrowdsecApplyJobPhase = (typeof APPLY_JOB_PHASES)[number]
+type CrowdsecApplyJobPhase = 'preflight' | 'snapshot' | 'install' | 'verify' | 'reload' | 'rollback'
 
 /** Failure outcome of a job: a preset code, or `interrupted` when the server restarted mid-install. */
-export type CrowdsecApplyJobErrorCode = CrowdsecPresetErrorCode | 'interrupted'
+type CrowdsecApplyJobErrorCode = CrowdsecPresetErrorCode | 'interrupted'
 
 /** A background preset install job as reported by the server. */
 export interface CrowdsecApplyJob {
@@ -225,7 +223,7 @@ export interface CrowdsecApplyJob {
 }
 
 /** Error codes of the job endpoints. */
-export const APPLY_JOB_ERROR_CODES = ['job_not_found', 'job_not_active', 'invalid_job_id'] as const
+const APPLY_JOB_ERROR_CODES = ['job_not_found', 'job_not_active', 'invalid_job_id'] as const
 export type CrowdsecApplyJobApiErrorCode = (typeof APPLY_JOB_ERROR_CODES)[number]
 
 /** Reads the machine-readable outcome from a failed job request. */

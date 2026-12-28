@@ -3,7 +3,7 @@ import client from './client';
 import type { ImportConflictDetail } from './import';
 
 /** Represents a host parsed from an NPM export. */
-export interface NPMHost {
+interface NPMHost {
   domain_names: string;
   forward_scheme: string;
   forward_host: string;

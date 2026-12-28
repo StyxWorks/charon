@@ -4,7 +4,7 @@ import * as React from 'react'
 
 import { cn } from '../../utils/cn'
 
-export interface CheckboxProps
+interface CheckboxProps
   extends React.ComponentPropsWithoutRef<typeof CheckboxPrimitive.Root> {
   indeterminate?: boolean
 }

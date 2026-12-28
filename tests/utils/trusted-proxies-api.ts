@@ -10,7 +10,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 
 export const TRUSTED_PROXIES_PATH = '/api/v1/security/trusted-proxies';
 
-export type TrustSource = 'setting' | 'environment' | 'default';
+type TrustSource = 'setting' | 'environment' | 'default';
 
 export interface TrustedProxiesBody {
   proxies: string[];
@@ -41,7 +41,7 @@ export async function putTrustedProxies(api: APIRequestContext, proxies: string[
 }
 
 /** Clears the stored list, so the environment list or the built-in default applies again. */
-export async function clearTrustedProxies(api: APIRequestContext): Promise<void> {
+async function clearTrustedProxies(api: APIRequestContext): Promise<void> {
   const response = await api.delete(TRUSTED_PROXIES_PATH);
   expect(response.ok(), `DELETE ${TRUSTED_PROXIES_PATH} failed with ${response.status()}`).toBe(true);
 }

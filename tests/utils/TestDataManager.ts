@@ -115,7 +115,7 @@ export interface ProxyHostData {
 /**
  * One custom location of a proxy host (see `ProxyHostData.locations`)
  */
-export interface ProxyHostLocationData {
+interface ProxyHostLocationData {
   path: string;
   forwardHost: string;
   forwardPort: number;

@@ -4,7 +4,7 @@ import { createContext } from 'react'
 export type BuiltInTheme = 'dark' | 'light' | 'high-contrast-dark' | 'high-contrast-light' | 'solarized'
 
 // Special meta-themes
-export type MetaTheme = 'system' | 'custom'
+type MetaTheme = 'system' | 'custom'
 
 // All valid data-theme attribute values
 export type DataThemeValue = BuiltInTheme | 'custom'

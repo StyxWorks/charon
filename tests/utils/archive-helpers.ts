@@ -6,12 +6,6 @@ import { createWriteStream } from 'fs';
 import { randomBytes } from 'crypto';
 import { gzipSync } from 'zlib';
 
-export interface ArchiveOptions {
-  format: 'tar.gz' | 'zip';
-  compression?: 'high' | 'normal' | 'none';
-  files: Record<string, string>; // filename -> content
-}
-
 /**
  * Create a tar.gz archive with specified files
  * @param files - Object mapping filenames to their content
@@ -312,11 +306,6 @@ export async function readTarGzEntry(archive: Buffer, entryName: string): Promis
 
 /** Name of the hub item manifest that a CrowdSec export carries at the archive root. */
 export const HUB_MANIFEST_NAME = 'charon-hub-items.json';
-
-export interface HubItemRef {
-  type: string;
-  name: string;
-}
 
 /** Serialises a hub item manifest. Pass `version` or raw `items` to build an unsupported or damaged one. */
 export function hubManifest(items: unknown[], version: number = 1): string {

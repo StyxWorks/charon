@@ -21,7 +21,7 @@ const progressVariants = cva(
   }
 )
 
-export interface ProgressProps
+interface ProgressProps
   extends React.ComponentPropsWithoutRef<typeof ProgressPrimitive.Root>,
     VariantProps<typeof progressVariants> {
   showValue?: boolean

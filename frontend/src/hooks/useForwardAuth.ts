@@ -6,7 +6,7 @@ import {
   startForwardAuthSession,
 } from '../api/forwardAuth';
 
-export const FORWARD_AUTH_QUERY_KEY = ['forwardAuth'] as const;
+const FORWARD_AUTH_QUERY_KEY = ['forwardAuth'] as const;
 
 /** Sign-in gateway settings and readiness. Pass `enabled: false` for users who may not read them. */
 export function useForwardAuthStatus(options: { enabled?: boolean } = {}) {

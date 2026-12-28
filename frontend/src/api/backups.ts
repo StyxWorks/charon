@@ -54,12 +54,12 @@ export interface CreateBackupResponse {
 }
 
 /** create → the archive being built; restore → the archive being applied (plan §3.4.1). */
-export type BackupJobType = 'create' | 'restore'
+type BackupJobType = 'create' | 'restore'
 /** Async job lifecycle state (plan §3.2.3). */
-export type BackupJobStatus = 'pending' | 'running' | 'completed' | 'failed'
+type BackupJobStatus = 'pending' | 'running' | 'completed' | 'failed'
 
 /** `BackupJob.error` shape when `status === "failed"` (plan §3.2.3). */
-export interface BackupJobError {
+interface BackupJobError {
   message: string
   error_code?: string
 }
@@ -251,7 +251,7 @@ export const updateBackupSettings = async (payload: UpdateBackupSettingsPayload)
 export type RemoteTargetType = 's3' | 'sftp' | 'webdav' | 'dropbox' | 'google_drive'
 
 /** Non-secret WebDAV configuration, mirrors backend `services.WebDAVConfig` exactly. */
-export interface WebDAVConfig {
+interface WebDAVConfig {
   url: string
   username?: string
   base_path?: string
@@ -261,13 +261,13 @@ export interface WebDAVConfig {
 }
 
 /** Non-secret Dropbox configuration, mirrors backend `services.DropboxConfig` exactly. */
-export interface DropboxConfig {
+interface DropboxConfig {
   app_key: string
   folder_path?: string
 }
 
 /** Non-secret Google Drive configuration, mirrors backend `services.GoogleDriveConfig` exactly. */
-export interface GoogleDriveConfig {
+interface GoogleDriveConfig {
   client_id: string
   folder_path?: string
 }

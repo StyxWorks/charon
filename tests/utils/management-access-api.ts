@@ -9,8 +9,8 @@
 
 import { expect, type APIRequestContext, type APIResponse } from '@playwright/test';
 
-export const ACCESS_LISTS_PATH = '/api/v1/access-lists';
-export const MANAGEMENT_ACCESS_PATH = '/api/v1/security/management-access';
+const ACCESS_LISTS_PATH = '/api/v1/access-lists';
+const MANAGEMENT_ACCESS_PATH = '/api/v1/security/management-access';
 
 /** Refusal code for a choice or a change that would lock the caller out of Charon's own interface. */
 export const MANAGEMENT_LOCKOUT_CODE = 'management_access_would_lock_out';

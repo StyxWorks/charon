@@ -21,7 +21,7 @@ export interface Certificate {
   id?: number
 }
 
-export interface AssignedHost {
+interface AssignedHost {
   uuid: string
   name: string
   domain_names: string
@@ -93,9 +93,9 @@ export async function deleteCertificate(uuid: string): Promise<void> {
   await client.delete(`/certificates/${uuid}`)
 }
 
-export type BulkDeleteFailureReason = 'in_use' | 'not_found' | 'error'
+type BulkDeleteFailureReason = 'in_use' | 'not_found' | 'error'
 
-export interface BulkDeleteFailure {
+interface BulkDeleteFailure {
   uuid: string
   reason: BulkDeleteFailureReason
 }

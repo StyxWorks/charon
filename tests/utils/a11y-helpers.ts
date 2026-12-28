@@ -1,7 +1,7 @@
 import { expect } from '../fixtures/test';
 import type { AxeResults, Result } from 'axe-core';
 
-export type ViolationImpact = 'critical' | 'serious' | 'moderate' | 'minor';
+type ViolationImpact = 'critical' | 'serious' | 'moderate' | 'minor';
 
 export interface A11yAssertionOptions {
   failOn?: ViolationImpact[];
@@ -10,7 +10,7 @@ export interface A11yAssertionOptions {
 
 const DEFAULT_FAIL_ON: ViolationImpact[] = ['critical', 'serious'];
 
-export function getFailingViolations(
+function getFailingViolations(
   results: AxeResults,
   options: A11yAssertionOptions = {},
 ): Result[] {
@@ -24,7 +24,7 @@ export function getFailingViolations(
   );
 }
 
-export function formatViolation(violation: Result): string {
+function formatViolation(violation: Result): string {
   const nodes = violation.nodes
     .map((node, i) => {
       const selector = node.target.join(' ');

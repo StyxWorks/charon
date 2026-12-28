@@ -20,7 +20,7 @@ const LIBRARY_SEARCH_DELAY_MS = 300
 const LIBRARY_RESULT_LIMIT = 24
 
 /** Query key of a host's icon. */
-export const hostIconQueryKey = (uuid: string | undefined) => ['host-icon', uuid] as const
+const hostIconQueryKey = (uuid: string | undefined) => ['host-icon', uuid] as const
 
 /**
  * Invalidates every cache that shows a host's icon: its own icon query, the launcher's accessible hosts and the

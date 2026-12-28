@@ -43,7 +43,7 @@ export interface RotationStatus {
 }
 
 /** Per-store outcome of a rotation run */
-export interface StoreRotation {
+interface StoreRotation {
   store: string
   total: number
   rotated: number

@@ -168,8 +168,6 @@ ignore:
 
   # Vitest setup files
   - "frontend/vitest.config.ts"
-  - "frontend/src/setupTests.ts"
 
   # Playwright E2E config
   - "frontend/playwright.config.ts"
-  - "frontend/e2e/**"

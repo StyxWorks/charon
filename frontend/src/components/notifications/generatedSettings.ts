@@ -135,7 +135,7 @@ export const buildSettingsRequest = (
 };
 
 /** True for a setting that holds the web address of a server. */
-export const isAddressSetting = (setting: ProviderSetting): boolean => setting.type === 'url' && setting.destination;
+const isAddressSetting = (setting: ProviderSetting): boolean => setting.type === 'url' && setting.destination;
 
 /**
  * Drops the credentials from settings meant for a preview, which refuses them. A secret address may stay, because

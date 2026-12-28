@@ -1,7 +1,7 @@
 import client from './client';
 
 /** Readiness problems the sign-in gateway reports (GitHub #1395). */
-export type ForwardAuthProblemCode =
+type ForwardAuthProblemCode =
   | 'cookie_domain_missing'
   | 'cookie_domain_invalid'
   | 'public_url_missing'

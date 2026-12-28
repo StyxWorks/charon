@@ -9,7 +9,7 @@ import {
   type RemoteServer
 } from '../api/remoteServers';
 
-export const QUERY_KEY = ['remote-servers'];
+const QUERY_KEY = ['remote-servers'];
 
 export function useRemoteServers(enabledOnly = false) {
   const queryClient = useQueryClient();

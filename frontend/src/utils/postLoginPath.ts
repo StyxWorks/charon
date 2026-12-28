@@ -1,7 +1,7 @@
 import type { User } from '../context/AuthContextValue'
 
 /** The `from` value RequireAuth stores in `location.state` (a react-router Location, or any Location-like object). */
-export interface LocationLike {
+interface LocationLike {
   pathname: string
   search?: string
   hash?: string

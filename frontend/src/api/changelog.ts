@@ -1,7 +1,7 @@
 import client from './client';
 
 /** A single security-relevant changelog item: a vague-by-design summary plus its source commit. */
-export interface SecurityEntry {
+interface SecurityEntry {
   summary: string;
   sha: string;
 }

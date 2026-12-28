@@ -146,7 +146,7 @@ test('Enable Cerberus', async ({ page }) => {
   });
 
   await test.step('Verify toggle reflects new state', async () => {
-    await expectSwitchState(toggle, true);
+    await expect(toggle).toBeChecked();
   });
 });
 ```
@@ -352,7 +352,7 @@ test('Enable and verify feature', async ({ page }) => {
   });
 
   await test.step('Verify UI reflects state', async () => {
-    await expectSwitchState(toggle, true);
+    await expect(toggle).toBeChecked();
     await expect(page.getByText(/feature active/i)).toBeVisible();
   });
 });
@@ -495,7 +495,6 @@ test.afterEach(async ({ request }) => {
 | -------- | --------- | ------ |
 | `getFormFieldByLabel()` | Cross-browser form field locator | `tests/utils/ui-helpers.ts` |
 | `clickSwitch()` | Reliable switch/toggle interaction | `tests/utils/ui-helpers.ts` |
-| `expectSwitchState()` | Assert switch checked state | `tests/utils/ui-helpers.ts` |
 | `waitForFeatureFlagPropagation()` | Poll for flag state | `tests/utils/wait-helpers.ts` |
 | `clickAndWaitForResponse()` | Atomic click + wait | `tests/utils/wait-helpers.ts` |
 | `retryAction()` | Retry with exponential backoff | `tests/utils/wait-helpers.ts` |

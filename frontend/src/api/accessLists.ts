@@ -37,10 +37,6 @@ export interface CreateAccessListRequest {
   enabled?: boolean;
 }
 
-export interface TestIPRequest {
-  ip_address: string;
-}
-
 export interface TestIPResponse {
   allowed: boolean;
   reason: string;

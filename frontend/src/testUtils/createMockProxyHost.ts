@@ -25,5 +25,3 @@ export const createMockProxyHost = (overrides: Partial<ProxyHost> = {}): ProxyHo
   updated_at: '2025-01-01T00:00:00Z',
   ...overrides,
 })
-
-export default createMockProxyHost

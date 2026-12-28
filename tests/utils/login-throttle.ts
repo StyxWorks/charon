@@ -13,7 +13,7 @@
 import type { APIResponse } from '@playwright/test';
 
 /** Error thrown when a login is still throttled after honoring Retry-After once. */
-export const LOGIN_THROTTLED_ERROR =
+const LOGIN_THROTTLED_ERROR =
   'login throttled (429): E2E auth budgets too low for this stack?';
 
 /** Upper bound on how long a fixture waits for a throttled login. */
@@ -26,7 +26,7 @@ const DEFAULT_RETRY_AFTER_MS = 1_000;
  * Convert a response's `Retry-After` header (delta-seconds or HTTP-date) into
  * a wait in milliseconds, clamped to [1 s, 10 s].
  */
-export function retryAfterDelayMs(response: APIResponse, nowMs: number = Date.now()): number {
+function retryAfterDelayMs(response: APIResponse, nowMs: number = Date.now()): number {
   const raw = response.headers()['retry-after']?.trim();
   let delayMs = DEFAULT_RETRY_AFTER_MS;
 

@@ -6,11 +6,11 @@
  */
 
 /** A 64×32 PNG: the left half is red, the right half is blue. Not square, so a stored square proves the crop. */
-export const NON_SQUARE_PNG_BASE64 =
+const NON_SQUARE_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAAOElEQVR4nO3PsQkAAAzDsPz/dHpFliLwbFCaTBvvu94DAAAAAAAAAAAAAAAAAAAAAAAAAAAAPAQcOkv4asq/aw0AAAAASUVORK5CYII";
 
 /** A 2049×1 PNG. One pixel high, so it stays tiny while exceeding the 2048 px per-side limit. */
-export const OVERSIZED_PNG_BASE64 =
+const OVERSIZED_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAACAEAAAABCAIAAAAqtLKbAAAAHklEQVR4nO3CAQ0AAAzDoEq/9PtYINSlqqqqqqrufen0AL1CmjZ6AAAAAElFTkSuQmCC";
 
 export const NON_SQUARE_PNG = Buffer.from(NON_SQUARE_PNG_BASE64, "base64");

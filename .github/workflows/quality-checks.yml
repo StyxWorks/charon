@@ -865,10 +865,14 @@ jobs:
         working-directory: frontend
         run: npm run lint:locales
 
+      - name: Check for unused frontend code and dependencies
+        working-directory: frontend
+        run: npm run knip
+
   # Not path-filtered on purpose: a path-filtered job is skipped on unrelated PRs,
   # and a skipped job cannot satisfy a required status check. Running it always
   # keeps it requirable without an always-run wrapper job. It is cheap (root
-  # npm ci plus eslint over tests/).
+  # npm ci plus eslint over tests/ and playwright.config.js).
   e2e-lint:
     name: E2E Test Lint (Playwright)
     runs-on: ubuntu-latest
@@ -889,3 +893,6 @@ jobs:
 
       - name: Run E2E lint
         run: npm run lint:e2e
+
+      - name: Check for unused root code and dependencies
+        run: npm run knip

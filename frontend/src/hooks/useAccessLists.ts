@@ -18,13 +18,6 @@ export function useAccessList(uuid: string | undefined) {
   });
 }
 
-export function useAccessListTemplates() {
-  return useQuery({
-    queryKey: ['accessListTemplates'],
-    queryFn: accessListsApi.getTemplates,
-  });
-}
-
 export function useCreateAccessList() {
   const queryClient = useQueryClient();
 

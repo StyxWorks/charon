@@ -428,8 +428,8 @@ export const APPLY_ROUTE = new RegExp(`${ADMIN}/presets/apply${END}`);
 export const JOB_CURRENT_ROUTE = new RegExp(`${ADMIN}/presets/jobs/current${END}`);
 export const JOB_BY_ID_ROUTE = new RegExp(`${ADMIN}/presets/jobs/(?!current)[^/?]+${END}`);
 
-export type JobState = 'queued' | 'running' | 'verifying' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled';
-export type JobPhase = 'preflight' | 'snapshot' | 'install' | 'verify' | 'reload' | 'rollback';
+type JobState = 'queued' | 'running' | 'verifying' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled';
+type JobPhase = 'preflight' | 'snapshot' | 'install' | 'verify' | 'reload' | 'rollback';
 
 export interface JobStatusOptions {
   state: JobState;

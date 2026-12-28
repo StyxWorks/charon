@@ -1,7 +1,7 @@
 import client from './client'
 
 /** Audit log event category */
-export type EventCategory =
+type EventCategory =
   | 'dns_provider'
   | 'certificate'
   | 'proxy_host'
@@ -10,7 +10,7 @@ export type EventCategory =
   | 'orthrus_write'
 
 /** Audit log action type */
-export type AuditAction =
+type AuditAction =
   | 'dns_provider_create'
   | 'dns_provider_update'
   | 'dns_provider_delete'
@@ -57,7 +57,7 @@ export interface AuditLogFilters {
 }
 
 /** Pagination metadata returned alongside a list of audit logs */
-export interface AuditLogPagination {
+interface AuditLogPagination {
   page: number
   limit: number
   total: number

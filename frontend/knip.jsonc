@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "entry": [
+    // Web Push service worker, registered by URL (`/sw.js`) rather than imported.
+    "public/sw.js"
+  ],
+  "project": ["src/**/*.{ts,tsx,css}", "scripts/**/*.{js,mjs}", "public/**/*.js", "*.{js,ts}"]
+}

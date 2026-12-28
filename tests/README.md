@@ -71,18 +71,10 @@ tests/
 #### Switch/Toggle Components
 
 ```typescript
-import { clickSwitch, expectSwitchState, toggleSwitch } from './utils/ui-helpers';
+import { clickSwitch } from './utils/ui-helpers';
 
 // Click a switch reliably (handles hidden input pattern)
 await clickSwitch(page.getByRole('switch', { name: /cerberus/i }));
-
-// Assert switch state
-await expectSwitchState(switchLocator, true); // Checked
-await expectSwitchState(switchLocator, false); // Unchecked
-
-// Toggle and get new state
-const newState = await toggleSwitch(switchLocator);
-console.log(`Switch is now ${newState ? 'enabled' : 'disabled'}`);
 ```
 
 **Why**: Switch components use a hidden `<input>` with styled siblings. Direct clicks fail in WebKit/Firefox.
@@ -120,10 +112,7 @@ await scriptPath.fill('/usr/local/bin/dns-challenge.sh');
 #### Toast Notifications
 
 ```typescript
-import { waitForToast, getToastLocator } from './utils/ui-helpers';
-
-// Wait for toast with text
-await waitForToast(page, /success/i, { type: 'success', timeout: 5000 });
+import { getToastLocator } from './utils/ui-helpers';
 
 // Get toast locator for custom assertions
 const toast = getToastLocator(page, /error/i, { type: 'error' });
@@ -197,9 +186,6 @@ await modal.getByLabel(/domain/i).fill('example.com');
 
 // Wait for table rows
 await waitForTableLoad(page, 'table', { minRows: 5 });
-
-// Wait for WebSocket connection
-await waitForWebSocketConnection(page, /\/ws\/logs/);
 ```
 
 ### Debug Helpers (`utils/debug-logger.ts`)
@@ -325,7 +311,7 @@ test('Enable feature', async ({ page }) => {
   });
 
   await test.step('Verify UI', async () => {
-    await expectSwitchState(toggle, true);
+    await expect(toggle).toBeChecked();
   });
 });
 ```
@@ -354,11 +340,8 @@ test('Create proxy host', async ({ page, testData }) => {
 test('Start long task', async ({ page }) => {
   await page.getByRole('button', { name: /start/i }).click();
 
-  // Wait for progress bar
-  await waitForProgressComplete(page, { timeout: 30000 });
-
   // Verify completion
-  await expect(page.getByText(/complete/i)).toBeVisible();
+  await expect(page.getByText(/complete/i)).toBeVisible({ timeout: 30000 });
 });
 ```
 

@@ -24,7 +24,7 @@ interface BackupEntry {
  *
  * @returns the number of backups removed
  */
-export async function deleteBackupsCreatedSince(
+async function deleteBackupsCreatedSince(
   request: APIRequestContext,
   isoTime: string,
 ): Promise<number> {

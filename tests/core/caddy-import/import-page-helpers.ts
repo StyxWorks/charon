@@ -27,7 +27,7 @@ async function readCurrentPath(page: Page): Promise<string> {
   return page.evaluate(() => window.location.pathname).catch(() => '');
 }
 
-export async function getImportAuthMarkers(page: Page): Promise<{
+async function getImportAuthMarkers(page: Page): Promise<{
   currentUrl: string;
   currentPath: string;
   loginRoute: boolean;

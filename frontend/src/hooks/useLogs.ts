@@ -6,10 +6,8 @@ import {
   downloadLog,
   getLogContent,
   getLogs,
-  type LogFile,
   type LogFilter,
   type LogResponse,
-  type LogSortField,
 } from '../api/logs';
 
 /** Query key factory for log queries. */
@@ -62,4 +60,4 @@ export function useDownloadLog() {
   });
 }
 
-export type { LogFile, LogFilter, LogResponse, LogSortField };
+export type { LogFilter, LogResponse };

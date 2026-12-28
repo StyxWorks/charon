@@ -31,7 +31,6 @@ export default defineConfig({
     exclude: [
       'node_modules/**',
       'dist/**',
-      'e2e/**', // Playwright E2E tests - run separately
       'tests/**', // Playwright smoke tests - run separately
     ],
     coverage: {
@@ -48,7 +47,6 @@ export default defineConfig({
         '**/*.config.*',
         '**/mockData.ts',
         'dist/',
-        'e2e/',
       ],
       thresholds: {
         lines: resolvedCoverageThreshold,

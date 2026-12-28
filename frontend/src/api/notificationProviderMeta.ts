@@ -47,7 +47,7 @@ export const DEDICATED_PROVIDER_META = {
   },
 } as const satisfies Record<string, DedicatedTypeMeta>;
 
-export type DedicatedProviderType = keyof typeof DEDICATED_PROVIDER_META;
+type DedicatedProviderType = keyof typeof DEDICATED_PROVIDER_META;
 
 /** Metadata for a dedicated type, matched case-insensitively. Undefined for every other type. */
 const metaFor = (type: string | undefined): DedicatedTypeMeta | undefined => {

@@ -13,7 +13,7 @@
  * One heartbeat as returned inside `MonitorSummary.recent_beats`.
  * Chronological ASC ordering is guaranteed by `makeBeatSeries`. (§3.5.2)
  */
-export interface BeatDTO {
+interface BeatDTO {
   status: 'up' | 'down';
   latency: number;
   created_at: string;
@@ -57,9 +57,9 @@ export interface UptimeHealth {
  * Fixed reference instant for the newest beat, so fixtures are deterministic
  * across runs. Callers can override via `endAt`.
  */
-export const FIXED_NOW = new Date('2026-08-27T12:00:00.000Z');
+const FIXED_NOW = new Date('2026-08-27T12:00:00.000Z');
 
-export interface BeatSeriesOptions {
+interface BeatSeriesOptions {
   /** Wall-clock of the newest (last) beat. Default: `FIXED_NOW`. */
   endAt?: Date;
   /** Spacing between consecutive beats, seconds. Default 30 (the interval floor). */
@@ -79,7 +79,7 @@ export interface BeatSeriesOptions {
  * Builds `n` heartbeats ordered **chronological ASC** (oldest first, newest
  * last) — matching the `recent_beats` ordering the summary endpoint promises.
  */
-export function makeBeatSeries(n: number, options: BeatSeriesOptions = {}): BeatDTO[] {
+function makeBeatSeries(n: number, options: BeatSeriesOptions = {}): BeatDTO[] {
   const {
     endAt = FIXED_NOW,
     intervalSeconds = 30,

@@ -37,7 +37,7 @@ export interface ProxyHostOptions {
 }
 
 /** Origin of the Caddy proxy hop, derived from the app URL the same way the route handling cases do. */
-export function proxyOrigin(): string {
+function proxyOrigin(): string {
   const url = new URL(APP_BASE_URL);
   return `${url.protocol}//${url.hostname}:${process.env.PLAYWRIGHT_CADDY_PROXY_PORT || '80'}`;
 }

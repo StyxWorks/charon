@@ -18,7 +18,7 @@ import {
 import { STORAGE_STATE } from '../constants';
 
 export const LOGIN_PROTECTION_PATH = '/api/v1/security/login-protection';
-export const PLAYWRIGHT_COMPOSE_FILES =
+const PLAYWRIGHT_COMPOSE_FILES =
   '.docker/compose/docker-compose.playwright-local.yml / docker-compose.playwright-ci.yml';
 const DEFAULT_FLOOD_BATCH_SIZE = 25;
 

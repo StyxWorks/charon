@@ -5,7 +5,7 @@ import { getApiErrorCode } from './errorBody';
 
 import type { IconView } from './hostIconTypes';
 
-export interface Location {
+interface Location {
   uuid?: string;
   path: string;
   forward_scheme: string;
@@ -154,13 +154,13 @@ export const deleteProxyHost = async (uuid: string, deleteUptime?: boolean): Pro
 /**
  * Error codes the duplicate endpoint attaches to a 409 refusal. A 404 (unknown host) carries no code.
  */
-export const PROXY_HOST_DUPLICATE_ERROR_CODES = [
+const PROXY_HOST_DUPLICATE_ERROR_CODES = [
   'duplicate_name_unavailable',
   'duplicate_source_domain_invalid',
   'duplicate_source_changed',
 ] as const;
 
-export type ProxyHostDuplicateErrorCode = (typeof PROXY_HOST_DUPLICATE_ERROR_CODES)[number];
+type ProxyHostDuplicateErrorCode = (typeof PROXY_HOST_DUPLICATE_ERROR_CODES)[number];
 
 /** What a failed duplicate request refused: a 409 error code, or 'not_found' for a 404. */
 export type ProxyHostDuplicateFailure = ProxyHostDuplicateErrorCode | 'not_found';
@@ -200,11 +200,6 @@ export const testProxyHostConnection = async (host: string, port: number): Promi
   await client.post('/proxy-hosts/test', { forward_host: host, forward_port: port });
 };
 
-export interface BulkUpdateACLRequest {
-  host_uuids: string[];
-  access_list_id: number | null;
-}
-
 export interface BulkUpdateACLResponse {
   updated: number;
   errors: { uuid: string; error: string }[];
@@ -227,11 +222,6 @@ export const bulkUpdateACL = async (
   });
   return data;
 };
-
-export interface BulkUpdateSecurityHeadersRequest {
-  host_uuids: string[];
-  security_header_profile_id: string | null;
-}
 
 export interface BulkUpdateSecurityHeadersResponse {
   updated: number;
@@ -258,11 +248,6 @@ export const bulkUpdateSecurityHeaders = async (
   );
   return data;
 };
-
-export interface BulkUpdateGroupRequest {
-  host_uuids: string[]
-  proxy_group_id: string | null
-}
 
 export interface BulkUpdateGroupResponse {
   updated: number

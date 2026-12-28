@@ -10,7 +10,6 @@ import {
   enableMultiCredentials,
   type DNSProviderCredential,
   type CredentialRequest,
-  type CredentialTestResult,
 } from '../api/credentials'
 import { credentialQueryKeys, invalidateDNSProvider } from './dnsQueryKeys'
 
@@ -117,5 +116,4 @@ export function useEnableMultiCredentials() {
 export type {
   DNSProviderCredential,
   CredentialRequest,
-  CredentialTestResult,
 }

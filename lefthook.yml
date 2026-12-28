@@ -128,10 +128,10 @@ pre-commit:
       glob: "frontend/src/locales/**/*.json"
       run: cd frontend && npm run lint:locales
 
-    # Root Playwright tests. The script lints the whole tests/ tree, so the
+    # Root Playwright tests. The script lints tests/ and playwright.config.js, so the
     # staged-file filter only decides when the step runs.
     e2e-lint:
-      glob: "{tests/*.{ts,js},tests/**/*.{ts,js},eslint.config.js,tests/tsconfig.json}"
+      glob: "{tests/*.{ts,js},tests/**/*.{ts,js},eslint.config.js,playwright.config.js,tests/tsconfig.json}"
       run: npm run lint:e2e
 
     semgrep:

@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 
 import { proxyGroupsApi, type CreateProxyGroupRequest } from '../api/proxyGroups';
 
-export const PROXY_GROUPS_QUERY_KEY = ['proxy-groups'];
+const PROXY_GROUPS_QUERY_KEY = ['proxy-groups'];
 
 export function useProxyGroups() {
   return useQuery({
