@@ -94,13 +94,15 @@ func planInternalCertificates(cands []*tlsCandidate) certificatePlan {
 //
 // Without an ACME email no policy is built, so Caddy uses its default certificate authority and no provider can be used
 // (GitHub #2500). The wildcards are still kept or skipped, because Caddy would not request the names they cover.
+//
+// Internal names are in no policy and are not skipped, so Caddy's local authority issues for them (GitHub #2523).
 func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, settings issuerSettings, stored storedCertificateLookup) certificatePlan {
 	configs := make(map[uint]DNSProviderConfig, len(providers))
 	for _, provider := range providers {
 		configs[provider.ID] = provider
 	}
 
-	dnsNames, httpNames := groupTLSNames(cands)
+	dnsNames, httpNames := publicTLSNames(cands)
 	plan := certificatePlan{issues: make(map[uint]string)}
 	httpNames, plan.withoutProvider = splitWildcards(httpNames)
 	leftOut := slices.Clone(plan.withoutProvider)
@@ -129,8 +131,6 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 
 	for _, name := range sortedUnique(leftOut) {
 		switch {
-		case isInternalWildcard(name) || (!isWildcard(name) && hasInternalSuffix(name)):
-			// Caddy's local authority issues these as long as no policy lists them.
 		case !isWildcard(name):
 			httpNames = append(httpNames, name)
 		case stored(name, settings.issuerFolders()):
@@ -156,15 +156,13 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 	return plan
 }
 
-// splitWildcards separates the names a plain policy can serve from the wildcards that need a DNS provider. Internal
-// wildcards are in neither list: Caddy's local authority issues them as long as no policy lists them.
+// splitWildcards separates the names a plain policy can serve from the wildcards that need a DNS provider.
 func splitWildcards(names []string) (plain, wildcards []string) {
 	for _, name := range names {
-		switch {
-		case !isWildcard(name):
-			plain = append(plain, name)
-		case !isInternalWildcard(name):
+		if isWildcard(name) {
 			wildcards = append(wildcards, name)
+		} else {
+			plain = append(plain, name)
 		}
 	}
 	return plain, wildcards
@@ -202,6 +200,20 @@ func groupTLSNames(cands []*tlsCandidate) (dnsNames map[uint][]string, httpNames
 		}
 	}
 	return dnsNames, httpNames
+}
+
+// publicTLSNames is groupTLSNames without the internal names. A provider left with no names is not in the result: it is
+// not needed, and a policy without subjects would apply to every name.
+func publicTLSNames(cands []*tlsCandidate) (dnsNames map[uint][]string, httpNames []string) {
+	dnsNames, httpNames = groupTLSNames(cands)
+	for providerID, names := range dnsNames {
+		if names = slices.DeleteFunc(names, isInternalName); len(names) > 0 {
+			dnsNames[providerID] = names
+		} else {
+			delete(dnsNames, providerID)
+		}
+	}
+	return dnsNames, slices.DeleteFunc(httpNames, isInternalName)
 }
 
 // buildDNSPolicies returns the DNS-01 policies of one provider for its names. The names it cannot serve are returned as

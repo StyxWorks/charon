@@ -41,10 +41,14 @@ const (
 	contractProviderID   = uint(1)
 	contractCredential   = "contract-credential"
 	contractEmail        = "admin@example.org"
+	contractLetsEncrypt  = "acme-v02.api.letsencrypt.org-directory"
 
 	// contractStorageDir and the log directory derived from it are created inside the
 	// container, where the unprivileged runtime user can write only below /tmp.
 	contractStorageDir = "/tmp/charon-contract/caddy/data"
+
+	// contractRunTimeout bounds one container. Caddy needs seconds, but a busy Docker host can take a minute to start it.
+	contractRunTimeout = 3 * time.Minute
 )
 
 // contractRow is what Charon must send to Caddy for one DNS provider.
@@ -249,12 +253,18 @@ type contractMode struct {
 	sslProvider     string
 	multiCredential bool
 	issuers         []string
+
+	// authorities are the issuers Caddy asks for a public name when an email is set, by the names of its storage folders.
+	authorities []string
 }
 
 var contractModes = []contractMode{
-	{name: "acme", sslProvider: "letsencrypt", issuers: []string{"acme"}},
-	{name: "zerossl", sslProvider: "zerossl", issuers: []string{"zerossl"}},
-	{name: "multi-credential", multiCredential: true, issuers: []string{"acme", "zerossl"}},
+	{name: "acme", sslProvider: "letsencrypt", issuers: []string{"acme"}, authorities: []string{contractLetsEncrypt}},
+	{name: "zerossl", sslProvider: "zerossl", issuers: []string{"zerossl"}, authorities: []string{"zerossl"}},
+	{
+		name: "multi-credential", multiCredential: true, issuers: []string{"acme", "zerossl"},
+		authorities: []string{contractLetsEncrypt, "zerossl"},
+	},
 }
 
 // TestDNSProviderCaddyConfig checks the config Charon generates for every registered DNS
@@ -343,6 +353,107 @@ func TestDNSProviderCaddyConfig(t *testing.T) {
 				})
 			}
 		}
+	}
+
+	// Caddy accepts a public policy for an internal name, but then never gets a certificate for it (GitHub #2523).
+	for _, host := range contractInternalHosts {
+		for _, mode := range contractModes {
+			for _, email := range []string{contractEmail, ""} {
+				t.Run(fmt.Sprintf("%s/%s/email=%t", host.name, mode.name, email != ""), func(t *testing.T) {
+					checkInternalNames(t, image, host, mode, email)
+				})
+			}
+		}
+	}
+}
+
+// contractInternal is a host with home-network names, which need a certificate from Caddy's local authority.
+type contractInternal struct {
+	name     string
+	internal []string
+	public   string // a public name on the same host, if any
+	provider bool   // whether the host has a DNS provider, which it uses only when it has a wildcard
+}
+
+// contractInternalNames has every ending Caddy never requests a public certificate for. No wildcard covers another
+// name, because Caddy would then not request that name.
+var contractInternalNames = []string{"localhost", "app.localhost", "nas.local", "nas.internal", "nas.home.arpa", "*.app.internal", "*.lan"}
+
+var contractInternalHosts = []contractInternal{
+	{name: "one internal name", internal: []string{"nas.local"}},
+	{name: "internal and public names", internal: contractInternalNames, public: contractSibling},
+	{name: "internal and public names with a provider", internal: contractInternalNames, public: contractWildcard, provider: true},
+	{name: "only internal names with a provider", internal: contractInternalNames, provider: true},
+}
+
+// checkInternalNames runs Caddy and checks which authority each name gets its certificate from.
+func checkInternalNames(t *testing.T, image string, host contractInternal, mode contractMode, email string) {
+	t.Helper()
+	input := contractInput{storageDir: contractStorageDir, email: email, mode: mode}
+	if host.provider {
+		input.useProvider("cloudflare", contractRows["cloudflare"].creds)
+	}
+	names := slices.Clone(host.internal)
+	if host.public != "" {
+		names = append(names, host.public)
+	}
+	config := input.generateHosts(t, []models.ProxyHost{contractHost("contract-internal", strings.Join(names, ","), input.provider)})
+
+	managed := len(names)
+	var authorities []string // asked for the public name
+	switch {
+	case host.public == "":
+	case email != "":
+		authorities = mode.authorities
+	case host.provider:
+		managed-- // Without an email the provider cannot be used, so Caddy does not request the wildcard.
+	default:
+		authorities = []string{contractLetsEncrypt} // Caddy's default (GitHub #2500).
+	}
+	if email != "" {
+		requireNoInternalSubjects(t, config, host)
+	}
+
+	run := runCaddy(t, image, config, managed)
+	for _, name := range host.internal {
+		if got := run.stored[name]; !slices.Equal(got, []string{"local"}) {
+			t.Errorf("%s has certificates from %v, want one from the local authority", name, got)
+		}
+		if got := run.refused[name]; got != nil {
+			t.Errorf("Caddy asked %v for %s, want only the local authority", got, name)
+		}
+	}
+	if host.public != "" {
+		if got := run.refused[host.public]; !slices.Equal(got, authorities) {
+			t.Errorf("Caddy asked %v for %s, want %v", got, host.public, authorities)
+		}
+		if got := run.stored[host.public]; got != nil {
+			t.Errorf("%s has certificates from %v without network access", host.public, got)
+		}
+	}
+	if t.Failed() {
+		t.Logf("Caddy output:\n%s", run.output)
+	}
+}
+
+// requireNoInternalSubjects checks that the config has one policy: for the public name, or without subjects when there
+// is none.
+func requireNoInternalSubjects(t *testing.T, config map[string]any, host contractInternal) {
+	t.Helper()
+	if host.public != "" && host.provider {
+		dnsChallenges(t, config)
+		policies, _ := jsonPath(t, config, "apps", "tls", "automation")["policies"].([]any)
+		if len(policies) != 1 || !reflect.DeepEqual(jsonObject(t, policies[0])["subjects"], []any{host.public}) {
+			t.Errorf("TLS policies = %v, want only one for %s", policies, host.public)
+		}
+		return
+	}
+	var want any
+	if host.public != "" {
+		want = []any{host.public}
+	}
+	if got := plainSubjects(t, config); !reflect.DeepEqual(got, want) {
+		t.Errorf("HTTP-01 subjects = %v, want %v", got, want)
 	}
 }
 
@@ -578,7 +689,7 @@ func storeContractCertificate(t *testing.T, storageDir string) {
 		t.Fatalf("create the certificate: %v", err)
 	}
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	for _, issuer := range []string{"acme-v02.api.letsencrypt.org-directory", "zerossl"} {
+	for _, issuer := range []string{contractLetsEncrypt, "zerossl"} {
 		dir := filepath.Join(storageDir, "certificates", issuer, "wildcard_."+contractBaseDomain)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatalf("create the storage directory: %v", err)
@@ -625,29 +736,38 @@ func generateContractConfig(t *testing.T, providerType string, creds map[string]
 // generate runs the real generator and returns the JSON document Caddy would receive.
 func (in contractInput) generate(t *testing.T) map[string]any {
 	t.Helper()
-	wildcard := models.ProxyHost{
-		UUID: "contract-wildcard", DomainNames: contractWildcard, ForwardHost: "upstream", ForwardPort: 8080, Enabled: true,
+	wildcard := contractHost("contract-wildcard", contractWildcard, in.provider)
+	hosts := []models.ProxyHost{wildcard, contractHost("contract-sibling", contractSibling, nil)}
+	if in.address != "" {
+		newer := wildcard
+		newer.UUID = "contract-newer"
+		hosts[0].DomainNames += "," + in.address
+		hosts = append(hosts, newer)
 	}
+	return in.generateHosts(t, hosts)
+}
+
+// contractHost returns an enabled host, with a DNS provider unless provider is nil.
+func contractHost(uuid, domains string, provider *caddy.DNSProviderConfig) models.ProxyHost {
+	host := models.ProxyHost{UUID: uuid, DomainNames: domains, ForwardHost: "upstream", ForwardPort: 8080, Enabled: true}
+	if provider != nil {
+		host.DNSProviderID = &provider.ID
+		host.DNSProvider = &models.DNSProvider{ID: provider.ID, ProviderType: provider.ProviderType}
+	}
+	return host
+}
+
+// generateHosts is generate for the given hosts.
+func (in contractInput) generateHosts(t *testing.T, hosts []models.ProxyHost) map[string]any {
+	t.Helper()
 	var providers []caddy.DNSProviderConfig
 	if in.provider != nil {
-		wildcard.DNSProviderID = &in.provider.ID
-		wildcard.DNSProvider = &models.DNSProvider{ID: in.provider.ID, ProviderType: in.provider.ProviderType}
 		providers = append(providers, *in.provider)
 
 		// Caddy does not read the file while it validates, so the container does not need it.
 		if files := caddy.MaterializeCredentialFiles(t.TempDir(), providers); len(files.Failures) > 0 {
 			t.Fatalf("write the credential files: %v", files.Failures)
 		}
-	}
-	hosts := []models.ProxyHost{
-		wildcard,
-		{UUID: "contract-sibling", DomainNames: contractSibling, ForwardHost: "upstream", ForwardPort: 8080, Enabled: true},
-	}
-	if in.address != "" {
-		newer := wildcard
-		newer.UUID = "contract-newer"
-		hosts[0].DomainNames += "," + in.address
-		hosts = append(hosts, newer)
 	}
 
 	config, err := caddy.GenerateConfig(hosts, in.storageDir, in.email, "", in.mode.sslProvider,
@@ -757,7 +877,7 @@ func caddyValidate(t *testing.T, image string, config map[string]any) (string, e
 	if err != nil {
 		t.Fatalf("marshal the config: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), contractRunTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "docker", "run", "-i", "--rm", "--network", "none",
@@ -765,4 +885,70 @@ func caddyValidate(t *testing.T, image string, config map[string]any) (string, e
 	cmd.Stdin = bytes.NewReader(raw)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// caddyRun is what Caddy did with the names it manages. Both maps hold the issuers by name.
+type caddyRun struct {
+	stored  map[string][]string // issuers of the certificates in Caddy's storage
+	refused map[string][]string // issuers Caddy asked without success, in that order
+	output  string
+}
+
+// runCaddyScript runs Caddy until it has finished with $1 names, then prints its log and the paths of the stored
+// certificates below $2. Caddy tries a failed name again after a minute, so each name counts once.
+const runCaddyScript = `
+cat > /tmp/config.json
+/usr/bin/caddy run --config /tmp/config.json > /tmp/caddy.log 2>&1 &
+for _ in $(seq 40); do
+	[ "$(grep -cE '"msg":"(certificate obtained successfully|will retry)"' /tmp/caddy.log)" -ge "$1" ] && break
+	kill -0 $! 2>/dev/null || break
+	sleep 0.5
+done
+cat /tmp/caddy.log
+cd "$2/certificates" 2>/dev/null && find . -name '*.crt'
+exit 0
+`
+
+// runCaddy runs Caddy with the config. "caddy validate" does not show which issuer a name gets. The container has no
+// network, so no certificate authority is ever contacted.
+func runCaddy(t *testing.T, image string, config map[string]any, names int) caddyRun {
+	t.Helper()
+	// The admin socket is in a directory of this machine, which the container does not have.
+	config = maps.Clone(config)
+	config["admin"] = map[string]any{"disabled": true}
+	raw, err := json.Marshal(config)
+	if err != nil {
+		t.Fatalf("marshal the config: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), contractRunTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "docker", "run", "-i", "--rm", "--network", "none", "--entrypoint", "/bin/sh",
+		image, "-c", runCaddyScript, "sh", fmt.Sprint(names), contractStorageDir)
+	cmd.Stdin = bytes.NewReader(raw)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run Caddy: %v\n%s", err, out)
+	}
+
+	run := caddyRun{stored: make(map[string][]string), refused: make(map[string][]string), output: string(out)}
+	for line := range strings.Lines(run.output) {
+		line = strings.TrimSpace(line)
+		if path, found := strings.CutPrefix(line, "./"); found {
+			// <issuer>/<name>/<name>.crt, where the name of a wildcard starts with "wildcard_".
+			issuer, file, _ := strings.Cut(path, "/")
+			name := strings.Replace(filepath.Dir(file), "wildcard_", "*", 1)
+			run.stored[name] = append(run.stored[name], issuer)
+			continue
+		}
+		var entry struct {
+			Message    string `json:"msg"`
+			Identifier string `json:"identifier"`
+			Issuer     string `json:"issuer"`
+		}
+		if json.Unmarshal([]byte(line), &entry) == nil && entry.Message == "could not get certificate from issuer" {
+			run.refused[entry.Identifier] = append(run.refused[entry.Identifier], entry.Issuer)
+		}
+	}
+	return run
 }

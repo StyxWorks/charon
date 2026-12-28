@@ -52,6 +52,12 @@ func generatePlan(t *testing.T, in planInput) planOutput {
 	config, err := GenerateConfig(in.hosts, in.storage, email, "", "letsencrypt",
 		true, false, false, false, false, "", nil, nil, nil, nil, in.providers, opts...)
 	require.NoError(t, err)
+	if config.Apps.TLS != nil && config.Apps.TLS.Automation != nil {
+		policies := config.Apps.TLS.Automation.Policies
+		for _, policy := range policies {
+			require.True(t, len(policy.Subjects) > 0 || len(policies) == 1, "a policy without subjects applies to every name")
+		}
+	}
 	out.config = config
 	return out
 }
@@ -365,8 +371,7 @@ func TestGenerateConfig_NoProviderSplitsMixedHost(t *testing.T) {
 	require.Empty(t, out.issues)
 	require.Equal(t, []string{"*.example.org"}, out.skipped())
 	require.Equal(t, []string{"*.other.test"}, out.subjects(true))
-	// Plain names of a host without a provider keep their place in the HTTP-01 policy.
-	require.Equal(t, []string{"example.org", "nas.local"}, out.subjects(false))
+	require.Equal(t, []string{"example.org"}, out.subjects(false))
 
 	policy := out.config.Apps.TLS.Automation.Policies[1]
 	issuer := policy.IssuersRaw[0].(map[string]any)
@@ -494,6 +499,80 @@ func TestGenerateConfig_InternalWildcardsWithoutProviderStayWithCaddy(t *testing
 		}
 		require.Equal(t, []string{"*.example.lan"}, out.subjects(false))
 	}
+}
+
+// A public policy that lists an internal name leaves it without a certificate (GitHub #2523).
+func TestGenerateConfig_InternalNamesAreInNoPolicy(t *testing.T) {
+	credentials := cloudflareConfig(0).Credentials
+	matched := zoneCredentialConfig(testProviderID, "cloudflare", map[string]map[string]string{"example.org": credentials})
+	internalNames := []string{
+		"localhost", "app.localhost", "nas.local", "nas.internal", "nas.home.arpa", "*.local", "*.home.arpa", "*.app.internal", "*.lan",
+	}
+	catchAll := zoneCredentialConfig(testProviderID, "cloudflare", map[string]map[string]string{"example.org": credentials})
+	for _, name := range internalNames {
+		catchAll.DomainCredentials[name] = ZoneMatch{CredentialUUID: "example.org"}
+	}
+
+	// A host uses its provider only when it has a wildcard.
+	setups := []struct {
+		name       string
+		public     string
+		providerID uint
+		providers  []DNSProviderConfig
+	}{
+		{"no provider", "example.org", 0, nil},
+		{"one credential", testWildcard, testProviderID, []DNSProviderConfig{cloudflareConfig(testProviderID)}},
+		{"zone credentials", testWildcard, testProviderID, []DNSProviderConfig{matched}},
+		{"zone credentials that match every name", testWildcard, testProviderID, []DNSProviderConfig{catchAll}},
+	}
+	for _, setup := range setups {
+		dns := setup.providerID != 0
+		for _, name := range internalNames {
+			t.Run(setup.name+"/"+name, func(t *testing.T) {
+				out := generatePlan(t, planInput{
+					hosts:     []models.ProxyHost{planHost(name+","+setup.public, setup.providerID)},
+					providers: setup.providers,
+				})
+				require.Equal(t, []string{setup.public}, out.subjects(dns))
+				require.Empty(t, out.subjects(!dns))
+				require.Empty(t, out.skipped())
+				require.Empty(t, out.issues)
+			})
+		}
+
+		t.Run(setup.name+"/only internal names", func(t *testing.T) {
+			in := planInput{
+				hosts:     []models.ProxyHost{planHost(strings.Join(internalNames, ","), setup.providerID)},
+				providers: setup.providers,
+			}
+			out := generatePlan(t, in)
+			require.Len(t, out.config.Apps.TLS.Automation.Policies, 1)
+			require.Empty(t, out.subjects(false))
+			require.NotContains(t, out.config.Apps.TLS.Automation.Policies[0].IssuersRaw[0], "challenges")
+			require.Empty(t, out.skipped())
+			require.Empty(t, out.issues)
+
+			in.noEmail = true
+			out = generatePlan(t, in)
+			require.Nil(t, out.config.Apps.TLS)
+			require.Empty(t, out.skipped())
+			require.Empty(t, out.issues)
+		})
+	}
+}
+
+// Names without an internal ending stay public, because Caddy treats them so.
+func TestGenerateConfig_OtherHomeNamesKeepTheirPolicy(t *testing.T) {
+	out := generatePlan(t, planInput{hosts: []models.ProxyHost{planHost("nas,nas.lan", 0)}})
+	require.Equal(t, []string{"nas", "nas.lan"}, out.subjects(false))
+}
+
+// The provider is not needed for a host with only internal names, so its state is not reported.
+func TestGenerateConfig_UnusableProviderWithOnlyInternalNames(t *testing.T) {
+	out := generatePlan(t, planInput{hosts: []models.ProxyHost{planHost("nas.local,*.home.arpa", testProviderID)}})
+	require.Empty(t, out.issues)
+	require.Empty(t, out.skipped())
+	require.Empty(t, out.subjects(false))
 }
 
 // With nothing left to name, one policy without subjects still carries the user's settings.
