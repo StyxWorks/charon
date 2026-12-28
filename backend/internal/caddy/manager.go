@@ -135,6 +135,8 @@ type Manager struct {
 	// upstreamResolver is the loopback answerer every reverse_proxy transport is pointed at when a config is loaded.
 	// Nil when the answerer is not running; the config is then loaded unchanged.
 	upstreamResolver atomic.Pointer[UpstreamResolver]
+	// stagingWarning limits the warning about untrusted staging certificates to one per process.
+	stagingWarning sync.Once
 }
 
 // EnforcementReport returns the enforcement report of the last successful apply. ok is false when no successful apply
@@ -302,6 +304,13 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 		} else {
 			effectiveStaging = false // Unknown value defaults to production
 		}
+	}
+
+	if _, hasEmail := UsableACMEEmail(acmeEmail); effectiveStaging && !hasEmail {
+		// Before the setting applied without an email, these installs had trusted certificates (GitHub #2500).
+		m.stagingWarning.Do(func() {
+			logger.Log().Warn("Staging certificates are in use, which browsers do not trust; to get trusted certificates, select Let's Encrypt (Prod) as the SSL provider in the system settings")
+		})
 	}
 
 	// Compute effective security flags (re-read runtime overrides)

@@ -15,7 +15,6 @@ import (
 // Reasons a DNS provider is left out of the running config. They are shown to the user on the provider, so they never
 // contain a credential value.
 const (
-	issueNoEmail        = "No ACME email is set, so this provider cannot be used for wildcard certificates."
 	issueDisabled       = "This provider is disabled, so its wildcard certificates will not be renewed."
 	issueNotLoaded      = "This provider could not be loaded."
 	issueNoKey          = "No encryption key is set (CHARON_ENCRYPTION_KEY), so the saved credentials cannot be read."
@@ -54,14 +53,18 @@ var (
 )
 
 // authorities returns the certificate authorities the settings select, in the order Caddy tries them. Staging has no
-// fallback, because a test system would then get trusted certificates from ZeroSSL.
+// fallback, because a test system would then get trusted certificates from ZeroSSL. ZeroSSL needs an email, so without
+// one Let's Encrypt takes its place.
 func (s issuerSettings) authorities() []certificateAuthority {
+	_, hasEmail := UsableACMEEmail(s.acmeEmail)
 	switch {
-	case s.sslProvider == "zerossl":
+	case s.sslProvider == "zerossl" && hasEmail:
 		return []certificateAuthority{zeroSSL}
+	case s.sslProvider == "zerossl":
+		return []certificateAuthority{letsEncrypt}
 	case s.staging:
 		return []certificateAuthority{letsEncryptStaging}
-	case s.sslProvider == "letsencrypt":
+	case s.sslProvider == "letsencrypt" || !hasEmail:
 		return []certificateAuthority{letsEncrypt}
 	default: // "both" or empty
 		return []certificateAuthority{letsEncrypt, zeroSSL}
@@ -76,6 +79,19 @@ func (s issuerSettings) buildIssuers(providerConfig map[string]any, timeoutSecon
 		issuers = append(issuers, buildACMEIssuer(s.acmeEmail, authority.ca, providerConfig, timeoutSeconds))
 	}
 	return issuers
+}
+
+// warnAboutEmail logs why the authority or the email in the config is not the saved one. The email itself is not logged.
+func (s issuerSettings) warnAboutEmail() {
+	if _, usable := UsableACMEEmail(s.acmeEmail); usable {
+		return
+	}
+	if s.acmeEmail != "" {
+		logger.Log().Warn("The saved ACME email cannot be used, so certificates are requested without an email; it must be one plain address without braces")
+	}
+	if s.sslProvider == "zerossl" {
+		logger.Log().Warn("ZeroSSL needs an ACME email, so certificates are requested from Let's Encrypt; set an ACME email to use ZeroSSL")
+	}
 }
 
 // certificatePlan says how Caddy gets the certificates of the hosts' names.
@@ -116,11 +132,12 @@ func planInternalCertificates(cands []*tlsCandidate) certificatePlan {
 // (GitHub #2488). Its plain names move to the HTTP-01 policy, so they keep the user's certificate authority, and each of
 // its wildcards is kept or skipped. The wildcards of a host without a provider take the same path (GitHub #2498).
 //
-// Without an ACME email no policy is built, so Caddy uses its default certificate authority and no provider can be used
-// (GitHub #2500). The wildcards are still kept or skipped, because Caddy would not request the names they cover.
+// The policies are built with and without an ACME email, so the user's certificate authority always applies
+// (GitHub #2500).
 //
 // Internal names are in no policy and are not skipped, so Caddy's local authority issues for them (GitHub #2523).
 func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, settings issuerSettings, stored storedCertificateLookup) certificatePlan {
+	settings.warnAboutEmail()
 	configs := make(map[uint]DNSProviderConfig, len(providers))
 	for _, provider := range providers {
 		configs[provider.ID] = provider
@@ -134,9 +151,6 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 		config, ok := configs[providerID]
 		if !ok {
 			config = DNSProviderConfig{ID: providerID, Issue: issueNotLoaded}
-		}
-		if settings.acmeEmail == "" {
-			config.Issue = issueNoEmail
 		}
 		policies, unusable, issue := buildDNSPolicies(config, dnsNames[providerID], settings)
 		plan.policies = append(plan.policies, policies...)
@@ -163,10 +177,6 @@ func planCertificates(cands []*tlsCandidate, providers []DNSProviderConfig, sett
 		default:
 			plan.skipped = append(plan.skipped, name)
 		}
-	}
-
-	if settings.acmeEmail == "" {
-		return plan
 	}
 
 	// Without any named policy, one policy without subjects carries the settings to every name.

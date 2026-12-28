@@ -1773,14 +1773,16 @@ func getDefaultSecurityHeaderProfile() *models.SecurityHeaderProfile {
 }
 
 // buildACMEIssuer builds a tls.issuance.acme issuer config. ca is the directory URL of the
-// certificate authority; empty means Let's Encrypt production, Caddy's default. When
-// providerConfig is non-nil, a DNS-01 challenge is configured under challenges.dns (the
-// shape the ACME issuer's Challenges.DNS field expects). Pass a nil providerConfig for the
-// plain HTTP-01 issuer used for non-wildcard/default policies.
+// certificate authority; empty means Let's Encrypt production, Caddy's default. An email that
+// UsableACMEEmail refuses is left out. When providerConfig is non-nil, a DNS-01 challenge is
+// configured under challenges.dns (the shape the ACME issuer's Challenges.DNS field expects).
+// Pass a nil providerConfig for the plain HTTP-01 issuer used for non-wildcard/default policies.
 func buildACMEIssuer(acmeEmail, ca string, providerConfig map[string]any, propagationTimeoutSeconds int64) map[string]any {
 	acmeIssuer := map[string]any{
 		"module": "acme",
-		"email":  acmeEmail,
+	}
+	if email, usable := UsableACMEEmail(acmeEmail); usable {
+		acmeIssuer["email"] = email
 	}
 	if providerConfig != nil {
 		acmeIssuer["challenges"] = map[string]any{

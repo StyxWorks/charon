@@ -43,8 +43,9 @@ const (
 	contractEmail        = "admin@example.org"
 
 	// The authorities by their storage folders. CertMagic lowercases these, also where the URL is not lowercase.
-	contractLetsEncrypt = "acme-v02.api.letsencrypt.org-directory"
-	contractZeroSSL     = "acme.zerossl.com-v2-dv90"
+	contractLetsEncrypt        = "acme-v02.api.letsencrypt.org-directory"
+	contractLetsEncryptStaging = "acme-staging-v02.api.letsencrypt.org-directory"
+	contractZeroSSL            = "acme.zerossl.com-v2-dv90"
 
 	// The authorities by their ACME directories. Charon sends none for Let's Encrypt, which is Caddy's default.
 	contractLetsEncryptCA = ""
@@ -258,6 +259,7 @@ var contractVariants = []struct {
 type contractMode struct {
 	name            string
 	sslProvider     string
+	staging         bool
 	multiCredential bool
 	cas             []string // the ACME directory of each issuer
 
@@ -372,6 +374,52 @@ func TestDNSProviderCaddyConfig(t *testing.T) {
 			}
 		}
 	}
+
+	for _, tt := range contractAuthorities {
+		for _, provider := range []string{"", "cloudflare"} {
+			t.Run(fmt.Sprintf("authorities/%s/provider=%t", tt.name, provider != ""), func(t *testing.T) {
+				checkAuthorities(t, image, tt, provider)
+			})
+		}
+	}
+}
+
+// contractAuthority is a certificate authority setting without a usable ACME email.
+type contractAuthority struct {
+	name        string
+	email       string
+	mode        contractMode
+	authorities []string // asked for a public name, by the names of their storage folders
+}
+
+// contractAuthorities is what each setting must do without a usable email (GitHub #2500).
+var contractAuthorities = []contractAuthority{
+	{name: "auto", authorities: []string{contractLetsEncrypt}},
+	{name: "letsencrypt", mode: contractMode{sslProvider: "letsencrypt"}, authorities: []string{contractLetsEncrypt}},
+	{name: "staging", mode: contractMode{sslProvider: "letsencrypt", staging: true}, authorities: []string{contractLetsEncryptStaging}},
+	{name: "auto with staging", mode: contractMode{staging: true}, authorities: []string{contractLetsEncryptStaging}},
+	{name: "zerossl", mode: contractMode{sslProvider: "zerossl"}, authorities: []string{contractLetsEncrypt}},
+	{name: "email with braces", email: "{env.HOME}@example.org", authorities: []string{contractLetsEncrypt}},
+}
+
+// checkAuthorities runs Caddy with a plain name, or a wildcard when a DNS provider is given, and checks which
+// authorities it asks.
+func checkAuthorities(t *testing.T, image string, tt contractAuthority, provider string) {
+	t.Helper()
+	input := contractInput{storageDir: contractStorageDir, email: tt.email, mode: tt.mode}
+	name := contractSibling
+	if provider != "" {
+		input.useProvider(provider, contractRows[provider].creds)
+		name = contractWildcard
+	}
+	config := input.generateHosts(t, []models.ProxyHost{contractHost("contract-authority", name, input.provider)})
+	if provider != "" {
+		dnsChallenges(t, config)
+	}
+	run := runCaddy(t, image, config, 1)
+	if got := run.refused[name]; !slices.Equal(got, tt.authorities) {
+		t.Errorf("Caddy asked %v for %s, want %v\n%s", got, name, tt.authorities, run.output)
+	}
 }
 
 // contractInternal is a host with home-network names, which need a certificate from Caddy's local authority.
@@ -406,22 +454,17 @@ func checkInternalNames(t *testing.T, image string, host contractInternal, mode 
 	}
 	config := input.generateHosts(t, []models.ProxyHost{contractHost("contract-internal", strings.Join(names, ","), input.provider)})
 
-	managed := len(names)
 	var authorities []string // asked for the public name
 	switch {
 	case host.public == "":
 	case email != "":
 		authorities = mode.authorities
-	case host.provider:
-		managed-- // Without an email the provider cannot be used, so Caddy does not request the wildcard.
 	default:
-		authorities = []string{contractLetsEncrypt} // Caddy's default (GitHub #2500).
+		authorities = []string{contractLetsEncrypt} // ZeroSSL needs an email.
 	}
-	if email != "" {
-		requireNoInternalSubjects(t, config, host)
-	}
+	requireNoInternalSubjects(t, config, host)
 
-	run := runCaddy(t, image, config, managed)
+	run := runCaddy(t, image, config, len(names))
 	for _, name := range host.internal {
 		if got := run.stored[name]; !slices.Equal(got, []string{"local"}) {
 			t.Errorf("%s has certificates from %v, want one from the local authority", name, got)
@@ -474,8 +517,8 @@ type contractSituation struct {
 var contractSituations = []contractSituation{
 	{name: "left-out provider", provider: "manual"},
 	{name: "no provider"},
-	{name: "no email", provider: "cloudflare", noEmail: true},
-	{name: "no email and no provider", noEmail: true},
+	{name: "left-out provider without an email", provider: "manual", noEmail: true},
+	{name: "no provider and no email", noEmail: true},
 }
 
 // checkUnrenewableWildcard compares the names Charon hands to Caddy with the situation, then asks Caddy.
@@ -502,21 +545,10 @@ func checkUnrenewableWildcard(t *testing.T, image string, situation contractSitu
 		if got := skippedCertificates(t, config); got != nil {
 			t.Errorf("skip_certificates = %v, want none", got)
 		}
-	}
-	switch {
-	case situation.noEmail:
-		// Caddy uses its default certificate authority for every name (GitHub #2500).
-		if tls, ok := jsonPath(t, config, "apps")["tls"].(map[string]any); ok && tls["automation"] != nil {
-			t.Errorf("automation = %v, want none without an email", tls["automation"])
-		}
-		if got := skippedCertificates(t, config); !stored && !reflect.DeepEqual(got, []any{contractWildcard}) {
-			t.Errorf("skip_certificates = %v, want %s", got, contractWildcard)
-		}
-	case stored:
 		if got := plainSubjects(t, config); !reflect.DeepEqual(got, []any{contractSibling, contractWildcard}) {
 			t.Errorf("HTTP-01 subjects = %v, want the sibling and the wildcard", got)
 		}
-	default:
+	} else {
 		requireLeftOut(t, config)
 	}
 
@@ -773,7 +805,7 @@ func (in contractInput) generateHosts(t *testing.T, hosts []models.ProxyHost) ma
 	}
 
 	config, err := caddy.GenerateConfig(hosts, in.storageDir, in.email, "", in.mode.sslProvider,
-		false, false, false, false, false, "", nil, nil, nil, nil, providers)
+		in.mode.staging, false, false, false, false, "", nil, nil, nil, nil, providers)
 	if err != nil {
 		t.Fatalf("GenerateConfig() error: %v", err)
 	}

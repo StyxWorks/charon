@@ -54,7 +54,12 @@ func generatePlan(t *testing.T, in planInput) planOutput {
 	require.NoError(t, err)
 	if config.Apps.TLS != nil && config.Apps.TLS.Automation != nil {
 		policies := config.Apps.TLS.Automation.Policies
+		seen := make(map[string]bool)
 		for _, policy := range policies {
+			for _, subject := range policy.Subjects {
+				require.False(t, seen[subject], "%s is in two policies", subject)
+				seen[subject] = true
+			}
 			require.True(t, len(policy.Subjects) > 0 || len(policies) == 1, "a policy without subjects applies to every name")
 		}
 	}
@@ -282,9 +287,8 @@ func TestGenerateConfig_UnrenewableWildcardByStoredCertificate(t *testing.T) {
 	redirect := planInput{hosts: siblings, redirects: []models.RedirectionHost{
 		{UUID: "r", DomainNames: testWildcard, TargetURL: "https://x.test", StatusCode: 301, Enabled: true},
 	}}
-	usableWithoutEmail := withWildcard(planHost(testWildcard, testProviderID))
-	usableWithoutEmail.providers = []DNSProviderConfig{cloudflareConfig(testProviderID)}
-	usableWithoutEmail.noEmail = true
+	leftOutWithoutEmail := withWildcard(planHost(testWildcard, testProviderID))
+	leftOutWithoutEmail.noEmail = true
 	noneWithoutEmail := withWildcard(planHost(testWildcard, 0))
 	noneWithoutEmail.noEmail = true
 
@@ -297,7 +301,7 @@ func TestGenerateConfig_UnrenewableWildcardByStoredCertificate(t *testing.T) {
 		{"no provider", withWildcard(planHost(testWildcard, 0)), nil},
 		{"deleted provider", withWildcard(deletedProviderHost(testWildcard)), nil},
 		{"redirection host without a provider", redirect, nil},
-		{"no email", usableWithoutEmail, map[uint]string{testProviderID: issueNoEmail}},
+		{"no email", leftOutWithoutEmail, map[uint]string{testProviderID: issueNotLoaded}},
 		{"no email and no provider", noneWithoutEmail, nil},
 	}
 
@@ -317,19 +321,14 @@ func TestGenerateConfig_UnrenewableWildcardByStoredCertificate(t *testing.T) {
 	}
 
 	for _, scenario := range scenarios {
-		// Without an email, Caddy uses Let's Encrypt production although the settings say staging.
-		folder, otherFolder := letsEncryptStagingFolder, letsEncryptFolder
-		if scenario.input.noEmail {
-			folder, otherFolder = otherFolder, folder
-		}
 		for _, tt := range certificates {
 			t.Run(scenario.name+"/"+tt.name, func(t *testing.T) {
 				in := scenario.input
 				in.storage = t.TempDir()
 				if tt.certificate != "" {
-					issuer := folder
+					issuer := letsEncryptStagingFolder
 					if tt.otherAuthority {
-						issuer = otherFolder
+						issuer = letsEncryptFolder
 					}
 					storeCertificate(t, in.storage, issuer, tt.certificate)
 				}
@@ -349,14 +348,6 @@ func TestGenerateConfig_UnrenewableWildcardByStoredCertificate(t *testing.T) {
 				} else {
 					require.Empty(t, out.automated())
 					require.Equal(t, []string{testWildcard}, out.skipped())
-				}
-				if in.noEmail {
-					// Caddy keeps using its default certificate authority for every name (GitHub #2500).
-					require.Empty(t, out.subjects(false))
-					if !tt.kept {
-						require.Nil(t, out.config.Apps.TLS)
-					}
-					return
 				}
 				require.Equal(t, plain, out.subjects(false))
 			})
@@ -393,7 +384,8 @@ func TestGenerateConfig_NoProviderWildcardClaimedTwice(t *testing.T) {
 	require.Equal(t, []string{testWildcard}, out.skipped())
 }
 
-func TestGenerateConfig_NoEmailReportsProvidersInUse(t *testing.T) {
+// DNS providers do not need an ACME email (GitHub #2500).
+func TestGenerateConfig_NoEmailUsesDNSProviders(t *testing.T) {
 	out := generatePlan(t, planInput{
 		noEmail: true,
 		hosts:   []models.ProxyHost{planHost("*.example.org", 1), planHost("*.other.test", 2), planHost("plain.test", 3)},
@@ -401,8 +393,10 @@ func TestGenerateConfig_NoEmailReportsProvidersInUse(t *testing.T) {
 			cloudflareConfig(1), {ID: 2, ProviderType: "cloudflare", Issue: issueDisabled}, cloudflareConfig(3), cloudflareConfig(4),
 		},
 	})
-	require.Equal(t, map[uint]string{1: issueNoEmail, 2: issueNoEmail}, out.issues)
-	require.Nil(t, out.config.Apps.TLS)
+	require.Equal(t, map[uint]string{2: issueDisabled}, out.issues)
+	require.Equal(t, []string{"*.example.org"}, out.subjects(true))
+	require.Equal(t, []string{"plain.test"}, out.subjects(false))
+	require.Equal(t, []string{"*.other.test"}, out.skipped())
 }
 
 // The host has no provider to flag, so one log line names every wildcard that needs one.
@@ -493,10 +487,6 @@ func TestGenerateConfig_InternalWildcardsWithoutProviderStayWithCaddy(t *testing
 			options: []GenerateConfigOption{withStoredCertificates(everythingStored)},
 		})
 		require.Empty(t, out.skipped())
-		if noEmail {
-			require.Empty(t, out.subjects(false))
-			continue
-		}
 		require.Equal(t, []string{"*.example.lan"}, out.subjects(false))
 	}
 }
@@ -541,22 +531,18 @@ func TestGenerateConfig_InternalNamesAreInNoPolicy(t *testing.T) {
 		}
 
 		t.Run(setup.name+"/only internal names", func(t *testing.T) {
-			in := planInput{
-				hosts:     []models.ProxyHost{planHost(strings.Join(internalNames, ","), setup.providerID)},
-				providers: setup.providers,
+			for _, noEmail := range []bool{false, true} {
+				out := generatePlan(t, planInput{
+					hosts:     []models.ProxyHost{planHost(strings.Join(internalNames, ","), setup.providerID)},
+					providers: setup.providers,
+					noEmail:   noEmail,
+				})
+				require.Len(t, out.config.Apps.TLS.Automation.Policies, 1)
+				require.Empty(t, out.subjects(false))
+				require.NotContains(t, out.config.Apps.TLS.Automation.Policies[0].IssuersRaw[0], "challenges")
+				require.Empty(t, out.skipped())
+				require.Empty(t, out.issues)
 			}
-			out := generatePlan(t, in)
-			require.Len(t, out.config.Apps.TLS.Automation.Policies, 1)
-			require.Empty(t, out.subjects(false))
-			require.NotContains(t, out.config.Apps.TLS.Automation.Policies[0].IssuersRaw[0], "challenges")
-			require.Empty(t, out.skipped())
-			require.Empty(t, out.issues)
-
-			in.noEmail = true
-			out = generatePlan(t, in)
-			require.Nil(t, out.config.Apps.TLS)
-			require.Empty(t, out.skipped())
-			require.Empty(t, out.issues)
 		})
 	}
 }
@@ -640,27 +626,39 @@ func TestPlanInternalCertificates_WithoutNamesCoversEverything(t *testing.T) {
 	require.Empty(t, plan.policies[0].Subjects)
 }
 
-// Both authorities are ACME services, so they take the same DNS-01 challenge (GitHub #2521).
+// Both authorities are ACME services, so they take the same DNS-01 challenge (GitHub #2521). Without a usable email the
+// setting still applies, except for ZeroSSL, which needs one (GitHub #2500).
 func TestGenerateConfig_CertificateAuthorities(t *testing.T) {
 	const (
 		email     = "admin@example.org"
+		unusable  = "{env.HOME}@example.org"
 		stagingCA = "https://acme-staging-v02.api.letsencrypt.org/directory"
 		zeroSSLCA = "https://acme.zerossl.com/v2/DV90"
 	)
 	t.Setenv("CHARON_ENV", "")
 	settings := []struct {
 		name        string
+		email       string
 		sslProvider string
 		staging     bool
 		cas         []string // empty for Let's Encrypt production, which is Caddy's default
 	}{
-		{"letsencrypt", "letsencrypt", false, []string{""}},
-		{"letsencrypt staging", "letsencrypt", true, []string{stagingCA}},
-		{"zerossl", "zerossl", false, []string{zeroSSLCA}},
-		{"both", "both", false, []string{"", zeroSSLCA}},
-		{"unset", "", false, []string{"", zeroSSLCA}},
+		{"letsencrypt", email, "letsencrypt", false, []string{""}},
+		{"letsencrypt staging", email, "letsencrypt", true, []string{stagingCA}},
+		{"zerossl", email, "zerossl", false, []string{zeroSSLCA}},
+		{"both", email, "both", false, []string{"", zeroSSLCA}},
+		{"unset", email, "", false, []string{"", zeroSSLCA}},
 		// A test system must not get trusted certificates from the fallback.
-		{"unset staging", "", true, []string{stagingCA}},
+		{"unset staging", email, "", true, []string{stagingCA}},
+		{"no email/letsencrypt", "", "letsencrypt", false, []string{""}},
+		{"no email/letsencrypt staging", "", "letsencrypt", true, []string{stagingCA}},
+		{"no email/zerossl", "", "zerossl", false, []string{""}},
+		{"no email/both", "", "both", false, []string{""}},
+		{"no email/unset", "", "", false, []string{""}},
+		{"no email/unset staging", "", "", true, []string{stagingCA}},
+		{"unusable email/letsencrypt staging", unusable, "letsencrypt", true, []string{stagingCA}},
+		{"unusable email/zerossl", unusable, "zerossl", false, []string{""}},
+		{"unusable email/unset", unusable, "", false, []string{""}},
 	}
 
 	credentials := map[string]string{"api_token": testutil.CloudflareToken("authority")}
@@ -689,7 +687,10 @@ func TestGenerateConfig_CertificateAuthorities(t *testing.T) {
 			t.Run(setting.name+"/"+shape.name, func(t *testing.T) {
 				var want []any
 				for _, ca := range setting.cas {
-					issuer := map[string]any{"module": "acme", "email": email}
+					issuer := map[string]any{"module": "acme"}
+					if setting.email == email {
+						issuer["email"] = email
+					}
 					if ca != "" {
 						issuer["ca"] = ca
 					}
@@ -699,7 +700,7 @@ func TestGenerateConfig_CertificateAuthorities(t *testing.T) {
 					want = append(want, issuer)
 				}
 
-				config, err := GenerateConfig([]models.ProxyHost{planHost(shape.domains, shape.providerID)}, t.TempDir(), email, "",
+				config, err := GenerateConfig([]models.ProxyHost{planHost(shape.domains, shape.providerID)}, t.TempDir(), setting.email, "",
 					setting.sslProvider, setting.staging, false, false, false, false, "", nil, nil, nil, nil, shape.providers)
 				require.NoError(t, err)
 				require.Len(t, config.Apps.TLS.Automation.Policies, 1)
