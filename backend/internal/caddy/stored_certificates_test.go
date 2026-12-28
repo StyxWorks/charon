@@ -27,6 +27,7 @@ func TestIssuerFolders(t *testing.T) {
 	const (
 		production = "acme-v02.api.letsencrypt.org-directory"
 		staging    = "acme-staging-v02.api.letsencrypt.org-directory"
+		zeroSSL    = "acme.zerossl.com-v2-dv90" // lowercase, unlike the URL
 		email      = "admin@example.org"
 	)
 	tests := []struct {
@@ -36,9 +37,10 @@ func TestIssuerFolders(t *testing.T) {
 	}{
 		{"letsencrypt", issuerSettings{acmeEmail: email, sslProvider: "letsencrypt"}, []string{production}},
 		{"letsencrypt staging", issuerSettings{acmeEmail: email, sslProvider: "letsencrypt", staging: true}, []string{staging}},
-		{"zerossl", issuerSettings{acmeEmail: email, sslProvider: "zerossl"}, []string{"zerossl"}},
-		{"both", issuerSettings{acmeEmail: email}, []string{production, "zerossl"}},
-		{"both staging", issuerSettings{acmeEmail: email, staging: true}, []string{staging, "zerossl"}},
+		{"zerossl", issuerSettings{acmeEmail: email, sslProvider: "zerossl"}, []string{zeroSSL}},
+		{"both", issuerSettings{acmeEmail: email}, []string{production, zeroSSL}},
+		// A test system must not get trusted certificates from the fallback.
+		{"both staging", issuerSettings{acmeEmail: email, staging: true}, []string{staging}},
 		// Caddy falls back to its default authority, whatever the settings say.
 		{"no email", issuerSettings{sslProvider: "zerossl", staging: true}, []string{production}},
 		{"no email, both", issuerSettings{staging: true}, []string{production}},

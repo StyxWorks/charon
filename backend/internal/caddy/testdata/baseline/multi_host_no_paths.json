@@ -286,7 +286,9 @@
                 "module": "acme"
               },
               {
-                "module": "zerossl"
+                "ca": "https://acme.zerossl.com/v2/DV90",
+                "email": "admin@example.com",
+                "module": "acme"
               }
             ]
           },

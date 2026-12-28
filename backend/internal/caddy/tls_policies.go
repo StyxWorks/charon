@@ -38,20 +38,44 @@ type issuerSettings struct {
 	staging     bool
 }
 
-// buildIssuers returns the issuers the settings select. providerConfig sets the DNS-01 challenge; nil gives the plain
-// HTTP-01 issuers.
-func (s issuerSettings) buildIssuers(providerConfig map[string]any, timeoutSeconds int64) []any {
-	switch s.sslProvider {
-	case "letsencrypt":
-		return []any{buildACMEIssuer(s.acmeEmail, s.staging, providerConfig, timeoutSeconds)}
-	case "zerossl":
-		return []any{buildZeroSSLIssuer(providerConfig, timeoutSeconds)}
+// certificateAuthority is an ACME service that issues certificates.
+type certificateAuthority struct {
+	ca     string // directory URL, empty for Caddy's default
+	folder string // the folder CertMagic stores the certificates under
+}
+
+var (
+	letsEncrypt        = certificateAuthority{folder: letsEncryptFolder}
+	letsEncryptStaging = certificateAuthority{ca: "https://acme-staging-v02.api.letsencrypt.org/directory", folder: letsEncryptStagingFolder}
+
+	// Caddy creates the ZeroSSL account from the ACME email. Its "zerossl" module is another service, which needs an API
+	// key (GitHub #2521).
+	zeroSSL = certificateAuthority{ca: "https://acme.zerossl.com/v2/DV90", folder: zeroSSLFolder}
+)
+
+// authorities returns the certificate authorities the settings select, in the order Caddy tries them. Staging has no
+// fallback, because a test system would then get trusted certificates from ZeroSSL.
+func (s issuerSettings) authorities() []certificateAuthority {
+	switch {
+	case s.sslProvider == "zerossl":
+		return []certificateAuthority{zeroSSL}
+	case s.staging:
+		return []certificateAuthority{letsEncryptStaging}
+	case s.sslProvider == "letsencrypt":
+		return []certificateAuthority{letsEncrypt}
 	default: // "both" or empty
-		return []any{
-			buildACMEIssuer(s.acmeEmail, s.staging, providerConfig, timeoutSeconds),
-			buildZeroSSLIssuer(providerConfig, timeoutSeconds),
-		}
+		return []certificateAuthority{letsEncrypt, zeroSSL}
 	}
+}
+
+// buildIssuers returns the issuers of the selected authorities. providerConfig sets the DNS-01 challenge; nil gives the
+// plain HTTP-01 issuers.
+func (s issuerSettings) buildIssuers(providerConfig map[string]any, timeoutSeconds int64) []any {
+	var issuers []any
+	for _, authority := range s.authorities() {
+		issuers = append(issuers, buildACMEIssuer(s.acmeEmail, authority.ca, providerConfig, timeoutSeconds))
+	}
+	return issuers
 }
 
 // certificatePlan says how Caddy gets the certificates of the hosts' names.

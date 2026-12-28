@@ -20,27 +20,40 @@ When you create a proxy host with HTTPS enabled, Charon handles the entire certi
 ## Why Use This
 
 - **Zero Configuration** — Works out of the box with sensible defaults
-- **Free Certificates** — Both Let's Encrypt and ZeroSSL provide certificates at no cost
+- **Free Certificates** — Both Let's Encrypt and ZeroSSL provide certificates at no cost (ZeroSSL's free plan has limits, see below)
 - **Always Valid** — Automatic renewal prevents certificate expiration
 - **No Downtime** — Certificate updates happen seamlessly
 
 ## SSL Provider Selection
 
-Navigate to **Settings → Default Settings** to choose your SSL provider:
+Navigate to **Settings → System** and find the **SSL Provider** dropdown in the **General Configuration** card:
 
 | Provider | Best For | Rate Limits |
 | ---------- | ---------- | ------------- |
-| **Auto** | Most users | Caddy selects automatically |
-| **Let's Encrypt (Production)** | Production sites | 50 certs/domain/week |
+| **Auto (Recommended)** | Most users | Let's Encrypt limits, then ZeroSSL as a backup |
+| **Let's Encrypt (Prod)** | Production sites | 50 certs/domain/week |
 | **Let's Encrypt (Staging)** | Testing & development | Unlimited (untrusted certs) |
-| **ZeroSSL** | Alternative to LE, or if rate-limited | 3 certs/domain/90 days (free tier) |
+| **ZeroSSL** | Alternative to LE, or if rate-limited | Free plan from 1 January 2027: 3 certificates in total, no wildcards (see below) |
 
 ### When to Use Each Provider
 
-- **Auto**: Recommended for most users. Caddy intelligently selects the best provider.
-- **Let's Encrypt Production**: When you need trusted certificates and are within rate limits.
-- **Let's Encrypt Staging**: When testing your setup—certificates are not trusted by browsers but have no rate limits.
-- **ZeroSSL**: When you've hit Let's Encrypt rate limits or prefer an alternative CA.
+- **Auto (Recommended)**: Recommended for most users. Charon asks Let's Encrypt first, and falls back to ZeroSSL if Let's Encrypt cannot issue the certificate.
+- **Let's Encrypt (Prod)**: When you need trusted certificates and are within rate limits. Choose this if you never want ZeroSSL used.
+- **Let's Encrypt (Staging)**: When testing your setup—certificates are not trusted by browsers but have no rate limits.
+- **ZeroSSL**: When you've hit Let's Encrypt rate limits or prefer an alternative CA. ZeroSSL needs an email address (see below).
+
+## How the ZeroSSL Backup Works
+
+In **Auto (Recommended)** mode, if Let's Encrypt cannot issue a certificate for a domain, Charon asks ZeroSSL instead. ZeroSSL only works if these two things are in place:
+
+- **An email address is set in Charon.** Charon asks for one during setup. Charon uses it to create your ZeroSSL account and to send certificate notices. Without an email, ZeroSSL cannot issue a certificate.
+- **Your domain allows ZeroSSL.** Some domains have a DNS setting called a **CAA record**. It lists which certificate companies may issue certificates for the domain. If your domain has one, add `sectigo.com` to its list. ZeroSSL's certificates come from Sectigo. If you have never set a CAA record, you can skip this step.
+
+**ZeroSSL's free plan has limits.** From 1 January 2027, a free ZeroSSL account can hold 3 certificates in total (across all of your domains, not 3 per domain), and it cannot issue wildcard certificates. This means the ZeroSSL backup will not cover a wildcard certificate, or a fourth certificate on a free account. Check [ZeroSSL's plans page](https://zerossl.com/p/plans-2027) for the current details.
+
+Want Let's Encrypt only? Go to **Settings → System** and choose **Let's Encrypt (Prod)** instead of Auto (Recommended). Charon will then never use ZeroSSL.
+
+If you switch to **ZeroSSL** on a running system, Charon does not reissue your certificates right away. Existing hosts keep their Let's Encrypt certificate until Charon restarts or that certificate is due for renewal.
 
 ## Home Network Names (such as nas.local)
 
@@ -120,7 +133,7 @@ You can download a certificate from the Certificates list. Exports that contain 
 | Issue | Solution |
 | ------- | ---------- |
 | Certificate not issued | Ensure ports 80/443 are accessible from the internet |
-| Rate limit exceeded | Switch to Let's Encrypt Staging or ZeroSSL temporarily |
+| Rate limit exceeded | Wait for Let's Encrypt's limit to reset, or, if it is rate-limited, switch to ZeroSSL (mind its free-plan limits above) |
 | Domain validation failed | Verify DNS points to your Charon server |
 | Browser warns about a home name like `nas.local` | Copy Charon's local certificate out with `docker cp charon:/app/data/caddy/data/pki/authorities/local/root.crt .`, then install the `root.crt` file on that device. See the Home Network Names section above |
 

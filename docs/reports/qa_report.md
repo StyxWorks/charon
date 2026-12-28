@@ -1,9 +1,9 @@
-# QA Report: Local certificates for home-network names (`fix/dns-followups`)
+# QA Report: ZeroSSL through its ACME service (`fix/zerossl-acme`)
 
 - **Date:** 2026-12-27
-- **Branch:** `fix/dns-followups`, `3aa63a0b2`, compared with `origin/development` (`ded04115b`)
-- **Issue:** GitHub #2523
-- **Spec:** `docs/plans/archive/2026-12-27_dns-followups_spec.md`
+- **Branch:** `fix/zerossl-acme`, `e7a212a05`, compared with `origin/development` (`244d1a5b8`)
+- **Issue:** GitHub #2521
+- **Spec:** `docs/plans/archive/2026-12-27_dns-followups_spec.md`, section 4.2
 - **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol"), backend and documentation change
 - **Tested by:** The automated QA agent (Claude Code)
 
@@ -16,67 +16,71 @@ Every required gate that was run passed. No code or test was changed during QA.
 | Step | Result | Numbers / notes |
 | --- | --- | --- |
 | Image built from this tree (`make build-offline`) | PASS | Caddy 2.11.9 |
-| Contract test against that image | PASS | 158 passing tests and subtests, 0 failed, 0 skipped |
-| Playwright, Firefox, targeted | PASS | 131 passed in 5 spec files, 0 failed |
-| Backend tests with `-race` and coverage | PASS | 95.1% statements, 94.2% lines. Unchanged packages partly from the Go test cache |
+| Contract test against that image | PASS | 158 passing tests and subtests, 0 failed, 0 skipped. Containers run without network access |
+| Playwright, Firefox, targeted | PASS | 169 passed, 2 skipped, 0 failed, 9 spec files |
+| Playwright, `security-tests`, system settings toggles | PASS | 10 passed, 1 skipped, 0 failed |
+| Backend tests with `-race` and coverage | PASS | 95.1% statements, 94.2% lines. `internal/caddy` 98.6% statements |
 | Frontend tests and coverage | PASS | 457 files, 5840 passed, 2 todo. 94.28% lines, 88.78% branches |
 | Patch coverage | PASS | 100% (15 of 15 changed lines) |
 | GORM security scan | PASS | 0 critical, high or medium. Not required for this change |
 | `lefthook run pre-commit --all-files` | PASS | No files modified |
 | `make lint-backend` | PASS | 0 issues |
+| Lint of new code in `backend/integration` (`integration` build tag) | PASS | 0 new issues |
 | `go build ./...`, `go vet -tags=integration ./integration/`, `go mod tidy -diff` | PASS | |
 | Frontend type check and build | PASS | |
 | Documentation sync and strict site build | PASS | `zensical` 0.1.8, the pinned version |
 
-Playwright specs: `core/certificates`, `core/proxy-hosts`, `core/proxy-host-save-path`,
-`integration/proxy-certificate` and `integration/wildcard-dns01-certificate-save-regression`.
+Playwright Firefox specs: `core/certificates`, `core/proxy-hosts`, `core/proxy-host-save-path`,
+`integration/proxy-certificate`, `integration/proxy-dns-integration`,
+`integration/wildcard-dns01-certificate-save-regression`, `certificate-delete`, `certificate-export` and
+`certificate-bulk-delete`. The `security-tests` spec was `security/system-settings-feature-toggles`.
 
-## 2. Documentation claim checked in a running container
+The two skipped Firefox tests need a valid Let's Encrypt production certificate, which the test
+environment does not have.
 
-The container was built from this tree, had no network and was set up through the API with an email
-address, so an ACME email was set.
+### Test environment
 
-| Check | Result |
-| --- | --- |
-| `root.crt` before any host | Absent |
-| `root.crt` after a `nas.local` host | Present at `/app/data/caddy/data/pki/authorities/local/root.crt` |
-| `docker cp` command from the documentation | Copies the file |
-| Certificate for `nas.local` | Issued by Caddy's local authority, verifies against the copied `root.crt`, valid 12 hours |
-| Certificate list | Shows the certificate as `expiring` and `letsencrypt`, as the documentation says |
-| Requests to Let's Encrypt or ZeroSSL in the log | None |
+- The E2E stack used its own Compose project and container names, on ports 8180, 28080 and 22020, with
+  the image built by `make build-offline`. It was removed afterwards.
+- The E2E environment (`CHARON_ENV=e2e`) issues from Caddy's local authority only. The Playwright runs
+  therefore check for regressions, not the ZeroSSL issuer. The contract test and the unit tests cover
+  the issuer.
+- The host names of Let's Encrypt and ZeroSSL pointed at the loopback address inside the E2E
+  container, and its log holds no request to either.
+- The first backend coverage run failed `TestLoad_EmergencyConfig` because the tester's shell had
+  exported `.env`. The test passed in a clean shell, and the whole script then passed on a second run.
 
-## 3. Security review
+## 2. Security review
 
-- The change only removes internal names from public certificate policies, so those names are no
-  longer sent to a public certificate authority.
-- A provider left with only internal names gets no policy. The unit tests require that a policy
-  without subjects is never combined with another one.
-- Domain names are normalized before the suffix check, so letter case does not bypass it.
-- The documentation tells users not to copy or share `root.key`.
-- No Gotify code or token is touched.
+- "Auto" with staging has no ZeroSSL fallback, so a test system does not get trusted certificates.
+- "Auto" now reaches ZeroSSL when Let's Encrypt fails. This sends the ACME email and the domain name to
+  a second certificate authority, which the documentation says, with the way to opt out.
+- Caddy 2.11.9 creates the ZeroSSL account credentials from the email for this directory URL
+  (checked in the module source). Charon stores no ZeroSSL key.
+- The storage folder name matches CertMagic 0.25.6, which lowercases storage keys (checked in the
+  module source).
+- No API, database, Gotify or token code changed.
 
-## 4. Findings
+## 3. Findings
 
 No new finding from this change.
 
 | Finding | Severity | Status |
 | --- | --- | --- |
-| Full lint with the `integration` build tag reports 49 issues. CI does not use the tag. Those in the contract test are `gosec` G101 and G204 on fake credentials and `docker` commands, one of them in a command this branch adds | Low | Tracked in GitHub #2517 |
-| Local certificates are labelled Let's Encrypt | Low | Tracked in GitHub #2522 |
-| Healthy short-lived certificates show as Expiring Soon | Low | Tracked in GitHub #2461 |
+| ZeroSSL certificates are labelled as Let's Encrypt | Low | Tracked in GitHub #2522 |
+| Certificate authority settings are ignored without an email | Medium | Tracked in GitHub #2500 |
 | Playwright teardown warning: a DNS provider still used by a host could not be deleted | Low | Tracked in GitHub #2520 |
 
-## 5. Not run
+## 4. Not run
 
 - Chromium, WebKit and the full Playwright suite. CI runs them.
-- The `security-tests` project. No spec there covers this change.
 - CodeQL and Trivy. Deferred to CI for a fix-scoped change.
 - `govulncheck`. No dependency changed.
 - `make lint-agent` and `make lint-plugins`. Neither folder changed.
 - Suppression audit. No suppression file changed.
-- Issuance against a real certificate authority.
+- Issuance against a real certificate authority. Live ZeroSSL issuance is unverified.
+- ZeroSSL's free plan limits stated in the documentation were not checked against ZeroSSL's site.
 
-## 6. Before merge
+## 5. Before merge
 
-GitHub #2527 (no documented way to get the local root certificate) is answered by the documentation
-on this branch. The pull request can close it together with #2523.
+- CI must pass, including CodeQL, Trivy and the cross-browser Playwright runs.
