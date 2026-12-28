@@ -44,7 +44,7 @@ Navigate to **Settings → System** and find the **SSL Provider** dropdown in th
 
 ## Your ACME Email Address
 
-Certificate authorities use this email address to send you notices, such as a warning that a certificate is about to expire.
+Certificate authorities use this email address to send you notices. Don't count on an expiry warning: Let's Encrypt no longer sends one, so check the certificate list in Charon.
 
 - **Where to change it:** Go to **Settings → System**. Type the address in the **ACME Email** box, which sits directly under **SSL Provider**, then click **Save Settings**. Only administrators can change it.
 - **It takes effect right away.** Charon uses the new address for the next certificate it asks for. Charon does not reissue the certificates you already have.
@@ -68,7 +68,7 @@ In **Auto (Recommended)** mode, if Let's Encrypt cannot issue a certificate for 
 
 Want Let's Encrypt only? Go to **Settings → System** and choose **Let's Encrypt (Prod)** instead of Auto (Recommended). Charon will then never use ZeroSSL.
 
-Settings save as soon as you click **Save Settings**, and Charon applies them right away. Charon saves all the changes on the page together: if one of them cannot be applied, none are saved, and Charon shows you why.
+Settings save as soon as you click **Save Settings**, and Charon applies them right away. If a certificate or connection setting cannot be applied, none of the changes on the page are saved, and Charon shows you why.
 
 If you switch to **ZeroSSL** on a running system, Charon does not reissue your certificates right away. Existing hosts keep their Let's Encrypt certificate until Charon restarts or that certificate is due for renewal.
 
