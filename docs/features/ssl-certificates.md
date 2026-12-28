@@ -52,6 +52,16 @@ Many people give their home devices names like `nas.local` or `router.internal`.
 - **Your browser shows a warning at first.** Browsers do not trust Charon's local stamp until you install it. To remove the warning, install Charon's local certificate on each computer or phone you browse from. Until then, the warning is expected, and you should only click past it on your own home network.
 - **A wildcard you already have covers its names.** If you have a certificate for `*.home.arpa` set up in Charon, a name such as `nas.home.arpa` is covered by that certificate, and Charon does not make a separate one.
 
+**How to get Charon's local certificate:** The file is called `root.crt`. Open a terminal in the folder where you want to save it and run this command (replace `charon` with your container's name if you named it differently):
+
+```bash
+docker cp charon:/app/data/caddy/data/pki/authorities/local/root.crt .
+```
+
+Then add the `root.crt` file to the trusted certificates on each device, using that device's settings. Never install a certificate copied from the certificate list for a single host, and never copy or share the file named `root.key`. That file is the secret key, and it must stay inside your Charon container.
+
+The Certificates list may show these home-name certificates as "Expiring Soon" and label them "Let's Encrypt." This is expected: they are short-lived, and Charon renews them automatically.
+
 ## Dashboard Certificate Status
 
 The **Certificate Status Card** on your dashboard shows:
@@ -112,7 +122,7 @@ You can download a certificate from the Certificates list. Exports that contain 
 | Certificate not issued | Ensure ports 80/443 are accessible from the internet |
 | Rate limit exceeded | Switch to Let's Encrypt Staging or ZeroSSL temporarily |
 | Domain validation failed | Verify DNS points to your Charon server |
-| Browser warns about a home name like `nas.local` | Install Charon's local certificate on that device. See the Home Network Names section above |
+| Browser warns about a home name like `nas.local` | Copy Charon's local certificate out with `docker cp charon:/app/data/caddy/data/pki/authorities/local/root.crt .`, then install the `root.crt` file on that device. See the Home Network Names section above |
 
 ## Related
 
