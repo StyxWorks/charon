@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/api/middleware"
+	"github.com/styxworks/charon/backend/internal/caddy"
 	"github.com/styxworks/charon/backend/internal/clientaddr"
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/ratelimit"
@@ -232,7 +233,7 @@ func (h *UserHandler) Setup(c *gin.Context) {
 
 	// 6. Create Setting for ACME Email
 	acmeEmailSetting := models.Setting{
-		Key:      "caddy.acme_email",
+		Key:      caddy.ACMEEmailSettingKey,
 		Value:    req.Email,
 		Type:     "string",
 		Category: "caddy",
@@ -254,7 +255,7 @@ func (h *UserHandler) Setup(c *gin.Context) {
 			return err
 		}
 		// Use Save to update if exists (though it shouldn't in fresh setup) or create
-		if err := tx.Where(models.Setting{Key: "caddy.acme_email"}).Assign(models.Setting{Value: req.Email}).FirstOrCreate(&acmeEmailSetting).Error; err != nil {
+		if err := tx.Where(models.Setting{Key: caddy.ACMEEmailSettingKey}).Assign(models.Setting{Value: req.Email}).FirstOrCreate(&acmeEmailSetting).Error; err != nil {
 			return err
 		}
 		return nil

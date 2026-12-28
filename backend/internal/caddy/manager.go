@@ -268,7 +268,7 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 	// Fetch ACME email setting
 	var acmeEmailSetting models.Setting
 	var acmeEmail string
-	if err := m.db.Where("key = ?", "caddy.acme_email").First(&acmeEmailSetting).Error; err == nil {
+	if err := m.db.Where("key = ?", ACMEEmailSettingKey).First(&acmeEmailSetting).Error; err == nil {
 		acmeEmail = acmeEmailSetting.Value
 	}
 
