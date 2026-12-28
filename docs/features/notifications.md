@@ -28,8 +28,9 @@ Notifications can be triggered by various events:
 | **Email** | ❌ No | ✅ SMTP | ✅ HTML Branded Templates |
 | **Matrix** | ✅ Yes | ✅ Your Matrix server | ⚠️ Plain text, not end-to-end encrypted |
 | **Notifiarr** | ✅ Yes | ✅ Notifiarr API | ✅ Template-Controlled |
+| **Trigv** | ✅ Yes | ✅ Trigv API | ✅ Template-Controlled |
 
-Matrix and Notifiarr are switched **off** until an administrator turns them on. See [Matrix](#matrix) and [Notifiarr](#notifiarr) for setup notes.
+Matrix, Notifiarr and Trigv are switched **off** until an administrator turns them on. See [Matrix](#matrix), [Notifiarr](#notifiarr) and [Trigv](#trigv) for setup notes.
 
 Additional providers are planned for later staged releases.
 
@@ -610,6 +611,23 @@ Notifiarr is a third-party notification service with its own account. Charon can
 3. Enter a **Name**, then the API key and channel ID
 4. Tick the events you want sent, then click **Save**
 5. Click **Send Test Notification** on the Notifiarr row
+
+### Trigv
+
+Trigv is a third-party push notification service with its own account. Trigv is **off by default**. An administrator turns it on under [Provider types](#turning-a-provider-type-on-or-off).
+
+**What you need first**
+
+1. A Trigv account and a channel for your alerts.
+2. The channel's **slug** (its short name). Capital and small letters matter.
+3. A Trigv **API key** that is allowed to publish (the `events:write` scope). Treat it like a password.
+
+**Connect Trigv in Charon**
+
+1. Go to **Settings** → **Notifications** and click **"Add Provider"**
+2. Select **Trigv** as the service type
+3. Enter the channel slug and the API key
+4. Save, then click **Send Test Notification** on the Trigv row
 
 ### Pinglet
 
