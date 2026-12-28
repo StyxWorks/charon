@@ -108,6 +108,7 @@ func TestRegister_APIBudgetExemptRoutesAreExact(t *testing.T) {
 		"GET /api/v1/auth/me",
 		"GET /api/v1/auth/host-icons/:uuid",
 		"GET /api/v1/setup",
+		"GET /api/v1/auth/verify",
 	}
 	got := make([]string, 0, len(apiBudgetExemptRoutes))
 	for _, r := range apiBudgetExemptRoutes {
