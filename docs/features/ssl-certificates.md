@@ -30,17 +30,28 @@ Navigate to **Settings → Default Settings** to choose your SSL provider:
 
 | Provider | Best For | Rate Limits |
 | ---------- | ---------- | ------------- |
-| **Auto** | Most users | Caddy selects automatically |
-| **Let's Encrypt (Production)** | Production sites | 50 certs/domain/week |
+| **Auto** | Most users | Let's Encrypt limits, then ZeroSSL as a backup |
+| **Let's Encrypt (Prod)** | Production sites | 50 certs/domain/week |
 | **Let's Encrypt (Staging)** | Testing & development | Unlimited (untrusted certs) |
 | **ZeroSSL** | Alternative to LE, or if rate-limited | 3 certs/domain/90 days (free tier) |
 
 ### When to Use Each Provider
 
-- **Auto**: Recommended for most users. Caddy intelligently selects the best provider.
-- **Let's Encrypt Production**: When you need trusted certificates and are within rate limits.
+- **Auto**: Recommended for most users. Charon asks Let's Encrypt first, and falls back to ZeroSSL if Let's Encrypt cannot issue the certificate.
+- **Let's Encrypt Production**: When you need trusted certificates and are within rate limits. Choose this if you never want ZeroSSL used.
 - **Let's Encrypt Staging**: When testing your setup—certificates are not trusted by browsers but have no rate limits.
-- **ZeroSSL**: When you've hit Let's Encrypt rate limits or prefer an alternative CA.
+- **ZeroSSL**: When you've hit Let's Encrypt rate limits or prefer an alternative CA. ZeroSSL needs an email address (see below).
+
+## How the ZeroSSL Backup Works
+
+In **Auto** mode, if Let's Encrypt cannot issue a certificate for a domain, Charon asks ZeroSSL instead. ZeroSSL only works if these two things are in place:
+
+- **An email address is set in Charon.** Charon asks for one during setup. Charon uses it to create your ZeroSSL account and to send certificate notices. Without an email, ZeroSSL cannot issue a certificate.
+- **Your domain allows ZeroSSL.** Some domains have a DNS setting called a **CAA record**. It lists which certificate companies may issue certificates for the domain. If your domain has one, add `sectigo.com` to its list. ZeroSSL's certificates come from Sectigo. If you have never set a CAA record, you can skip this step.
+
+Want Let's Encrypt only? Go to **Settings → Default Settings** and choose **Let's Encrypt (Prod)** instead of Auto. Charon will then never use ZeroSSL.
+
+If you select **ZeroSSL** itself, existing hosts that use a Let's Encrypt certificate get a new ZeroSSL certificate the next time Charon applies its settings.
 
 ## Home Network Names (such as nas.local)
 

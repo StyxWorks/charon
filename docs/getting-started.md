@@ -498,7 +498,7 @@ If you have both, Charon will automatically:
 
 **You don't do anything.** It just works.
 
-By default, Charon uses "Auto" mode, which tries Let's Encrypt first and automatically falls back to ZeroSSL if needed. You can change this in System Settings if you want to use a specific certificate provider.
+By default, Charon uses "Auto" mode. It asks Let's Encrypt first, and if Let's Encrypt cannot issue the certificate, it asks ZeroSSL. ZeroSSL uses the email address you gave Charon during setup, so keep that address working. If a domain has a CAA record, add `sectigo.com` to it so ZeroSSL is allowed. To use Let's Encrypt only, choose "Let's Encrypt (Prod)" in System Settings. You can change this at any time in System Settings.
 
 **Testing without a domain?** See [Testing SSL Certificates](acme-staging.md) for a practice mode.
 
