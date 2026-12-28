@@ -395,7 +395,7 @@ func TestAuthRateLimiter_UntrustedPeerCountsAndRecordsScope(t *testing.T) {
 
 	data, err := json.Marshal(h.limiter.Status())
 	require.NoError(t, err)
-	assert.Contains(t, string(data), `"public":{"count":0,"last_seen":null,"last_peer":"","last_peer_scope":""}`)
+	assert.Contains(t, string(data), `"public":{"count":0,"last_seen":null,"last_peer":"","last_peer_scope":"","last_peer_kind":""}`)
 }
 
 func TestAuthRateLimiter_TrustedPeerMalformedHeaderNotCounted(t *testing.T) {
@@ -413,13 +413,15 @@ func TestAuthRateLimiter_TrustedPeerMalformedHeaderNotCounted(t *testing.T) {
 	assert.Empty(t, h.hook.AllEntries(), "well-formed headers from a trusted peer are silent")
 }
 
-func TestAuthRateLimiter_PrivatePeerWarnSuggestsSlash32Or128(t *testing.T) {
+func TestAuthRateLimiter_PrivatePeerWarnNamesTheExactAddress(t *testing.T) {
 	h := newThrottleHarness(t, smallBudget(10, 60), nil)
 	h.do(http.MethodGet, "/api/v1/auth/me", "172.18.0.5:1", map[string]string{"X-Forwarded-For": "198.18.0.1"})
 	h.do(http.MethodGet, "/api/v1/auth/me", "[fd00::5]:1", map[string]string{"X-Forwarded-For": "198.18.0.1"})
 	warns := h.entries(logrus.WarnLevel)
 	require.Len(t, warns, 1, "one WARN per scope per interval")
-	assert.Contains(t, warns[0].Message, "172.18.0.5/32")
+	assert.Contains(t, warns[0].Message, "172.18.0.5")
+	assert.Contains(t, warns[0].Message, "If this is your reverse proxy, and not a network gateway, list its exact address in CHARON_TRUSTED_PROXIES.")
+	assert.NotContains(t, warns[0].Message, "/32", "the middleware cannot tell whether the peer is a proxy")
 	assert.Contains(t, warns[0].Message, "CHARON_TRUSTED_PROXIES")
 	assert.Contains(t, warns[0].Message, "docs/configuration/trusted-proxies.md")
 	assert.Equal(t, "private", warns[0].Data["scope"])
@@ -429,7 +431,8 @@ func TestAuthRateLimiter_PrivatePeerWarnSuggestsSlash32Or128(t *testing.T) {
 	h.do(http.MethodGet, "/api/v1/auth/me", "[fd00::5]:1", map[string]string{"X-Forwarded-For": "198.18.0.1"})
 	warns = h.entries(logrus.WarnLevel)
 	require.Len(t, warns, 1)
-	assert.Contains(t, warns[0].Message, "fd00::5/128")
+	assert.Contains(t, warns[0].Message, "fd00::5")
+	assert.NotContains(t, warns[0].Message, "/128")
 	assert.Equal(t, uint64(3), warns[0].Data["count"])
 }
 
@@ -494,7 +497,7 @@ func TestAuthRateLimiter_PublicNoiseDoesNotMaskPrivateWarning(t *testing.T) {
 	for _, e := range h.entries(logrus.WarnLevel) {
 		if e.Data["scope"] == "private" {
 			privateWarns++
-			assert.Contains(t, e.Message, "172.18.0.5/32")
+			assert.Contains(t, e.Message, "172.18.0.5")
 		}
 	}
 	assert.Equal(t, 1, privateWarns)

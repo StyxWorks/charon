@@ -84,8 +84,9 @@ func (a *mailServiceTemplateRendererAdapter) Render(templateName string, msg not
 // title/body when template rendering fails, matching the exact fallback
 // format the old (pre-extraction) dispatchEmail used. By the time Render is
 // called, email.Client.Send has already run msg.Normalized() and its own
-// sanitizeForEmail over msg.Title/msg.Body, stripping control characters —
-// so this only needs to HTML-escape them before embedding.
+// sanitizeForEmail over msg.Title/msg.Body, so the body's line breaks are
+// still present here. The body is escaped and its line breaks become <br>,
+// the same as the branded templates.
 func fallbackEmailBody(title, body string) string {
 	var b strings.Builder
 	if title != "" {
@@ -97,7 +98,7 @@ func fallbackEmailBody(title, body string) string {
 		if b.Len() > 0 {
 			b.WriteString("<br>")
 		}
-		b.WriteString(html.EscapeString(body))
+		b.WriteString(emailMessageLineBreaks(body))
 	}
 	return b.String()
 }

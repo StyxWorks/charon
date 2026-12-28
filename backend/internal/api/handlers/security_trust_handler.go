@@ -24,6 +24,7 @@ const (
 	codeTrustedProxiesTooMany = "trusted_proxies_too_many"
 	msgTrustedProxyInvalid    = "Enter an IP address or a CIDR range such as 172.18.0.0/16."
 	msgTrustedProxyTooBroad   = "That range is too wide to trust. Enter a narrower range."
+	msgTrustedProxyCoversIPv4 = "That IPv6 range also covers all IPv4 addresses. Enter a narrower range that starts with your network's own prefix."
 	msgTrustedProxiesTooMany  = "Enter at most 64 entries."
 )
 
@@ -42,6 +43,9 @@ type TrustedProxyHandler struct {
 	apiLayer []string
 	// geoip decides country lists in the lock-out guard. Set with SetGeoIPService.
 	geoip *services.GeoIPService
+	// observer and classifier find proxies that are not trusted. Both are nil until SetProxyDetection.
+	observer   *services.ProxyObserver
+	classifier proxyPeerClassifier
 }
 
 // SetGeoIPService sets the GeoIP service the lock-out guard decides country lists with.
@@ -66,10 +70,13 @@ type trustedProxiesResponse struct {
 	AlwaysTrusted  []string `json:"always_trusted"`
 	APILayer       []string `json:"api_layer"`
 	Warnings       []string `json:"warnings"`
+	// DetectedProxies are untrusted peers that act like a proxy; TrustedGateways are network gateways the list covers.
+	DetectedProxies []detectedProxy `json:"detected_proxies"`
+	TrustedGateways []string        `json:"trusted_gateways"`
 }
 
 // trustedProxyHiddenFields are the response keys a non-administrator does not see.
-var trustedProxyHiddenFields = []string{"proxies", "dropped_entries", "api_layer", "warnings"}
+var trustedProxyHiddenFields = []string{"proxies", "dropped_entries", "api_layer", "warnings", "detected_proxies", "trusted_gateways"}
 
 // Get returns the trust list in force. Non-administrators learn only whether any proxies are configured.
 func (h *TrustedProxyHandler) Get(c *gin.Context) {
@@ -159,13 +166,17 @@ func (h *TrustedProxyHandler) writeTrustedProxies(ctx context.Context, value *st
 	return nil
 }
 
-// currentTrust returns the trust list in force together with the warnings that apply to the saved value.
+// currentTrust returns the trust list in force together with the warnings that apply to the saved value. Every
+// read also updates the observer's copy of the list.
 func (h *TrustedProxyHandler) currentTrust() (security.EffectiveTrust, []string, error) {
 	stored, err := models.ReadTrustedProxiesSetting(h.db)
 	if err != nil {
 		return security.EffectiveTrust{}, nil, err
 	}
 	trust := security.EffectiveTrustedProxies(stored, h.apiLayer)
+	// The read above and this update are not atomic, so a concurrent save can leave the observer with the older list until
+	// the next read. That is harmless: Established filters again with the list its caller just read.
+	h.syncObserver(trust)
 	var warnings []string
 	if stored != nil {
 		if _, saved, parseErr := security.ParseStoredTrustedProxies(*stored); parseErr != nil {
@@ -179,13 +190,16 @@ func (h *TrustedProxyHandler) currentTrust() (security.EffectiveTrust, []string,
 
 // respond writes the trust list in force, redacted for non-administrators.
 func (h *TrustedProxyHandler) respond(c *gin.Context, status int, trust security.EffectiveTrust, warnings []string) {
+	detected := h.detectedProxies(trust)
 	body := trustedProxiesResponse{
-		Proxies:        nonNilStrings(trust.Configured),
-		Source:         trust.Source,
-		DroppedEntries: nonNilStrings(trust.Dropped),
-		AlwaysTrusted:  security.AlwaysTrustedProxies(),
-		APILayer:       nonNilStrings(h.apiLayer),
-		Warnings:       nonNilStrings(warnings),
+		Proxies:         nonNilStrings(trust.Configured),
+		Source:          trust.Source,
+		DroppedEntries:  nonNilStrings(trust.Dropped),
+		AlwaysTrusted:   security.AlwaysTrustedProxies(),
+		APILayer:        nonNilStrings(h.apiLayer),
+		Warnings:        nonNilStrings(warnings),
+		DetectedProxies: detected[:min(len(detected), maxDetectedProxies)],
+		TrustedGateways: h.trustedGateways(trust),
 	}
 	out, err := redactForRole(c, body, trustedProxyHiddenFields, func(r trustedProxiesResponse) map[string]any {
 		return map[string]any{"has_proxies": len(r.Proxies) > 0}
@@ -207,6 +221,8 @@ func respondTrustedProxyError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, security.ErrTrustedProxyInvalid):
 		respondCoded(c, http.StatusBadRequest, codeTrustedProxyInvalid, msgTrustedProxyInvalid, gin.H{"entry": entry})
+	case errors.Is(err, security.ErrTrustedProxyCoversIPv4):
+		respondCoded(c, http.StatusBadRequest, codeTrustedProxyTooBroad, msgTrustedProxyCoversIPv4, gin.H{"entry": entry})
 	case errors.Is(err, security.ErrTrustedProxyTooBroad):
 		respondCoded(c, http.StatusBadRequest, codeTrustedProxyTooBroad, msgTrustedProxyTooBroad, gin.H{"entry": entry})
 	case errors.Is(err, security.ErrTooManyTrustedProxies):

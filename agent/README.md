@@ -84,7 +84,7 @@ Environment variables take precedence over flags. For the auth key, the order is
 
 ## Security
 
-**Muzzle filter**: The agent only proxies a curated allowlist of read-only Docker API endpoints to Charon. All `POST`, `DELETE`, `PUT`, and `PATCH` requests are rejected with `403 Forbidden` before they reach the Docker socket. Allowed endpoints:
+**Muzzle filter**: By default (write mode off), the agent only proxies a curated allowlist of read-only Docker API endpoints to Charon. All `POST`, `DELETE`, `PUT`, and `PATCH` requests are rejected with `403 Forbidden` before they reach the Docker socket. Write mode is a deliberate, per-agent, operator-opt-in exception to this: once enabled (negotiated with Charon at connect time), this filter passes every request through unconditionally, with no endpoint or body restriction — the full Docker Engine API becomes reachable through this agent. See the "Opting an agent into write access" section of `docs/features/orthrus.md` for what that means and how an operator turns it on. The read-only allowlist below applies only while write mode is off:
 
 - `GET /v*/containers/json`
 - `GET /v*/containers/*/json`

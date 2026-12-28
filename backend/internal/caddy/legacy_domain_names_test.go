@@ -39,7 +39,8 @@ func TestGenerateConfig_SkipsLegacyInvalidDomainEntries(t *testing.T) {
 		},
 	}
 
-	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "", false, false, false, false, true, "", nil, nil, nil, nil, nil)
+	// With Let's Encrypt only, the config names no authority URL, so any "https://" comes from a stored domain.
+	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "letsencrypt", false, false, false, false, true, "", nil, nil, nil, nil, nil)
 	require.NoError(t, err, "a legacy bad row must not fail the whole generation")
 
 	raw, err := json.Marshal(config)
@@ -52,7 +53,7 @@ func TestGenerateConfig_SkipsLegacyInvalidDomainEntries(t *testing.T) {
 	assert.Contains(t, generated, "clean.example.com")
 
 	// The host whose only entry is bad gets no route at all. Two routes remain.
-	require.Len(t, config.Apps.HTTP.Servers["charon_server"].Routes, 2)
+	require.Len(t, siteRoutes(config.Apps.HTTP.Servers["charon_server"]), 2)
 }
 
 func TestBuildRedirectRoutes_SkipsLegacyInvalidDomainEntries(t *testing.T) {
@@ -92,7 +93,7 @@ func TestGenerateConfig_ServesLegacyTrailingDotEntry(t *testing.T) {
 	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "", false, false, false, false, true, "", nil, nil, nil, nil, nil)
 	require.NoError(t, err)
 
-	routes := config.Apps.HTTP.Servers["charon_server"].Routes
+	routes := siteRoutes(config.Apps.HTTP.Servers["charon_server"])
 	require.Len(t, routes, 1)
 	assert.Equal(t, []string{"example.com"}, routes[0].Match[0].Host)
 	assert.Equal(t, []string{"example.com"}, config.Apps.TLS.Automation.Policies[0].Subjects)

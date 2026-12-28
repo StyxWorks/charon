@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios'
 
 import { isRateLimitError, rateLimitMessage } from '../utils/rateLimit'
+import { WRITE_RATE_LIMITS } from './orthrus'
 
 import type { TFunction } from 'i18next'
 
@@ -14,6 +15,24 @@ export function getApiErrorCode<C extends string>(err: unknown, codes: readonly 
   if (!isAxiosError<{ error_code?: string }>(err)) return undefined
   const code = err.response?.data?.error_code
   return codes.find((known) => known === code)
+}
+
+/**
+ * The reason the server gave for a refusal (its `error` text). A 429 keeps the message the client interceptor already
+ * localized.
+ * @param err - The value thrown by the request
+ * @returns The text, or undefined when there is none, for example when the server could not be reached
+ */
+export function serverErrorText(err: unknown): string | undefined {
+  if (isRateLimitError(err) && err instanceof Error) return err.message
+  const text = (err as { response?: { data?: { error?: unknown } } } | null | undefined)?.response?.data?.error
+  return typeof text === 'string' && text !== '' ? text : undefined
+}
+
+/** A failure text followed by the server's reason, when it gave one. */
+export function withServerReason(summary: string, err: unknown): string {
+  const reason = serverErrorText(err)
+  return reason ? `${summary}: ${reason}` : summary
 }
 
 /**
@@ -120,6 +139,29 @@ export function wafErrorMessage(err: unknown, t: TFunction, fallback: string): s
  */
 export function externalProxyBindErrorMessage(err: unknown, t: TFunction): string | null {
   return getApiErrorCode(err, ['external_proxy_bind_invalid'] as const) ? t('hecate.externalProxy.bindInvalid') : null
+}
+
+/**
+ * Text for a refused write-access save. A write request limit outside its bounds (`orthrus_write_rate_invalid`)
+ * gets its translated text. Any other refusal shows the server's own `error` text, and a failure without one
+ * gets the generic save text.
+ * @param err - The value thrown by the save request
+ * @param t - The translation function of the calling component
+ */
+export function writeAccessErrorMessage(err: unknown, t: TFunction): string {
+  if (getApiErrorCode(err, ['orthrus_write_rate_invalid'] as const)) {
+    return t('hecate.writeMode.rateServerInvalid', {
+      burstMin: WRITE_RATE_LIMITS.burst.min,
+      burstMax: WRITE_RATE_LIMITS.burst.max,
+      perMinuteMin: WRITE_RATE_LIMITS.perMinute.min,
+      perMinuteMax: WRITE_RATE_LIMITS.perMinute.max,
+    })
+  }
+  if (isAxiosError<{ error?: unknown }>(err)) {
+    const message = err.response?.data?.error
+    if (typeof message === 'string' && message !== '') return message
+  }
+  return t('hecate.writeMode.saveError')
 }
 
 /**
@@ -281,6 +323,24 @@ export function trustedProxyErrorMessage(err: unknown, t: TFunction): string | n
   if (!code) return null
   const entry = isAxiosError<{ entry?: unknown }>(err) && typeof err.response?.data?.entry === 'string' ? err.response.data.entry : ''
   return t(TRUSTED_PROXY_CODE_MESSAGE_KEYS[code], { entry })
+}
+
+/**
+ * Coded refusals of the ACME email setting with a translated text of their own, keyed by the server's `error_code`.
+ */
+const ACME_EMAIL_CODE_MESSAGE_KEYS = {
+  acme_email_required: 'systemSettings.general.acmeEmailRequired',
+  invalid_acme_email: 'systemSettings.general.acmeEmailInvalid',
+} as const
+
+/**
+ * Translated text for a refused ACME email.
+ * @param err - The value thrown by the request
+ * @param t - The translation function of the calling component or hook
+ * @returns The text, or null when the refusal is not about the ACME email
+ */
+export function acmeEmailErrorMessage(err: unknown, t: TFunction): string | null {
+  return codedErrorMessage(err, t, ACME_EMAIL_CODE_MESSAGE_KEYS)
 }
 
 /**

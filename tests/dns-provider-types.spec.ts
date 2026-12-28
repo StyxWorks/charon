@@ -8,6 +8,7 @@ import {
 } from './utils/wait-helpers';
 import { getFormFieldByLabel } from './utils/ui-helpers';
 import { STORAGE_STATE } from './constants';
+import { openAddProviderDialog, selectProviderType } from './utils/dns-provider-form';
 import { readFileSync } from 'fs';
 
 /**
@@ -444,6 +445,122 @@ test.describe('DNS Provider Types', () => {
           }
         );
         await expect(scriptField.first()).toBeVisible({ timeout: 10000 });
+      });
+    });
+  });
+});
+
+test.describe('DNS Provider Types - automation support and fields', () => {
+  /** Matches the notice for types that cannot issue certificates automatically. */
+  const NO_AUTOMATION_NOTICE = /(cannot|can't|unable to|does not|doesn't).*certificates?/i;
+
+  test.beforeEach(async ({ page }) => {
+    await waitForAPIHealth(page.request);
+  });
+
+  test('should report which types support automatic certificates', async ({ page }) => {
+    const response = await page.request.get('/api/v1/dns-providers/types', {
+      headers: getAuthHeaders(),
+    });
+    expect(response.ok()).toBeTruthy();
+    const { types } = (await response.json()) as {
+      types: Array<{ type: string; supports_automatic_certificates: boolean }>;
+    };
+    const support = Object.fromEntries(
+      types.map((t) => [t.type, t.supports_automatic_certificates])
+    );
+
+    expect(support).toMatchObject({
+      cloudflare: true,
+      route53: true,
+      rfc2136: true,
+      manual: false,
+      webhook: false,
+      script: false,
+    });
+  });
+
+  test('should show a notice when the Manual type is selected', async ({ page }) => {
+    const dialog = await openAddProviderDialog(page);
+
+    await test.step('No notice for a type that can automate', async () => {
+      await selectProviderType(page, dialog, /cloudflare/i);
+      await expect(dialog.getByText(NO_AUTOMATION_NOTICE)).toHaveCount(0);
+    });
+
+    await test.step('Notice for the Manual type', async () => {
+      await selectProviderType(page, dialog, /manual/i);
+      await expect(dialog.getByText(NO_AUTOMATION_NOTICE)).toBeVisible();
+    });
+  });
+
+  test('should not offer a Zone ID field for Cloudflare', async ({ page }) => {
+    const dialog = await openAddProviderDialog(page);
+    await selectProviderType(page, dialog, /cloudflare/i);
+
+    await expect(dialog.getByLabel(/^api token/i)).toBeVisible();
+    await expect(dialog.getByLabel(/zone id/i)).toHaveCount(0);
+  });
+
+  test('should require the Account ID for DNSimple', async ({ page }) => {
+    const dialog = await openAddProviderDialog(page);
+    await selectProviderType(page, dialog, /dnsimple/i);
+
+    await expect(dialog.getByRole('textbox', { name: /account id/i })).toHaveAttribute('required');
+  });
+
+  // Tencent Cloud DNSPod (GitHub #2438). Never press Test Connection here: it would contact Tencent.
+  test.describe('Tencent Cloud DNSPod', () => {
+    test('should list tencentcloud with its two required key fields', async ({ page }) => {
+      const response = await page.request.get('/api/v1/dns-providers/types', {
+        headers: getAuthHeaders(),
+      });
+      expect(response.ok()).toBeTruthy();
+      const { types } = (await response.json()) as {
+        types: Array<{
+          type: string;
+          name: string;
+          supports_automatic_certificates: boolean;
+          fields: Array<{ name: string; label: string; type: string; required: boolean }>;
+        }>;
+      };
+
+      const tencent = types.find((t) => t.type === 'tencentcloud');
+
+      expect(tencent).toMatchObject({
+        name: 'Tencent Cloud DNSPod',
+        supports_automatic_certificates: true,
+      });
+      expect(
+        tencent?.fields.map(({ name, label, type, required }) => ({ name, label, type, required }))
+      ).toEqual([
+        { name: 'secret_id', label: 'SecretId', type: 'text', required: true },
+        { name: 'secret_key', label: 'SecretKey', type: 'password', required: true },
+      ]);
+    });
+
+    test('should ask only for a SecretId and a masked SecretKey', async ({ page }) => {
+      const dialog = await openAddProviderDialog(page);
+      await selectProviderType(page, dialog, /tencent cloud dnspod/i);
+
+      await test.step('Both key fields are required and the SecretKey is masked', async () => {
+        const secretId = dialog.getByLabel(/^secretid/i);
+        const secretKey = dialog.getByLabel(/^secretkey/i);
+
+        await expect(secretId).toHaveAttribute('type', 'text');
+        await expect(secretId).toHaveAttribute('required');
+        await expect(secretKey).toHaveAttribute('type', 'password');
+        await expect(secretKey).toHaveAttribute('required');
+        await expect(dialog).toMatchAriaSnapshot(`
+          - dialog:
+            - textbox /SecretId/
+            - textbox /SecretKey/
+        `);
+      });
+
+      await test.step('No Region field and no missing-automation notice', async () => {
+        await expect(dialog.getByLabel(/region/i)).toHaveCount(0);
+        await expect(dialog.getByText(NO_AUTOMATION_NOTICE)).toHaveCount(0);
       });
     });
   });

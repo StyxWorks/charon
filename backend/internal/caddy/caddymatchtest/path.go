@@ -76,8 +76,8 @@ func pathPatternMatches(t testing.TB, raw any, path string) bool {
 // reverse_proxy (joined with ","), "static <code>" for a static_response, or "" when no route answers (Caddy's 404).
 //
 // The config must contain exactly one server. Host matchers accept an exact name or a "*.suffix" wildcard that covers a
-// single label, compared case-insensitively. Any matcher other than host or path fails the test, as does a handler the
-// model does not know.
+// single label, compared case-insensitively. A route that only sets variables is skipped. On every other route, a matcher
+// other than host or path fails the test, as does a handler the model does not know.
 func SelectRoute(t testing.TB, configJSON []byte, host, path string) string {
 	t.Helper()
 	cfg := asMap(t, decodeJSON(t, configJSON), "config")
@@ -99,6 +99,9 @@ func walkRoutes(t testing.TB, routes []any, host, path string) (target string, e
 	t.Helper()
 	for _, raw := range routes {
 		route := asMap(t, raw, "route")
+		if onlySetsVariables(t, route) {
+			continue
+		}
 		if !requestMatches(t, listOf(t, route["match"], "match"), host, path) {
 			continue
 		}
@@ -111,6 +114,30 @@ func walkRoutes(t testing.TB, routes []any, host, path string) (target string, e
 		}
 	}
 	return "", false
+}
+
+// onlySetsVariables reports whether the route can only set variables. Whether it matches or not, the request continues
+// with the next route, so its matchers do not affect which upstream answers.
+func onlySetsVariables(t testing.TB, route map[string]any) bool {
+	t.Helper()
+	if terminal, _ := route["terminal"].(bool); terminal {
+		return false
+	}
+	for _, raw := range listOf(t, route["handle"], "handle") {
+		h := asMap(t, raw, "handler")
+		switch h["handler"] {
+		case "vars":
+		case "subroute":
+			for _, sub := range listOf(t, h["routes"], "routes") {
+				if !onlySetsVariables(t, asMap(t, sub, "route")) {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // walkHandlers runs one route's handlers in order until one answers the request.

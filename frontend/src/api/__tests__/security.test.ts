@@ -323,6 +323,8 @@ describe('trusted proxies API', () => {
     always_trusted: ['127.0.0.1/32', '::1/128'],
     api_layer: [],
     warnings: [],
+    detected_proxies: [],
+    trusted_gateways: [],
   }
 
   it('GETs /security/trusted-proxies', async () => {

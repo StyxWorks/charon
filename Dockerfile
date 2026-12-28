@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-09e2a4e9a5b060cd
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:0207fdf3b4a3012991e948f5e09c87ce349f3b3080d7037833385ce2389fff33
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-95e08cda03092b1e
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:5cf25b6461a9795650643b2f4f9c1e1be964a6862526fb76dc0b640dad42de6e
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -98,7 +98,7 @@ ARG KLAUSPOST_COMPRESS_VERSION=1.21.0
 # Shared buger/jsonparser pin — consumed by BOTH the caddy-builder and the
 # crowdsec-builder stages so the two never drift (GHSA-6g7g-w4f8-9c9x).
 # renovate: datasource=go depName=github.com/buger/jsonparser
-ARG JSONPARSER_VERSION=1.7.0
+ARG JSONPARSER_VERSION=1.8.0
 # renovate: datasource=go depName=google.golang.org/grpc
 ARG GRPC_VERSION=1.83.2
 # renovate: datasource=npm depName=npm
@@ -131,10 +131,10 @@ ARG CADDY_GEOIP2_VERSION=1.4.0
 # renovate: datasource=go depName=github.com/mholt/caddy-ratelimit
 ARG CADDY_RATELIMIT_VERSION=0.1.0
 # ---- DNS-01 Challenge Provider Modules (github.com/caddy-dns/*) ----
-# Curated set of 27 DNS provider modules compiled into xcaddy so
+# Curated set of 28 DNS provider modules compiled into xcaddy so
 # backend/pkg/dnsprovider/builtin/*.go's BuildCaddyConfig() output (module ID
 # "dns.providers.<name>") actually resolves at Caddy admin-API /load time.
-# Fixes GitHub #1361. 10 have full Charon backend/UI support (existing
+# Fixes GitHub #1361. 11 have full Charon backend/UI support (existing
 # built-in providers); 17 are Caddy-module-only, tracked for backend/UI in
 # GitHub #1374. Notes below cover an upstream import-path gotcha (hetzner /v2 path) and five
 # modules pinned to pseudo-versions (no upstream tags). Three modules from
@@ -198,6 +198,8 @@ ARG CADDY_DNS_LOOPIA_VERSION=1.0.1
 ARG CADDY_DNS_BUNNY_VERSION=1.2.0
 # renovate: datasource=go depName=github.com/caddy-dns/vercel
 ARG CADDY_DNS_VERCEL_VERSION=0.0.2
+# renovate: datasource=go depName=github.com/caddy-dns/tencentcloud
+ARG CADDY_DNS_TENCENTCLOUD_VERSION=0.4.3
 # NOTE: transip, exoscale, and civo were dropped from this module set (build
 # gate discovery, GitHub #1361) — the "blocked upstream" category explains why. All three are currently un-buildable
 # alongside the rest of this set: MVS resolves the shared
@@ -527,6 +529,7 @@ ARG CADDY_DNS_INWX_VERSION
 ARG CADDY_DNS_LOOPIA_VERSION
 ARG CADDY_DNS_BUNNY_VERSION
 ARG CADDY_DNS_VERCEL_VERSION
+ARG CADDY_DNS_TENCENTCLOUD_VERSION
 ARG LIBDNS_NAMEDOTCOM_VERSION
 ARG LIBDNS_VERCEL_VERSION
 ARG CADDY_DNS_DNSIMPLE_GO_VERSION
@@ -633,6 +636,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
             --with github.com/caddy-dns/bunny@v${CADDY_DNS_BUNNY_VERSION} \
             --with github.com/caddy-dns/vercel@v${CADDY_DNS_VERCEL_VERSION} \
             --with github.com/libdns/vercel@v${LIBDNS_VERCEL_VERSION} \
+            --with github.com/caddy-dns/tencentcloud@v${CADDY_DNS_TENCENTCLOUD_VERSION} \
             --output /tmp/caddy-initial; \
         # Find the build directory created by xcaddy
         BUILDDIR=$(ls -td /tmp/buildenv_* 2>/dev/null | head -1); \
@@ -683,12 +687,12 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         _retry go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp@v1.48.0; \
         # CVE-2026-41889: SQL Injection via placeholder confusion with dollar quoted string literals
         # renovate: datasource=go depName=github.com/jackc/pgx/v5
-        _retry go get github.com/jackc/pgx/v5@v5.13.0; \
+        _retry go get github.com/jackc/pgx/v5@v5.14.1; \
         # GO-2026-7029
         # renovate: datasource=go depName=github.com/emersion/go-smtp
         _retry go get github.com/emersion/go-smtp@v0.26.0; \
         # renovate: datasource=go depName=github.com/russellhaering/goxmldsig
-        _retry go get github.com/russellhaering/goxmldsig@v1.6.1; \
+        _retry go get github.com/russellhaering/goxmldsig@v1.6.2; \
         # CVE-2026-32952: go-ntlmssp DoS via malicious NTLM challenge response
         # Affects /usr/bin/caddy (transitive dependency). Fix available at v0.1.1.
         # renovate: datasource=go depName=github.com/smallstep/certificates
@@ -1089,7 +1093,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # /app/geoip/.missing so the runtime can report it. The database lives in /app/geoip, outside the data volume, so a
 # volume mounted over /app/data does not hide it. Operators can place a newer copy in /app/data/geoip, which takes
 # precedence. The build does not fail: the image then ships without a database and country access lists refuse requests.
-ARG GEOLITE2_COUNTRY_SHA256=de67280f64400fb01000c536aa32a0df09c97430b8e3bd13a7611c0d0bbb5fbd
+ARG GEOLITE2_COUNTRY_SHA256=693c29da33f7e439593c34f7d0ad78626450379905c014997e6d45939f9a4603
 RUN mkdir -p /app/geoip && \
     db=/app/geoip/GeoLite2-Country.mmdb && \
     if [ "$CI" = "true" ] || [ "$CI" = "1" ]; then \

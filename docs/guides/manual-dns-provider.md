@@ -2,24 +2,18 @@
 
 ## Overview
 
-The Manual DNS Provider allows you to obtain SSL/TLS certificates using the ACME DNS-01 challenge when your DNS provider is not directly supported by Charon. Instead of automating DNS record creation, Charon displays the required TXT record details for you to create manually at your DNS provider.
+> **Not yet working for certificates.** The Manual DNS Provider cannot issue a wildcard certificate yet. Charon does not create the verification record for you, and the steps on this page do not end with a certificate. Charon refuses to use Manual for a wildcard host (`*.example.com`). If your DNS provider is not in the [supported providers list](dns-providers.md), use RFC 2136 if your DNS server supports it (see [DNS Provider Types](../features/dns-providers.md)), or ask us about it on [GitHub issue #1374](https://github.com/StyxWorks/charon/issues/1374).
 
-### When to Use Manual DNS
+The rest of this page describes the Manual screens, so you know what they show. The screens are not a working way to get a certificate yet.
 
-Use the Manual DNS Provider when:
+### What the Manual screens show
 
-- Your DNS provider is not in the [supported providers list](dns-providers.md)
-- You need a one-time certificate for testing or development
-- You want to verify your DNS setup before configuring automated providers
-- Your organization requires manual approval for DNS changes
+1. The screens can show a challenge that was created through Charon's API with a value you supply. The normal interface does not create one, so most users see nothing here.
+2. If a challenge is shown, it lists the TXT record name and value
+3. You create the TXT record at your DNS provider yourself
+4. You click "Verify" to check the record exists
 
-### How It Works
-
-1. You request a certificate for your domain (e.g., `*.example.com`)
-2. Charon generates the DNS challenge and displays the TXT record details
-3. You create the TXT record at your DNS provider
-4. You click "Verify" to confirm the record exists
-5. Charon completes the ACME challenge and issues the certificate
+Charon does not place the value in DNS or finish the certificate request from these steps.
 
 ## Prerequisites
 
@@ -52,14 +46,9 @@ Click **Save** to create the provider.
 
 ### Step 3: Create a Proxy Host with Manual DNS
 
-1. Navigate to **Proxy Hosts**
-2. Click **Add Proxy Host**
-3. Enter your domain (e.g., `*.example.com` for wildcard)
-4. Select your **Manual DNS** provider
-5. Configure other proxy settings as needed
-6. Click **Save**
+For a plain domain (such as `app.example.com`), Charon does not use the DNS provider at all. The certificate comes from the normal web check, which needs port 80 reachable from the internet.
 
-Charon will begin the certificate request and display the Manual DNS Challenge interface.
+For a wildcard domain (such as `*.example.com`), Charon refuses the save when Manual is selected, and says the provider cannot issue certificates automatically. Choose a supported provider instead.
 
 ## Using Manual DNS Challenges
 
@@ -326,7 +315,7 @@ Only one manual challenge can be active per domain (FQDN) at a time. If you need
 
 ### Can I use Manual DNS for production certificates?
 
-Yes, but with caveats. The certificate itself is the same as those obtained through automated providers. However, you must remember to manually renew before expiration. For production systems, automated renewal is strongly recommended.
+No, not for wildcard certificates yet. Charon cannot create the verification record for the Manual provider, and it refuses wildcard hosts that use it. Use a supported provider from the [supported providers list](dns-providers.md).
 
 ### How long does DNS propagation take?
 

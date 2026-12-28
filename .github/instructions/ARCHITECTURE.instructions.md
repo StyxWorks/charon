@@ -39,7 +39,7 @@ Charon bridges the gap between simple solutions (like Nginx Proxy Manager) and c
 
 - **Web-Based Proxy Management:** No config file editing required
 - **Automatic HTTPS:** Let's Encrypt and ZeroSSL integration with auto-renewal
-- **DNS Challenge Support:** 15+ DNS providers for wildcard certificates
+- **DNS Challenge Support:** 12 DNS providers out of the box for wildcard certificates
 - **Docker Auto-Discovery:** One-click proxy setup for Docker containers
 - **Cerberus Security Suite:** WAF, ACL, CrowdSec, Rate Limiting
 - **Real-Time Monitoring:** Live logs, uptime tracking, and notifications
@@ -1324,7 +1324,7 @@ docker exec charon /app/scripts/restore-backup.sh \
 
 1. **DNS Providers:**
    - Interface-based design for DNS-01 challenge providers
-   - Current: 15+ built-in providers (Cloudflare, Route53, etc.)
+   - Current: 11 built-in providers plus RFC 2136 (Cloudflare, Route53, etc.)
    - Future: Dynamic plugin loading for custom providers
 
 2. **Notification Channels:**
@@ -1402,8 +1402,9 @@ docker exec charon /app/scripts/restore-backup.sh \
 
 3. **Certificate Renewal:**
    - Let's Encrypt rate limits (50 certificates/week per domain)
-   - No automatic fallback to ZeroSSL
-   - **Mitigation:** Implement fallback logic, monitor rate limits
+   - "Auto" falls back to ZeroSSL through its ACME service, which needs the ACME email and a CAA record that allows `sectigo.com` (live ZeroSSL issuance is not yet verified in CI)
+   - ZeroSSL free plan (from 1 January 2027): 3 certificates in total, no wildcards; the fallback does not cover these
+   - **Mitigation:** Select "Let's Encrypt (Prod)" to disable the fallback; monitor rate limits
 
 ---
 

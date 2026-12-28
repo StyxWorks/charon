@@ -12,14 +12,7 @@ import {
   type CredentialRequest,
   type CredentialTestResult,
 } from '../api/credentials'
-
-/** Query key factory for credentials */
-export const credentialQueryKeys = {
-  all: ['credentials'] as const,
-  byProvider: (providerId: string) => [...credentialQueryKeys.all, 'provider', providerId] as const,
-  detail: (providerId: string, credentialId: string) =>
-    [...credentialQueryKeys.all, 'provider', providerId, 'detail', credentialId] as const,
-}
+import { credentialQueryKeys, invalidateDNSProvider } from './dnsQueryKeys'
 
 /**
  * Hook for fetching all credentials for a DNS provider.
@@ -58,11 +51,7 @@ export function useCreateCredential() {
   return useMutation({
     mutationFn: ({ providerId, data }: { providerId: string; data: CredentialRequest }) =>
       createCredential(providerId, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: credentialQueryKeys.byProvider(variables.providerId),
-      })
-    },
+    onSuccess: (_, { providerId }) => invalidateDNSProvider(queryClient, providerId),
   })
 }
 
@@ -83,14 +72,7 @@ export function useUpdateCredential() {
       credentialId: string
       data: CredentialRequest
     }) => updateCredential(providerId, credentialId, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: credentialQueryKeys.byProvider(variables.providerId),
-      })
-      queryClient.invalidateQueries({
-        queryKey: credentialQueryKeys.detail(variables.providerId, variables.credentialId),
-      })
-    },
+    onSuccess: (_, { providerId }) => invalidateDNSProvider(queryClient, providerId),
   })
 }
 
@@ -104,11 +86,7 @@ export function useDeleteCredential() {
   return useMutation({
     mutationFn: ({ providerId, credentialId }: { providerId: string; credentialId: string }) =>
       deleteCredential(providerId, credentialId),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: credentialQueryKeys.byProvider(variables.providerId),
-      })
-    },
+    onSuccess: (_, { providerId }) => invalidateDNSProvider(queryClient, providerId),
   })
 }
 
@@ -132,13 +110,7 @@ export function useEnableMultiCredentials() {
 
   return useMutation({
     mutationFn: (providerId: string) => enableMultiCredentials(providerId),
-    onSuccess: (_, providerId) => {
-      // Invalidate DNS provider queries to refresh use_multi_credentials flag
-      queryClient.invalidateQueries({ queryKey: ['dns-providers'] })
-      queryClient.invalidateQueries({
-        queryKey: credentialQueryKeys.byProvider(providerId),
-      })
-    },
+    onSuccess: (_, providerId) => invalidateDNSProvider(queryClient, providerId),
   })
 }
 

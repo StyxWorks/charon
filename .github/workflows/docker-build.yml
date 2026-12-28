@@ -77,6 +77,11 @@ env:
   TRIGGER_HEAD_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.head_ref }}
   TRIGGER_PR_NUMBER: ${{ github.event_name == 'pull_request' && format('{0}', github.event.pull_request.number) || '' }}
   TRIGGER_BASE_REF: ${{ github.event_name == 'workflow_run' && '' || github.base_ref }}
+  # Fork PRs get a read-only token and no secrets, so they cannot push. They build without
+  # pushing, and every job that needs a published digest is skipped for them (see is_fork_pr).
+  IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+  # Local tag for the fork PR amd64 image. Loaded into the daemon, never pushed.
+  FORK_LOCAL_IMAGE: charon:fork-pr-${{ github.run_id }}-amd64
 
 jobs:
   # `setup` centralizes everything the downstream build/publish jobs need to agree on:
@@ -111,6 +116,7 @@ jobs:
     outputs:
       skip_build: ${{ steps.skip.outputs.skip_build }}
       is_feature_push: ${{ steps.skip.outputs.is_feature_push }}
+      is_fork_pr: ${{ steps.skip.outputs.is_fork_pr }}
       alpine_image: ${{ steps.alpine.outputs.image }}
       image_tag: ${{ steps.pr_image_ref_output.outputs.image_tag }}
       image_ref: ${{ steps.pr_image_ref_output.outputs.image_ref }}
@@ -143,7 +149,6 @@ jobs:
       - name: Require Docker Hub credentials
         env:
           DOCKERHUB_STYXWORKS_TOKEN: ${{ secrets.DOCKERHUB_STYXWORKS_TOKEN }}
-          IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           if [[ -z "${DOCKERHUB_STYXWORKS_TOKEN}" && "${IS_FORK_PR}" != "true" ]]; then
             echo "::error::DOCKERHUB_STYXWORKS_TOKEN is not set. Docker Hub is required on same-repo events."
@@ -162,6 +167,7 @@ jobs:
           PR_NUMBER: ${{ env.TRIGGER_PR_NUMBER }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_FORK_PR: ${{ env.IS_FORK_PR }}
         run: |
           should_skip=false
           force_refresh=false
@@ -229,6 +235,7 @@ jobs:
           {
             echo "skip_build=$should_skip"
             echo "is_feature_push=$is_feature_push"
+            echo "is_fork_pr=$IS_FORK_PR"
             echo "force_refresh=$force_refresh"
           } >> "$GITHUB_OUTPUT"
 
@@ -571,6 +578,10 @@ jobs:
       # PR (empty or foreign head repo) would still fall back to caddy-inline.
       CADDY_BUILDER_SRC: ${{ (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository) && 'caddy-inline' || 'toolchain-prebuilt' }}
       CROWDSEC_BUILDER_SRC: ${{ (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository) && 'crowdsec-inline' || 'toolchain-prebuilt' }}
+      # Build arguments read by scripts/ci/docker-build-platform.sh (shared with build-arm64).
+      BUILD_VERSION: ${{ needs.setup.outputs.version }}
+      BUILD_DATE: ${{ needs.setup.outputs.created }}
+      ALPINE_IMAGE: ${{ needs.setup.outputs.alpine_image }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -639,49 +650,39 @@ jobs:
           username: ${{ secrets.DOCKERHUB_STYXWORKS_USERNAME }}
           password: ${{ secrets.DOCKERHUB_STYXWORKS_TOKEN }}
 
-      - name: Build and push amd64 image (with retry)
+      # Pushes by digest on same-repo events. On fork PRs the script loads the image into the
+      # local daemon instead (read-only token), and no digest is written.
+      - name: Build amd64 image (with retry)
         id: build
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        env:
+          BUILD_ARCH: amd64
+          VCS_REF: ${{ env.TRIGGER_HEAD_SHA }}
         with:
           timeout_minutes: 20
           max_attempts: 3
           retry_wait_seconds: 10
           retry_on: error
           warning_on_retry: true
-          command: |
-            set -euo pipefail
+          command: bash scripts/ci/docker-build-platform.sh
 
-            echo "🔨 Building linux/amd64 image with retry logic..."
+      # Fork PRs only: the loaded amd64 image becomes a short-lived tester artifact. The name
+      # differs from same-repo pr-image-<N> so no consumer that expects a pushed image picks it up.
+      - name: Save fork PR image
+        if: env.IS_FORK_PR == 'true'
+        run: |
+          set -euo pipefail
+          docker save "${FORK_LOCAL_IMAGE}" -o /tmp/charon-pr-image.tar
+          ls -lh /tmp/charon-pr-image.tar
 
-            TAG_ARGS=(--tag "${{ env.GHCR_REGISTRY }}/${{ env.IMAGE_NAME }}:build-${{ github.run_id }}-amd64")
-            if [[ "${{ env.HAS_DOCKERHUB_TOKEN }}" == "true" ]]; then
-              TAG_ARGS+=(--tag "${{ env.DOCKERHUB_REGISTRY }}/${{ env.IMAGE_NAME }}:build-${{ github.run_id }}-amd64")
-            fi
-
-            BUILD_CMD=(
-              docker buildx build
-              --platform linux/amd64
-              --push
-              "${TAG_ARGS[@]}"
-              --cache-from type=gha,scope=docker-build-amd64
-              --cache-to type=gha,mode=max,scope=docker-build-amd64
-              --pull
-              --build-arg "VERSION=${{ needs.setup.outputs.version }}"
-              --build-arg "BUILD_DATE=${{ needs.setup.outputs.created }}"
-              --build-arg "VCS_REF=${{ env.TRIGGER_HEAD_SHA }}"
-              --build-arg "ALPINE_IMAGE=${{ needs.setup.outputs.alpine_image }}"
-              --build-arg "CADDY_BUILDER_SRC=${{ env.CADDY_BUILDER_SRC }}"
-              --build-arg "CROWDSEC_BUILDER_SRC=${{ env.CROWDSEC_BUILDER_SRC }}"
-              --iidfile /tmp/image-digest-amd64.txt
-              .
-            )
-
-            echo "Executing: ${BUILD_CMD[*]}"
-            "${BUILD_CMD[@]}"
-
-            DIGEST=$(cat /tmp/image-digest-amd64.txt)
-            echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-            echo "✅ amd64 build complete. Digest: ${DIGEST}"
+      - name: Upload fork PR image artifact
+        if: env.IS_FORK_PR == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fork-pr-image-${{ env.TRIGGER_PR_NUMBER }}
+          path: /tmp/charon-pr-image.tar
+          if-no-files-found: error
+          retention-days: 3
 
   build-arm64:
     needs: setup
@@ -690,6 +691,10 @@ jobs:
       HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_STYXWORKS_TOKEN != '' }}
       CADDY_BUILDER_SRC: ${{ (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository) && 'caddy-inline' || 'toolchain-prebuilt' }}
       CROWDSEC_BUILDER_SRC: ${{ (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository) && 'crowdsec-inline' || 'toolchain-prebuilt' }}
+      # Build arguments read by scripts/ci/docker-build-platform.sh (shared with build-amd64).
+      BUILD_VERSION: ${{ needs.setup.outputs.version }}
+      BUILD_DATE: ${{ needs.setup.outputs.created }}
+      ALPINE_IMAGE: ${{ needs.setup.outputs.alpine_image }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -749,49 +754,20 @@ jobs:
           username: ${{ secrets.DOCKERHUB_STYXWORKS_USERNAME }}
           password: ${{ secrets.DOCKERHUB_STYXWORKS_TOKEN }}
 
-      - name: Build and push arm64 image (with retry)
+      # Same script as build-amd64. On fork PRs it builds without any output (no push, no load).
+      - name: Build arm64 image (with retry)
         id: build
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        env:
+          BUILD_ARCH: arm64
+          VCS_REF: ${{ env.TRIGGER_HEAD_SHA }}
         with:
           timeout_minutes: 25
           max_attempts: 3
           retry_wait_seconds: 10
           retry_on: error
           warning_on_retry: true
-          command: |
-            set -euo pipefail
-
-            echo "🔨 Building linux/arm64 image (QEMU) with retry logic..."
-
-            TAG_ARGS=(--tag "${{ env.GHCR_REGISTRY }}/${{ env.IMAGE_NAME }}:build-${{ github.run_id }}-arm64")
-            if [[ "${{ env.HAS_DOCKERHUB_TOKEN }}" == "true" ]]; then
-              TAG_ARGS+=(--tag "${{ env.DOCKERHUB_REGISTRY }}/${{ env.IMAGE_NAME }}:build-${{ github.run_id }}-arm64")
-            fi
-
-            BUILD_CMD=(
-              docker buildx build
-              --platform linux/arm64
-              --push
-              "${TAG_ARGS[@]}"
-              --cache-from type=gha,scope=docker-build-arm64
-              --cache-to type=gha,mode=max,scope=docker-build-arm64
-              --pull
-              --build-arg "VERSION=${{ needs.setup.outputs.version }}"
-              --build-arg "BUILD_DATE=${{ needs.setup.outputs.created }}"
-              --build-arg "VCS_REF=${{ env.TRIGGER_HEAD_SHA }}"
-              --build-arg "ALPINE_IMAGE=${{ needs.setup.outputs.alpine_image }}"
-              --build-arg "CADDY_BUILDER_SRC=${{ env.CADDY_BUILDER_SRC }}"
-              --build-arg "CROWDSEC_BUILDER_SRC=${{ env.CROWDSEC_BUILDER_SRC }}"
-              --iidfile /tmp/image-digest-arm64.txt
-              .
-            )
-
-            echo "Executing: ${BUILD_CMD[*]}"
-            "${BUILD_CMD[@]}"
-
-            DIGEST=$(cat /tmp/image-digest-arm64.txt)
-            echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-            echo "✅ arm64 build complete. Digest: ${DIGEST}"
+          command: bash scripts/ci/docker-build-platform.sh
 
   # Smoke-tests the amd64 image that build-amd64 already pushed, pinned by digest, BEFORE
   # merge-and-publish moves any user-facing tag (see PR #1873). A failed
@@ -802,8 +778,8 @@ jobs:
     needs: [setup, build-amd64]
     # An explicit job-level `if:` REPLACES the implicit "all needs succeeded" check, so
     # the setup/build results and skip_build are spelled out here. Fork PRs are skipped:
-    # their token cannot push or pull the same-repo build (the head repo differs).
-    if: needs.setup.result == 'success' && needs.build-amd64.result == 'success' && needs.setup.outputs.skip_build != 'true' && !(github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository)
+    # nothing is pushed for them, so there is no registry image to smoke-test.
+    if: needs.setup.result == 'success' && needs.build-amd64.result == 'success' && needs.setup.outputs.skip_build != 'true' && needs.setup.outputs.is_fork_pr != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -879,8 +855,9 @@ jobs:
     # (for example) would not prevent this job from attempting to merge a nonexistent
     # arm64 digest into the manifest list.
     # Requires the What's New smoke test to pass before any user-facing tag is published.
-    # `skipped` is accepted only for fork PRs, where smoke-whats-new is deliberately skipped.
-    if: needs.setup.result == 'success' && needs.build-amd64.result == 'success' && needs.build-arm64.result == 'success' && (needs.smoke-whats-new.result == 'success' || (needs.smoke-whats-new.result == 'skipped' && github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository)) && needs.setup.outputs.skip_build != 'true'
+    # Fork PRs never run this job: they push nothing, so there is no digest to merge. Their
+    # amd64 image is scanned by scan-pr-image from the build-amd64 artifact instead.
+    if: needs.setup.result == 'success' && needs.build-amd64.result == 'success' && needs.build-arm64.result == 'success' && needs.smoke-whats-new.result == 'success' && needs.setup.outputs.is_fork_pr != 'true' && needs.setup.outputs.skip_build != 'true'
     env:
       HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_STYXWORKS_TOKEN != '' }}
       # Expected certificate identity of this workflow on the ref being built; used to verify attestations.
@@ -1489,10 +1466,12 @@ jobs:
       contents: read
       packages: write
 
+  # Same-repo PRs scan the GHCR digest produced by merge-and-publish. Fork PRs scan the amd64
+  # image that build-amd64 loaded into the runner daemon (no registry read or write needed).
   scan-pr-image:
     name: Security Scan PR Image
-    needs: merge-and-publish
-    if: needs.merge-and-publish.outputs.skip_build != 'true' && needs.merge-and-publish.result == 'success' && github.event_name == 'pull_request'
+    needs: [setup, build-amd64, merge-and-publish]
+    if: github.event_name == 'pull_request' && needs.setup.outputs.skip_build != 'true' && ((needs.setup.outputs.is_fork_pr != 'true' && needs.merge-and-publish.result == 'success' && needs.merge-and-publish.outputs.skip_build != 'true') || (needs.setup.outputs.is_fork_pr == 'true' && needs.build-amd64.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -1510,11 +1489,34 @@ jobs:
           IMAGE_NAME=$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')
           echo "IMAGE_NAME=${IMAGE_NAME}" >> "$GITHUB_ENV"
 
+      # Fork PRs only: the amd64 image build-amd64 saved, loaded into this runner's daemon.
+      - name: Download fork PR image artifact
+        if: env.IS_FORK_PR == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: fork-pr-image-${{ env.TRIGGER_PR_NUMBER }}
+          path: ${{ runner.temp }}/fork-pr-image
+
+      - name: Load fork PR image
+        if: env.IS_FORK_PR == 'true'
+        run: |
+          set -euo pipefail
+          docker load -i "${RUNNER_TEMP}/fork-pr-image/charon-pr-image.tar"
+          docker image inspect "${FORK_LOCAL_IMAGE}" >/dev/null
+          echo "✅ Loaded ${FORK_LOCAL_IMAGE}"
+
       - name: Load PR image reference
         id: pr-image
         env:
           DIGEST: ${{ needs.merge-and-publish.outputs.digest }}
         run: |
+          if [[ "${IS_FORK_PR}" == "true" ]]; then
+            # Fork PR images are local and never published, so there is no registry digest.
+            echo "digest=local" >> "$GITHUB_OUTPUT"
+            echo "image_ref=${FORK_LOCAL_IMAGE}" >> "$GITHUB_OUTPUT"
+            echo "Using local fork PR image: ${FORK_LOCAL_IMAGE}"
+            exit 0
+          fi
 
           if [[ -z "$DIGEST" ]]; then
             echo "❌ ERROR: merge-and-publish digest output is empty; cannot proceed without immutable reference"
@@ -1546,8 +1548,11 @@ jobs:
           echo "🔍 Inspecting image metadata for PR #${TRIGGER_PR_NUMBER}..."
           echo "Image: ${PR_IMAGE_REF}"
 
-          # Pull the immutable digest reference to inspect labels.
-          docker pull "${PR_IMAGE_REF}"
+          # Same-repo: pull the immutable digest reference to inspect labels. Fork PRs
+          # already have the image loaded locally, and a pull would target the wrong registry.
+          if [[ "${IS_FORK_PR}" != "true" ]]; then
+            docker pull "${PR_IMAGE_REF}"
+          fi
 
           LABEL_SHA=$(docker inspect "${PR_IMAGE_REF}" \
             --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
@@ -1630,8 +1635,10 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Fork tokens are read-only and cannot write code scanning results, so the SARIF upload is
+      # skipped for fork PRs. The gate below still fails the job on CRITICAL/HIGH findings.
       - name: Upload Trivy scan results
-        if: always() && steps.trivy-pr-check.outputs.exists == 'true'
+        if: always() && steps.trivy-pr-check.outputs.exists == 'true' && env.IS_FORK_PR != 'true'
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: 'trivy-pr-results.sarif'

@@ -23,6 +23,7 @@ export const mockProviderTypes = {
     'hetzner',
     'vultr',
     'dnsimple',
+    'tencentcloud',
   ],
   /** Custom providers from Phase 2 */
   custom: ['manual', 'webhook', 'rfc2136', 'script'],
@@ -35,7 +36,7 @@ export const mockCloudflareProvider = {
   name: 'Test Cloudflare',
   provider_type: 'cloudflare',
   credentials: {
-    api_token: 'test-token-12345',
+    api_token: 'e2e-test-cloudflare-fake-api-token-1234',
   },
 };
 
@@ -60,7 +61,7 @@ export const mockRfc2136Provider = {
   credentials: {
     nameserver: 'ns.example.com:53',
     tsig_key_name: 'ddns.example.com',
-    tsig_key: 'base64-encoded-key==',
+    tsig_key_secret: 'ZTJlLXRzaWctc2VjcmV0LW5vdC1hLXJlYWwta2V5',
     tsig_algorithm: 'hmac-sha256',
   },
 };
@@ -182,7 +183,7 @@ export async function deleteTestProvider(
 /**
  * DNS provider type options
  */
-export type DnsProviderType = 'cloudflare' | 'manual' | 'route53' | 'webhook' | 'rfc2136' | 'script' | 'digitalocean' | 'googleclouddns' | 'azuredns' | 'godaddy' | 'namecheap' | 'hetzner' | 'vultr' | 'dnsimple';
+export type DnsProviderType = 'cloudflare' | 'manual' | 'route53' | 'webhook' | 'rfc2136' | 'script' | 'digitalocean' | 'googleclouddns' | 'azuredns' | 'godaddy' | 'namecheap' | 'hetzner' | 'vultr' | 'dnsimple' | 'tencentcloud';
 
 /**
  * DNS provider configuration interface
@@ -223,7 +224,7 @@ export function generateDnsProvider(
   let credentials: Record<string, string>;
   switch (providerType) {
     case 'cloudflare':
-      credentials = { api_token: `test-token-${uniqueId}` };
+      credentials = { api_token: `e2e-test-cloudflare-token-${uniqueId}` };
       break;
     case 'route53':
       credentials = {
@@ -242,7 +243,7 @@ export function generateDnsProvider(
       credentials = {
         nameserver: 'ns.example.com:53',
         tsig_key_name: `ddns-${uniqueId}.example.com`,
-        tsig_key: 'base64-encoded-key==',
+        tsig_key_secret: 'ZTJlLXRzaWctc2VjcmV0LW5vdC1hLXJlYWwta2V5',
         tsig_algorithm: 'hmac-sha256',
       };
       break;

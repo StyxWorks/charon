@@ -14,17 +14,9 @@ import {
   type DNSProviderTypeInfo,
   type DNSProviderField,
   type DNSTestResult,
+  type UpdateDNSProviderRequest,
 } from '../api/dnsProviders'
-
-/** Query key factory for DNS providers */
-const queryKeys = {
-  all: ['dns-providers'] as const,
-  lists: () => [...queryKeys.all, 'list'] as const,
-  list: () => [...queryKeys.lists()] as const,
-  details: () => [...queryKeys.all, 'detail'] as const,
-  detail: (id: string) => [...queryKeys.details(), id] as const,
-  types: () => [...queryKeys.all, 'types'] as const,
-}
+import { dnsProviderQueryKeys, invalidateDNSProvider } from './dnsQueryKeys'
 
 /**
  * Hook for fetching all DNS providers.
@@ -32,7 +24,7 @@ const queryKeys = {
  */
 export function useDNSProviders() {
   return useQuery({
-    queryKey: queryKeys.list(),
+    queryKey: dnsProviderQueryKeys.list(),
     queryFn: getDNSProviders,
   })
 }
@@ -44,7 +36,7 @@ export function useDNSProviders() {
  */
 export function useDNSProvider(id: string) {
   return useQuery({
-    queryKey: queryKeys.detail(id),
+    queryKey: dnsProviderQueryKeys.detail(id),
     queryFn: () => getDNSProvider(id),
     enabled: !!id,
   })
@@ -56,7 +48,7 @@ export function useDNSProvider(id: string) {
  */
 export function useDNSProviderTypes() {
   return useQuery({
-    queryKey: queryKeys.types(),
+    queryKey: dnsProviderQueryKeys.types(),
     queryFn: getDNSProviderTypes,
     staleTime: 1000 * 60 * 60, // 1 hour - types rarely change
   })
@@ -72,23 +64,26 @@ export function useDNSProviderMutations() {
   const createMutation = useMutation({
     mutationFn: (data: DNSProviderRequest) => createDNSProvider(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.list() })
+      queryClient.invalidateQueries({ queryKey: dnsProviderQueryKeys.list() })
     },
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: DNSProviderRequest }) =>
+    mutationFn: ({ id, data }: { id: string; data: UpdateDNSProviderRequest }) =>
       updateDNSProvider(id, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.list() })
-      queryClient.invalidateQueries({ queryKey: queryKeys.detail(variables.id) })
+    onSuccess: (updated, { id }) => {
+      // The server can store other values than those sent (GitHub #2497). Show its answer until the refetch is done.
+      queryClient.setQueryData<DNSProvider[]>(dnsProviderQueryKeys.list(), (providers) =>
+        providers?.map((provider) => (provider.uuid === id ? updated : provider))
+      )
+      invalidateDNSProvider(queryClient, id)
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteDNSProvider(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.list() })
+      queryClient.invalidateQueries({ queryKey: dnsProviderQueryKeys.list() })
     },
   })
 
@@ -115,4 +110,5 @@ export type {
   DNSProviderTypeInfo,
   DNSProviderField,
   DNSTestResult,
+  UpdateDNSProviderRequest,
 }

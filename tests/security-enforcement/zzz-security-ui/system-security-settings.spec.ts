@@ -52,12 +52,22 @@
  * @see /projects/Charon/docs/plans/phase4-settings-plan.md
  */
 
+import type { Page } from '@playwright/test';
 import { test, expect, loginUser } from '../../fixtures/auth-fixtures';
 import {
   waitForLoadingComplete,
   clickAndWaitForResponse,
 } from '../../utils/wait-helpers';
 import { getToastLocator } from '../../utils/ui-helpers';
+
+/** Reloads the page and returns the stored settings it loaded, so a test does not read a field before it is filled. */
+async function reloadAndReadSettings(page: Page): Promise<Record<string, string>> {
+  const loaded = page.waitForResponse(
+    (response) => response.url().endsWith('/api/v1/settings') && response.request().method() === 'GET'
+  );
+  await page.reload();
+  return (await loaded).json();
+}
 
 test.describe('System Settings', () => {
   test.beforeEach(async ({ page, adminUser }) => {
@@ -247,9 +257,19 @@ test.describe('System Settings', () => {
     test('should save general settings successfully', async ({ page }) => {
       // Flaky test - success toast timing issue. System settings save API works correctly.
 
+      const keepaliveInput = page.locator('#keepalive-idle');
+      const saveButton = page.getByRole('button', { name: /save.*settings|save/i });
+      let originalKeepalive = '';
+
+      await test.step('Save is off until a setting changes', async () => {
+        originalKeepalive = (await reloadAndReadSettings(page))['caddy.keepalive_idle'] ?? '';
+        await expect(keepaliveInput).toHaveValue(originalKeepalive);
+        await expect(saveButton.first()).toBeDisabled();
+        await keepaliveInput.fill(originalKeepalive === '2m' ? '3m' : '2m');
+      });
+
       await test.step('Find and click save button', async () => {
-        const saveButton = page.getByRole('button', { name: /save.*settings|save/i });
-        await expect(saveButton.first()).toBeVisible();
+        await expect(saveButton.first()).toBeEnabled();
         const saveResponse = await clickAndWaitForResponse(
           page,
           saveButton.first(),
@@ -267,6 +287,12 @@ test.describe('System Settings', () => {
           { type: 'success' }
         );
         await expect(successToast).toBeVisible({ timeout: 15000 });
+      });
+
+      await test.step('Restore the original value', async () => {
+        await keepaliveInput.fill(originalKeepalive);
+        const restoreResponse = await clickAndWaitForResponse(page, saveButton.first(), /\/api\/v1\/config/);
+        expect(restoreResponse.ok()).toBeTruthy();
       });
     });
   });
@@ -412,12 +438,15 @@ test.describe('System Settings', () => {
       let originalUrl: string;
 
       await test.step('Get original URL value', async () => {
-        originalUrl = await publicUrlInput.inputValue();
+        originalUrl = (await reloadAndReadSettings(page))['app.public_url'] ?? '';
+        await expect(publicUrlInput).toHaveValue(originalUrl);
       });
 
       await test.step('Update URL value', async () => {
         await publicUrlInput.clear();
-        await publicUrlInput.fill('https://new-charon.example.com');
+        // Save is off without a change, so a value left by an earlier run must not be entered again.
+        const newUrl = 'https://new-charon.example.com';
+        await publicUrlInput.fill(originalUrl === newUrl ? 'https://other-charon.example.com' : newUrl);
         await page.waitForTimeout(500);
       });
 

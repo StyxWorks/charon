@@ -39,6 +39,7 @@ const WafConfig = lazy(() => import('./pages/WafConfig'))
 const RateLimiting = lazy(() => import('./pages/RateLimiting'))
 const Uptime = lazy(() => import('./pages/Uptime'))
 const Notifications = lazy(() => import('./pages/Notifications'))
+const NotificationProviderTypes = lazy(() => import('./pages/NotificationProviderTypes'))
 const UsersPage = lazy(() => import('./pages/UsersPage'))
 const SecurityHeaders = lazy(() => import('./pages/SecurityHeaders'))
 const AuditLogs = lazy(() => import('./pages/AuditLogs'))
@@ -124,6 +125,7 @@ export default function App() {
               <Route index element={<SystemSettings />} />
               <Route path="system" element={<SystemSettings />} />
               <Route path="notifications" element={<Notifications />} />
+              <Route path="notifications/provider-types" element={<RequireRole allowed={['admin']}><NotificationProviderTypes /></RequireRole>} />
               <Route path="smtp" element={<SMTPSettings />} />
               <Route path="crowdsec" element={<Navigate to="/security/crowdsec" replace />} />
               <Route path="users" element={<RequireRole allowed={['admin']}><UsersPage /></RequireRole>} />

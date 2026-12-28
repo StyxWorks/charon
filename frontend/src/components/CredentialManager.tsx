@@ -2,6 +2,7 @@ import { Plus, Edit, Trash2, CheckCircle, XCircle, TestTube } from 'lucide-react
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { withServerReason } from '../api/errorBody'
 import { useAuth } from '../hooks/useAuth'
 import {
   useCredentials,
@@ -12,7 +13,9 @@ import {
   type DNSProviderCredential,
   type CredentialRequest,
 } from '../hooks/useCredentials'
+import { filledCredentials } from '../utils/filledCredentials'
 import { toast } from '../utils/toast'
+import DNSCredentialFields from './DNSCredentialFields'
 import {
   Dialog,
   DialogContent,
@@ -71,16 +74,11 @@ export default function CredentialManager({
   const handleDeleteConfirm = async (id: string) => {
     try {
       await deleteMutation.mutateAsync({ providerId: provider.uuid, credentialId: id })
-      toast.success(t('credentials.deleteSuccess', 'Credential deleted successfully'))
+      toast.success(t('credentials.deleteSuccess'))
       setDeleteConfirm(null)
       refetch()
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: string } }; message?: string }
-      toast.error(
-        t('credentials.deleteFailed', 'Failed to delete credential') +
-          ': ' +
-          (err.response?.data?.error || err.message)
-      )
+      toast.error(withServerReason(t('credentials.deleteFailed'), error))
     }
   }
 
@@ -92,18 +90,13 @@ export default function CredentialManager({
         credentialId: id,
       })
       if (result.success) {
-        toast.success(result.message || t('credentials.testSuccess', 'Credential test passed'))
+        toast.success(result.message || t('credentials.testSuccess'))
       } else {
-        toast.error(result.error || t('credentials.testFailed', 'Credential test failed'))
+        toast.error(result.error || t('credentials.testFailed'))
       }
       refetch()
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: string } }; message?: string }
-      toast.error(
-        t('credentials.testFailed', 'Failed to test credential') +
-          ': ' +
-          (err.response?.data?.error || err.message)
-      )
+      toast.error(withServerReason(t('credentials.testFailed'), error))
     } finally {
       setTestingId(null)
     }
@@ -112,8 +105,8 @@ export default function CredentialManager({
   const handleFormSuccess = () => {
     toast.success(
       editingCredential
-        ? t('credentials.updateSuccess', 'Credential updated successfully')
-        : t('credentials.createSuccess', 'Credential created successfully')
+        ? t('credentials.updateSuccess')
+        : t('credentials.createSuccess')
     )
     setIsFormOpen(false)
     refetch()
@@ -124,7 +117,7 @@ export default function CredentialManager({
       <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {t('credentials.manageTitle', 'Manage Credentials')}: {provider.name}
+            {t('credentials.manageCredentials')}: {provider.name}
           </DialogTitle>
         </DialogHeader>
 
@@ -134,7 +127,7 @@ export default function CredentialManager({
             <div className="flex justify-between items-center">
               <Button onClick={handleAddCredential} size="sm">
                 <Plus className="w-4 h-4 mr-2" />
-                {t('credentials.addCredential', 'Add Credential')}
+                {t('credentials.addCredential')}
               </Button>
             </div>
           )}
@@ -142,7 +135,7 @@ export default function CredentialManager({
           {/* Loading State */}
           {isLoading && (
             <div className="text-center py-8 text-muted-foreground">
-              {t('common.loading', 'Loading...')}
+              {t('common.loading')}
             </div>
           )}
 
@@ -150,13 +143,10 @@ export default function CredentialManager({
           {!isLoading && credentials.length === 0 && (
             <EmptyState
               icon={<CheckCircle className="w-10 h-10" />}
-              title={t('credentials.noCredentials', 'No credentials configured')}
-              description={t(
-                'credentials.noCredentialsDescription',
-                'Add credentials to enable zone-specific DNS challenge configuration'
-              )}
+              title={t('credentials.noCredentials')}
+              description={t('credentials.noCredentialsDescription')}
               action={canManage ? {
-                label: t('credentials.addFirst', 'Add First Credential'),
+                label: t('credentials.addFirst'),
                 onClick: handleAddCredential,
               } : undefined}
             />
@@ -169,16 +159,16 @@ export default function CredentialManager({
                 <thead className="bg-muted">
                   <tr>
                     <th className="px-4 py-3 text-left text-sm font-medium">
-                      {t('credentials.label', 'Label')}
+                      {t('credentials.label')}
                     </th>
                     <th className="px-4 py-3 text-left text-sm font-medium">
-                      {t('credentials.zones', 'Zones')}
+                      {t('credentials.zones')}
                     </th>
                     <th className="px-4 py-3 text-left text-sm font-medium">
-                      {t('credentials.status', 'Status')}
+                      {t('credentials.status')}
                     </th>
                     <th className="px-4 py-3 text-right text-sm font-medium">
-                      {t('common.actions', 'Actions')}
+                      {t('common.actions')}
                     </th>
                   </tr>
                 </thead>
@@ -189,7 +179,7 @@ export default function CredentialManager({
                         <div className="font-medium">{credential.label}</div>
                         {!credential.enabled && (
                           <span className="text-xs text-muted-foreground">
-                            {t('common.disabled', 'Disabled')}
+                            {t('common.disabled')}
                           </span>
                         )}
                       </td>
@@ -200,7 +190,7 @@ export default function CredentialManager({
                           </span>
                         ) : credential.zone_filter || (
                           <span className="text-muted-foreground italic">
-                            {t('credentials.allZones', 'All zones (catch-all)')}
+                            {t('credentials.allZones')}
                           </span>
                         )}
                       </td>
@@ -217,7 +207,7 @@ export default function CredentialManager({
                         </div>
                         {credential.last_used_at && (
                           <div className="text-xs text-muted-foreground">
-                            {t('credentials.lastUsed', 'Last used')}:{' '}
+                            {t('credentials.lastUsed')}:{' '}
                             {new Date(credential.last_used_at).toLocaleString()}
                           </div>
                         )}
@@ -233,6 +223,7 @@ export default function CredentialManager({
                             <Button
                               size="sm"
                               variant="ghost"
+                              aria-label={t('credentials.testNamed', { name: credential.label })}
                               onClick={() => handleTestCredential(credential.uuid)}
                               disabled={testingId === credential.uuid}
                             >
@@ -241,6 +232,7 @@ export default function CredentialManager({
                             <Button
                               size="sm"
                               variant="ghost"
+                              aria-label={t('credentials.editNamed', { name: credential.label })}
                               onClick={() => handleEditCredential(credential)}
                             >
                               <Edit className="w-4 h-4" />
@@ -248,6 +240,7 @@ export default function CredentialManager({
                             <Button
                               size="sm"
                               variant="ghost"
+                              aria-label={t('credentials.deleteNamed', { name: credential.label })}
                               onClick={() => handleDeleteClick(credential.uuid)}
                               className="text-destructive hover:text-destructive"
                             >
@@ -266,7 +259,7 @@ export default function CredentialManager({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t('common.close', 'Close')}
+            {t('common.close')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -287,24 +280,21 @@ export default function CredentialManager({
         <Dialog open={true} onOpenChange={() => setDeleteConfirm(null)}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{t('credentials.deleteConfirm', 'Delete Credential?')}</DialogTitle>
+              <DialogTitle>{t('credentials.deleteConfirm')}</DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">
-              {t(
-                'credentials.deleteWarning',
-                'Are you sure you want to delete this credential? This action cannot be undone.'
-              )}
+              {t('credentials.deleteWarning')}
             </p>
             <DialogFooter>
               <Button variant="outline" onClick={() => setDeleteConfirm(null)}>
-                {t('common.cancel', 'Cancel')}
+                {t('common.cancel')}
               </Button>
               <Button
                 variant="danger"
                 onClick={() => handleDeleteConfirm(deleteConfirm)}
                 disabled={deleteMutation.isPending}
               >
-                {t('common.delete', 'Delete')}
+                {t('common.delete')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -339,8 +329,7 @@ function CredentialForm({
   const [label, setLabel] = useState(credential?.label ?? '')
   const [zoneFilter, setZoneFilter] = useState(credential?.zone_filter ?? '')
   const [credentials, setCredentials] = useState<Record<string, string>>({}) // Never pre-filled (encrypted)
-  const [propagationTimeout, setPropagationTimeout] = useState(credential?.propagation_timeout ?? 120)
-  const [pollingInterval, setPollingInterval] = useState(credential?.polling_interval ?? 5)
+  const [propagationTimeout, setPropagationTimeout] = useState(String(credential?.propagation_timeout ?? ''))
   const [enabled, setEnabled] = useState(credential?.enabled ?? true)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
@@ -355,7 +344,7 @@ function CredentialForm({
       if (zone && !/^(\*\.)?[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/.test(zone)) {
         setErrors((prev) => ({
           ...prev,
-          zone_filter: t('credentials.invalidZone', 'Invalid domain format: ') + zone,
+          zone_filter: t('credentials.invalidZone', { zone }),
         }))
         return false
       }
@@ -374,7 +363,7 @@ function CredentialForm({
   const handleSubmit = async () => {
     // Validate
     if (!label.trim()) {
-      setErrors({ label: t('credentials.labelRequired', 'Label is required') })
+      setErrors({ label: t('credentials.labelRequired') })
       return
     }
 
@@ -393,18 +382,15 @@ function CredentialForm({
 
     if (missingFields.length > 0 && !credential) {
       // Only enforce for new credentials
-      toast.error(
-        t('credentials.missingFields', 'Missing required fields: ') + missingFields.join(', ')
-      )
+      toast.error(t('credentials.missingFields', { fields: missingFields.join(', ') }))
       return
     }
 
     const data: CredentialRequest = {
       label: label.trim(),
       zone_filter: zoneFilter.trim(),
-      credentials,
-      propagation_timeout: propagationTimeout,
-      polling_interval: pollingInterval,
+      credentials: filledCredentials(credentials),
+      propagation_timeout: Number(propagationTimeout), // blank is 0: the server takes the provider's value
       enabled,
     }
 
@@ -420,38 +406,23 @@ function CredentialForm({
       }
       onSuccess()
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: string } }; message?: string }
-      toast.error(
-        t('credentials.saveFailed', 'Failed to save credential') +
-          ': ' +
-          (err.response?.data?.error || err.message)
-      )
+      toast.error(withServerReason(t('credentials.saveFailed'), error))
     }
   }
 
-  const handleTest = async () => {
-    if (!credential) {
-      toast.info(t('credentials.saveBeforeTest', 'Please save the credential before testing'))
-      return
-    }
-
+  const handleTest = async (credentialId: string) => {
     try {
       const result = await testMutation.mutateAsync({
         providerId,
-        credentialId: credential.uuid,
+        credentialId,
       })
       if (result.success) {
-        toast.success(result.message || t('credentials.testSuccess', 'Test passed'))
+        toast.success(result.message || t('credentials.testSuccess'))
       } else {
-        toast.error(result.error || t('credentials.testFailed', 'Test failed'))
+        toast.error(result.error || t('credentials.testFailed'))
       }
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: string } }; message?: string }
-      toast.error(
-        t('credentials.testFailed', 'Test failed') +
-          ': ' +
-          (err.response?.data?.error || err.message)
-      )
+      toast.error(withServerReason(t('credentials.testFailed'), error))
     }
   }
 
@@ -461,8 +432,8 @@ function CredentialForm({
         <DialogHeader>
           <DialogTitle>
             {credential
-              ? t('credentials.editCredential', 'Edit Credential')
-              : t('credentials.addCredential', 'Add Credential')}
+              ? t('credentials.editCredential')
+              : t('credentials.addCredential')}
           </DialogTitle>
         </DialogHeader>
 
@@ -470,20 +441,20 @@ function CredentialForm({
           {/* Label */}
           <div>
             <Label htmlFor="label">
-              {t('credentials.label', 'Label')} <span className="text-destructive">*</span>
+              {t('credentials.label')} <span className="text-destructive">*</span>
             </Label>
             <Input
               id="label"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder={t('credentials.labelPlaceholder', 'e.g., Production, Customer A')}
+              placeholder={t('credentials.labelPlaceholder')}
               error={errors.label}
             />
           </div>
 
           {/* Zone Filter */}
           <div>
-            <Label htmlFor="zone_filter">{t('credentials.zoneFilter', 'Zone Filter')}</Label>
+            <Label htmlFor="zone_filter">{t('credentials.zoneFilter')}</Label>
             <Input
               id="zone_filter"
               value={zoneFilter}
@@ -495,35 +466,21 @@ function CredentialForm({
               error={errors.zone_filter}
             />
             <p className="text-xs text-muted-foreground mt-1">
-              {t(
-                'credentials.zoneFilterHint',
-                'Comma-separated domains. Leave empty for catch-all. Supports wildcards (*.example.com)'
-              )}
+              {t('credentials.zoneFilterHint')}
             </p>
           </div>
 
           {/* Credentials Fields */}
-          {providerTypeInfo?.fields.map((field) => (
-            <div key={field.name}>
-              <Label htmlFor={field.name}>
-                {field.label} {field.required && <span className="text-destructive">*</span>}
-              </Label>
-              <Input
-                id={field.name}
-                type={field.type === 'password' ? 'password' : 'text'}
-                value={credentials[field.name] || ''}
-                onChange={(e) => handleCredentialChange(field.name, e.target.value)}
-                placeholder={
-                  credential
-                    ? t('credentials.leaveBlankToKeep', '(leave blank to keep existing)')
-                    : field.default || ''
-                }
-              />
-              {field.hint && (
-                <p className="text-xs text-muted-foreground mt-1">{field.hint}</p>
-              )}
-            </div>
-          ))}
+          {providerTypeInfo && (
+            <DNSCredentialFields
+              providerType={providerTypeInfo.type}
+              fields={providerTypeInfo.fields}
+              values={credentials}
+              onChange={handleCredentialChange}
+              enforceRequired={!credential}
+              placeholder={credential ? t('credentials.leaveBlankToKeep') : undefined}
+            />
+          )}
 
           {/* Enabled Checkbox */}
           <div className="flex items-center gap-2">
@@ -533,40 +490,28 @@ function CredentialForm({
               onCheckedChange={(checked) => setEnabled(checked === true)}
             />
             <Label htmlFor="enabled" className="cursor-pointer">
-              {t('credentials.enabled', 'Enabled')}
+              {t('credentials.enabled')}
             </Label>
           </div>
 
           {/* Advanced Options */}
           <details className="border rounded-lg p-4">
             <summary className="cursor-pointer font-medium">
-              {t('common.advancedOptions', 'Advanced Options')}
+              {t('credentials.advancedOptions')}
             </summary>
             <div className="space-y-4 mt-4">
               <div>
                 <Label htmlFor="propagation_timeout">
-                  {t('dnsProviders.propagationTimeout', 'Propagation Timeout (seconds)')}
+                  {t('dnsProviders.propagationTimeout')}
                 </Label>
                 <Input
                   id="propagation_timeout"
                   type="number"
-                  min="10"
+                  min="30"
                   max="600"
                   value={propagationTimeout}
-                  onChange={(e) => setPropagationTimeout(parseInt(e.target.value) || 120)}
-                />
-              </div>
-              <div>
-                <Label htmlFor="polling_interval">
-                  {t('dnsProviders.pollingInterval', 'Polling Interval (seconds)')}
-                </Label>
-                <Input
-                  id="polling_interval"
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={pollingInterval}
-                  onChange={(e) => setPollingInterval(parseInt(e.target.value) || 5)}
+                  onChange={(e) => setPropagationTimeout(e.target.value)}
+                  helperText={t('credentials.propagationTimeoutHint')}
                 />
               </div>
             </div>
@@ -575,22 +520,22 @@ function CredentialForm({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t('common.cancel', 'Cancel')}
+            {t('common.cancel')}
           </Button>
           {credential && (
             <Button
               variant="secondary"
-              onClick={handleTest}
+              onClick={() => handleTest(credential.uuid)}
               disabled={testMutation.isPending}
             >
-              {t('common.test', 'Test')}
+              {t('common.test')}
             </Button>
           )}
           <Button
             onClick={handleSubmit}
             disabled={createMutation.isPending || updateMutation.isPending}
           >
-            {t('common.save', 'Save')}
+            {t('common.save')}
           </Button>
         </DialogFooter>
       </DialogContent>

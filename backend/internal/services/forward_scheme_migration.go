@@ -22,16 +22,7 @@ const ForwardSchemeMigrationMarker = "migration.forward_scheme_tls_upstreams"
 // because this is a data repair and not a user edit. It returns the number of
 // proxy hosts and locations changed.
 func MigrateForwardSchemes(db *gorm.DB) (hosts, locations int64, err error) {
-	var markers int64
-	if countErr := db.Model(&models.Setting{}).
-		Where("key = ?", ForwardSchemeMigrationMarker).Count(&markers).Error; countErr != nil {
-		return 0, 0, fmt.Errorf("check forward scheme migration marker: %w", countErr)
-	}
-	if markers > 0 {
-		return 0, 0, nil
-	}
-
-	err = db.Transaction(func(tx *gorm.DB) error {
+	err = runMigrationOnce(db, ForwardSchemeMigrationMarker, "forward scheme", func(tx *gorm.DB) error {
 		hostRes := tx.Unscoped().Model(&models.ProxyHost{}).
 			Where("lower(trim(forward_scheme)) = ?", "https").
 			UpdateColumn("forward_scheme", "http")
@@ -45,16 +36,6 @@ func MigrateForwardSchemes(db *gorm.DB) (hosts, locations int64, err error) {
 			return fmt.Errorf("reset location forward schemes: %w", locRes.Error)
 		}
 		hosts, locations = hostRes.RowsAffected, locRes.RowsAffected
-
-		marker := models.Setting{
-			Key:      ForwardSchemeMigrationMarker,
-			Value:    "done",
-			Type:     "string",
-			Category: "migration",
-		}
-		if markerErr := tx.Where(models.Setting{Key: marker.Key}).Attrs(marker).FirstOrCreate(&marker).Error; markerErr != nil {
-			return fmt.Errorf("write forward scheme migration marker: %w", markerErr)
-		}
 		return nil
 	})
 	if err != nil {

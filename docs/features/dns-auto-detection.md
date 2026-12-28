@@ -164,6 +164,7 @@ The system recognizes the following DNS providers by their nameserver patterns:
 | **Hetzner** | `*.hetzner.com`, `*.hetzner.de` | `helium.ns.hetzner.com` |
 | **Vultr** | `*.vultr.com` | `ns1.vultr.com` |
 | **DNSimple** | `*.dnsimple.com` | `ns1.dnsimple.com` |
+| **Tencent Cloud DNSPod** | `*.dnspod.net`, `*.dnsv2.com` to `*.dnsv5.com` | `ns1.dnspod.net` |
 
 ### Provider-Specific Examples
 
@@ -325,7 +326,7 @@ Error: No DNS provider of type 'cloudflare' is configured
 2. Click **Add DNS Provider**
 3. Select the detected provider type (e.g., Cloudflare)
 4. Enter API credentials:
-   - Cloudflare: API Token or Global API Key + Email
+   - Cloudflare: API Token (with Zone Read and DNS Edit permissions)
    - Route 53: Access Key ID + Secret Access Key
    - DigitalOcean: API Token
    - (See provider-specific documentation)

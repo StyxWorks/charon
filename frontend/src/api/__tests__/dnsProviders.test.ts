@@ -25,7 +25,8 @@ const mockProvider: DNSProvider = {
   is_default: true,
   has_credentials: true,
   propagation_timeout: 120,
-  polling_interval: 2,
+  use_multi_credentials: false,
+  zone_credential_count: 0,
   success_count: 5,
   failure_count: 0,
   created_at: '2025-01-01T00:00:00Z',
@@ -35,6 +36,7 @@ const mockProvider: DNSProvider = {
 const mockProviderType: DNSProviderTypeInfo = {
   type: 'cloudflare',
   name: 'Cloudflare',
+  supports_automatic_certificates: true,
   fields: [
     {
       name: 'api_token',
@@ -163,7 +165,6 @@ describe('createDNSProvider', () => {
     provider_type: 'cloudflare',
     credentials: { api_token: 'test-token-123' },
     propagation_timeout: 120,
-    polling_interval: 2,
   }
 
   beforeEach(() => {

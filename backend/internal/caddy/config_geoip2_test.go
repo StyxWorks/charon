@@ -75,7 +75,7 @@ func TestGenerateConfig_CountryListWithDatabase_AddsGeoIP2AppAndStrictHandler(t 
 func TestGenerateConfig_CountryListWithDatabase_HandlerSitsImmediatelyBeforeSubroute(t *testing.T) {
 	cfg, _ := generateCountryListConfig(t, "geo_blacklist", t.TempDir(), WithGeoIPDatabase(testGeoIPDBPath, true))
 
-	handlers := cfg.Apps.HTTP.Servers["charon_server"].Routes[0].Handle
+	handlers := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0].Handle
 	require.GreaterOrEqual(t, len(handlers), 2)
 	var names []string
 	for _, h := range handlers {

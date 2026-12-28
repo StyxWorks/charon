@@ -43,6 +43,16 @@ export CHARON_PLUGIN_SIGNATURES='{"powerdns": "sha256:abc123def456...", "custom-
 
 The list is checked at start-up, when you reload plugins, and when you enable a plugin. A plugin that is not listed, or whose hash does not match, is not loaded.
 
+### Rebuild every plugin after upgrading Charon
+
+Charon checks that each plugin was built with the same shared code as the Charon version running it. The DNS provider changes in this release change that shared code, so **every plugin must be rebuilt for this version**, even a plugin that appears to still work. A plugin built for an older version is not loaded.
+
+1. Rebuild the plugin from its source, using the same Go version as the Charon release you installed (see the [Compatibility Matrix](#compatibility-matrix))
+2. Run `sha256sum` on the new file and update its entry in `CHARON_PLUGIN_SIGNATURES`
+3. Restart Charon
+
+Until you do this, Charon logs the reason the plugin was not loaded. Providers that depend on that plugin are left out of the running setup, and the provider card shows **Needs attention**. Your other providers and websites keep working.
+
 To generate a signature for a plugin:
 
 ```bash
@@ -253,8 +263,8 @@ The plugin automatically configures Caddy's DNS challenge for Let's Encrypt:
 
 ### Timeouts
 
-- **Propagation Timeout:** 60 seconds
-- **Polling Interval:** 2 seconds
+- **Propagation Timeout:** Set it in the provider form. Allowed range: 30 to 600 seconds. Leave it blank to use the plugin's recommended value
+- There is no setting for how often Charon checks for the record. It is handled automatically
 
 ## Plugin Management
 

@@ -163,8 +163,6 @@ export interface DNSProviderData {
   credentials: Record<string, string>;
   /** Propagation timeout in seconds */
   propagationTimeout?: number;
-  /** Polling interval in seconds */
-  pollingInterval?: number;
   /** Whether this is the default provider */
   isDefault?: boolean;
 }
@@ -545,9 +543,6 @@ export class TestDataManager {
     // Add optional fields if provided
     if (data.propagationTimeout !== undefined) {
       payload.propagation_timeout = data.propagationTimeout;
-    }
-    if (data.pollingInterval !== undefined) {
-      payload.polling_interval = data.pollingInterval;
     }
     if (data.isDefault !== undefined) {
       payload.is_default = data.isDefault;

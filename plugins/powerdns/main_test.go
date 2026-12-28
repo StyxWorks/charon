@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -76,9 +79,11 @@ func TestBuildCaddyConfigDefaultsServerID(t *testing.T) {
 	p := &PowerDNSProvider{}
 	creds := map[string]string{"api_url": "https://pdns.example.com:8081", "api_key": "k"}
 
-	cfg := p.BuildCaddyConfig(creds)
-	if cfg["name"] != "powerdns" || cfg["server_id"] != "localhost" || cfg["api_url"] != creds["api_url"] {
-		t.Fatalf("unexpected config: %v", cfg)
+	want := map[string]any{
+		"name": "powerdns", "server_url": creds["api_url"], "api_token": "k", "server_id": "localhost",
+	}
+	if cfg := p.BuildCaddyConfig(creds); !reflect.DeepEqual(cfg, want) {
+		t.Fatalf("BuildCaddyConfig() = %v, want %v", cfg, want)
 	}
 
 	creds["server_id"] = "pdns1"
@@ -295,5 +300,25 @@ func TestProbe_RejectsUnsafeServerID(t *testing.T) {
 	p := &PowerDNSProvider{}
 	if err := p.probe(http.DefaultClient, probeTarget(t, "https://pdns.example.com"), "../x", "k"); err == nil {
 		t.Fatal("dot-dot server id accepted")
+	}
+}
+
+// TestBuildCaddyConfigMatchesContractFile pins the config that the backend's integration
+// tests check against the Caddy binary Charon ships (GitHub #2488).
+func TestBuildCaddyConfigMatchesContractFile(t *testing.T) {
+	raw, err := os.ReadFile("testdata/caddy_config.json")
+	if err != nil {
+		t.Fatalf("read contract file: %v", err)
+	}
+	var want map[string]any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatalf("parse contract file: %v", err)
+	}
+
+	got := (&PowerDNSProvider{}).BuildCaddyConfig(map[string]string{
+		"api_url": "https://pdns.example.com:8081", "api_key": "fake-powerdns-key", "server_id": "pdns1",
+	})
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("BuildCaddyConfig() = %v, want %v", got, want)
 	}
 }

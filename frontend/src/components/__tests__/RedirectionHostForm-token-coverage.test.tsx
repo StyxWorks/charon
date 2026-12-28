@@ -21,6 +21,7 @@ vi.mock('../../hooks/useCertificates', () => ({
 }))
 
 vi.mock('../../hooks/useDNSProviders', () => ({
+  useDNSProviderTypes: vi.fn(() => ({ data: [] })),
   useDNSProviders: vi.fn(() => ({ data: [], isLoading: false })),
 }))
 
@@ -51,7 +52,7 @@ vi.mock('../ui/Select', () => {
     children?: React.ReactNode
   }) => {
     const text = findText(children)
-    const isCertificateSelect = text.includes("Let's Encrypt")
+    const isCertificateSelect = text.includes('Auto-manage certificate')
 
     return (
       <div>

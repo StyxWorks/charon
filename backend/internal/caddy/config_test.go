@@ -51,9 +51,9 @@ func TestGenerateConfig_SingleHost(t *testing.T) {
 	require.NotNil(t, server)
 	require.Contains(t, server.Listen, ":80")
 	require.Contains(t, server.Listen, ":443")
-	require.Len(t, server.Routes, 1) // Main route only: no recovery route for a non-Charon upstream
+	require.Len(t, siteRoutes(server), 1) // Main route only: no recovery route for a non-Charon upstream
 
-	route := server.Routes[0] // Main route is at index 0
+	route := siteRoutes(server)[0] // Main route is at index 0
 	require.Len(t, route.Match, 1)
 	require.Equal(t, []string{"media.example.com"}, route.Match[0].Host)
 	require.Len(t, functionalHandlers(route.Handle), 1)
@@ -83,8 +83,8 @@ func TestGenerateConfig_MultipleHosts(t *testing.T) {
 
 	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "", false, false, false, false, true, "", nil, nil, nil, nil, nil)
 	require.NoError(t, err)
-	require.Len(t, config.Apps.HTTP.Servers["charon_server"].Routes, 2) // 2 hosts × 1 main route each
-	require.Len(t, config.Apps.HTTP.Servers["charon_server"].Routes, 2) // 2 hosts × 1 main route each
+	require.Len(t, siteRoutes(config.Apps.HTTP.Servers["charon_server"]), 2) // 2 hosts × 1 main route each
+	require.Len(t, siteRoutes(config.Apps.HTTP.Servers["charon_server"]), 2) // 2 hosts × 1 main route each
 }
 
 func TestGenerateConfig_WebSocketEnabled(t *testing.T) {
@@ -100,7 +100,7 @@ func TestGenerateConfig_WebSocketEnabled(t *testing.T) {
 	}
 	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "", false, false, false, false, true, "", nil, nil, nil, nil, nil)
 	require.NoError(t, err)
-	route := config.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route is at index 0
+	route := siteRoutes(config.Apps.HTTP.Servers["charon_server"])[0] // Main route is at index 0
 	handler := functionalHandlers(route.Handle)[0]
 
 	// Check WebSocket headers are present
@@ -120,9 +120,9 @@ func TestGenerateConfig_EmptyDomain(t *testing.T) {
 
 	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "", false, false, false, false, false, "", nil, nil, nil, nil, nil)
 	require.NoError(t, err)
-	require.Empty(t, config.Apps.HTTP.Servers["charon_server"].Routes)
+	require.Empty(t, siteRoutes(config.Apps.HTTP.Servers["charon_server"]))
 	// Should produce empty routes (or just catch-all if frontendDir was set, but it's empty here)
-	require.Empty(t, config.Apps.HTTP.Servers["charon_server"].Routes)
+	require.Empty(t, siteRoutes(config.Apps.HTTP.Servers["charon_server"]))
 }
 
 func TestGenerateConfig_Logging(t *testing.T) {
@@ -211,15 +211,15 @@ func TestGenerateConfig_Advanced(t *testing.T) {
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
 	// Should have 2 routes: location /api, main
-	require.Len(t, server.Routes, 2)
+	require.Len(t, siteRoutes(server), 2)
 
 	// Check Location Route (first as it's most specific)
-	locRoute := server.Routes[0]
+	locRoute := siteRoutes(server)[0]
 	require.Equal(t, []string{"/api", "/api/*"}, locRoute.Match[0].Path)
 	require.Equal(t, []string{"advanced.example.com"}, locRoute.Match[0].Host)
 
 	// Check Main Route (after location route)
-	mainRoute := server.Routes[1]
+	mainRoute := siteRoutes(server)[1]
 	require.Nil(t, mainRoute.Match[0].Path) // No path means all paths
 	require.Equal(t, []string{"advanced.example.com"}, mainRoute.Match[0].Host)
 
@@ -458,9 +458,9 @@ func TestGenerateConfig_WithRateLimiting(t *testing.T) {
 
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.Len(t, server.Routes, 1) // Main route only
+	require.Len(t, siteRoutes(server), 1) // Main route only
 
-	route := server.Routes[0] // Main route is at index 0
+	route := siteRoutes(server)[0] // Main route is at index 0
 	// Handlers should include rate_limit + reverse_proxy
 	require.GreaterOrEqual(t, len(route.Handle), 2)
 
@@ -706,62 +706,6 @@ func TestBuildSecurityHeadersHandler_CompleteProfile(t *testing.T) {
 	require.Contains(t, headers["Permissions-Policy"][0], "camera=(self)")
 }
 
-// TestGenerateConfig_SSLProviderZeroSSL verifies ZeroSSL issuer configuration
-func TestGenerateConfig_SSLProviderZeroSSL(t *testing.T) {
-	hosts := []models.ProxyHost{
-		{
-			UUID:        "test-uuid",
-			DomainNames: "test.example.com",
-			ForwardHost: "app",
-			ForwardPort: 8080,
-			Enabled:     true,
-		},
-	}
-
-	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "zerossl", false, false, false, false, false, "", nil, nil, nil, nil, nil)
-	require.NoError(t, err)
-	require.NotNil(t, config.Apps.TLS)
-	require.NotNil(t, config.Apps.TLS.Automation)
-	require.Len(t, config.Apps.TLS.Automation.Policies, 1)
-
-	issuers := config.Apps.TLS.Automation.Policies[0].IssuersRaw
-	require.Len(t, issuers, 1)
-
-	issuer := issuers[0].(map[string]any)
-	require.Equal(t, "zerossl", issuer["module"])
-}
-
-// TestGenerateConfig_SSLProviderBoth verifies both Let's Encrypt and ZeroSSL
-func TestGenerateConfig_SSLProviderBoth(t *testing.T) {
-	hosts := []models.ProxyHost{
-		{
-			UUID:        "test-uuid",
-			DomainNames: "test.example.com",
-			ForwardHost: "app",
-			ForwardPort: 8080,
-			Enabled:     true,
-		},
-	}
-
-	// Test with "both" provider
-	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "both", false, false, false, false, false, "", nil, nil, nil, nil, nil)
-	require.NoError(t, err)
-	require.NotNil(t, config.Apps.TLS)
-	require.NotNil(t, config.Apps.TLS.Automation)
-	require.Len(t, config.Apps.TLS.Automation.Policies, 1)
-
-	issuers := config.Apps.TLS.Automation.Policies[0].IssuersRaw
-	require.Len(t, issuers, 2)
-
-	// First should be ACME (Let's Encrypt)
-	issuer1 := issuers[0].(map[string]any)
-	require.Equal(t, "acme", issuer1["module"])
-
-	// Second should be ZeroSSL
-	issuer2 := issuers[1].(map[string]any)
-	require.Equal(t, "zerossl", issuer2["module"])
-}
-
 // TestGenerateConfig_DuplicateDomains verifies Ghost Host duplicate detection
 func TestGenerateConfig_DuplicateDomains(t *testing.T) {
 	hosts := []models.ProxyHost{
@@ -795,7 +739,7 @@ func TestGenerateConfig_DuplicateDomains(t *testing.T) {
 	require.NotNil(t, server)
 
 	// Should only have 2 routes (2 hosts × main, one duplicate filtered out)
-	require.Len(t, server.Routes, 2)
+	require.Len(t, siteRoutes(server), 2)
 
 	// Verify unique.example.com is present
 	var foundUnique bool
@@ -871,9 +815,9 @@ func TestGenerateConfig_CrowdSecHandlerAdded(t *testing.T) {
 
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.Len(t, server.Routes, 1) // Main route only
+	require.Len(t, siteRoutes(server), 1) // Main route only
 
-	route := server.Routes[0] // Main route is at index 0
+	route := siteRoutes(server)[0] // Main route is at index 0
 	// Should have CrowdSec handler + reverse_proxy handler
 	require.GreaterOrEqual(t, len(route.Handle), 2)
 
@@ -911,9 +855,9 @@ func TestGenerateConfig_WithSecurityDecisions(t *testing.T) {
 
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.Len(t, server.Routes, 1) // Main route only
+	require.Len(t, siteRoutes(server), 1) // Main route only
 
-	route := server.Routes[0] // Main route is at index 0
+	route := siteRoutes(server)[0] // Main route is at index 0
 
 	// Marshal to JSON for inspection
 	b, err := json.Marshal(route.Handle)
@@ -1349,7 +1293,7 @@ func TestGenerateConfig_WithWAFPerHostDisabled(t *testing.T) {
 
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.Len(t, server.Routes, 2) // 2 hosts × 1 main route each
+	require.Len(t, siteRoutes(server), 2) // 2 hosts × 1 main route each
 
 	// Check waf-enabled host has WAF handler
 	var wafEnabledRoute, wafDisabledRoute *Route
@@ -1407,8 +1351,8 @@ func TestGenerateConfig_WithDisabledHost(t *testing.T) {
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
 	// Only 1 route for the enabled host (main)
-	require.Len(t, server.Routes, 1)
-	require.Equal(t, []string{"enabled.example.com"}, server.Routes[0].Match[0].Host) // Main route at index 0
+	require.Len(t, siteRoutes(server), 1)
+	require.Equal(t, []string{"enabled.example.com"}, siteRoutes(server)[0].Match[0].Host) // Main route at index 0
 }
 
 // TestGenerateConfig_WithFrontendDir verifies catch-all route with frontend
@@ -1429,10 +1373,10 @@ func TestGenerateConfig_WithFrontendDir(t *testing.T) {
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
 	// Should have 2 routes: main for the host + catch-all for frontend
-	require.Len(t, server.Routes, 2)
+	require.Len(t, siteRoutes(server), 2)
 
 	// Last route should be catch-all with file_server
-	catchAll := server.Routes[1]
+	catchAll := siteRoutes(server)[1]
 	require.Nil(t, catchAll.Match)
 	require.True(t, catchAll.Terminal)
 
@@ -1572,9 +1516,9 @@ func TestGenerateConfig_NormalizeAdvancedConfig(t *testing.T) {
 
 	server := config.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.Len(t, server.Routes, 1) // Main route only
+	require.Len(t, siteRoutes(server), 1) // Main route only
 
-	route := server.Routes[0] // Main route is at index 0
+	route := siteRoutes(server)[0] // Main route is at index 0
 	// Should have headers handler + reverse_proxy
 	require.GreaterOrEqual(t, len(route.Handle), 2)
 
@@ -1588,8 +1532,8 @@ func TestGenerateConfig_NormalizeAdvancedConfig(t *testing.T) {
 	require.True(t, foundHeaders, "advanced config handler should be present")
 }
 
-// TestGenerateConfig_NoACMEEmailNoTLS verifies no TLS config when no ACME email
-func TestGenerateConfig_NoACMEEmailNoTLS(t *testing.T) {
+// Without an ACME email the names still have a policy, whose issuer has no email (GitHub #2500).
+func TestGenerateConfig_NoACMEEmail(t *testing.T) {
 	hosts := []models.ProxyHost{
 		{
 			UUID:        "uuid-1",
@@ -1604,8 +1548,9 @@ func TestGenerateConfig_NoACMEEmailNoTLS(t *testing.T) {
 	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "", "", "", false, false, false, false, false, "", nil, nil, nil, nil, nil)
 	require.NoError(t, err)
 
-	// TLS automation policies should not be set
-	require.Nil(t, config.Apps.TLS)
+	require.Equal(t, []*AutomationPolicy{{
+		Subjects: []string{"app.example.com"}, IssuersRaw: []any{map[string]any{"module": "acme"}},
+	}}, config.Apps.TLS.Automation.Policies)
 }
 
 // TestGenerateConfig_SecurityDecisionsWithAdminWhitelist verifies admin bypass for blocks

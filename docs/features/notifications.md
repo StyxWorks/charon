@@ -26,6 +26,10 @@ Notifications can be triggered by various events:
 | **Custom Webhook** | ✅ Yes | ✅ HTTP API | ✅ Template-Controlled |
 | **Web Push** | ✅ Yes | ✅ Browser Push | ✅ Native OS/Browser Notifications |
 | **Email** | ❌ No | ✅ SMTP | ✅ HTML Branded Templates |
+| **Matrix** | ✅ Yes | ✅ Your Matrix server | ⚠️ Plain text, not end-to-end encrypted |
+| **Notifiarr** | ✅ Yes | ✅ Notifiarr API | ✅ Template-Controlled |
+
+Matrix and Notifiarr are switched **off** until an administrator turns them on. See [Matrix](#matrix) and [Notifiarr](#notifiarr) for setup notes.
 
 Additional providers are planned for later staged releases.
 
@@ -98,11 +102,47 @@ JSON templates give you complete control over notification formatting, allowing 
 
 ## Keeping Your Tokens and Passwords Safe
 
-Notification provider tokens, the mail server password and Web Push subscription secrets are locked with your encryption key when `CHARON_ENCRYPTION_KEY` is set. To learn how to set and change that key, see [Encryption Key Rotation](key-rotation.md).
+Anything secret you type into a notification provider is locked with your encryption key when `CHARON_ENCRYPTION_KEY` is set. That covers tokens, passwords, API keys, and the addresses that act like passwords, such as a Discord webhook address, an ntfy topic address, a plain webhook address, and a Pushover user key. The mail server password and Web Push subscription secrets are locked the same way. To learn how to set and change that key, see [Encryption Key Rotation](key-rotation.md).
 
 Without that key, these values keep working exactly as you entered them. Charon writes one warning to its log at each start, with the number of values stored that way. Set the key and restart Charon to lock them.
 
-After going back to an older version of Charon, enter notification provider tokens and the mail server password again, and have each device subscribe to Web Push again.
+**Secrets are never shown again.** Once you save a provider, Charon does not show its secret boxes again, even to an administrator. Instead, the box shows:
+
+> **Saved. Leave blank to keep it.**
+
+What to do when you edit a provider:
+
+- **Leave the box empty** to keep the saved value.
+- **Type a new value** to replace it.
+- **Tick "Remove the saved value"**, if you see that box, to delete it.
+
+### Changing Where a Provider Sends Alerts
+
+If you change the server address of a provider, such as moving a self-hosted ntfy or Gotify server to a new address, Charon may ask you to enter its saved secrets again. This is on purpose. It stops a saved token or password from being sent to a new address you did not mean to trust. Charon will not save the change until you do one of these:
+
+- Type each saved secret again, or
+- Remove it with the **Remove the saved value** tick.
+
+Changing a room, chat or channel ID does not ask again, because your secret still goes to the same server. For Gotify and ntfy, see [Server Address Checks and Saved Tokens](#server-address-checks-and-saved-tokens) for the exact messages.
+
+### Before You Go Back to an Older Version
+
+Charon can only read the newer protected settings with a version that knows about them. **Take a backup before you update, and keep it until you are sure you will not roll back** — if you do need to go back to an older version, restoring that backup is the quickest way to get every provider sending again, rather than re-entering each one by hand. If you update Charon and later roll back to an older version without a backup to restore, expect this:
+
+- **Seven older provider types may stop sending.** Discord, Slack, Gotify, Custom Webhook, Telegram, Pushover and ntfy use the new protected form. The older version cannot read it, so those providers stop sending. They are not deleted. Upgrading again, or entering their details again on the older version, starts them sending.
+- **Matrix and Notifiarr providers stop sending** on the older version, because it does not know those types.
+- **Web Push:** have each device subscribe again after going back.
+- **Mail server password:** enter it again.
+
+> **For anyone scripting against the API:** on an older version, saving a Webhook provider with a blank address permanently erases its saved address. Always send the full address with every save. This is an edge case, and the Charon screens do not do it.
+
+### Backups Made Before the Update
+
+A backup taken **before** this update still stores your old addresses and passwords in the old, unprotected form. A backup made after the update stores them protected only if an encryption key is set (see [Keeping Your Tokens and Passwords Safe](#keeping-your-tokens-and-passwords-safe)) — without one, a newly saved value is stored as entered until a key is configured.
+
+- Store old backups somewhere safe, such as an encrypted drive or a locked cabinet.
+- Delete a backup you no longer need.
+- If you turned on backup encryption, you still need its passphrase to open the backup.
 
 ## Configuration
 
@@ -132,7 +172,7 @@ Renaming a provider or turning it off does not check the address again, so you c
 
 **Addresses are used exactly as you type them**
 
-Charon does not change the address you enter for a webhook, Gotify, ntfy, Apprise or Pinglet provider. Some addresses have special characters in them, such as a space. Those are written with a code that starts with `%`, such as `%20` for a space. Type that code **once**.
+Charon does not change the address you enter for a webhook, Gotify, ntfy, Apprise or Pinglet provider. Gotify is the one exception when an alert is sent: if the address does not end in `/message`, Charon adds it, so `https://gotify.example.com` and `https://gotify.example.com/message` both work. The saved address stays as you typed it. Some addresses have special characters in them, such as a space. Those are written with a code that starts with `%`, such as `%20` for a space. Type that code **once**.
 
 If you typed `%2520` instead, the code is wrong: it means a `%` sign followed by `20`, so the other server receives the text `%20` rather than a space. If you added an extra `%25` to fix a failed alert, change it back to the single code, for example from `%2520` to `%20`, then click **Send Test Notification**.
 
@@ -151,7 +191,7 @@ One exception: when an address also has a raw space or a non-ASCII character, a 
 
 ### Notification Servers on Your Own Network
 
-By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, a self-hosted Pinglet server, or a self-hosted Apprise server, you can allow it.
+By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, a self-hosted Matrix server, a self-hosted Pinglet server, or a self-hosted Apprise server, you can allow it.
 
 **Turn it on (admins only)**
 
@@ -189,6 +229,8 @@ Discord, Slack, Telegram, Pushover and Web Push are not affected by this switch.
 ### JSON Template Support
 
 For JSON-based services (Discord, Slack, Gotify, and Custom Webhook), you can choose from three template options. Email uses its own built-in HTML templates and does not use JSON templates.
+
+Discord, Slack and Telegram do not have a title field of their own, so Charon shows the title on the first line, with the message below it. A custom template that writes its own message text is sent exactly as written.
 
 #### 1. Minimal Template (Default)
 
@@ -526,6 +568,49 @@ Click **Send Test Notification** on each ntfy provider. A provider whose address
 
 If an alert is rejected with error 403 or 404 after the update, your proxy may allow only the topic address. Allow the server address too, as described in [Proxy or Firewall](#proxy-or-firewall).
 
+### Matrix
+
+Matrix is an open chat system. Charon can post alerts into a Matrix room, which is a chat room you or your team already use. Matrix is **off by default**. An administrator turns it on under [Provider types](#turning-a-provider-type-on-or-off).
+
+> **Important:** Charon's Matrix support does **not** send end-to-end encrypted messages yet. Use a room that is **not** set to encryption. Anyone who runs your Matrix server can read these alerts.
+
+If your Matrix server runs on your home network, an admin must first turn on the **Private network servers** switch. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
+**What you need before you start**
+
+1. A Matrix account, and the address of your Matrix server (the address you use to sign in, such as `https://matrix.example.org`).
+2. An **access token** for that account. This is a long secret code your Matrix app can show you, usually in its advanced or security settings. Treat it like a password. Charon will not show it again after you save.
+3. The **room ID** of the room that should receive alerts. In most Matrix apps, this is in the room's advanced settings. It starts with `!`.
+
+**Connect Matrix in Charon**
+
+1. Go to **Settings** → **Notifications** and click **"Add Provider"**
+2. Select **Matrix** as the service type
+3. Enter a **Name**, such as "Team chat alerts"
+4. Enter your Matrix server address, the access token and the room ID
+5. Tick the events you want sent, then click **Save**
+6. Click **Send Test Notification** to check the test message appears in your room
+
+### Notifiarr
+
+Notifiarr is a third-party notification service with its own account. Charon can send alerts to it.
+
+> **Note:** Notifiarr is a newer, less battle-tested option. The Charon team has not yet confirmed its delivery against a live Notifiarr account. If your alerts do not arrive, click **Send Test Notification** first, and check your Notifiarr account for any problems. Notifiarr is also **off by default** until an administrator turns it on.
+
+**What you need before you start**
+
+1. A Notifiarr account.
+2. Your Notifiarr **API key**, from your account's settings page. Treat it like a password.
+3. The **channel ID** where alerts should appear, from Notifiarr.
+
+**Connect Notifiarr in Charon**
+
+1. Go to **Settings** → **Notifications** and click **"Add Provider"**
+2. Select **Notifiarr** as the service type
+3. Enter a **Name**, then the API key and channel ID
+4. Tick the events you want sent, then click **Save**
+5. Click **Send Test Notification** on the Notifiarr row
+
 ### Pinglet
 
 Pinglet sends alerts to your phone through the Pinglet service at [pinglet.dev](https://pinglet.dev). Think of it as a mailbox: Charon drops each alert into a **topic** (a named mailbox you choose), and Pinglet delivers it to you.
@@ -574,7 +659,7 @@ Charon checks a custom Pinglet template before every alert. If the message would
 
 **Solution:** Your API key is wrong, or it was deleted in Pinglet. Create a new API key in your Pinglet account, then edit the provider in Charon and enter the new key.
 
-**Message:** `Pinglet settings are invalid. Edit the provider and check the namespace, topic, server URL and template`
+**Message:** `Pinglet settings are invalid. Edit the provider and check the namespace, topic, API key, server URL and template`
 
 **Solution:** Check each field against the rules in Step 1. A topic must follow the lower-case rule, and a namespace may not contain spaces. If you use a custom template, make sure it includes `"message"`.
 
@@ -584,7 +669,7 @@ If you go back to a Charon version that doesn't know about Pinglet, your Pinglet
 
 #### Pinglet notes for administrators
 
-Charon has no on-screen switch to turn off Pinglet sending for everyone. An administrator can turn it off with the steps in [Turning a Provider Type On or Off](#turning-a-provider-type-on-or-off), using the switch `feature.notifications.service.pinglet.enabled`. Charon checks the switch before every send, so no restart is needed. While it is off, **Send Test** refuses to send too.
+An administrator can turn Pinglet off for everyone on the Provider types screen. See [Turning a Provider Type On or Off](#turning-a-provider-type-on-or-off). Charon checks the switch before every send, so no restart is needed. While it is off, **Send Test** refuses to send too.
 
 ### Apprise
 
@@ -704,7 +789,7 @@ If you go back to a Charon version that doesn't know about Apprise, your Apprise
 
 #### Apprise notes for administrators
 
-Charon has no on-screen switch to turn off Apprise sending for everyone. An administrator can turn it off with the steps in [Turning a Provider Type On or Off](#turning-a-provider-type-on-or-off), using the switch `feature.notifications.service.apprise.enabled`. Charon checks the switch before every real alert it sends, so no restart is needed. While it is off, **Send Test Notification** refuses to send too, so a test will not reach your Apprise server.
+An administrator can turn Apprise off for everyone on the Provider types screen. See [Turning a Provider Type On or Off](#turning-a-provider-type-on-or-off). Charon checks the switch before every real alert it sends, so no restart is needed. While it is off, **Send Test Notification** refuses to send too, so a test will not reach your Apprise server.
 
 Charon waits up to 30 seconds for your Apprise server to answer. It tries again, up to three times in total, only if it could not connect or the server said it was too busy. It does not repeat a send that timed out or failed on the server, because that could deliver the alert twice.
 
@@ -753,112 +838,31 @@ If clicking **Enable push notifications on this device** doesn't show a permissi
 
 ## Turning a Provider Type On or Off
 
-Each notification type has an on/off switch for the whole Charon instance. Every switch is on by default. When a type's switch is off, Charon sends nothing to any provider of that type, and the **Send Test** button refuses to send.
+A **provider type** is a kind of service you can send alerts to, such as Discord, Slack or Matrix. Each type has an on/off switch for your whole Charon. Only administrators can change these switches.
 
-There is no button on the page for these switches. An administrator changes them by sending a request to Charon from a terminal (the black window where you type commands).
+### Where to Find It
 
-> **New to the terminal?** A terminal is the window where you type commands. On a Mac or Linux computer, open the **Terminal** app. On Windows, open **PowerShell** (click Start, type `PowerShell`, press Enter). Paste each command in turn and press Enter. Replace `localhost:8080` with the address you use to open Charon, and replace the email and password with your own administrator sign-in.
+1. Go to **Settings** → **Notifications**
+2. Click **"Manage provider types"**
+3. Use the search box to find a type by its name, its type, or its category, such as **Chat** or **DevOps**. The list may grow over time, so search is the quickest way to find one.
+4. Click the switch next to a type to turn it on or off
 
-Pick the steps for your computer:
+The screen also shows how many saved providers use each type. A new type that arrives with an update always starts **off**, so nothing starts sending without you choosing it. Matrix and Notifiarr start off for this reason.
 
-- Mac or Linux: [Mac or Linux (Terminal)](#mac-or-linux-terminal) below.
-- Windows: [Windows (PowerShell)](#windows-powershell) below.
+### What Happens When You Switch a Type Off
 
-### Mac or Linux (Terminal)
+If the type has saved providers, Charon first asks you to confirm. The question names the type and says how many saved providers will stop sending, for example: "Switch off Discord? 2 saved providers will stop sending. They are kept and can send again when you switch this back on."
 
-**Step 1: Sign in and save your session.** This creates a file called `charon-cookies.txt` in the folder you are in. The file holds your signed-in session, so keep it private.
+- **Your providers are kept.** Their names, addresses and secrets stay saved. Nothing is deleted.
+- **They stop sending.** No alerts go to any provider of that type, including its **Send Test Notification** button, which refuses to send and tells you the type is switched off.
+- **You cannot add a new provider** of that type while it is off. Charon tells you to switch it on first.
+- **Switching it back on resumes sending** with nothing lost. You do not need to enter anything again.
 
-```bash
-curl -c charon-cookies.txt -X POST http://localhost:8080/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email": "you@example.com", "password": "YOUR_PASSWORD"}'
-```
+No update turns a type on or off for you.
 
-**Step 2: Turn a type off or on.** Use `false` to turn it off and `true` to turn it on. This example turns off Ntfy:
+**Not getting alerts?** Check this screen first. If the type's switch is off, its providers send nothing. See also [Notification Not Received](#notification-not-received).
 
-```bash
-curl -b charon-cookies.txt -X PUT http://localhost:8080/api/v1/feature-flags \
-  -H "Content-Type: application/json" \
-  -d '{"feature.notifications.service.ntfy.enabled": false}'
-```
-
-Charon answers `{"status":"ok"}`. That only means the request arrived. You can change several switches in one request by adding more lines inside the braces, separated by commas.
-
-**Step 3 (required): Check the switch changed.** Run this, then find your switch in the answer. It should now say `false`:
-
-```bash
-curl -b charon-cookies.txt http://localhost:8080/api/v1/feature-flags
-```
-
-If it still says `true`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still answers `ok`. Fix the spelling and run Step 2 again.
-
-If Charon answers `Authorization header required`, your sign-in was not sent. Over plain `http://`, Charon keeps this sign-in only for `localhost` and private network addresses such as `192.168.1.10`, and not for a name such as `http://nas:8080`. Use the `https://` address of Charon, or its private IP address, and start again from Step 1.
-
-**Step 4: Delete the cookie file.** Your session is in `charon-cookies.txt`, so delete it when you are done:
-
-```bash
-rm charon-cookies.txt
-```
-
-### Windows (PowerShell)
-
-The Mac and Linux commands above do not work in PowerShell. Use these steps instead. They work in Windows PowerShell 5.1 (the one built into Windows) and in PowerShell 7. Paste each block in turn. Your sign-in is kept in a variable called `$charon` while the window stays open, so no cookie file is created.
-
-**Step 1: Sign in.**
-
-```powershell
-$login = @{ email = "you@example.com"; password = "YOUR_PASSWORD" } | ConvertTo-Json
-Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/login" -Method Post -ContentType "application/json" -Body $login -SessionVariable charon
-```
-
-**Step 2: Turn a type off or on.** Use `$false` to turn it off and `$true` to turn it on. This example turns off Ntfy:
-
-```powershell
-$switch = @{ "feature.notifications.service.ntfy.enabled" = $false } | ConvertTo-Json
-Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -Method Put -ContentType "application/json" -Body $switch -WebSession $charon
-```
-
-Charon replies with `status` set to `ok`. That only means the request arrived.
-
-**Step 3 (required): Check the switch changed.** This prints `False` if the switch is now off:
-
-```powershell
-(Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -WebSession $charon).'feature.notifications.service.ntfy.enabled'
-```
-
-If it still prints `True`, the name is probably misspelt. Charon ignores any name that is not in the table below, and it still replies `ok`. Fix the spelling and run Step 2 again.
-
-If Charon answers `Authorization header required`, use the `https://` address of Charon, or its private IP address in place of its name, and start again from Step 1.
-
-**Step 4: Close the window.** Closing PowerShell ends your session. This method does not create `charon-cookies.txt`. If you ever ran the Mac or Linux steps on Windows and made that file, delete it with `Remove-Item charon-cookies.txt`.
-
-### Seeing every switch
-
-The Step 3 check lists every switch, not just one. Each shows `true` (on) or `false` (off). On Windows, run the Step 3 check without the name at the end, `Invoke-RestMethod -Uri "http://localhost:8080/api/v1/feature-flags" -WebSession $charon`, to see the full list.
-
-Only an administrator can change a switch, and the change needs your password sign-in. An API key can read the switches but cannot change them.
-
-| Provider type | Switch name |
-| --- | --- |
-| Email | `feature.notifications.service.email.enabled` |
-| Gotify | `feature.notifications.service.gotify.enabled` |
-| Custom Webhook | `feature.notifications.service.webhook.enabled` |
-| Telegram | `feature.notifications.service.telegram.enabled` |
-| Slack | `feature.notifications.service.slack.enabled` |
-| Pushover | `feature.notifications.service.pushover.enabled` |
-| Ntfy | `feature.notifications.service.ntfy.enabled` |
-| Web Push | `feature.notifications.service.webpush.enabled` |
-| Pinglet | `feature.notifications.service.pinglet.enabled` |
-| Apprise | `feature.notifications.service.apprise.enabled` |
-
-Discord does not have a switch. To stop Discord alerts, turn off or delete the Discord provider.
-
-**What happens when a type is off:**
-
-- Providers of that type send no alerts. Charon writes one line to its log, `Notification provider skipped: its provider type is switched off`, at most once an hour for each type.
-- **Send Test** sends nothing and shows the message `Test not sent: notifications to <type> are switched off`, followed by how to switch it on.
-
-**Older environment variables.** Earlier versions could read these switches from environment variables such as `FEATURE_NOTIFICATIONS_...` or `NOTIFICATIONS_...`. Charon no longer reads them for these switches, because sending never did. If you set one, it has no effect. Use the steps above to store the switch instead.
+**Who can use this screen:** only administrators.
 
 ## Planned Provider Expansion
 

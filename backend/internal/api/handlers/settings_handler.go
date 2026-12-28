@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/styxworks/charon/backend/internal/caddy"
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/security"
@@ -129,8 +130,8 @@ func NewSettingsHandlerWithDeps(db *gorm.DB, caddyMgr CaddyConfigManager, cerber
 	}
 }
 
-// adminOnlySettingKeys are the settings only administrators may read: the admin allow-list and the mail server details.
-// Other callers receive <key>.has_value in place of each one.
+// adminOnlySettingKeys are the settings only administrators may read: the admin allow-list, the mail server details
+// and the ACME email. Other callers receive <key>.has_value in place of each one.
 var adminOnlySettingKeys = []string{
 	"security.admin_whitelist",
 	"smtp_host",
@@ -138,6 +139,7 @@ var adminOnlySettingKeys = []string{
 	"smtp_username",
 	"smtp_from_address",
 	"smtp_encryption",
+	caddy.ACMEEmailSettingKey,
 }
 
 // settingsResponseMap converts settings to the map the settings endpoints answer with. Sensitive values are masked with
@@ -510,6 +512,13 @@ func (h *SettingsHandler) UpdateSetting(c *gin.Context) {
 		return
 	}
 
+	if isProxySettingKey(req.Key) {
+		if h.saveProxySetting(c, &setting) {
+			c.JSON(http.StatusOK, setting)
+		}
+		return
+	}
+
 	// Upsert
 	if err := h.DB.Where(models.Setting{Key: req.Key}).Assign(setting).FirstOrCreate(&setting).Error; err != nil {
 		if respondPermissionError(c, h.SecuritySvc, "settings_save_failed", err, h.DataRoot) {
@@ -547,7 +556,7 @@ func (h *SettingsHandler) saveSecuritySetting(c *gin.Context, setting *models.Se
 		return nil
 	})
 	if err != nil {
-		h.respondSecuritySettingSaveError(c, err)
+		h.respondSettingSaveError(c, err)
 		return false
 	}
 
@@ -563,9 +572,9 @@ func (h *SettingsHandler) saveSecuritySetting(c *gin.Context, setting *models.Se
 	return true
 }
 
-// respondSecuritySettingSaveError answers a failed security.* setting write: an invalid allow-list with 400, a
+// respondSettingSaveError answers a failed security.* or proxy setting write: an invalid allow-list with 400, a
 // permission problem through the permission responder, and any other failure with 500.
-func (h *SettingsHandler) respondSecuritySettingSaveError(c *gin.Context, err error) {
+func (h *SettingsHandler) respondSettingSaveError(c *gin.Context, err error) {
 	if errors.Is(err, services.ErrInvalidAdminCIDR) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid admin_whitelist"})
 		return
@@ -710,9 +719,23 @@ func (h *SettingsHandler) PatchConfig(c *gin.Context) {
 		return
 	}
 
+	for _, key := range proxySettingKeys {
+		value, found := updates[key]
+		if !found {
+			continue
+		}
+		normalized, err := normalizeProxySetting(key, value)
+		if err != nil {
+			respondACMEEmailError(c, err)
+			return
+		}
+		updates[key] = normalized
+	}
+
 	// The batch and its pre-image are taken under the shared write lock, so a module switch and the rows it mirrors are
 	// written together and a failed proxy apply can put the pre-image back.
 	actor := auditActor(c)
+	proxyChanged := false
 	snapshot, err := writeModuleState(h.DB, updateKeys(updates), func(tx *gorm.DB, _ *models.SecurityConfig) error {
 		for key, value := range updates {
 			if key == "security.admin_whitelist" {
@@ -739,6 +762,15 @@ func (h *SettingsHandler) PatchConfig(c *gin.Context) {
 				Type:     "string",
 			}
 
+			if isProxySettingKey(key) {
+				changed, err := writeProxySetting(tx, &setting)
+				if err != nil {
+					return err
+				}
+				proxyChanged = proxyChanged || changed
+				continue
+			}
+
 			if err := tx.Where(models.Setting{Key: key}).Assign(setting).FirstOrCreate(&setting).Error; err != nil {
 				return fmt.Errorf("save setting %s: %w", key, err)
 			}
@@ -753,6 +785,9 @@ func (h *SettingsHandler) PatchConfig(c *gin.Context) {
 		return nil
 	})
 	if err != nil {
+		if respondACMEEmailError(c, err) {
+			return
+		}
 		if errors.Is(err, services.ErrInvalidAdminCIDR) || strings.Contains(err.Error(), "invalid admin_whitelist") {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid admin_whitelist"})
 			return
@@ -768,36 +803,13 @@ func (h *SettingsHandler) PatchConfig(c *gin.Context) {
 		return
 	}
 
-	if _, changedPublicURL := updates[utils.PublicURLSettingKey]; changedPublicURL {
+	_, publicURLSent := updates[utils.PublicURLSettingKey]
+	if !h.applyPatchedConfig(c, updates, proxyChanged, publicURLSent, snapshot) {
+		return
+	}
+	// A refused apply puts the old public URL back, so the origin check is refreshed only once the values are final.
+	if publicURLSent {
 		h.refreshBrowserOrigin()
-		h.reapplyForPublicURL(c.Request.Context())
-	}
-
-	// Trigger cache invalidation and Caddy reload for security settings
-	needsReload := false
-	for key := range updates {
-		if strings.HasPrefix(key, "security.") || models.IsCerberusSwitchKey(key) {
-			needsReload = true
-			break
-		}
-	}
-
-	if needsReload {
-		// Invalidate Cerberus cache
-		if h.Cerberus != nil {
-			h.Cerberus.InvalidateCache()
-		}
-
-		// Trigger sync Caddy config reload so callers can rely on deterministic applied state
-		if h.CaddyManager != nil {
-			if err := applyOrRestoreModuleState(c.Request.Context(), h.CaddyManager, h.DB, h.Cerberus, snapshot); err != nil {
-				logger.Log().WithError(err).Warn("Failed to reload Caddy config after security settings change")
-				c.JSON(http.StatusInternalServerError, gin.H{"error": msgModuleApplyFailed})
-				return
-			}
-
-			logger.Log().Info("Caddy config reloaded after security settings change")
-		}
 	}
 
 	// Return current config state
@@ -813,6 +825,37 @@ func (h *SettingsHandler) PatchConfig(c *gin.Context) {
 
 	// The reply masks the same secrets GET /settings masks. The caller is an administrator (the route is admin-only).
 	c.JSON(http.StatusOK, settingsResponseMap(settings, true))
+}
+
+// applyPatchedConfig applies the proxy configuration once for a stored batch. When the batch changed a proxy setting or
+// holds a security setting, a refused apply restores the whole batch and answers the request. A batch with only a new
+// public URL is applied on a best-effort basis (see reapplyForPublicURL). It reports whether the caller may answer success.
+func (h *SettingsHandler) applyPatchedConfig(c *gin.Context, updates map[string]string, proxyChanged, publicURLSent bool, snapshot models.ModuleStateSnapshot) bool {
+	securityChanged := slices.ContainsFunc(updateKeys(updates), func(key string) bool {
+		return strings.HasPrefix(key, "security.") || models.IsCerberusSwitchKey(key)
+	})
+	if !proxyChanged && !securityChanged {
+		if publicURLSent {
+			h.reapplyForPublicURL(c.Request.Context())
+		}
+		return true
+	}
+
+	if securityChanged && h.Cerberus != nil {
+		h.Cerberus.InvalidateCache()
+	}
+	// The apply is synchronous, so callers can rely on the applied state.
+	err := applyOrRestoreModuleState(c.Request.Context(), h.CaddyManager, h.DB, h.Cerberus, snapshot)
+	if err == nil {
+		return true
+	}
+	if proxyChanged {
+		respondProxyApplyFailed(c, err, nil)
+		return false
+	}
+	logger.Log().WithError(err).Warn("Failed to reload Caddy config after security settings change")
+	c.JSON(http.StatusInternalServerError, gin.H{"error": msgModuleApplyFailed})
+	return false
 }
 
 // flattenConfig converts nested map to flat key-value pairs with dot notation

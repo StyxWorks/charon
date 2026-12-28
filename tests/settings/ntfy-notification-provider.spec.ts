@@ -7,6 +7,7 @@
  */
 
 import { test, expect, loginUser } from '../fixtures/auth-fixtures';
+import { asStoredProvider } from '../utils/notification-provider-mocks';
 import { waitForLoadingComplete } from '../utils/wait-helpers';
 
 function generateProviderName(prefix: string = 'ntfy-test'): string {
@@ -33,7 +34,7 @@ test.describe('Ntfy Notification Provider', () => {
       });
 
       await test.step('Verify token field is visible', async () => {
-        await expect(page.getByTestId('provider-gotify-token')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-token')).toBeVisible();
       });
 
       await test.step('Verify token field label shows Access Token (optional)', async () => {
@@ -42,8 +43,8 @@ test.describe('Ntfy Notification Provider', () => {
       });
 
       await test.step('Verify topic URL placeholder', async () => {
-        const urlInput = page.getByTestId('provider-url');
-        await expect(urlInput).toHaveAttribute('placeholder', 'https://ntfy.sh/my-topic');
+        const urlInput = page.getByTestId('provider-setting-url');
+        await expect(urlInput).toHaveAttribute('placeholder', 'https://ntfy.example.com/not-a-real-topic');
       });
 
       await test.step('Verify JSON template section is shown for ntfy', async () => {
@@ -65,17 +66,17 @@ test.describe('Ntfy Notification Provider', () => {
 
       await test.step('Verify discord is default without token field', async () => {
         await expect(page.getByTestId('provider-type')).toHaveValue('discord');
-        await expect(page.getByTestId('provider-gotify-token')).toHaveCount(0);
+        await expect(page.getByTestId('provider-setting-token')).toHaveCount(0);
       });
 
       await test.step('Switch to ntfy and verify token field appears', async () => {
         await page.getByTestId('provider-type').selectOption('ntfy');
-        await expect(page.getByTestId('provider-gotify-token')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-token')).toBeVisible();
       });
 
       await test.step('Switch back to discord and verify token field hidden', async () => {
         await page.getByTestId('provider-type').selectOption('discord');
-        await expect(page.getByTestId('provider-gotify-token')).toHaveCount(0);
+        await expect(page.getByTestId('provider-setting-token')).toHaveCount(0);
       });
     });
 
@@ -104,12 +105,7 @@ test.describe('Ntfy Notification Provider', () => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
             capturedPayload = payload;
-            const { token, gotify_token, ...rest } = payload;
-            const created: Record<string, unknown> = {
-              id: 'ntfy-provider-1',
-              ...rest,
-              ...(token !== undefined || gotify_token !== undefined ? { has_token: true } : {}),
-            };
+            const created = { id: 'ntfy-provider-1', ...asStoredProvider(payload) };
             createdProviders.push(created);
             await route.fulfill({
               status: 201,
@@ -140,8 +136,8 @@ test.describe('Ntfy Notification Provider', () => {
 
       await test.step('Fill ntfy provider form with URL and token', async () => {
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('https://ntfy.sh/my-topic');
-        await page.getByTestId('provider-gotify-token').fill('tk_abc123xyz789');
+        await page.getByTestId('provider-setting-url').fill('https://ntfy.sh/my-topic');
+        await page.getByTestId('provider-setting-token').fill('tk_abc123xyz789');
       });
 
       await test.step('Configure event notifications', async () => {
@@ -170,9 +166,9 @@ test.describe('Ntfy Notification Provider', () => {
         expect(capturedPayload).toBeTruthy();
         expect(capturedPayload?.type).toBe('ntfy');
         expect(capturedPayload?.name).toBe(providerName);
-        expect(capturedPayload?.url).toBe('https://ntfy.sh/my-topic');
-        expect(capturedPayload?.token).toBe('tk_abc123xyz789');
-        expect(capturedPayload?.gotify_token).toBeUndefined();
+        expect(capturedPayload?.settings).toEqual({ url: 'https://ntfy.sh/my-topic', token: 'tk_abc123xyz789' });
+        expect(capturedPayload).not.toHaveProperty('url');
+        expect(capturedPayload).not.toHaveProperty('token');
       });
     });
 
@@ -187,12 +183,7 @@ test.describe('Ntfy Notification Provider', () => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
             capturedPayload = payload;
-            const { token, gotify_token, ...rest } = payload;
-            const created: Record<string, unknown> = {
-              id: 'ntfy-notoken-1',
-              ...rest,
-              ...(token !== undefined || gotify_token !== undefined ? { has_token: true } : {}),
-            };
+            const created = { id: 'ntfy-notoken-1', ...asStoredProvider(payload) };
             createdProviders.push(created);
             await route.fulfill({
               status: 201,
@@ -223,7 +214,7 @@ test.describe('Ntfy Notification Provider', () => {
 
       await test.step('Fill ntfy provider form with URL only', async () => {
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('https://ntfy.sh/public-topic');
+        await page.getByTestId('provider-setting-url').fill('https://ntfy.sh/public-topic');
       });
 
       await test.step('Configure event notifications', async () => {
@@ -251,9 +242,9 @@ test.describe('Ntfy Notification Provider', () => {
         expect(capturedPayload).toBeTruthy();
         expect(capturedPayload?.type).toBe('ntfy');
         expect(capturedPayload?.name).toBe(providerName);
-        expect(capturedPayload?.url).toBe('https://ntfy.sh/public-topic');
-        expect(capturedPayload?.token).toBeUndefined();
-        expect(capturedPayload?.gotify_token).toBeUndefined();
+        expect(capturedPayload?.settings).toEqual({ url: 'https://ntfy.sh/public-topic' });
+        expect(capturedPayload).not.toHaveProperty('url');
+        expect(capturedPayload).not.toHaveProperty('token');
       });
     });
 
@@ -266,7 +257,8 @@ test.describe('Ntfy Notification Provider', () => {
             id: 'ntfy-edit-id',
             name: 'Ntfy Alerts',
             type: 'ntfy',
-            url: 'https://ntfy.sh/my-topic',
+            settings: {},
+            stored_secrets: ['url', 'token'],
             has_token: true,
             enabled: true,
             notify_proxy_hosts: true,
@@ -326,7 +318,7 @@ test.describe('Ntfy Notification Provider', () => {
       });
 
       await test.step('Verify stored token indicator is shown', async () => {
-        await expect(page.getByTestId('gotify-token-stored-indicator')).toBeVisible();
+        await expect(page.getByTestId('provider-setting-token-stored')).toBeVisible();
       });
 
       await test.step('Update name without changing token', async () => {
@@ -358,7 +350,8 @@ test.describe('Ntfy Notification Provider', () => {
         expect(updatedPayload?.type).toBe('ntfy');
         expect(updatedPayload?.name).toBe('Ntfy Alerts v2');
         expect(updatedPayload?.token).toBeUndefined();
-        expect(updatedPayload?.gotify_token).toBeUndefined();
+        expect(updatedPayload?.settings ?? {}).not.toHaveProperty('token');
+        expect(updatedPayload?.clear_settings ?? []).not.toContain('token');
       });
     });
 
@@ -376,7 +369,8 @@ test.describe('Ntfy Notification Provider', () => {
                   id: 'ntfy-test-id',
                   name: 'Ntfy Test Provider',
                   type: 'ntfy',
-                  url: 'https://ntfy.sh/my-topic',
+                  settings: {},
+                  stored_secrets: ['url', 'token'],
                   has_token: true,
                   enabled: true,
                   notify_proxy_hosts: true,
@@ -441,7 +435,9 @@ test.describe('Ntfy Notification Provider', () => {
                   id: 'ntfy-delete-id',
                   name: 'Ntfy To Delete',
                   type: 'ntfy',
-                  url: 'https://ntfy.sh/my-topic',
+                  settings: {},
+                  stored_secrets: ['url', 'token'],
+                  has_token: true,
                   enabled: true,
                 },
               ]),
@@ -502,7 +498,7 @@ test.describe('Ntfy Notification Provider', () => {
 
   test.describe('Topic Validation', () => {
     // The address is an IP literal, so the save-time address check needs no DNS. The server has no topic to use.
-    test('should refuse an ntfy URL without a topic and show the server message in a toast', async ({ page }) => {
+    test('should refuse an ntfy URL without a topic and show the server message on the field', async ({ page }) => {
       const providerName = generateProviderName('ntfy-notopic');
 
       await test.step('Open form and select ntfy type', async () => {
@@ -513,10 +509,10 @@ test.describe('Ntfy Notification Provider', () => {
 
       await test.step('Fill a server address with no topic', async () => {
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('https://203.0.113.10');
+        await page.getByTestId('provider-setting-url').fill('https://203.0.113.10');
       });
 
-      await test.step('Save is refused with a 400 on the url field', async () => {
+      await test.step('Save is refused with a 400 on the topic URL setting', async () => {
         const [response] = await Promise.all([
           page.waitForResponse(
             (resp) =>
@@ -527,13 +523,13 @@ test.describe('Ntfy Notification Provider', () => {
         ]);
         expect(response.status()).toBe(400);
         const body = (await response.json()) as Record<string, unknown>;
-        expect(body.field).toBe('url');
+        expect(body.field).toBe('settings.url');
         expect(String(body.error)).toContain('topic');
         expect(JSON.stringify(body)).not.toContain('203.0.113.10');
       });
 
-      await test.step('The server message reaches the error toast', async () => {
-        await expect(page.locator('[data-testid="toast-error"]').filter({ hasText: /topic/i }).first()).toBeVisible({ timeout: 5000 });
+      await test.step('The server message is shown on the topic URL field', async () => {
+        await expect(page.getByTestId('provider-setting-url-error')).toContainText(/topic/i, { timeout: 5000 });
       });
 
       await test.step('The provider is not listed', async () => {
@@ -559,7 +555,8 @@ test.describe('Ntfy Notification Provider', () => {
                 id: 'ntfy-sec-id',
                 name: 'Ntfy Secure',
                 type: 'ntfy',
-                url: 'https://ntfy.sh/my-topic',
+                settings: {},
+                stored_secrets: ['url', 'token'],
                 has_token: true,
                 enabled: true,
                 notify_proxy_hosts: true,
@@ -603,8 +600,8 @@ test.describe('Ntfy Notification Provider', () => {
       });
     });
 
-    test('access token should not appear in the url field or any visible field', async ({ page }) => {
-      await test.step('Mock provider with clean URL field', async () => {
+    test('access token should not appear in the provider row', async ({ page }) => {
+      await test.step('Mock a stored provider', async () => {
         await page.route('**/api/v1/notifications/providers', async (route, request) => {
           if (request.method() === 'GET') {
             await route.fulfill({
@@ -615,7 +612,8 @@ test.describe('Ntfy Notification Provider', () => {
                   id: 'ntfy-url-sec-id',
                   name: 'Ntfy URL Check',
                   type: 'ntfy',
-                  url: 'https://ntfy.sh/my-topic',
+                  settings: {},
+                  stored_secrets: ['url', 'token'],
                   has_token: true,
                   enabled: true,
                 },
@@ -636,14 +634,14 @@ test.describe('Ntfy Notification Provider', () => {
         await expect(page.getByText('Ntfy URL Check')).toBeVisible({ timeout: 10000 });
 
         const providerRow = page.getByTestId('provider-row-ntfy-url-sec-id');
-        const urlText = await providerRow.textContent();
-        expect(urlText).not.toContain('tk_abc123xyz789');
+        const rowText = await providerRow.textContent();
+        expect(rowText).not.toContain('tk_abc123xyz789');
       });
     });
   });
 
   test.describe('Payload Contract', () => {
-    test('POST body should include type=ntfy, url field = topic URL, token field is write-only', async ({ page }) => {
+    test('POST body should include type=ntfy, settings carry the topic URL and the write-only token', async ({ page }) => {
       const providerName = generateProviderName('ntfy-contract');
       let capturedPayload: Record<string, unknown> | null = null;
       let capturedGetResponse: Array<Record<string, unknown>> | null = null;
@@ -655,12 +653,7 @@ test.describe('Ntfy Notification Provider', () => {
           if (request.method() === 'POST') {
             const payload = (await request.postDataJSON()) as Record<string, unknown>;
             capturedPayload = payload;
-            const { token, gotify_token, ...rest } = payload;
-            const created: Record<string, unknown> = {
-              id: 'ntfy-contract-1',
-              ...rest,
-              has_token: !!(token || gotify_token),
-            };
+            const created = { id: 'ntfy-contract-1', ...asStoredProvider(payload) };
             createdProviders.push(created);
             await route.fulfill({
               status: 201,
@@ -689,8 +682,8 @@ test.describe('Ntfy Notification Provider', () => {
         await expect(page.getByTestId('provider-name')).toBeVisible({ timeout: 5000 });
         await page.getByTestId('provider-type').selectOption('ntfy');
         await page.getByTestId('provider-name').fill(providerName);
-        await page.getByTestId('provider-url').fill('https://ntfy.sh/my-topic');
-        await page.getByTestId('provider-gotify-token').fill('tk_abc123xyz789');
+        await page.getByTestId('provider-setting-url').fill('https://ntfy.sh/my-topic');
+        await page.getByTestId('provider-setting-token').fill('tk_abc123xyz789');
 
         await Promise.all([
           page.waitForResponse(
@@ -703,12 +696,12 @@ test.describe('Ntfy Notification Provider', () => {
         ]);
       });
 
-      await test.step('Verify POST payload: type=ntfy, url=topic URL, token=access token', async () => {
+      await test.step('Verify POST payload: type=ntfy, settings hold the topic URL and access token', async () => {
         expect(capturedPayload).toBeTruthy();
         expect(capturedPayload?.type).toBe('ntfy');
-        expect(capturedPayload?.url).toBe('https://ntfy.sh/my-topic');
-        expect(capturedPayload?.token).toBe('tk_abc123xyz789');
-        expect(capturedPayload?.gotify_token).toBeUndefined();
+        expect(capturedPayload?.settings).toEqual({ url: 'https://ntfy.sh/my-topic', token: 'tk_abc123xyz789' });
+        expect(capturedPayload).not.toHaveProperty('url');
+        expect(capturedPayload).not.toHaveProperty('token');
       });
 
       await test.step('Verify GET response: has_token=true, token value absent', async () => {

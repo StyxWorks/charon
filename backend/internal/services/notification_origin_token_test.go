@@ -24,15 +24,13 @@ func TestUpdateProvider_SameOriginKeepsStoredToken(t *testing.T) {
 			svc, created := createdTokenProvider(t, providerType)
 
 			for _, nextURL := range []string{
-				created.URL + "/other/path?x=1",
+				createdServerURL(providerType) + "/other/path?x=1",
 				"HTTPS://" + providerType + ".LAN:443/topic",
 			} {
 				update := updateProviderURL(created, nextURL)
 				require.NoError(t, svc.UpdateProvider(&update), nextURL)
 
-				token, err := svc.openProviderToken(reloadProvider(t, svc, created.ID))
-				require.NoError(t, err)
-				assert.Equal(t, "stored:credential", token, nextURL)
+				assert.Equal(t, "stored:credential", openedSetting(t, svc, created.ID, "token"), nextURL)
 			}
 		})
 	}
@@ -57,11 +55,10 @@ func TestUpdateProvider_ChangedServerOriginRequiresTokenAgain(t *testing.T) {
 				requireValidationField(t, svc.UpdateProvider(&update), "token")
 
 				after := reloadProvider(t, svc, created.ID)
-				assert.Equal(t, before.URL, after.URL, "a refused update changes nothing")
+				assert.Equal(t, before.ServiceConfig, after.ServiceConfig, "a refused update changes nothing")
+				assert.Equal(t, before.TokenEnc, after.TokenEnc)
 				assert.Equal(t, before.Name, after.Name)
-				token, err := svc.openProviderToken(after)
-				require.NoError(t, err)
-				assert.Equal(t, "stored:credential", token, "the stored credential is kept")
+				assert.Equal(t, "stored:credential", openedSetting(t, svc, created.ID, "token"), "the stored credential is kept")
 			})
 		}
 	}
@@ -76,9 +73,7 @@ func TestUpdateProvider_ChangedServerOriginAcceptsNewToken(t *testing.T) {
 			update.Token = "new:credential"
 			require.NoError(t, svc.UpdateProvider(&update))
 
-			token, err := svc.openProviderToken(reloadProvider(t, svc, created.ID))
-			require.NoError(t, err)
-			assert.Equal(t, "new:credential", token)
+			assert.Equal(t, "new:credential", openedSetting(t, svc, created.ID, "token"))
 		})
 	}
 }
@@ -92,8 +87,7 @@ func TestUpdateProvider_ChangedServerOriginAcceptsClearToken(t *testing.T) {
 			update.ClearToken = true
 			require.NoError(t, svc.UpdateProvider(&update))
 
-			stored := reloadProvider(t, svc, created.ID)
-			assert.False(t, stored.HasStoredToken())
+			assert.Empty(t, openedSetting(t, svc, created.ID, "token"))
 		})
 	}
 }
@@ -103,11 +97,11 @@ func TestUpdateProvider_ChangedServerOriginWithoutStoredTokenIsAllowed(t *testin
 	svc := NewNotificationService(setupNotificationTestDB(t), nil, WithSecretCipher(storedSecretCipher(t)))
 	provider := models.NotificationProvider{Name: "ntfy", Type: "ntfy", URL: "https://ntfy.lan/topic"}
 	require.NoError(t, svc.CreateProvider(&provider))
-	require.False(t, provider.HasStoredToken())
+	require.Empty(t, openedSetting(t, svc, provider.ID, "token"))
 
 	update := updateProviderURL(&provider, "https://ntfy-other.lan/topic")
 	require.NoError(t, svc.UpdateProvider(&update))
-	assert.Equal(t, "https://ntfy-other.lan/topic", reloadProvider(t, svc, provider.ID).URL)
+	assert.Equal(t, "https://ntfy-other.lan/topic", openedSetting(t, svc, provider.ID, "url"))
 }
 
 func TestUpdateProvider_WebhookServerChangeIsUnaffected(t *testing.T) {
@@ -118,7 +112,7 @@ func TestUpdateProvider_WebhookServerChangeIsUnaffected(t *testing.T) {
 
 	update := updateProviderURL(&provider, "https://hook-other.lan/b")
 	require.NoError(t, svc.UpdateProvider(&update))
-	assert.Equal(t, "https://hook-other.lan/b", reloadProvider(t, svc, provider.ID).URL)
+	assert.Equal(t, "https://hook-other.lan/b", openedSetting(t, svc, provider.ID, "url"))
 }
 
 func TestUpdateProvider_UnchangedServerURLStillAllowsRenameAndDisable(t *testing.T) {
@@ -126,15 +120,13 @@ func TestUpdateProvider_UnchangedServerURLStillAllowsRenameAndDisable(t *testing
 		t.Run(providerType, func(t *testing.T) {
 			svc, created := createdTokenProvider(t, providerType)
 
-			update := models.NotificationProvider{ID: created.ID, Name: "renamed", URL: created.URL, Enabled: false, Template: "minimal"}
+			update := models.NotificationProvider{ID: created.ID, Name: "renamed", URL: createdServerURL(providerType), Enabled: false, Template: "minimal"}
 			require.NoError(t, svc.UpdateProvider(&update))
 
 			stored := reloadProvider(t, svc, created.ID)
 			assert.Equal(t, "renamed", stored.Name)
 			assert.False(t, stored.Enabled)
-			token, err := svc.openProviderToken(stored)
-			require.NoError(t, err)
-			assert.Equal(t, "stored:credential", token)
+			assert.Equal(t, "stored:credential", openedSetting(t, svc, created.ID, "token"))
 		})
 	}
 }

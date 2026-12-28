@@ -70,6 +70,8 @@ export interface UntrustedForwardedRecord {
   last_seen: string | null;
   last_peer: string;
   last_peer_scope: string;
+  /** `proxy`, `gateway` or `unknown` for a private peer, otherwise empty. */
+  last_peer_kind: string;
 }
 
 /**

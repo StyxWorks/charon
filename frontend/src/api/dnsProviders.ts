@@ -12,6 +12,7 @@ export type DNSProviderType =
   | 'hetzner'
   | 'vultr'
   | 'dnsimple'
+  | 'tencentcloud'
   // Custom plugin types
   | 'manual'
   | 'webhook'
@@ -25,25 +26,37 @@ export interface DNSProvider {
   provider_type: DNSProviderType
   enabled: boolean
   is_default: boolean
+  /** Zone credentials are used instead of the provider's own credentials. */
+  use_multi_credentials: boolean
   has_credentials: boolean
+  /** Stored zone credentials, enabled or not, whether or not the mode is on. */
+  zone_credential_count: number
   propagation_timeout: number
-  polling_interval: number
   last_used_at?: string
   success_count: number
   failure_count: number
+  /** Result of the last test. */
   last_error?: string
+  /** Why the running proxy config leaves the provider out, fully or in part. */
+  config_issue?: string
   created_at: string
   updated_at: string
 }
 
-/** Request payload for creating/updating DNS providers */
+/** Request payload for creating DNS providers and testing their credentials */
 export interface DNSProviderRequest {
   name: string
   provider_type: DNSProviderType
   credentials: Record<string, string>
+  /** Seconds, 30 to 600. 0 selects the recommended value. */
   propagation_timeout?: number
-  polling_interval?: number
   is_default?: boolean
+}
+
+/** Request payload for updating DNS providers. A missing field keeps its stored value. */
+export interface UpdateDNSProviderRequest extends Partial<Omit<DNSProviderRequest, 'provider_type'>> {
+  /** Only turns multi-credential mode off. `enableMultiCredentials` turns it on. */
+  use_multi_credentials?: false
 }
 
 /** DNS provider test result */
@@ -77,6 +90,8 @@ export interface DNSProviderTypeInfo {
   description?: string
   documentation_url?: string
   is_built_in?: boolean
+  /** False for types that cannot answer a certificate challenge on their own. */
+  supports_automatic_certificates: boolean
   fields: DNSProviderField[]
 }
 
@@ -130,7 +145,7 @@ export async function createDNSProvider(data: DNSProviderRequest): Promise<DNSPr
  * @returns Promise resolving to the updated provider
  * @throws {AxiosError} If not found, validation fails, or request fails
  */
-export async function updateDNSProvider(id: string, data: DNSProviderRequest): Promise<DNSProvider> {
+export async function updateDNSProvider(id: string, data: UpdateDNSProviderRequest): Promise<DNSProvider> {
   const response = await client.put<DNSProvider>(`/dns-providers/${id}`, data)
   return response.data
 }

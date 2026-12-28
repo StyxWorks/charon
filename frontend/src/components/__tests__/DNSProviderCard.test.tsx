@@ -14,17 +14,18 @@ const provider: DNSProvider = {
   is_default: false,
   has_credentials: true,
   propagation_timeout: 60,
-  polling_interval: 5,
+  use_multi_credentials: false,
+  zone_credential_count: 0,
   success_count: 0,
   failure_count: 0,
   created_at: '2026-02-15T00:00:00Z',
   updated_at: '2026-02-15T00:00:00Z',
 }
 
-const renderCard = (canManage: boolean) =>
+const renderCard = (canManage: boolean, overrides: Partial<DNSProvider> = {}) =>
   render(
     <DNSProviderCard
-      provider={provider}
+      provider={{ ...provider, ...overrides }}
       canManage={canManage}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
@@ -68,5 +69,26 @@ describe('DNSProviderCard', () => {
     expect(screen.queryByRole('button', { name: /test/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument()
     expect(screen.getByText('Seeded Provider')).toBeInTheDocument()
+  })
+
+  it('hides the test control in multi-credential mode (GitHub #2501)', () => {
+    renderCard(true, { use_multi_credentials: true })
+
+    expect(screen.queryByRole('button', { name: /test/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /edit/i })).toBeInTheDocument()
+  })
+
+  it('shows why the provider is left out, separately from the last test error', () => {
+    renderCard(true, { config_issue: 'No zone credential matches example.org', last_error: 'token expired' })
+
+    expect(screen.getByText('No zone credential matches example.org')).toBeInTheDocument()
+    expect(screen.getByText('token expired')).toBeInTheDocument()
+  })
+
+  it('shows no attention box and no polling interval for a provider in use', () => {
+    renderCard(true)
+
+    expect(screen.queryByText(/configIssue|needs attention/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/polling/i)).not.toBeInTheDocument()
   })
 })

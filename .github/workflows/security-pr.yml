@@ -167,6 +167,16 @@ jobs:
 
           ARTIFACT_ID=$(printf '%s' "${ARTIFACTS_JSON}" | jq -r --arg name "${ARTIFACT_NAME}" '.artifacts[] | select(.name == $name) | .id' | head -n 1)
 
+          # Fork PR builds save their amd64 image as fork-pr-image-<N> (docker-build.yml), with the
+          # same charon-pr-image.tar file name, so the replay falls back to that artifact.
+          if [[ -z "${ARTIFACT_ID}" ]]; then
+            FORK_ARTIFACT_NAME="fork-pr-image-${PR_NUMBER}"
+            ARTIFACT_ID=$(printf '%s' "${ARTIFACTS_JSON}" | jq -r --arg name "${FORK_ARTIFACT_NAME}" '.artifacts[] | select(.name == $name) | .id' | head -n 1)
+            if [[ -n "${ARTIFACT_ID}" ]]; then
+              ARTIFACT_NAME="${FORK_ARTIFACT_NAME}"
+            fi
+          fi
+
           if [[ -z "${ARTIFACT_ID}" ]]; then
             echo "⚠️ reason_category=not_found"
             echo "reason=Artifact not found — build was likely skipped (e.g., renovate/chore PR)"

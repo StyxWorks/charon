@@ -188,10 +188,10 @@ func (p *PowerDNSProvider) SupportsMultiCredential() bool {
 
 func (p *PowerDNSProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
 	return map[string]any{
-		"name":      "powerdns",
-		"api_url":   creds["api_url"],
-		"api_key":   creds["api_key"],
-		"server_id": serverID(creds),
+		"name":       "powerdns",
+		"server_url": creds["api_url"],
+		"api_token":  creds["api_key"],
+		"server_id":  serverID(creds),
 	}
 }
 

@@ -21,7 +21,8 @@ const mockProvider: api.DNSProvider = {
   is_default: true,
   has_credentials: true,
   propagation_timeout: 120,
-  polling_interval: 2,
+  use_multi_credentials: false,
+  zone_credential_count: 0,
   success_count: 5,
   failure_count: 0,
   created_at: '2025-01-01T00:00:00Z',
@@ -31,6 +32,7 @@ const mockProvider: api.DNSProvider = {
 const mockProviderType: api.DNSProviderTypeInfo = {
   type: 'cloudflare',
   name: 'Cloudflare',
+  supports_automatic_certificates: true,
   fields: [
     {
       name: 'api_token',
@@ -370,7 +372,6 @@ describe('useDNSProviderMutations', () => {
         id: 'test-uuid-1',
         data: {
           name: 'Updated',
-          provider_type: 'cloudflare',
           credentials: {},
         },
       })
@@ -379,8 +380,29 @@ describe('useDNSProviderMutations', () => {
         expect(result.current.updateMutation.isSuccess).toBe(true)
       })
 
-      // Should invalidate both list and detail queries
-      expect(invalidateSpy).toHaveBeenCalledTimes(2)
+      const keys = invalidateSpy.mock.calls.map(([filters]) => filters?.queryKey)
+      expect(keys).toEqual([
+        ['dns-providers', 'list'],
+        ['dns-providers', 'detail', 'test-uuid-1'],
+        ['credentials', 'provider', 'test-uuid-1'],
+      ])
+    })
+
+    it('puts the server answer in the cached list before the refetch', async () => {
+      const other = { ...mockProvider, uuid: 'test-uuid-2' }
+      const answer = { ...mockProvider, propagation_timeout: 300 }
+      vi.mocked(api.updateDNSProvider).mockResolvedValue(answer)
+      const queryClient = new QueryClient()
+      queryClient.setQueryData(['dns-providers', 'list'], [mockProvider, other])
+
+      const { result } = renderHook(() => useDNSProviderMutations(), {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      })
+      await result.current.updateMutation.mutateAsync({ id: 'test-uuid-1', data: { use_multi_credentials: false } })
+
+      expect(queryClient.getQueryData(['dns-providers', 'list'])).toEqual([answer, other])
     })
 
     it('handles update errors', async () => {
@@ -395,7 +417,6 @@ describe('useDNSProviderMutations', () => {
         id: 'test-uuid-1',
         data: {
           name: 'Test',
-          provider_type: 'cloudflare',
           credentials: {},
         },
       })

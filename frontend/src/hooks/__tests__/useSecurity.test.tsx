@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import * as securityApi from '../../api/security'
+import { ACTIVE_ALERTS_QUERY_KEY } from '../useActiveAlerts'
 import {
   useSecurityStatus,
   useSecurityConfig,
@@ -17,6 +18,9 @@ import {
   useDeleteRuleSet,
   useEnableCerberus,
   useDisableCerberus,
+  useResetTrustedProxies,
+  useSaveTrustedProxies,
+  TRUSTED_PROXIES_QUERY_KEY,
 } from '../useSecurity'
 
 
@@ -39,6 +43,52 @@ describe('useSecurity hooks', () => {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
+
+  describe('trusted proxy mutations', () => {
+    const saved: securityApi.TrustedProxiesResponse = {
+      proxies: ['172.18.0.5/32'],
+      source: 'setting',
+      always_trusted: ['127.0.0.1/32'],
+    }
+
+    const expectStoredAndRefreshed = (invalidate: unknown) => {
+      expect(queryClient.getQueryData(TRUSTED_PROXIES_QUERY_KEY)).toEqual(saved)
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ACTIVE_ALERTS_QUERY_KEY })
+    }
+
+    it('stores the saved list and refreshes the bell alerts', async () => {
+      vi.mocked(securityApi.saveTrustedProxies).mockResolvedValue(saved)
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+      const { result } = renderHook(() => useSaveTrustedProxies(), { wrapper })
+      result.current.mutate(['172.18.0.5'])
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expectStoredAndRefreshed(invalidate)
+    })
+
+    it('stores the list in force after a reset and refreshes the bell alerts', async () => {
+      vi.mocked(securityApi.resetTrustedProxies).mockResolvedValue(saved)
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+      const { result } = renderHook(() => useResetTrustedProxies(), { wrapper })
+      result.current.mutate()
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expectStoredAndRefreshed(invalidate)
+    })
+
+    it('leaves the bell alerts alone when the save is refused', async () => {
+      vi.mocked(securityApi.saveTrustedProxies).mockRejectedValue(new Error('refused'))
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+      const { result } = renderHook(() => useSaveTrustedProxies(), { wrapper })
+      result.current.mutate(['nope'])
+
+      await waitFor(() => expect(result.current.isError).toBe(true))
+      expect(invalidate).not.toHaveBeenCalled()
+    })
+  })
 
   describe('useSecurityStatus', () => {
     it('should fetch security status', async () => {

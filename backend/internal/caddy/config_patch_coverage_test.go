@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/testutil"
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
 
 	_ "github.com/styxworks/charon/backend/pkg/dnsprovider/builtin" // Auto-register DNS providers
@@ -66,7 +67,7 @@ func TestGenerateConfig_DNSChallenge_LetsEncrypt_StagingCAAndPropagationTimeout(
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 120,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)
@@ -108,146 +109,6 @@ func TestGenerateConfig_DNSChallenge_LetsEncrypt_StagingCAAndPropagationTimeout(
 	dns, ok := challenges["dns"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, int64(120)*1_000_000_000, dns["propagation_timeout"])
-}
-
-func TestGenerateConfig_DNSChallenge_ZeroSSL_IssuerShape(t *testing.T) {
-	providerID := uint(2)
-	host := models.ProxyHost{
-		Enabled:       true,
-		DomainNames:   "*.example.net",
-		DNSProvider:   &models.DNSProvider{ID: providerID, ProviderType: "cloudflare"},
-		DNSProviderID: mustProviderID(providerID),
-	}
-
-	conf, err := GenerateConfig(
-		[]models.ProxyHost{host},
-		t.TempDir(),
-		"acme@example.com",
-		"",
-		"zerossl",
-		false,
-		false, false, false, false,
-		"",
-		nil,
-		nil,
-		nil,
-		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                 providerID,
-			ProviderType:       "cloudflare",
-			PropagationTimeout: 5,
-			Credentials:        map[string]string{"api_token": "tok"},
-		}},
-	)
-	require.NoError(t, err)
-	require.NotNil(t, conf)
-	require.NotNil(t, conf.Apps.TLS)
-	require.NotEmpty(t, conf.Apps.TLS.Automation.Policies)
-
-	// Expect at least one issuer with module zerossl, and its DNS-01 config must be
-	// nested directly under "cname_validation" (NOT "challenges.dns" -- Caddy's
-	// ZeroSSLIssuer has no "challenges" field; see zerosslissuer.go's
-	// CnameValidation *DNSChallengeConfig field).
-	var foundIssuer map[string]any
-	for _, p := range conf.Apps.TLS.Automation.Policies {
-		if p == nil {
-			continue
-		}
-		for _, it := range p.IssuersRaw {
-			if m, ok := it.(map[string]any); ok {
-				if m["module"] == "zerossl" {
-					foundIssuer = m
-				}
-			}
-		}
-	}
-	require.NotNil(t, foundIssuer)
-	_, hasChallenges := foundIssuer["challenges"]
-	require.False(t, hasChallenges, "zerossl issuer must not have a challenges field")
-
-	cnameValidation, ok := foundIssuer["cname_validation"].(map[string]any)
-	require.True(t, ok, "zerossl issuer must have a cname_validation object")
-	require.NotNil(t, cnameValidation["provider"])
-	// The cloudflare builtin provider's own PropagationTimeout() (120s) is what's
-	// actually used by GenerateConfig here, not the DNSProviderConfig.PropagationTimeout
-	// field passed in above -- see pkg/dnsprovider/builtin/cloudflare.go.
-	require.Equal(t, int64(120)*1_000_000_000, cnameValidation["propagation_timeout"])
-}
-
-// TestGenerateConfig_DNSChallenge_BothProviders_ZeroSSLCnameValidationShape covers
-// the default/"both" ssl_provider path (dual acme+zerossl issuers), which is what
-// wildcard-dns01-certificate-save-regression.spec.ts exercises via a host defaulting
-// to ssl_provider "both". It asserts the acme issuer keeps its challenges.dns shape
-// while the zerossl issuer uses cname_validation instead.
-func TestGenerateConfig_DNSChallenge_BothProviders_ZeroSSLCnameValidationShape(t *testing.T) {
-	providerID := uint(4)
-	host := models.ProxyHost{
-		Enabled:       true,
-		DomainNames:   "*.bothexample.com",
-		DNSProvider:   &models.DNSProvider{ID: providerID, ProviderType: "cloudflare"},
-		DNSProviderID: mustProviderID(providerID),
-	}
-
-	conf, err := GenerateConfig(
-		[]models.ProxyHost{host},
-		t.TempDir(),
-		"acme@example.com",
-		"",
-		"both",
-		false,
-		false, false, false, false,
-		"",
-		nil,
-		nil,
-		nil,
-		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                 providerID,
-			ProviderType:       "cloudflare",
-			PropagationTimeout: 30,
-			Credentials:        map[string]string{"api_token": "tok"},
-		}},
-	)
-	require.NoError(t, err)
-	require.NotNil(t, conf)
-	require.NotNil(t, conf.Apps.TLS)
-	require.NotEmpty(t, conf.Apps.TLS.Automation.Policies)
-
-	var acmeIssuer, zeroSSLIssuer map[string]any
-	for _, p := range conf.Apps.TLS.Automation.Policies {
-		if p == nil {
-			continue
-		}
-		for _, it := range p.IssuersRaw {
-			m, ok := it.(map[string]any)
-			if !ok {
-				continue
-			}
-			switch m["module"] {
-			case "acme":
-				acmeIssuer = m
-			case "zerossl":
-				zeroSSLIssuer = m
-			}
-		}
-	}
-
-	require.NotNil(t, acmeIssuer, "expected an acme issuer for ssl_provider=both")
-	acmeChallenges, ok := acmeIssuer["challenges"].(map[string]any)
-	require.True(t, ok, "acme issuer must keep its challenges.dns shape")
-	acmeDNS, ok := acmeChallenges["dns"].(map[string]any)
-	require.True(t, ok)
-	// As above, the cloudflare builtin provider's own PropagationTimeout() (120s) is
-	// what's actually used, not the DNSProviderConfig.PropagationTimeout field.
-	require.Equal(t, int64(120)*1_000_000_000, acmeDNS["propagation_timeout"])
-
-	require.NotNil(t, zeroSSLIssuer, "expected a zerossl issuer for ssl_provider=both")
-	_, hasChallenges := zeroSSLIssuer["challenges"]
-	require.False(t, hasChallenges, "zerossl issuer must not have a challenges field")
-	zeroSSLCname, ok := zeroSSLIssuer["cname_validation"].(map[string]any)
-	require.True(t, ok, "zerossl issuer must have a cname_validation object")
-	require.NotNil(t, zeroSSLCname["provider"])
-	require.Equal(t, int64(120)*1_000_000_000, zeroSSLCname["propagation_timeout"])
 }
 
 func TestGenerateConfig_DNSChallenge_SkipsPolicyWhenProviderConfigMissing(t *testing.T) {
@@ -314,11 +175,8 @@ func TestGenerateConfig_HTTPChallenge_ExcludesIPDomains(t *testing.T) {
 	require.NotEmpty(t, conf.Apps.TLS.Automation.Policies)
 
 	for _, p := range conf.Apps.TLS.Automation.Policies {
-		if p == nil {
-			continue
-		}
-		for _, s := range p.Subjects {
-			require.NotEqual(t, "192.168.1.1", s)
+		if p.IssuersRaw[0].(map[string]any)["module"] == "acme" {
+			require.NotContains(t, p.Subjects, "192.168.1.1")
 		}
 	}
 }
@@ -369,23 +227,17 @@ func TestGenerateConfig_MultiCredential_ZoneSpecificPolicies(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"zone1.com": {"api_token": "token-zone1"},
-				"zone2.com": {"api_token": "token-zone2"},
-			},
-			Credentials: map[string]string{"api_token": "fallback-token"},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "cloudflare", map[string]map[string]string{
+			"zone1.com": {"api_token": testutil.CloudflareToken("token-zone1")},
+			"zone2.com": {"api_token": testutil.CloudflareToken("token-zone2")},
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
 	require.NotNil(t, conf.Apps.TLS)
 	require.NotEmpty(t, conf.Apps.TLS.Automation.Policies)
 
-	// Should have at least 2 policies for the 2 zones
+	// One policy per credential
 	policyCount := 0
 	for _, p := range conf.Apps.TLS.Automation.Policies {
 		if p == nil {
@@ -398,117 +250,7 @@ func TestGenerateConfig_MultiCredential_ZoneSpecificPolicies(t *testing.T) {
 			}
 		}
 	}
-	require.GreaterOrEqual(t, policyCount, 2, "expected at least 2 policies for multi-credential zones")
-}
-
-// TestGenerateConfig_MultiCredential_ZeroSSL_Issuer verifies multi-credential with ZeroSSL issuer.
-func TestGenerateConfig_MultiCredential_ZeroSSL_Issuer(t *testing.T) {
-	providerID := uint(11)
-	host := models.ProxyHost{
-		Enabled:       true,
-		DomainNames:   "*.zerossl-test.com",
-		DNSProvider:   &models.DNSProvider{ID: providerID, ProviderType: "cloudflare"},
-		DNSProviderID: mustProviderID(providerID),
-	}
-
-	conf, err := GenerateConfig(
-		[]models.ProxyHost{host},
-		t.TempDir(),
-		"acme@example.com",
-		"",
-		"zerossl", // Use ZeroSSL provider
-		false,
-		false, false, false, false,
-		"",
-		nil,
-		nil,
-		nil,
-		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"zerossl-test.com": {"api_token": "zerossl-token"},
-			},
-		}},
-	)
-	require.NoError(t, err)
-	require.NotNil(t, conf)
-
-	// Find ZeroSSL issuer in policies
-	foundZeroSSL := false
-	for _, p := range conf.Apps.TLS.Automation.Policies {
-		if p == nil {
-			continue
-		}
-		for _, it := range p.IssuersRaw {
-			if m, ok := it.(map[string]any); ok {
-				if m["module"] == "zerossl" {
-					foundZeroSSL = true
-					break
-				}
-			}
-		}
-	}
-	require.True(t, foundZeroSSL, "expected ZeroSSL issuer in multi-credential policy")
-}
-
-// TestGenerateConfig_MultiCredential_BothIssuers verifies multi-credential with both ACME and ZeroSSL issuers.
-func TestGenerateConfig_MultiCredential_BothIssuers(t *testing.T) {
-	providerID := uint(12)
-	host := models.ProxyHost{
-		Enabled:       true,
-		DomainNames:   "*.both-test.com",
-		DNSProvider:   &models.DNSProvider{ID: providerID, ProviderType: "cloudflare"},
-		DNSProviderID: mustProviderID(providerID),
-	}
-
-	conf, err := GenerateConfig(
-		[]models.ProxyHost{host},
-		t.TempDir(),
-		"acme@example.com",
-		"",
-		"both", // Use both providers
-		false,
-		false, false, false, false,
-		"",
-		nil,
-		nil,
-		nil,
-		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"both-test.com": {"api_token": "both-token"},
-			},
-		}},
-	)
-	require.NoError(t, err)
-	require.NotNil(t, conf)
-
-	// Find both ACME and ZeroSSL issuers in policies
-	foundACME := false
-	foundZeroSSL := false
-	for _, p := range conf.Apps.TLS.Automation.Policies {
-		if p == nil {
-			continue
-		}
-		for _, it := range p.IssuersRaw {
-			if m, ok := it.(map[string]any); ok {
-				switch m["module"] {
-				case "acme":
-					foundACME = true
-				case "zerossl":
-					foundZeroSSL = true
-				}
-			}
-		}
-	}
-	require.True(t, foundACME, "expected ACME issuer in multi-credential policy")
-	require.True(t, foundZeroSSL, "expected ZeroSSL issuer in multi-credential policy")
+	require.Equal(t, 2, policyCount, "expected 2 policies for multi-credential zones")
 }
 
 // TestGenerateConfig_MultiCredential_ACMEStaging verifies multi-credential with ACME staging CA.
@@ -534,14 +276,9 @@ func TestGenerateConfig_MultiCredential_ACMEStaging(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"staging-test.com": {"api_token": "staging-token"},
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "cloudflare", map[string]map[string]string{
+			"staging-test.com": {"api_token": testutil.CloudflareToken("staging-token")},
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
@@ -589,15 +326,10 @@ func TestGenerateConfig_MultiCredential_NoMatchingDomains(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "cloudflare",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"unmatched.com": {"api_token": "unmatched-token"}, // This zone won't match any domains
-				"actual.com":    {"api_token": "actual-token"},    // This zone will match
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "cloudflare", map[string]map[string]string{
+			"unmatched.com": {"api_token": testutil.CloudflareToken("unmatched-token")}, // This zone won't match any domains
+			"actual.com":    {"api_token": testutil.CloudflareToken("actual-token")},    // This zone will match
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
@@ -636,14 +368,9 @@ func TestGenerateConfig_MultiCredential_ProviderTypeNotFound(t *testing.T) {
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "nonexistent_provider", // Not in registry
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"unknown-provider.com": {"api_token": "token"},
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "nonexistent_provider", map[string]map[string]string{
+			"unknown-provider.com": {"api_token": testutil.CloudflareToken("token")},
+		})},
 	)
 	// Should not error, just skip the provider
 	require.NoError(t, err)
@@ -676,14 +403,9 @@ func TestGenerateConfig_MultiCredential_SupportsMultiCredential_UsesZoneConfigAn
 		nil,
 		nil,
 		&models.SecurityConfig{},
-		[]DNSProviderConfig{{
-			ID:                  providerID,
-			ProviderType:        "testmulti",
-			UseMultiCredentials: true,
-			ZoneCredentials: map[string]map[string]string{
-				"z1.com": {"token": "tok-z1"},
-			},
-		}},
+		[]DNSProviderConfig{zoneCredentialConfig(providerID, "testmulti", map[string]map[string]string{
+			"z1.com": {"token": "tok-z1"},
+		})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, conf)
@@ -747,7 +469,7 @@ func TestGenerateConfig_DNSChallenge_SingleCredential_BothIssuers_ACMEStaging(t 
 			ID:                 providerID,
 			ProviderType:       "cloudflare",
 			PropagationTimeout: 1,
-			Credentials:        map[string]string{"api_token": "tok"},
+			Credentials:        map[string]string{"api_token": testutil.CloudflareToken("tok")},
 		}},
 	)
 	require.NoError(t, err)
@@ -852,93 +574,6 @@ func TestGenerateConfig_DefaultPolicy_LetsEncrypt_StagingCA(t *testing.T) {
 		}
 	}
 	require.True(t, found)
-}
-
-func TestGenerateConfig_DefaultPolicy_ZeroSSL_Issuer(t *testing.T) {
-	host := models.ProxyHost{Enabled: true, DomainNames: "192.0.2.2"}
-
-	conf, err := GenerateConfig(
-		[]models.ProxyHost{host},
-		t.TempDir(),
-		"acme@example.com",
-		"",
-		"zerossl",
-		false,
-		false, false, false, false,
-		"",
-		nil,
-		nil,
-		nil,
-		&models.SecurityConfig{},
-		nil,
-	)
-	require.NoError(t, err)
-	require.NotNil(t, conf)
-	require.NotNil(t, conf.Apps.TLS)
-	require.NotNil(t, conf.Apps.TLS.Automation)
-
-	found := false
-	for _, p := range conf.Apps.TLS.Automation.Policies {
-		if p == nil {
-			continue
-		}
-		for _, it := range p.IssuersRaw {
-			if m, ok := it.(map[string]any); ok && m["module"] == "zerossl" {
-				found = true
-				break
-			}
-		}
-		if found {
-			break
-		}
-	}
-	require.True(t, found)
-}
-
-func TestGenerateConfig_DefaultPolicy_BothIssuers_StagingCA(t *testing.T) {
-	host := models.ProxyHost{Enabled: true, DomainNames: "192.0.2.3"}
-
-	conf, err := GenerateConfig(
-		[]models.ProxyHost{host},
-		t.TempDir(),
-		"acme@example.com",
-		"",
-		"",
-		true,
-		false, false, false, false,
-		"",
-		nil,
-		nil,
-		nil,
-		&models.SecurityConfig{},
-		nil,
-	)
-	require.NoError(t, err)
-	require.NotNil(t, conf)
-
-	caFound := false
-	zeroFound := false
-	for _, p := range conf.Apps.TLS.Automation.Policies {
-		if p == nil {
-			continue
-		}
-		for _, it := range p.IssuersRaw {
-			m, ok := it.(map[string]any)
-			if !ok {
-				continue
-			}
-			switch m["module"] {
-			case "acme":
-				if m["ca"] == "https://acme-staging-v02.api.letsencrypt.org/directory" {
-					caFound = true
-				}
-			case "zerossl":
-				zeroFound = true
-			}
-		}
-	}
-	require.True(t, caFound)
-	require.True(t, zeroFound)
 }
 
 func TestGenerateConfig_IPSubjects_InitializesTLSAppAndAutomation(t *testing.T) {

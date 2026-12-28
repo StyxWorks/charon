@@ -199,7 +199,7 @@ func (s *MailService) RenderNotificationEmail(templateName string, data EmailTem
 		return "", fmt.Errorf("base template not found: %w", err)
 	}
 
-	contentTmpl, err := template.New(templateName).Parse(string(contentBytes))
+	contentTmpl, err := template.New(templateName).Funcs(emailTemplateFuncs).Parse(string(contentBytes))
 	if err != nil {
 		return "", fmt.Errorf("failed to parse template %q: %w", templateName, err)
 	}
@@ -516,7 +516,7 @@ func (s *MailService) SendEmail(ctx context.Context, to []string, subject, htmlB
 // - Uses undisclosed recipients in To: header to prevent request-derived data in message headers (CodeQL go/email-injection).
 // - toAddr parameter is only for SMTP envelope validation; actual recipients are in SMTP RCPT TO command.
 // - Uses net/mail parsing/formatting for address headers.
-// - Body protected by sanitizeEmailBody() with RFC 5321 dot-stuffing.
+// - Body is dot-stuffed once, by the net/smtp DATA writer that sends it.
 func (s *MailService) buildEmail(fromAddr, toAddr, replyToAddr *mail.Address, subject, htmlBody string) ([]byte, error) {
 	if fromAddr == nil {
 		return nil, errors.New("from address is required")
@@ -562,8 +562,8 @@ func (s *MailService) buildEmail(fromAddr, toAddr, replyToAddr *mail.Address, su
 	msg.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
 	msg.WriteString("\r\n")
 
-	sanitizedBody := sanitizeEmailBody(htmlBody)
-	msg.WriteString(sanitizedBody)
+	// The SMTP DATA writer in net/smtp applies RFC 5321 dot-stuffing to this body, so it is written as it is.
+	msg.WriteString(htmlBody)
 
 	return msg.Bytes(), nil
 }
@@ -623,45 +623,6 @@ func sanitizeEmailContent(body string) string {
 		}
 		return r
 	}, body)
-}
-
-// sanitizeAndNormalizeHTMLBody converts an arbitrary string (potentially containing
-// untrusted input) into a safe HTML fragment. It splits on newlines, escapes each
-// line as plain text, and wraps non-empty lines in <p> tags. This ensures that
-// user input cannot inject raw HTML into the email body.
-func sanitizeAndNormalizeHTMLBody(body string) string {
-	if body == "" {
-		return ""
-	}
-	lines := strings.Split(body, "\n")
-	var b strings.Builder
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString("<p>")
-		b.WriteString(html.EscapeString(line))
-		b.WriteString("</p>")
-	}
-	return b.String()
-}
-
-// sanitizeEmailBody performs SMTP dot-stuffing to prevent email injection.
-// According to RFC 5321, if a line starts with a period, it must be doubled
-// to prevent premature termination of the SMTP DATA command.
-func sanitizeEmailBody(body string) string {
-	lines := strings.Split(body, "\n")
-	for i, line := range lines {
-		// RFC 5321 Section 4.5.2: Transparency - dot-stuffing
-		if strings.HasPrefix(line, ".") {
-			lines[i] = "." + line
-		}
-	}
-	return strings.Join(lines, "\n")
 }
 
 // sendSSL sends email using direct SSL/TLS connection.
@@ -851,3 +812,20 @@ func (s *MailService) SendInvite(email, inviteToken, appName, baseURL string) er
 
 // Compile-time assertion: MailService must satisfy MailServiceInterface.
 var _ MailServiceInterface = (*MailService)(nil)
+
+// emailTemplateFuncs are the template functions the branded email templates use.
+var emailTemplateFuncs = template.FuncMap{
+	"lineBreaks": func(text string) template.HTML {
+		// emailMessageLineBreaks escapes text before it adds the <br> tags, so the result is safe HTML.
+		return template.HTML(emailMessageLineBreaks(text)) //nolint:gosec // G203: escaped by emailMessageLineBreaks
+	},
+}
+
+// emailMessageLineBreaks escapes a message for an HTML email and turns its line breaks into <br>. The line breaks
+// are converted after escaping, so markup in the message stays text. The SMTP path strips raw newlines from the
+// finished HTML, which is why the breaks are written as tags here.
+func emailMessageLineBreaks(text string) string {
+	return lineBreakToBR.Replace(html.EscapeString(text))
+}
+
+var lineBreakToBR = strings.NewReplacer("\r\n", "<br>", "\r", "<br>", "\n", "<br>")

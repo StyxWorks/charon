@@ -18,7 +18,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/models"
 )
 
-func TestManagerApplyConfig_DNSProviders_NoKey_SkipsDecryption(t *testing.T) {
+func TestManagerApplyConfig_DNSProviders_NoKey_PassesReason(t *testing.T) {
 	caddyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/load" && r.Method == http.MethodPost {
 			w.WriteHeader(http.StatusOK)
@@ -48,7 +48,7 @@ func TestManagerApplyConfig_DNSProviders_NoKey_SkipsDecryption(t *testing.T) {
 	_ = os.Unsetenv("ENCRYPTION_KEY")
 	_ = os.Unsetenv("CERBERUS_ENCRYPTION_KEY")
 
-	var capturedLen int
+	var captured []DNSProviderConfig
 	origGen := generateConfigFunc
 	origVal := validateConfigFunc
 	defer func() {
@@ -56,14 +56,16 @@ func TestManagerApplyConfig_DNSProviders_NoKey_SkipsDecryption(t *testing.T) {
 		validateConfigFunc = origVal
 	}()
 	generateConfigFunc = func(_ []models.ProxyHost, _ string, _ string, _ string, _ string, _ bool, _ bool, _ bool, _ bool, _ bool, _ string, _ []models.SecurityRuleSet, _ map[string]string, _ []models.SecurityDecision, _ *models.SecurityConfig, dnsProviderConfigs []DNSProviderConfig, _ ...GenerateConfigOption) (*Config, error) {
-		capturedLen = len(dnsProviderConfigs)
+		captured = dnsProviderConfigs
 		return &Config{}, nil
 	}
 	validateConfigFunc = func(_ *Config) error { return nil }
 
 	manager := NewManager(newTestClient(t, caddyServer.URL), db, t.TempDir(), "", false, config.SecurityConfig{CerberusEnabled: true})
 	require.NoError(t, manager.ApplyConfig(context.Background()))
-	require.Equal(t, 0, capturedLen)
+	require.Len(t, captured, 1)
+	require.Equal(t, issueNoKey, captured[0].Issue)
+	require.Empty(t, captured[0].Credentials)
 }
 
 func TestManagerApplyConfig_DNSProviders_IgnoresUnprefixedEnvKeys(t *testing.T) {
@@ -82,7 +84,7 @@ func TestManagerApplyConfig_DNSProviders_IgnoresUnprefixedEnvKeys(t *testing.T) 
 
 	encryptor, err := crypto.NewEncryptionService(keyB64)
 	require.NoError(t, err)
-	ciphertext, err := encryptor.Encrypt([]byte(`{"api_token":"tok"}`))
+	ciphertext, err := encryptor.Encrypt([]byte(`{"api_token":"` + testutil.CloudflareToken("tok") + `"}`))
 	require.NoError(t, err)
 
 	db := testutil.OpenMemoryDB(t)
@@ -114,14 +116,16 @@ func TestManagerApplyConfig_DNSProviders_IgnoresUnprefixedEnvKeys(t *testing.T) 
 	validateConfigFunc = func(_ *Config) error { return nil }
 
 	// No cipher is injected: the unprefixed ENCRYPTION_KEY variable is never
-	// read, so the provider cannot be decrypted and no DNS config is produced.
+	// read, so the provider cannot be decrypted and is passed on as unusable.
 	manager := NewManager(newTestClient(t, caddyServer.URL), db, t.TempDir(), "", false, config.SecurityConfig{CerberusEnabled: true})
 	require.NoError(t, manager.ApplyConfig(context.Background()))
 
-	require.Empty(t, captured)
+	require.Len(t, captured, 1)
+	require.Equal(t, issueNoKey, captured[0].Issue)
+	require.Empty(t, captured[0].Credentials)
 }
 
-func TestManagerApplyConfig_DNSProviders_SkipsDecryptOrJSONFailures(t *testing.T) {
+func TestManagerApplyConfig_DNSProviders_DecryptOrJSONFailures_PassReason(t *testing.T) {
 	caddyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/load" && r.Method == http.MethodPost {
 			w.WriteHeader(http.StatusOK)
@@ -137,7 +141,7 @@ func TestManagerApplyConfig_DNSProviders_SkipsDecryptOrJSONFailures(t *testing.T
 
 	encryptor, err := crypto.NewEncryptionService(keyB64)
 	require.NoError(t, err)
-	goodCiphertext, err := encryptor.Encrypt([]byte(`{"api_token":"tok"}`))
+	goodCiphertext, err := encryptor.Encrypt([]byte(`{"api_token":"` + testutil.CloudflareToken("tok") + `"}`))
 	require.NoError(t, err)
 	badJSONCiphertext, err := encryptor.Encrypt([]byte(`not-json`))
 	require.NoError(t, err)
@@ -178,8 +182,11 @@ func TestManagerApplyConfig_DNSProviders_SkipsDecryptOrJSONFailures(t *testing.T
 	manager.SetSecretCipher(testSecretCipher(t, keyB64))
 	require.NoError(t, manager.ApplyConfig(context.Background()))
 
-	require.Len(t, captured, 1)
-	require.Equal(t, uint(24), captured[0].ID)
+	issues := make(map[uint]string)
+	for _, provider := range captured {
+		issues[provider.ID] = provider.Issue
+	}
+	require.Equal(t, map[uint]string{21: issueNoCredentials, 22: issueUnreadable, 23: issueUnreadable, 24: ""}, issues)
 }
 
 func TestManagerApplyConfig_MapsKeepaliveSettingsToGeneratedServer(t *testing.T) {

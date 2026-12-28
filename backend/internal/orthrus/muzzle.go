@@ -1,8 +1,11 @@
 package orthrus
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -200,18 +203,20 @@ func writeAuditDetails(fields map[string]string) string {
 // Muzzle is an http.Handler wrapper around the Docker socket proxy.
 // Read-only sessions (writeEnabled false) are restricted to a curated
 // allowlist of read-only, non-destructive GET endpoints. Write-enabled
-// sessions get the full, unrestricted Docker Engine API: every request is
-// forwarded as-is (rate-limited and audited), with no per-endpoint or
-// per-field restriction.
+// sessions get the full, unrestricted Docker Engine API, with no
+// per-endpoint or per-field restriction: a mutating request (POST/PUT/
+// PATCH/DELETE) is rate-limited and audited before being forwarded as-is
+// (see forwardWrite); GET/HEAD are forwarded directly, same as a read-only
+// session — unlimited and unaudited, same as they always were.
 //
 // This is a deliberate operator trust model, not an oversight: write mode
 // is opt-in per agent (OrthrusAgent.WriteEnabled), gated behind an explicit
 // typed-confirmation UI step that documents this is equivalent to giving
 // the connected tool full control of the Docker host — see
-// AgentWriteModeDialog on the frontend. Every write-mode request is still
-// audited (auditAllowed/auditRateLimited), so an operator who enables write
-// mode retains a full trace of what was done, even though nothing about
-// the request content itself is inspected or restricted.
+// AgentWriteModeDialog on the frontend. Every mutating write-mode request
+// is still audited (auditAllowed/auditRateLimited), so an operator who
+// enables write mode retains a full trace of what was changed, even though
+// nothing about the request content itself is inspected or restricted.
 type Muzzle struct {
 	next http.Handler
 	// writeEnabled is fixed at construction time (one Muzzle per AgentSession,
@@ -319,9 +324,9 @@ func normalizeDockerPath(rawPath string) string {
 // why) — but only mutating methods (POST/PUT/PATCH/DELETE) go through the
 // rate limiter and audit log (see forwardWrite). GET/HEAD are forwarded
 // directly, same as a read-only session, un-rate-limited and unaudited:
-// m.writeLimiter is sized for occasional mutation bursts (see
-// writeLimiterBurst's doc comment in session.go — "one full update cycle
-// is exactly 5 write calls"), not for a Docker client's routine container
+// m.writeLimiter is sized for occasional mutation bursts (see WriteAccess's
+// doc comment in write_limit.go — "one full update cycle is exactly 5
+// write calls"), not for a Docker client's routine container
 // list/inspect polling, which can easily run many times a minute. Routing
 // that read traffic through the same limiter starved it out entirely
 // once the burst was spent, intermittently 429ing GET /containers/json
@@ -405,9 +410,44 @@ func withEnvRedaction(r *http.Request) *http.Request {
 func (m *Muzzle) forwardWrite(w http.ResponseWriter, r *http.Request) {
 	if m.writeLimiter != nil && !m.writeLimiter.Allow() {
 		m.auditRateLimited(r)
-		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		m.writeRateLimitedResponse(w)
 		return
 	}
 	m.auditAllowed(r)
 	m.next.ServeHTTP(w, r)
+}
+
+// dockerAPIError is the error body shape of the Docker Engine API. The write
+// limit refusal uses it so Docker-speaking clients render it like any other
+// Engine error.
+type dockerAPIError struct {
+	Message string `json:"message"`
+}
+
+// writeRateLimitedResponse answers a refused write with 429 and a message that
+// names the limit in force. The numbers come from the live limiter, so they
+// always match what is enforced. The message names no agent and no request path,
+// because the client that receives it is not the admin.
+func (m *Muzzle) writeRateLimitedResponse(w http.ResponseWriter) {
+	burst := m.writeLimiter.Burst()
+	perMinute := int(math.Round(float64(m.writeLimiter.Limit()) * 60))
+	// A plain json.Marshal would escape '>' to \u003e — valid JSON, but it defeats the point of
+	// choosing ASCII '>' in the message: staying readable in a third-party tool's raw request log.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(dockerAPIError{Message: fmt.Sprintf(
+		"Charon write-rate limit reached for this agent (burst %d, %d/min). "+
+			"An admin can change it under Hecate > Agent > this agent's write access; a change takes effect on the agent's next reconnect.",
+		burst, perMinute,
+	)})
+	body := bytes.TrimRight(buf.Bytes(), "\n")
+	if err != nil {
+		// Encoding a struct with one string field cannot fail; keep the status either way.
+		logger.Log().WithError(err).Error("orthrus: marshal write rate limit response failed")
+		body = []byte(`{"message":"Too Many Requests"}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusTooManyRequests)
+	_, _ = w.Write(body)
 }

@@ -22,6 +22,7 @@ Cloudflare API Tokens provide scoped access and are more secure than Global API 
 6. Configure token permissions:
    - **Permissions:**
      - Zone → DNS → Edit
+     - Zone → Zone → Read (Charon needs this to find your domain's zone)
    - **Zone Resources:**
      - Include → Specific zone → Select your domain
      - OR Include → All zones (if managing multiple domains)
@@ -46,9 +47,10 @@ Cloudflare API Tokens provide scoped access and are more secure than Global API 
 
 Expand **Advanced Settings** to customize:
 
-- **Propagation Timeout:** `60` seconds (Cloudflare has fast global propagation)
-- **Polling Interval:** `10` seconds (default)
+- **Propagation Timeout:** Leave blank to use the recommended `120` seconds. Allowed range: 30 to 600
 - **Set as Default:** Enable if this is your primary DNS provider
+
+> **Not needed:** the Zone ID field. Older versions of Charon had one, but the token above is enough. Any Zone ID you saved earlier is ignored.
 
 ## Step 3: Test Connection
 
@@ -80,8 +82,7 @@ Charon will automatically obtain a wildcard certificate using DNS-01 challenge.
 Provider Type: cloudflare
 Name: Cloudflare - example.com
 API Token: ********************************
-Propagation Timeout: 60 seconds
-Polling Interval: 10 seconds
+Propagation Timeout: 120 seconds
 Default: Yes
 ```
 
@@ -90,8 +91,11 @@ Default: Yes
 The API token needs the following Cloudflare permissions:
 
 - **Zone → DNS → Edit:** Create and delete TXT records for ACME challenges
+- **Zone → Zone → Read:** Find your domain's zone. Charon's **Test Connection** only checks the token format, so a missing Zone Read permission is not caught there. It shows up when Charon requests a certificate, as a failure to find the zone
 
 > **Note:** The token does NOT need Zone → Edit or Account-level permissions.
+>
+> **Use an API Token, not the Global API Key.** Charon does not support the Global API Key, and it has no email field for it.
 
 ## Troubleshooting
 
@@ -114,10 +118,10 @@ The API token needs the following Cloudflare permissions:
 
 **Error:** `DNS propagation timeout`
 
-- Cloudflare typically propagates in <30 seconds
+- Cloudflare usually propagates in under 30 seconds
 - Check Cloudflare Status page for service issues
 - Verify DNSSEC is configured correctly (if enabled)
-- Try increasing Propagation Timeout to 120 seconds
+- Leave Propagation Timeout blank, or set a higher value (up to 600 seconds)
 
 **Error:** `Unauthorized to edit DNS`
 
@@ -134,7 +138,6 @@ Cloudflare has generous API rate limits:
 
 If you hit limits:
 
-- Reduce polling frequency
 - Avoid unnecessary test connection attempts
 - Consider upgrading Cloudflare plan
 

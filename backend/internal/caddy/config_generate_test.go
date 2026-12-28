@@ -34,7 +34,7 @@ func TestGenerateConfig_CustomCertsAndTLS(t *testing.T) {
 	require.NotNil(t, cfg.Apps.TLS.Certificates)
 	// One route for the host (with location) plus catch-all -> at least 2 routes
 	server := cfg.Apps.HTTP.Servers["charon_server"]
-	require.GreaterOrEqual(t, len(server.Routes), 2)
+	require.GreaterOrEqual(t, len(siteRoutes(server)), 2)
 	// Check HSTS header exists in JSON representation
 	b, _ := json.Marshal(cfg)
 	require.Contains(t, string(b), "Strict-Transport-Security")

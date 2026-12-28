@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { readLocaleKey } from '../../__tests__/utils/localeKeys'
 import {
   useCredentials,
   useCreateCredential,
@@ -10,6 +11,7 @@ import {
   useDeleteCredential,
   useTestCredential,
 } from '../../hooks/useCredentials'
+import enTranslation from '../../locales/en/translation.json'
 import CredentialManager from '../CredentialManager'
 
 const roleState = vi.hoisted(() => ({ role: 'admin' as 'admin' | 'user' }))
@@ -20,7 +22,9 @@ vi.mock('../../hooks/useAuth', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, defaultValue?: string) => defaultValue || key,
+    // The real English texts, so a key that is missing from the locale file fails here.
+    t: (key: string, params: Record<string, string> = {}) =>
+      String(readLocaleKey(enTranslation, key) ?? key).replace(/\{\{(\w+)\}\}/g, (_, name: string) => params[name]),
     i18n: {
       changeLanguage: () => new Promise(() => {}),
     },
@@ -46,7 +50,8 @@ const mockProvider: DNSProvider = {
   is_default: false,
   has_credentials: true,
   propagation_timeout: 120,
-  polling_interval: 5,
+  use_multi_credentials: true,
+  zone_credential_count: 1,
   success_count: 10,
   failure_count: 0,
   created_at: '2025-01-01T00:00:00Z',
@@ -56,6 +61,7 @@ const mockProvider: DNSProvider = {
 const mockProviderTypeInfo: DNSProviderTypeInfo = {
   type: 'cloudflare',
   name: 'Cloudflare',
+  supports_automatic_certificates: true,
   fields: [
     {
       name: 'api_token',
@@ -82,7 +88,6 @@ const mockCredentials: DNSProviderCredential[] = [
     zone_filter: 'example.com',
     enabled: true,
     propagation_timeout: 120,
-    polling_interval: 5,
     key_version: 1,
     success_count: 15,
     failure_count: 0,
@@ -494,7 +499,7 @@ describe('CredentialManager', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalled()
+      expect(toast.error).toHaveBeenCalledWith('Failed to delete credential: Credential in use')
     })
   })
 
@@ -579,7 +584,7 @@ describe('CredentialManager', () => {
     await user.click(testBtn!)
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalled()
+      expect(toast.error).toHaveBeenCalledWith('Credential test failed')
     })
   })
 
@@ -594,7 +599,6 @@ describe('CredentialManager', () => {
         zone_filter: '*.staging.com',
         enabled: true,
         propagation_timeout: 120,
-        polling_interval: 5,
         key_version: 1,
         success_count: 5,
         failure_count: 2,
@@ -715,7 +719,7 @@ describe('CredentialManager', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalled()
+      expect(toast.error).toHaveBeenCalledWith('Failed to save credential: Invalid provider')
     })
   })
 
@@ -746,7 +750,7 @@ describe('CredentialManager', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalled()
+      expect(toast.error).toHaveBeenCalledWith('Failed to save credential: Zone filter conflict')
     })
   })
 
@@ -793,8 +797,11 @@ describe('CredentialManager', () => {
     expect(mockCreateMutate).not.toHaveBeenCalled()
   })
 
-  // 20. Advanced Options - Propagation Timeout
-  it('allows editing propagation timeout in advanced options', async () => {
+  // 20. Advanced Options - Propagation Timeout (GitHub #2490)
+  it.each([
+    { typed: '', sent: 0 },
+    { typed: '300', sent: 300 },
+  ])('sends the typed propagation timeout "$typed" as $sent and no polling interval', async ({ typed, sent }) => {
     const user = userEvent.setup()
 
     renderWithClient(
@@ -809,84 +816,20 @@ describe('CredentialManager', () => {
     await user.click(screen.getByText('Add Credential'))
     await user.type(screen.getByLabelText(/Label/i), 'Advanced Test')
     await user.type(screen.getByLabelText(/API Token/i), 'token')
+    await user.click(screen.getByText('Advanced Options'))
 
-    // Find and open details element
-    const detailsElements = document.querySelectorAll('details')
-    const detailsElement = Array.from(detailsElements).find(d =>
-      d.textContent?.includes('Advanced Options')
-    )
-
-    if (detailsElement) {
-      const summary = detailsElement.querySelector('summary')
-      if (summary) {
-        await user.click(summary)
-      }
-    }
-
-    // Try to find the propagation timeout input
-    const timeoutInputs = document.querySelectorAll('input')
-    const timeoutInput = Array.from(timeoutInputs).find(i =>
-      i.id === 'propagation_timeout' || i.placeholder?.includes('120')
-    ) as HTMLInputElement
-
-    if (timeoutInput) {
-      await user.clear(timeoutInput)
-      await user.type(timeoutInput, '300')
-    }
+    expect(screen.queryByLabelText(/polling/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/use the provider's value/)).toBeInTheDocument()
+    const timeout = screen.getByLabelText(/propagation timeout/i)
+    expect(timeout).toHaveValue(null)
+    if (typed) await user.type(timeout, typed)
 
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => {
-      expect(mockCreateMutate).toHaveBeenCalled()
-    })
-  })
-
-  // 21. Advanced Options - Polling Interval
-  it('allows editing polling interval in advanced options', async () => {
-    const user = userEvent.setup()
-
-    renderWithClient(
-      <CredentialManager
-        open={true}
-        onOpenChange={mockOnOpenChange}
-        provider={mockProvider}
-        providerTypeInfo={mockProviderTypeInfo}
-      />
-    )
-
-    await user.click(screen.getByText('Add Credential'))
-    await user.type(screen.getByLabelText(/Label/i), 'Polling Test')
-    await user.type(screen.getByLabelText(/API Token/i), 'token')
-
-    // Find and open details element
-    const detailsElements = document.querySelectorAll('details')
-    const detailsElement = Array.from(detailsElements).find(d =>
-      d.textContent?.includes('Advanced Options')
-    )
-
-    if (detailsElement) {
-      const summary = detailsElement.querySelector('summary')
-      if (summary) {
-        await user.click(summary)
-      }
-    }
-
-    // Try to find the polling interval input
-    const inputs = document.querySelectorAll('input')
-    const pollingInput = Array.from(inputs).find(i =>
-      i.id === 'polling_interval' || (i.type === 'number' && i.placeholder?.includes('5'))
-    ) as HTMLInputElement
-
-    if (pollingInput) {
-      await user.clear(pollingInput)
-      await user.type(pollingInput, '10')
-    }
-
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-
-    await waitFor(() => {
-      expect(mockCreateMutate).toHaveBeenCalled()
-    })
+    await waitFor(() => expect(mockCreateMutate).toHaveBeenCalled())
+    const { data } = mockCreateMutate.mock.calls[0][0] as { data: CredentialRequest }
+    expect(data.propagation_timeout).toBe(sent)
+    expect(data).not.toHaveProperty('polling_interval')
   })
 
   // 22. Form Success Toast
@@ -988,7 +931,7 @@ describe('CredentialManager', () => {
 
       await user.click(screen.getByText('Add Credential'))
       expect(screen.getByLabelText(/Label/i)).toHaveValue('')
-      expect(screen.getByLabelText(/zone/i)).toHaveValue('')
+      expect(screen.getByLabelText('Zone Filter')).toHaveValue('')
     })
   })
 
@@ -1006,7 +949,6 @@ describe('CredentialManager', () => {
         zone_filter: 'example.com',
         enabled: true,
         propagation_timeout: 120,
-        polling_interval: 5,
         key_version: 1,
         success_count: 15,
         failure_count: 0,
@@ -1053,6 +995,156 @@ describe('CredentialManager', () => {
         })
       })
     })
+  })
+})
+
+describe('Test in the credential form', () => {
+  it('shows the server reason when the test request fails', async () => {
+    const user = userEvent.setup()
+    const { toast } = await import('../../utils/toast')
+    const testCredential = vi.fn().mockRejectedValue({ response: { data: { error: 'Provider not found' } } })
+    vi.mocked(useCredentials).mockReturnValue(createCredentialsQueryResult())
+    vi.mocked(useTestCredential).mockReturnValue(createMutationResult(testCredential))
+
+    renderWithClient(
+      <CredentialManager open onOpenChange={vi.fn()} provider={mockProvider} providerTypeInfo={mockProviderTypeInfo} />
+    )
+    const row = screen.getByText('Main Zone').closest('tr')!
+    await user.click(within(row).getAllByRole('button')[1]) // 0=Test, 1=Edit
+    await user.click(screen.getByRole('button', { name: 'Test' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Credential test failed: Provider not found'))
+  })
+})
+
+describe('test result texts', () => {
+  it.each([
+    { where: 'list', button: 'Test Main Zone' },
+    { where: 'form', button: 'Test' },
+  ])('uses the server text, else a translated one, in the $where', async ({ where, button }) => {
+    const user = userEvent.setup()
+    const { toast } = await import('../../utils/toast')
+    vi.clearAllMocks()
+    const testCredential = vi
+      .fn()
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: true, message: 'Reached Cloudflare' })
+      .mockResolvedValueOnce({ success: false })
+      .mockResolvedValueOnce({ success: false, error: 'Token expired' })
+    vi.mocked(useCredentials).mockReturnValue(createCredentialsQueryResult())
+    vi.mocked(useTestCredential).mockReturnValue(createMutationResult(testCredential))
+    renderWithClient(
+      <CredentialManager open onOpenChange={vi.fn()} provider={mockProvider} providerTypeInfo={mockProviderTypeInfo} />
+    )
+    if (where === 'form') await user.click(screen.getByRole('button', { name: 'Edit Main Zone' }))
+    for (let run = 0; run < 4; run++) await user.click(screen.getByRole('button', { name: button }))
+
+    expect(vi.mocked(toast.success).mock.calls).toEqual([['Credential test passed'], ['Reached Cloudflare']])
+    expect(vi.mocked(toast.error).mock.calls).toEqual([['Credential test failed'], ['Token expired']])
+  })
+})
+
+describe('CredentialManager field kinds and names', () => {
+  const rfc2136: DNSProviderTypeInfo = {
+    type: 'rfc2136',
+    name: 'RFC 2136',
+    supports_automatic_certificates: true,
+    fields: [
+      { name: 'key', label: 'Key File', type: 'textarea', required: true, placeholder: '{...}', hint: 'Paste it' },
+      {
+        name: 'tsig_algorithm',
+        label: 'TSIG Algorithm',
+        type: 'select',
+        required: false,
+        options: [{ value: 'hmac-sha512', label: 'HMAC-SHA512' }],
+      },
+    ],
+  }
+  const create = vi.fn()
+
+  const openManager = () => {
+    vi.clearAllMocks()
+    vi.mocked(useCredentials).mockReturnValue(createCredentialsQueryResult())
+    vi.mocked(useCreateCredential).mockReturnValue(createMutationResult(create))
+    vi.mocked(useUpdateCredential).mockReturnValue(createMutationResult(vi.fn()))
+    renderWithClient(
+      <CredentialManager open onOpenChange={vi.fn()} provider={mockProvider} providerTypeInfo={rfc2136} />
+    )
+    return userEvent.setup()
+  }
+
+  it('offers a select and a multi-line field, and sends their values', async () => {
+    const user = openManager()
+    await user.click(screen.getByRole('button', { name: 'Add Credential' }))
+    await user.type(screen.getByLabelText(/^Label/), 'Zone')
+
+    const key = screen.getByRole('textbox', { name: 'Key File' })
+    expect(key.tagName).toBe('TEXTAREA')
+    expect(key).toBeRequired()
+    expect(key).toHaveAttribute('placeholder', '{...}')
+    expect(screen.getByText('Paste it')).toBeInTheDocument()
+    await user.type(key, 'line 1{enter}line 2')
+    const algorithm = screen.getByRole('combobox', { name: 'TSIG Algorithm' })
+    expect(algorithm).toHaveTextContent('Select TSIG Algorithm')
+    await user.click(algorithm)
+    await user.click(screen.getByRole('option', { name: 'HMAC-SHA512' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect((create.mock.calls[0][0] as { data: CredentialRequest }).data.credentials).toEqual({
+      key: 'line 1\nline 2',
+      tsig_algorithm: 'hmac-sha512',
+    })
+  })
+
+  it('keeps the saved values when a typed one is cleared again', async () => {
+    const update = vi.fn()
+    const user = openManager()
+    vi.mocked(useUpdateCredential).mockReturnValue(createMutationResult(update))
+    await user.click(screen.getByRole('button', { name: 'Edit Main Zone' }))
+    const key = screen.getByRole('textbox', { name: 'Key File' })
+    await user.type(key, 'x')
+    await user.clear(key)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect((update.mock.calls[0][0] as { data: CredentialRequest }).data.credentials).toEqual({})
+  })
+
+  it('says that filling in a field replaces all of them, only when editing', async () => {
+    const user = openManager()
+    await user.click(screen.getByRole('button', { name: 'Add Credential' }))
+    expect(screen.queryByText(/replaces all saved ones/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Edit Main Zone' }))
+    expect(screen.getByText(/replaces all saved ones/)).toBeInTheDocument()
+  })
+
+  it('names the missing required fields', async () => {
+    const { toast } = await import('../../utils/toast')
+    const user = openManager()
+    await user.click(screen.getByRole('button', { name: 'Add Credential' }))
+    await user.type(screen.getByLabelText(/^Label/), 'Zone')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(toast.error).toHaveBeenCalledWith('Missing required fields: Key File')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('asks for no values when editing, and says how to keep the saved ones', async () => {
+    const user = openManager()
+    await user.click(screen.getByRole('button', { name: 'Edit Main Zone' }))
+
+    const key = screen.getByRole('textbox', { name: 'Key File' })
+    expect(key).not.toBeRequired()
+    expect(key).toHaveAttribute('placeholder', '(leave all blank to keep existing)')
+  })
+
+  it('names the credential on each icon button', () => {
+    openManager()
+    for (const name of ['Test Main Zone', 'Edit Main Zone', 'Delete Main Zone']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
   })
 })
 

@@ -59,7 +59,7 @@ On the Redirection Hosts page, click the **Add Redirection Host** button. A form
 - **Status Code** — Which "kind" of redirect to send (explained below).
 - **Preserve Path** — A toggle that decides whether the specific page a visitor requested carries over to the new domain (explained below).
 - **Force SSL**, **HTTP/2 Support**, **HSTS Enabled**, **HSTS Subdomains** — the same security toggles you'd see on a Proxy Host. Leave these on unless you have a specific reason to change them.
-- **Certificate** — Which SSL certificate secures the old domain. Leave this on "Auto-manage with Let's Encrypt (recommended)" and Charon takes care of getting and renewing a certificate for you.
+- **Certificate** — Which SSL certificate secures the old domain. Leave this on "Auto-manage certificate (recommended)" and Charon takes care of getting and renewing a certificate for you.
 - **Use DNS Challenge** — Turn this on only if you need a wildcard certificate (covering something like `*.example.com`) and have a DNS Provider set up. Most people can leave this off.
 
 Fill in at minimum a domain and a target URL, then click **Save**.

@@ -11,40 +11,6 @@ import (
 	"github.com/styxworks/charon/backend/internal/models"
 )
 
-func TestGenerateConfig_ZerosslAndBothProviders(t *testing.T) {
-	hosts := []models.ProxyHost{
-		{
-			UUID:        "h1",
-			DomainNames: "a.example.com",
-			Enabled:     true,
-			ForwardHost: "127.0.0.1",
-			ForwardPort: 8080,
-		},
-	}
-
-	// Zerossl provider
-	cfgZ, err := GenerateConfig(hosts, "/data/caddy/data", "admin@example.com", "/frontend/dist", "zerossl", false, false, false, false, false, "", nil, nil, nil, nil, nil)
-	require.NoError(t, err)
-	require.NotNil(t, cfgZ.Apps.TLS)
-	// Expect only zerossl issuer present
-	issuers := cfgZ.Apps.TLS.Automation.Policies[0].IssuersRaw
-	foundZerossl := false
-	for _, i := range issuers {
-		m := i.(map[string]any)
-		if m["module"] == "zerossl" {
-			foundZerossl = true
-		}
-	}
-	require.True(t, foundZerossl)
-
-	// Default/both provider
-	cfgBoth, err := GenerateConfig(hosts, "/data/caddy/data", "admin@example.com", "/frontend/dist", "", false, false, false, false, false, "", nil, nil, nil, nil, nil)
-	require.NoError(t, err)
-	issuersBoth := cfgBoth.Apps.TLS.Automation.Policies[0].IssuersRaw
-	// We should have at least 2 issuers (acme + zerossl)
-	require.GreaterOrEqual(t, len(issuersBoth), 2)
-}
-
 func TestGenerateConfig_SecurityPipeline_Order_Locations(t *testing.T) {
 	keyPath := withTestBouncerKey(t)
 	// Create host with a location so location-level handlers are generated
@@ -121,7 +87,7 @@ func TestGenerateConfig_ACLHandlerIncluded(t *testing.T) {
 	require.NoError(t, err)
 	server := cfg.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	route := server.Routes[0] // Main route is at index 0 (no emergency route for a non-Charon upstream)
+	route := siteRoutes(server)[0] // Main route is at index 0 (no emergency route for a non-Charon upstream)
 
 	// Extract handler names
 	names := []string{}
@@ -163,7 +129,7 @@ func TestGenerateConfig_WAFModeAndRulesetReference(t *testing.T) {
 	require.NoError(t, err)
 	// Since a ruleset name was requested but none exists, NO waf handler should be created
 	// (Bug fix: don't create a no-op WAF handler without directives)
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	for _, h := range route.Handle {
 		if hn, ok := h["handler"].(string); ok && hn == "waf" {
 			t.Fatalf("expected NO waf handler when referenced ruleset does not exist, but found: %v", h)
@@ -176,7 +142,7 @@ func TestGenerateConfig_WAFModeAndRulesetReference(t *testing.T) {
 	sec2 := &models.SecurityConfig{WAFMode: "block", WAFLearning: true}
 	cfg2, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "", "", "", false, false, true, false, false, "", rulesets, rulesetPaths, nil, sec2, nil)
 	require.NoError(t, err)
-	route2 := cfg2.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route2 := siteRoutes(cfg2.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	monitorFound := false
 	for _, h := range route2.Handle {
 		if hn, ok := h["handler"].(string); ok && hn == "waf" {
@@ -191,7 +157,7 @@ func TestGenerateConfig_WAFModeDisabledSkipsHandler(t *testing.T) {
 	sec := &models.SecurityConfig{WAFMode: "disabled", WAFRulesSource: "owasp-crs"}
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "", "", "", false, false, true, false, false, "", nil, nil, nil, sec, nil)
 	require.NoError(t, err)
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	for _, h := range route.Handle {
 		if hn, ok := h["handler"].(string); ok && hn == "waf" {
 			t.Fatalf("expected NO waf handler when WAFMode disabled, found: %v", h)
@@ -206,7 +172,7 @@ func TestGenerateConfig_WAFSelectedSetsContentAndMode(t *testing.T) {
 	rulesetPaths := map[string]string{"owasp-crs": "/tmp/owasp-crs.conf"}
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "", "", "", false, false, true, false, false, "", []models.SecurityRuleSet{rs}, rulesetPaths, nil, sec, nil)
 	require.NoError(t, err)
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	found := false
 	for _, h := range route.Handle {
 		if hn, ok := h["handler"].(string); ok && hn == "waf" {
@@ -257,7 +223,7 @@ func TestGenerateConfig_WAFUsesRuleSet(t *testing.T) {
 	rulesetPaths := map[string]string{"owasp-crs": "/tmp/owasp-crs.conf"}
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "", "", "", false, false, true, false, false, "", []models.SecurityRuleSet{rs}, rulesetPaths, nil, nil, nil)
 	require.NoError(t, err)
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	// check waf handler present with directives containing Include
 	found := false
 	for _, h := range route.Handle {
@@ -281,7 +247,7 @@ func TestGenerateConfig_WAFUsesRuleSetFromAdvancedConfig(t *testing.T) {
 	rulesetPaths := map[string]string{"host-rs": "/tmp/host-rs.conf"}
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "", "", "", false, false, true, false, false, "", []models.SecurityRuleSet{rs}, rulesetPaths, nil, nil, nil)
 	require.NoError(t, err)
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	// check waf handler present with directives containing Include from host AdvancedConfig
 	found := false
 	for _, h := range route.Handle {
@@ -302,7 +268,7 @@ func TestGenerateConfig_WAFUsesRuleSetFromAdvancedConfig_Array(t *testing.T) {
 	rulesetPaths := map[string]string{"host-rs-array": "/tmp/host-rs-array.conf"}
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "", "", "", false, false, true, false, false, "", []models.SecurityRuleSet{rs}, rulesetPaths, nil, nil, nil)
 	require.NoError(t, err)
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	// check waf handler present with directives containing Include from host AdvancedConfig array
 	found := false
 	for _, h := range route.Handle {
@@ -327,7 +293,7 @@ func TestGenerateConfig_WAFUsesRulesetFromSecCfgFallback(t *testing.T) {
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "", "", "", false, false, true, false, false, "", nil, rulesetPaths, nil, sec, nil)
 	require.NoError(t, err)
 	// since secCfg requested owasp-crs and we have a path, the waf handler should include the path in directives
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	found := false
 	for _, h := range route.Handle {
 		if hn, ok := h["handler"].(string); ok && hn == "waf" {
@@ -345,7 +311,7 @@ func TestGenerateConfig_RateLimitFromSecCfg(t *testing.T) {
 	sec := &models.SecurityConfig{RateLimitRequests: 10, RateLimitWindowSec: 60, RateLimitBurst: 5}
 	cfg, err := GenerateConfig([]models.ProxyHost{host}, "/tmp/caddy-data", "", "", "", false, false, false, true, false, "", nil, nil, nil, sec, nil)
 	require.NoError(t, err)
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	found := false
 	for _, h := range route.Handle {
 		if hn, ok := h["handler"].(string); ok && hn == "rate_limit" {
@@ -385,7 +351,7 @@ func TestGenerateConfig_CrowdSecHandlerFromSecCfg(t *testing.T) {
 	require.Equal(t, 1, server.TrustedProxiesStrict)
 
 	// Check handler is minimal
-	route := cfg.Apps.HTTP.Servers["charon_server"].Routes[0] // Main route
+	route := siteRoutes(cfg.Apps.HTTP.Servers["charon_server"])[0] // Main route
 	found := false
 	for _, h := range route.Handle {
 		if hn, ok := h["handler"].(string); ok && hn == "crowdsec" {
@@ -429,7 +395,7 @@ func TestGenerateConfig_SkipsDuplicateDomains(t *testing.T) {
 	require.NoError(t, err)
 	server := cfg.Apps.HTTP.Servers["charon_server"]
 	// Expect that only one route exists for dup.com (one for the domain)
-	require.GreaterOrEqual(t, len(server.Routes), 1)
+	require.GreaterOrEqual(t, len(siteRoutes(server)), 1)
 }
 
 func TestGenerateConfig_LoadPEMSetsTLSWhenNoACME(t *testing.T) {
@@ -469,7 +435,7 @@ func TestGenerateConfig_ACLHandlerBuildError(t *testing.T) {
 	server := cfg.Apps.HTTP.Servers["charon_server"]
 	// Even if ACL handler error occurs, config should still be returned with routes
 	require.NotNil(t, server)
-	require.GreaterOrEqual(t, len(server.Routes), 1)
+	require.GreaterOrEqual(t, len(siteRoutes(server)), 1)
 }
 
 func TestGenerateConfig_SkipHostDomainEmptyAndDisabled(t *testing.T) {
@@ -481,7 +447,7 @@ func TestGenerateConfig_SkipHostDomainEmptyAndDisabled(t *testing.T) {
 	// Both hosts should be skipped; only routes from no hosts should be only catch-all if frontend provided
 	if server != nil {
 		// If frontend set, there will be catch-all route only
-		if len(server.Routes) > 0 {
+		if len(siteRoutes(server)) > 0 {
 			// If frontend present, one route will be catch-all; ensure no host-based route exists
 			for _, r := range server.Routes {
 				for _, m := range r.Match {

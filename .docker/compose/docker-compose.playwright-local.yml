@@ -1,3 +1,4 @@
+name: charon-e2e
 # Docker Compose for Local E2E Testing
 #
 # This configuration runs Charon with a fresh, isolated database specifically for

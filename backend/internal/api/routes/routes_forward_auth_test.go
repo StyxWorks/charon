@@ -43,8 +43,10 @@ func TestForwardAuth_PlainHostHasNoCheckInGeneratedConfig(t *testing.T) {
 			HTTP struct {
 				Servers map[string]struct {
 					Routes []struct {
-						Match  []map[string][]string `json:"match"`
-						Handle []map[string]any      `json:"handle"`
+						Match []struct {
+							Host []string `json:"host"`
+						} `json:"match"`
+						Handle []map[string]any `json:"handle"`
 					} `json:"routes"`
 				} `json:"servers"`
 			} `json:"http"`
@@ -55,7 +57,7 @@ func TestForwardAuth_PlainHostHasNoCheckInGeneratedConfig(t *testing.T) {
 	checks := map[string]int{}
 	for _, route := range doc.Apps.HTTP.Servers["charon_server"].Routes {
 		for _, m := range route.Match {
-			for _, host := range m["host"] {
+			for _, host := range m.Host {
 				for _, h := range route.Handle {
 					if _, ok := h["rewrite"]; ok {
 						checks[host]++

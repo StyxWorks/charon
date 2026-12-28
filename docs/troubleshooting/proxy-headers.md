@@ -289,6 +289,23 @@ Restarting Charon clears the waiting counters while you fix the cause.
 
 ---
 
+## Problem: Charon Shows Your Proxy's Address Instead of Visitors'
+
+### Symptoms
+
+- The Security page, the security log or the Login Protection card shows the address of your proxy, not your visitors'.
+- Access lists and rate limits treat every visitor as one.
+
+### Cause
+
+Charon reads the forwarded address note only from proxies it trusts. Since v0.51.0, only proxies on Charon's own machine are trusted by default. Upgrading from v0.50 or older can therefore change what Charon shows.
+
+### Solution
+
+Add your proxy's exact address under **Trusted proxies** on the Security page, and click **Save**. No restart is needed. For how Charon picks the visitor, and the one-time steps after an upgrade, see [Trusted Proxies](../configuration/trusted-proxies.md).
+
+---
+
 ## Problem: Wrong IP in Rate Limiting
 
 ### Symptoms

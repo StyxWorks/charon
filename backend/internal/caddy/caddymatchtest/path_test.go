@@ -149,3 +149,26 @@ func TestSelectRouteRejectsUnmodelledInput(t *testing.T) {
 	msg = expectFatal(t, func(tb testing.TB) { SelectRoute(tb, twoServers, "app.example.com", "/") })
 	assert.Contains(t, msg, "exactly one server")
 }
+
+// TestOnlySetsVariables: only a route that can neither answer nor end the request is skipped by SelectRoute.
+func TestOnlySetsVariables(t *testing.T) {
+	sets := map[string]any{"handler": "vars", "client_ip": "192.0.2.1"}
+	answers := map[string]any{"handler": "static_response", "status_code": float64(403)}
+	nested := func(h map[string]any) map[string]any {
+		return map[string]any{"handler": "subroute", "routes": []any{map[string]any{"handle": []any{h}}}}
+	}
+	for name, tt := range map[string]struct {
+		route map[string]any
+		want  bool
+	}{
+		"variables":        {map[string]any{"handle": []any{sets}}, true},
+		"nested variables": {map[string]any{"handle": []any{nested(sets)}}, true},
+		"terminal":         {map[string]any{"handle": []any{sets}, "terminal": true}, false},
+		"answer":           {map[string]any{"handle": []any{sets, answers}}, false},
+		"nested answer":    {map[string]any{"handle": []any{nested(answers)}}, false},
+	} {
+		if got := onlySetsVariables(t, tt.route); got != tt.want {
+			t.Errorf("%s: got %v, want %v", name, got, tt.want)
+		}
+	}
+}

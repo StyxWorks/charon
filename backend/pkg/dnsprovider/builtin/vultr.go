@@ -1,7 +1,6 @@
 package builtin
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -50,10 +49,7 @@ func (p *VultrProvider) OptionalCredentialFields() []dnsprovider.CredentialField
 }
 
 func (p *VultrProvider) ValidateCredentials(creds map[string]string) error {
-	if creds["api_key"] == "" {
-		return fmt.Errorf("api_key is required")
-	}
-	return nil
+	return requireCredentials(creds, "api_key")
 }
 
 func (p *VultrProvider) TestCredentials(creds map[string]string) error {
@@ -66,8 +62,8 @@ func (p *VultrProvider) SupportsMultiCredential() bool {
 
 func (p *VultrProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
 	return map[string]any{
-		"name":    "vultr",
-		"api_key": creds["api_key"],
+		"name":      "vultr",
+		"api_token": credential(creds, "api_key"),
 	}
 }
 

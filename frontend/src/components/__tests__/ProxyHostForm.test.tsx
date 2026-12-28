@@ -118,6 +118,7 @@ vi.mock('../../hooks/useDNSDetection', () => ({
 }))
 
 vi.mock('../../hooks/useDNSProviders', () => ({
+  useDNSProviderTypes: vi.fn(() => ({ data: [] })),
   useDNSProviders: vi.fn(() => ({
     data: [
       { uuid: 'dns-uuid-1', name: 'Cloudflare', provider_type: 'cloudflare', enabled: true, has_credentials: true }
@@ -254,6 +255,18 @@ describe('ProxyHostForm', () => {
     expect(screen.getByLabelText(/Proxy Group/)).toHaveAttribute('role', 'combobox')
     expect(screen.getByLabelText(/Security Headers/)).toHaveAttribute('role', 'combobox')
     expect(screen.getByLabelText(/Application Preset/)).toHaveAttribute('role', 'combobox')
+  })
+
+  it('offers an automatic certificate without naming an authority', async () => {
+    renderWithClient(
+      <ProxyHostForm onSubmit={mockOnSubmit} onCancel={mockOnCancel} />
+    )
+
+    expect(await screen.findByRole('combobox', { name: 'SSL Certificate' })).toHaveTextContent(
+      'certificates.autoManage'
+    )
+    expect(screen.getByText('certificates.autoManageHelp')).toBeInTheDocument()
+    expect(screen.queryByText(/Let's Encrypt/)).not.toBeInTheDocument()
   })
 
   it('prompts to save new base domain', async () => {

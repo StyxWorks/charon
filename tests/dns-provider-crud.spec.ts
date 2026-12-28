@@ -9,6 +9,12 @@ import {
   waitForLoadingComplete,
   waitForToast,
 } from './utils/wait-helpers';
+import {
+  openAddProviderDialog,
+  selectProviderType,
+  submitRefusedCloudflareProvider,
+  WELL_FORMED_CLOUDFLARE_TOKEN,
+} from './utils/dns-provider-form';
 
 async function getAuthToken(page: import('@playwright/test').Page): Promise<string> {
   const storageState = await page.request.storageState();
@@ -47,7 +53,10 @@ function buildAuthHeaders(token: string): Record<string, string> | undefined {
 }
 
 /** Names the UI cases in the Create Provider group save, so their afterEach can remove exactly those providers. */
-const UI_CREATED_PROVIDER_NAMES = ['Test Manual Provider', 'Test Webhook Provider'] as const;
+/** A provider name no other test or repeat uses, so parallel tests never delete each other's data. */
+const ownName = (base: string) => `${base} ${test.info().testId}-${test.info().repeatEachIndex}`;
+const manualName = () => ownName('Test Manual Provider');
+const webhookName = () => ownName('Test Webhook Provider');
 
 /** Deletes every DNS provider whose name is in `names`, so UI-created providers do not accumulate across runs. */
 async function deleteDnsProvidersByName(
@@ -128,7 +137,7 @@ test.describe('DNS Provider CRUD Operations', () => {
 
   test.describe('Create Provider', () => {
     test.afterEach(async ({ page }) => {
-      await deleteDnsProvidersByName(page, UI_CREATED_PROVIDER_NAMES);
+      await deleteDnsProvidersByName(page, [manualName(), webhookName()]);
     });
 
     test('should create a Manual DNS provider', async ({ page }) => {
@@ -154,7 +163,7 @@ test.describe('DNS Provider CRUD Operations', () => {
         // The input has id="provider-name" and aria-label="Name" (from translation)
         const nameInput = page.locator('#provider-name').or(page.getByRole('textbox', { name: /name/i }));
         await expect(nameInput).toBeVisible();
-        await nameInput.fill('Test Manual Provider');
+        await nameInput.fill(manualName());
       });
 
       await test.step('Select Manual type', async () => {
@@ -230,7 +239,7 @@ test.describe('DNS Provider CRUD Operations', () => {
         const nameInput = dialog.locator('#provider-name');
         await expect(nameInput).toBeVisible({ timeout: 10000 });
         await nameInput.click();
-        await nameInput.fill('Test Webhook Provider');
+        await nameInput.fill(webhookName());
 
         const createUrlField = dialog.getByRole('textbox', { name: /create url/i });
         for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -719,6 +728,114 @@ test.describe('DNS Provider CRUD Operations', () => {
           headers: buildAuthHeaders(token),
         });
       }
+    });
+  });
+});
+
+test.describe('DNS Provider save errors and saved settings', () => {
+  const refusedName = () => ownName('Refused Cloudflare Provider');
+  const multiName = () => ownName('Multi Credential Toggle Provider');
+
+  test.afterEach(async ({ page }) => {
+    await deleteDnsProvidersByName(page, [refusedName(), multiName()]);
+  });
+
+  test('should show the server message and keep the dialog open when a save is refused', async ({
+    page,
+  }) => {
+    const dialog = await openAddProviderDialog(page);
+
+    await test.step('Submit a token the server refuses', async () => {
+      const response = await submitRefusedCloudflareProvider(page, dialog, refusedName());
+      expect(response.status()).toBe(400);
+      const { error } = (await response.json()) as { error: string };
+      expect(error).toMatch(/invalid credentials/i);
+
+      await expect(dialog.getByRole('alert')).toContainText(error);
+    });
+
+    await test.step('Keep the dialog and the typed values', async () => {
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('#provider-name')).toHaveValue(refusedName());
+      await expect(dialog).toMatchAriaSnapshot(`
+        - dialog:
+          - alert
+          - button "Cancel"
+          - button "Create"
+      `);
+    });
+  });
+
+  test('should offer no polling interval setting', async ({ page }) => {
+    const dialog = await openAddProviderDialog(page);
+    await selectProviderType(page, dialog, /cloudflare/i);
+
+    await dialog.getByRole('button', { name: /advanced settings/i }).click();
+
+    await expect(dialog.getByRole('spinbutton', { name: /propagation timeout/i })).toBeVisible();
+    await expect(dialog.getByRole('spinbutton', { name: /polling interval/i })).toHaveCount(0);
+  });
+
+  test('should keep multi-credential mode off after saving and reopening', async ({ page }) => {
+    const headers = buildAuthHeaders(await getAuthToken(page));
+    let providerUuid = '';
+
+    await test.step('Create a provider in multi-credential mode through the API', async () => {
+      const createResponse = await page.request.post('/api/v1/dns-providers', {
+        data: {
+          name: multiName(),
+          provider_type: 'cloudflare',
+          credentials: { api_token: WELL_FORMED_CLOUDFLARE_TOKEN },
+        },
+        headers,
+      });
+      expect(createResponse.ok()).toBeTruthy();
+      providerUuid = ((await createResponse.json()) as { uuid: string }).uuid;
+
+      const enableResponse = await page.request.post(
+        `/api/v1/dns-providers/${providerUuid}/enable-multi-credentials`,
+        { headers }
+      );
+      expect(enableResponse.ok()).toBeTruthy();
+    });
+
+    const dialog = page.getByRole('dialog');
+    const checkbox = dialog.getByRole('checkbox', { name: /use multiple credentials/i });
+    const openEditDialog = async () => {
+      await page.goto('/dns/providers');
+      await waitForLoadingComplete(page);
+      await page
+        .locator('.grid > div')
+        .filter({ hasText: multiName() })
+        .getByRole('button', { name: /edit/i })
+        .click();
+      await waitForDialog(page);
+    };
+
+    await test.step('Turn the mode off and save', async () => {
+      await openEditDialog();
+      await expect(checkbox).toBeChecked();
+
+      await checkbox.click();
+      await expect(checkbox).not.toBeChecked();
+      await expect(dialog.getByRole('note').filter({ hasText: /kept but not used/i })).toBeVisible();
+
+      const updateResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes(`/api/v1/dns-providers/${providerUuid}`) &&
+          response.request().method() === 'PUT'
+      );
+      await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+      expect((await updateResponse).ok()).toBeTruthy();
+      await expect(dialog).toBeHidden();
+    });
+
+    await test.step('Reopen and find the mode still off', async () => {
+      await openEditDialog();
+      await expect(checkbox).not.toBeChecked();
+
+      const response = await page.request.get(`/api/v1/dns-providers/${providerUuid}`, { headers });
+      expect(await response.json()).toMatchObject({ use_multi_credentials: false });
     });
   });
 });

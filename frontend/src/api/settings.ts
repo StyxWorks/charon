@@ -4,8 +4,8 @@ import client from './client'
  * Map of setting keys to their values, as the settings endpoint answers them.
  *
  * Most values are strings. Two kinds of key are answered as booleans instead:
- * - `<key>.has_value` is sent to standard users in place of an admin-only key (the admin allow-list and the mail
- *   server details) and says whether that setting is set.
+ * - `<key>.has_value` is sent to standard users in place of an admin-only key (the admin allow-list, the mail
+ *   server details and the ACME email) and says whether that setting is set.
  * - `<key>.has_secret` is sent for every caller on a sensitive key (the value itself is masked) and says whether a
  *   secret is stored.
  *
@@ -33,6 +33,39 @@ export const getSettings = async (): Promise<SettingsMap> => {
  */
 export const updateSetting = async (key: string, value: string, category?: string, type?: string): Promise<void> => {
   await client.post('/settings', { key, value, category, type })
+}
+
+/** Request body of `PATCH /config`: setting keys split at their dots, so `caddy.ssl_provider` is `{ caddy: { ssl_provider } }`. */
+interface NestedSettings {
+  [segment: string]: string | NestedSettings
+}
+
+function nestSettings(changes: Record<string, string>): NestedSettings {
+  const nested: NestedSettings = {}
+  for (const [key, value] of Object.entries(changes)) {
+    const segments = key.split('.')
+    const name = segments.pop() ?? key
+    let group = nested
+    for (const segment of segments) {
+      const existing = group[segment]
+      const next: NestedSettings = typeof existing === 'object' ? existing : {}
+      group[segment] = next
+      group = next
+    }
+    group[name] = value
+  }
+  return nested
+}
+
+/**
+ * Saves several settings in one request. All of them are saved, or none. Administrators only.
+ * @param changes - The new values by setting key, for example `{ 'caddy.ssl_provider': 'zerossl' }`
+ * @returns Promise resolving to all settings as they are stored after the save, like `getSettings`
+ * @throws {AxiosError} If the save is refused; nothing is saved then, and `error` says why
+ */
+export const patchConfig = async (changes: Record<string, string>): Promise<SettingsMap> => {
+  const response = await client.patch<SettingsMap>('/config', nestSettings(changes))
+  return response.data
 }
 
 /**

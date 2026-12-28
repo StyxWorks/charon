@@ -50,8 +50,8 @@ describe('Security page upstream name checks line', () => {
       caller_client_key: '',
       caller_client_scope: 'public',
       untrusted_forwarded_headers: {
-        local: { count: 0, last_seen: null, last_peer: '', last_peer_scope: '' },
-        public: { count: 0, last_seen: null, last_peer: '', last_peer_scope: '' },
+        local: { count: 0, last_seen: null, last_peer: '', last_peer_scope: '', last_peer_kind: '' },
+        public: { count: 0, last_seen: null, last_peer: '', last_peer_scope: '', last_peer_kind: '' },
       },
     })
     vi.mocked(crowdsecApi.statusCrowdsec).mockResolvedValue({ running: false, pid: 0, lapi_ready: false })

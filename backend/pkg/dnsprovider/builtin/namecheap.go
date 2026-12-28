@@ -1,7 +1,6 @@
 package builtin
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
@@ -65,13 +64,7 @@ func (p *NamecheapProvider) OptionalCredentialFields() []dnsprovider.CredentialF
 }
 
 func (p *NamecheapProvider) ValidateCredentials(creds map[string]string) error {
-	if creds["api_user"] == "" {
-		return fmt.Errorf("api_user is required")
-	}
-	if creds["api_key"] == "" {
-		return fmt.Errorf("api_key is required")
-	}
-	return nil
+	return requireCredentials(creds, "api_user", "api_key")
 }
 
 func (p *NamecheapProvider) TestCredentials(creds map[string]string) error {
@@ -84,11 +77,11 @@ func (p *NamecheapProvider) SupportsMultiCredential() bool {
 
 func (p *NamecheapProvider) BuildCaddyConfig(creds map[string]string) map[string]any {
 	config := map[string]any{
-		"name":     "namecheap",
-		"api_user": creds["api_user"],
-		"api_key":  creds["api_key"],
+		"name":    "namecheap",
+		"user":    credential(creds, "api_user"),
+		"api_key": credential(creds, "api_key"),
 	}
-	if clientIP := creds["client_ip"]; clientIP != "" {
+	if clientIP := credential(creds, "client_ip"); clientIP != "" {
 		config["client_ip"] = clientIP
 	}
 	return config

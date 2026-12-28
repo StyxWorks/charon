@@ -15,6 +15,10 @@ import (
 // usable.
 const KeyGeoIPUnavailable = "geoip_unavailable"
 
+// KeyUntrustedProxy is the key of the alert that requests arrive through a proxy that is not trusted. The alert carries
+// no address, because every management user can read it.
+const KeyUntrustedProxy = "untrusted_proxy"
+
 // MaxAffectedLists is the most list names one alert carries. The total still counts them all.
 const MaxAffectedLists = 5
 

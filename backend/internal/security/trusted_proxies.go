@@ -115,6 +115,8 @@ var (
 	ErrTrustedProxyInvalid   = errors.New("trusted proxy entry is not an IP address or CIDR range")
 	ErrTrustedProxyTooBroad  = errors.New("trusted proxy entry covers too wide a range")
 	ErrTooManyTrustedProxies = errors.New("too many trusted proxy entries")
+	// ErrTrustedProxyCoversIPv4 is a kind of ErrTrustedProxyTooBroad.
+	ErrTrustedProxyCoversIPv4 = fmt.Errorf("%w: the IPv6 range also covers all IPv4 addresses", ErrTrustedProxyTooBroad)
 )
 
 // TrustedProxyEntryError names the entry that the trust list refused.
@@ -144,6 +146,10 @@ func isAlwaysTrusted(p netip.Prefix) bool {
 	return false
 }
 
+// mappedIPv4Block is the first address of ::ffff:0:0/96, which holds every IPv4 address in its IPv6 form. ParseTrustedProxy
+// turns ranges inside the block into IPv4 ranges, so an IPv6 range that contains this address covers the whole block.
+var mappedIPv4Block = netip.MustParseAddr("::ffff:0:0")
+
 // checkTrustedEntry parses one entry and applies the range rules. It returns the canonical prefix and, for a range
 // that deserves an operator warning, the warning text.
 func checkTrustedEntry(raw string) (netip.Prefix, string, error) {
@@ -158,6 +164,9 @@ func checkTrustedEntry(raw string) (netip.Prefix, string, error) {
 	}
 	if p.Bits() < minBits {
 		return netip.Prefix{}, "", &TrustedProxyEntryError{Entry: entry, Err: ErrTrustedProxyTooBroad}
+	}
+	if p.Contains(mappedIPv4Block) {
+		return netip.Prefix{}, "", &TrustedProxyEntryError{Entry: entry, Err: ErrTrustedProxyCoversIPv4}
 	}
 	return p, rangeWarning(p), nil
 }
@@ -295,42 +304,4 @@ func EffectiveTrustedProxies(stored *string, env []string) EffectiveTrust {
 	}
 	trust.Ranges = append(AlwaysTrustedProxies(), trust.Configured...)
 	return trust
-}
-
-// StrictClientAddr returns the visitor address the way Caddy's strict walk does when the connection peer is trusted:
-// the forwarded chain is read from the right and the first entry outside trusted is the visitor. Entries may carry a
-// port or an IPv6 zone, and unparsable entries are skipped. An untrusted peer is the client itself. When every entry
-// is trusted, the walk gives the peer.
-// The result is not unmapped, as Caddy does not unmap it either.
-func StrictClientAddr(peer netip.Addr, forwardedFor string, trusted []netip.Prefix) netip.Addr {
-	if !prefixesContain(trusted, peer) {
-		// Caddy reads no forwarded entry from an untrusted peer: the peer is the client.
-		return peer
-	}
-	parts := strings.Split(forwardedFor, ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		host := parts[i]
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
-		}
-		host, _, _ = strings.Cut(strings.TrimSpace(host), "%")
-		addr, err := netip.ParseAddr(host)
-		if err != nil {
-			continue
-		}
-		if !prefixesContain(trusted, addr) {
-			return addr
-		}
-	}
-	return peer
-}
-
-// prefixesContain reports whether any prefix in list contains addr.
-func prefixesContain(list []netip.Prefix, addr netip.Addr) bool {
-	for _, p := range list {
-		if p.Contains(addr) {
-			return true
-		}
-	}
-	return false
 }

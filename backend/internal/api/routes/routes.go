@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/styxworks/charon/backend/internal/security"
+	"github.com/styxworks/charon/backend/internal/security/selfhop"
 	"os"
 	"path/filepath"
 	"sync"
@@ -137,10 +138,13 @@ type namedRestoreFixup struct {
 }
 
 // credentialRestoreFixups lists the fix-ups for stored credentials, in the order they run after a live restore.
-// A backup taken before the credentials were sealed, or with an enrollment copy, is corrected on restore.
+// A backup taken before the credentials were sealed or moved, or with an enrollment copy, is corrected on restore.
 func credentialRestoreFixups(secrets crypto.VersionedCipher) []namedRestoreFixup {
 	return []namedRestoreFixup{
 		{name: "stored_secrets", run: func(ctx context.Context, db *gorm.DB) error { return sealStoredSecrets(ctx, db, secrets) }},
+		{name: "notification_provider_settings", run: func(ctx context.Context, db *gorm.DB) error {
+			return services.MigrateProviderSettings(ctx, db, secrets)
+		}},
 		{name: "console_enrollment_key", run: clearConsoleEnrollmentKeys},
 	}
 }
@@ -448,6 +452,10 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	if err := sealStoredSecrets(ctx, db, secrets); err != nil {
 		logger.Log().WithError(err).Warn("Failed to encrypt stored notification and mail credentials; retrying on next start")
 	}
+	// Runs after sealing, so a credential saved before a key was configured is read from its encrypted form.
+	if err := services.MigrateProviderSettings(ctx, db, secrets); err != nil {
+		logger.Log().WithError(err).Warn("Failed to move notification provider settings to their new storage; retrying on next start")
+	}
 	// The console enrollment key is used once, to enroll, so a copy kept by an earlier release is cleared.
 	if err := clearConsoleEnrollmentKeys(ctx, db); err != nil {
 		logger.Log().WithError(err).Warn("Failed to clear stored console enrollment keys; retrying on next start")
@@ -547,6 +555,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	backupService.SetRemoteTargetRehydrator(backupRemoteService)                                                // re-applies the same backfill after a live restore
 	backupService.AddRestoreFixup("caddy_apply_error_text", clearApplyErrorText)                                // a backup taken before the clean-up has its text cleared on restore
 	backupService.AddRestoreFixup("forward_scheme_tls_upstreams", services.ForwardSchemeRestoreFixup)           // a backup taken before the reset holds https schemes that it resets
+	backupService.AddRestoreFixup("dns_propagation_timeouts", services.DNSPropagationRestoreFixup)              // a backup taken before the migration holds timeouts that it raises (#2490)
 	backupService.AddRestoreFixup("plex_empty_header_strip", services.PlexHeaderRestoreFixup)                   // a backup taken before the cleanup holds placeholder X-Plex-* headers that it strips
 	backupService.AddRestoreFixup("notification_provider_states", services.ReconcileNotificationProviderStates) // a restored backup keeps providers enabled as its start-up check would
 	backupService.AddRestoreFixup("forward_auth_legacy_reset", services.ForwardAuthLegacyResetFixup)            // a backup taken before the reset holds gateway flags that it turns off (#1395)
@@ -873,7 +882,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		var orthrusServer *orthrus.OrthrusServer
 		if secrets != nil {
 			dnsProviderService := services.NewDNSProviderService(db, secrets)
-			dnsProviderHandler := handlers.NewDNSProviderHandler(dnsProviderService)
+			dnsProviderHandler := handlers.NewDNSProviderHandler(dnsProviderService, caddyManager)
 			// DNS provider reads back the role=user-reachable DNSProviders
 			// page; every mutation and the credential-test endpoints
 			// (DNS API credentials + ACME control) are admin-only.
@@ -897,7 +906,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 			// Multi-Credential Management (Phase 3)
 			credentialService := services.NewCredentialService(db, secrets)
-			credentialHandler := handlers.NewCredentialHandler(credentialService, dnsProviderService)
+			credentialHandler := handlers.NewCredentialHandler(credentialService, dnsProviderService, caddyManager)
 			management.GET("/dns-providers/:id/credentials", credentialHandler.List)
 			management.POST("/dns-providers/:id/credentials", adminRole, credentialHandler.Create)
 			management.GET("/dns-providers/:id/credentials/:cred_id", credentialHandler.Get)
@@ -1028,6 +1037,8 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 		// Notification Providers
 		notificationProviderHandler := handlers.NewNotificationProviderHandlerWithDeps(notificationService, securityService, dataRoot)
+		management.GET("/notifications/provider-types", notificationProviderHandler.ListTypes)
+		management.PUT("/notifications/provider-types/:type", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.UpdateType)
 		management.GET("/notifications/providers", notificationProviderHandler.List)
 		management.POST("/notifications/providers", handlers.LimitSmallJSONBody(), notificationProviderHandler.Create)
 		management.PUT("/notifications/providers/:id", handlers.LimitSmallJSONBody(), notificationProviderHandler.Update)
@@ -1087,6 +1098,13 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 			logger.Log().WithError(err).Error("Failed to set the upstream scheme of existing proxy hosts; will retry next boot")
 		} else {
 			services.ReportForwardSchemeMigration(hosts, locations)
+		}
+
+		// Runs after the start-up plugin load and before the first Caddy apply, so no wait gets shorter by the upgrade.
+		if providers, credentials, err := services.MigrateDNSPropagationTimeouts(db); err != nil {
+			logger.Log().WithError(err).Error("Failed to raise stored DNS propagation timeouts; will retry next boot")
+		} else {
+			services.ReportDNSPropagationMigration(providers, credentials)
 		}
 
 		if changed, err := services.MigratePlexEmptyHeaders(db); err != nil {
@@ -1201,8 +1219,23 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		securityHandler.SetGeoIPService(geoipSvc)
 		securityHandler.SetPasswordAttemptGuard(authRateLimiter)
 
-		// Notification bell alerts: country lists not enforced because no GeoIP database is usable.
-		alertsSvc := alerts.NewService(securityHandler.GeoIPAlertSource(), securityHandler.GeoIPManagementAlertSource())
+		// The log watcher tells the observer which peers send requests, so the trust list handler can point out a proxy
+		// that is not trusted.
+		proxyObserver := services.NewProxyObserver(time.Now)
+		proxyClassifier := services.NewProxyPeerClassifier(selfhop.NewLocalAddrs())
+		trustedProxyHandler := handlers.NewTrustedProxyHandler(db, caddyManager, cfg.Security.TrustedProxies, cfg.Security.ACLMode)
+		trustedProxyHandler.SetGeoIPService(geoipSvc)
+		trustedProxyHandler.SetProxyDetection(proxyObserver, proxyClassifier)
+		loginProtectionHandler := handlers.NewLoginProtectionHandler(authRateLimiter)
+		loginProtectionHandler.SetPeerClassifier(proxyClassifier)
+
+		// Notification bell alerts: country lists not enforced because no GeoIP database is usable, and a proxy that is
+		// not trusted.
+		alertsSvc := alerts.NewService(
+			securityHandler.GeoIPAlertSource(),
+			securityHandler.GeoIPManagementAlertSource(),
+			trustedProxyHandler.UntrustedProxyAlertSource(),
+		)
 		management.GET("/notifications/alerts", handlers.NewAlertsHandler(alertsSvc).List)
 
 		management.GET("/security/status", securityHandler.GetStatus)
@@ -1218,7 +1251,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 		securityAdmin := management.Group("/security")
 		securityAdmin.Use(middleware.RequireRole(models.RoleAdmin))
-		securityAdmin.GET("/login-protection", handlers.NewLoginProtectionHandler(authRateLimiter).Get)
+		securityAdmin.GET("/login-protection", loginProtectionHandler.Get)
 		securityAdmin.POST("/config", securityHandler.UpdateConfig)
 		securityAdmin.POST("/enable", securityHandler.Enable)
 		securityAdmin.POST("/disable", securityHandler.Disable)
@@ -1233,8 +1266,6 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		securityAdmin.POST("/waf/exclusions", securityHandler.AddWAFExclusion)
 		securityAdmin.DELETE("/waf/exclusions/:rule_id", securityHandler.DeleteWAFExclusion)
 		// Proxy-layer trust list: read by management, changed by administrators only.
-		trustedProxyHandler := handlers.NewTrustedProxyHandler(db, caddyManager, cfg.Security.TrustedProxies, cfg.Security.ACLMode)
-		trustedProxyHandler.SetGeoIPService(geoipSvc)
 		management.GET("/security/trusted-proxies", trustedProxyHandler.Get)
 		securityAdmin.PUT("/trusted-proxies", trustedProxyHandler.Put)
 		securityAdmin.DELETE("/trusted-proxies", trustedProxyHandler.Delete)
@@ -1308,16 +1339,13 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		}
 
 		logWatcher := services.NewLogWatcher(accessLogPath)
-		goTracked(background, func() {
-			<-ctx.Done()
-			logWatcher.Stop()
-		})
 
 		// Stats pipeline: ingester fan-out from LogWatcher, hub for WebSocket push.
 		statsIngester := services.NewStatsIngester(db)
 		logWatcher.RegisterIngester(statsIngester)
 		// Blocked proxied-host requests reach the same notifier as management refusals.
 		logWatcher.RegisterSecurityNotifier(securityEventNotifier)
+		logWatcher.RegisterPeerObserver(proxyObserver)
 		statsService := services.NewStatsService(db)
 		statsWSHub := handlers.NewStatsWSHub()
 		statsIngester.RegisterHub(statsWSHub)
@@ -1326,11 +1354,17 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		goTracked(background, func() { statsWSHub.Run(ctx) })
 		goTracked(background, func() { statsIngester.Run(ctx) })
 
-		if err := logWatcher.Start(context.Background()); err != nil {
+		if err := logWatcher.Start(ctx); err != nil {
 			logger.Log().WithError(err).Error("Failed to start security log watcher")
 		} else {
 			logger.Log().WithField("path", accessLogPath).Info("Security log watcher started - stats collection enabled")
 		}
+		// Stop waits for the read loop, so WaitBackground covers it too.
+		goTracked(background, func() {
+			<-ctx.Done()
+			logWatcher.Stop()
+		})
+
 		cerberusLogsHandler := handlers.NewCerberusLogsHandler(logWatcher, wsTracker).WithOriginPolicy(browserOrigin, apiTrustedProxies).WithStreamQuota(streamQuota)
 		management.GET("/cerberus/logs/ws", cerberusLogsHandler.LiveLogs)
 
@@ -1391,6 +1425,11 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		// as a whole and retried on the next start.
 		if err := certService.MigratePrivateKeys(); err != nil {
 			logger.Log().WithError(err).Warn("Failed to migrate certificate private keys; retrying on next start")
+		}
+
+		// Report uploads that an earlier release let automatic certificates overwrite.
+		if err := certService.WarnConvertedUploads(); err != nil {
+			logger.Log().WithError(err).Warn("Failed to check for overwritten uploaded certificates")
 		}
 
 		// Certificate reads back the role=user-reachable Certificates page;

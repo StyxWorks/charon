@@ -13,6 +13,7 @@ import (
 	"golang.org/x/net/idna"
 
 	notify "github.com/styxworks/hermes"
+	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/models"
 )
@@ -97,27 +98,36 @@ const (
 	providerDestinationRefusedMessage         = "Server URL could not be resolved or is not allowed"
 )
 
-// validateProviderDestination checks the address of a webhook, Gotify or ntfy provider when it is saved, using the
-// policy the sender applies at dispatch. Structural checks run first and the network check second. It does not use
-// normalizeProviderBaseURL, because these addresses may legitimately carry a query string. Every error is a
-// *ProviderValidationError on the url field.
-func validateProviderDestination(raw string, policy notifyAddressPolicy) error {
-	trimmed := strings.TrimSpace(raw)
+// checkDestinationShape checks what a server address looks like, without a lookup: it has a host, and no user
+// name, fragment or credential in its query. Every error is a *ProviderValidationError on field.
+func checkDestinationShape(trimmed, field string) (*url.URL, error) {
 	if trimmed == "" {
-		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationBlankMessage}
+		return nil, &ProviderValidationError{Field: field, Message: providerDestinationBlankMessage}
 	}
-
 	parsed, err := url.Parse(trimmed)
 	if err != nil || parsed.Host == "" || parsed.User != nil {
-		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationShapeMessage}
+		return nil, &ProviderValidationError{Field: field, Message: providerDestinationShapeMessage}
 	}
 	if strings.Contains(trimmed, "#") {
-		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationFragmentMessage}
+		return nil, &ProviderValidationError{Field: field, Message: providerDestinationFragmentMessage}
 	}
 	for key := range parsed.Query() {
 		if refusedDestinationQueryKeys[strings.ToLower(strings.TrimSpace(key))] {
-			return &ProviderValidationError{Field: providerURLField, Message: providerDestinationCredentialQueryMessage}
+			return nil, &ProviderValidationError{Field: field, Message: providerDestinationCredentialQueryMessage}
 		}
+	}
+	return parsed, nil
+}
+
+// validateProviderDestination checks the server address of a self-hosted provider when it is saved, using the
+// policy the sender applies at dispatch. Structural checks run first and the network check second. It does not use
+// normalizeProviderBaseURL, because these addresses may legitimately carry a query string. Every error is a
+// *ProviderValidationError on field.
+func validateProviderDestination(raw string, policy notifyAddressPolicy, field string) error {
+	trimmed := strings.TrimSpace(raw)
+	parsed, err := checkDestinationShape(trimmed, field)
+	if err != nil {
+		return err
 	}
 
 	scheme := strings.ToLower(parsed.Scheme)
@@ -125,20 +135,20 @@ func validateProviderDestination(raw string, policy notifyAddressPolicy) error {
 	if scheme != "https" && (scheme != "http" || !httpPossible) {
 		// Plain HTTP to a private host fails here only because the opt-in is off. Name the setting.
 		if scheme == "http" && isPrivateDisabledDiagnosis(trimmed, policy, providerDestinationNetworkCheck) {
-			return &ProviderValidationError{Field: providerURLField, Message: privateDestinationDisabledMessage}
+			return &ProviderValidationError{Field: field, Message: privateDestinationDisabledMessage}
 		}
-		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationSchemeMessage}
+		return &ProviderValidationError{Field: field, Message: providerDestinationSchemeMessage}
 	}
 
 	if err := providerDestinationNetworkCheck(trimmed, policy); err != nil {
 		if isPrivateDisabledDiagnosis(trimmed, policy, providerDestinationNetworkCheck) {
-			return &ProviderValidationError{Field: providerURLField, Message: privateDestinationDisabledMessage, Err: err}
+			return &ProviderValidationError{Field: field, Message: privateDestinationDisabledMessage, Err: err}
 		}
 		if scheme == "http" && !policy.envAllowHTTP {
 			// A plain HTTP address that fails the network check is answered with the HTTPS requirement unless plain HTTP is enabled.
-			return &ProviderValidationError{Field: providerURLField, Message: providerDestinationSchemeMessage, Err: err}
+			return &ProviderValidationError{Field: field, Message: providerDestinationSchemeMessage, Err: err}
 		}
-		return &ProviderValidationError{Field: providerURLField, Message: providerDestinationRefusedMessage, Err: err}
+		return &ProviderValidationError{Field: field, Message: providerDestinationRefusedMessage, Err: err}
 	}
 	return nil
 }
@@ -314,7 +324,8 @@ const ntfyTopicRefusalPrefix = "ntfy topic"
 // topic is: a message whose send fails with a topic error gives no topic, and any other outcome counts as usable,
 // because the template checks, which run first on every save and send, own those failures. When no message gets a
 // usable topic, the error is answered with ntfyTopicMessage on the url field. A saved template that cannot be
-// resolved returns that error unchanged, so it keeps its own field. messages must not be empty.
+// resolved returns that error unchanged, so it keeps its own field. A stored row must be opened first: one that was not is
+// errProviderSettingsNotOpened, never a usable topic. messages must not be empty.
 func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvider, messages []notify.Message) error {
 	resolved, err := s.resolveSavedTemplate(provider)
 	if err != nil {
@@ -323,6 +334,12 @@ func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvide
 	w, _ := newPreviewCaptureWrapper()
 	sender, err := buildNotifySender(resolved, w)
 	if err != nil {
+		if errors.Is(err, errProviderSettingsNotOpened) {
+			return err
+		}
+		if isNtfyURLSettingError(err) {
+			return ntfyTopicRefusal()
+		}
 		return nil
 	}
 	for _, msg := range messages {
@@ -330,32 +347,78 @@ func (s *NotificationService) checkNtfyTopic(provider models.NotificationProvide
 			return nil
 		}
 	}
+	return ntfyTopicRefusal()
+}
+
+// ntfyTopicRefusal is the save, preview and send refusal for an ntfy URL with no usable topic.
+func ntfyTopicRefusal() error {
 	return &ProviderValidationError{Field: providerURLField, Message: ntfyTopicMessage, Err: errNtfyTopicUnusable}
 }
 
+// isNtfyURLSettingError reports whether building the sender refused the ntfy URL. Hermes refuses the URL when the topic
+// is missing under a built-in template, or when the URL is not a usable topic address at all, so both are the topic refusal.
+func isNtfyURLSettingError(err error) bool {
+	var settingErr *notify.SettingError
+	return errors.As(err, &settingErr) && settingErr.Provider == "ntfy" && settingErr.Key == "url"
+}
+
 // CheckProviderTopic checks the topic of an ntfy form before Preview renders it, with every real event type (E8.2,
-// E8.3). A form of another type, or one with a blank URL, is not checked here.
+// E8.3). A form with no address but with the ID of a stored ntfy provider is checked with the saved address, so a
+// preview does not hide a broken one. A form of another type, or one with no address at all, is not checked here.
 func (s *NotificationService) CheckProviderTopic(provider models.NotificationProvider) error {
-	if normalizeProviderType(provider.Type) != "ntfy" || strings.TrimSpace(provider.URL) == "" {
+	spec, ok := lookupProviderType(provider.Type)
+	if !ok || spec.Type != "ntfy" {
 		return nil
 	}
-	return s.checkNtfyTopic(provider, realisticProbeMessages(provider.Type))
+	settings, err := formSettings(provider)
+	if err != nil {
+		return err
+	}
+	if addressSetting(spec.Type, settings) == "" {
+		settings, err = s.savedNtfySettings(provider.ID)
+		if err != nil || settings == nil {
+			return err
+		}
+	}
+	form := provider
+	form.OpenedSettings = settings
+	return requestFieldError(spec, provider.Settings == nil, s.checkNtfyTopic(form, realisticProbeMessages(form.Type)))
+}
+
+// savedNtfySettings returns the opened settings of a stored ntfy provider. They are nil when there is no
+// such provider with an address.
+func (s *NotificationService) savedNtfySettings(id string) (map[string]any, error) {
+	stored, err := s.savedProvider(id)
+	if err != nil || stored == nil || normalizeProviderType(stored.Type) != "ntfy" {
+		return nil, err
+	}
+	opened, err := s.providerWithCredential(*stored)
+	if err != nil {
+		return nil, err
+	}
+	if addressSetting(opened.Type, opened.OpenedSettings) == "" {
+		return nil, nil
+	}
+	return opened.OpenedSettings, nil
+}
+
+// savedProvider returns the stored provider with this ID, or nil when there is none.
+func (s *NotificationService) savedProvider(id string) (*models.NotificationProvider, error) {
+	if id == "" {
+		return nil, nil
+	}
+	var stored models.NotificationProvider
+	err := s.DB.Where("id = ?", id).First(&stored).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load notification provider: %w", err)
+	}
+	return &stored, nil
 }
 
 // isNtfyTopicFailure reports whether a send error is one of Hermes's ntfy topic errors.
 func isNtfyTopicFailure(err error) bool {
 	return strings.HasPrefix(err.Error(), ntfyTopicRefusalPrefix)
-}
-
-// checkNtfyTopicOnSave runs the topic check when a save changes where or how an ntfy provider sends: on create, and
-// on update when the URL or the template selection or custom text changes. A rename or a switch-off keeps both, so
-// it is not checked, as for the address (E2.4, E8.3). Other types are never checked here.
-func (s *NotificationService) checkNtfyTopicOnSave(provider, previous *models.NotificationProvider) error {
-	if normalizeProviderType(provider.Type) != "ntfy" {
-		return nil
-	}
-	if previous != nil && strings.TrimSpace(previous.URL) == strings.TrimSpace(provider.URL) && templateSelectionUnchanged(provider, previous) {
-		return nil
-	}
-	return s.checkNtfyTopic(*provider, realisticProbeMessages(provider.Type))
 }

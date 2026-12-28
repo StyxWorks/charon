@@ -9,27 +9,28 @@ import (
 	notify "github.com/styxworks/hermes"
 )
 
-// TestNotificationProviderTypes_PinsCurrentPolicy pins the answers every lookup gave before the
-// metadata table existed, for each of the nine current provider types.
+// TestNotificationProviderTypes_PinsCurrentPolicy pins Charon's own policy for the types that were offered before
+// the catalogue: a module update must not change it.
 func TestNotificationProviderTypes_PinsCurrentPolicy(t *testing.T) {
 	tests := []struct {
 		providerType string
+		dedicated    bool
 		jsonTemplate bool
-		hasToken     bool
+		selfHosted   bool
+		legacyShape  bool
 		flagKey      string
-		flagDefault  bool
 	}{
-		{"discord", true, false, "", true},
-		{"email", false, false, FlagEmailServiceEnabled, true},
-		{"gotify", true, true, FlagGotifyServiceEnabled, true},
-		{"webhook", true, false, FlagWebhookServiceEnabled, true},
-		{"telegram", true, true, FlagTelegramServiceEnabled, true},
-		{"slack", true, true, FlagSlackServiceEnabled, true},
-		{"pushover", true, true, FlagPushoverServiceEnabled, true},
-		{"ntfy", true, true, FlagNtfyServiceEnabled, true},
-		{"webpush", true, true, FlagWebPushServiceEnabled, true},
-		{"pinglet", true, true, FlagPingletServiceEnabled, true},
-		{"apprise", true, true, FlagAppriseServiceEnabled, true},
+		{"discord", false, true, false, true, "feature.notifications.provider_type.discord.enabled"},
+		{"email", true, false, false, false, FlagEmailServiceEnabled},
+		{"gotify", false, true, true, true, FlagGotifyServiceEnabled},
+		{"webhook", false, true, true, true, FlagWebhookServiceEnabled},
+		{"telegram", false, true, false, true, FlagTelegramServiceEnabled},
+		{"slack", false, true, false, true, FlagSlackServiceEnabled},
+		{"pushover", false, true, false, true, FlagPushoverServiceEnabled},
+		{"ntfy", false, true, true, true, FlagNtfyServiceEnabled},
+		{"webpush", true, true, false, true, FlagWebPushServiceEnabled},
+		{"pinglet", true, true, true, false, FlagPingletServiceEnabled},
+		{"apprise", true, true, true, false, FlagAppriseServiceEnabled},
 	}
 
 	for _, tt := range tests {
@@ -37,10 +38,21 @@ func TestNotificationProviderTypes_PinsCurrentPolicy(t *testing.T) {
 			spec, ok := lookupProviderType(tt.providerType)
 			require.True(t, ok)
 			assert.Equal(t, tt.jsonTemplate, spec.JSONTemplates)
-			assert.Equal(t, tt.hasToken, spec.HasToken)
+			assert.Equal(t, tt.dedicated, spec.Dedicated)
+			assert.Equal(t, tt.selfHosted, spec.SelfHosted)
+			assert.Equal(t, tt.legacyShape, spec.LegacyDetailed)
 			assert.Equal(t, tt.flagKey, spec.FlagKey)
-			assert.Equal(t, tt.flagDefault, spec.FlagDefault)
+			assert.True(t, spec.DefaultEnabled)
 		})
+	}
+}
+
+// TestNotificationProviderTypes_NewTypesStartSwitchedOff covers types the module adds: an update must not offer them by itself.
+func TestNotificationProviderTypes_NewTypesStartSwitchedOff(t *testing.T) {
+	for _, providerType := range []string{"matrix", "notifiarr"} {
+		spec, ok := lookupProviderType(providerType)
+		require.True(t, ok, providerType)
+		assert.False(t, spec.DefaultEnabled, providerType)
 	}
 }
 
@@ -72,23 +84,13 @@ func TestIsSupportedNotificationProviderType_Lookup(t *testing.T) {
 	assert.False(t, IsSupportedNotificationProviderType("legacy_sms"))
 }
 
-// TestProviderTypeHasToken_NormalisesInput documents the intentional broadening: the lookup now
-// lower-cases and trims, where the former bare switch was case-sensitive.
-func TestProviderTypeHasToken_NormalisesInput(t *testing.T) {
-	assert.True(t, ProviderTypeHasToken("Gotify"))
-	assert.True(t, ProviderTypeHasToken(" ntfy "))
-	assert.True(t, ProviderTypeHasToken("webpush"), "Web Push keeps its server-generated VAPID key as a credential")
-	assert.False(t, ProviderTypeHasToken("webhook"))
-	assert.False(t, ProviderTypeHasToken("discord"))
-	assert.False(t, ProviderTypeHasToken("unknown"))
-}
-
 func TestIsDispatchEnabled_FromTable(t *testing.T) {
 	db := setupNotificationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.Setting{}))
 	svc := NewNotificationService(db, nil)
 
-	// Discord has no flag and is always dispatchable.
+	// A stored "off" under Discord's old, ignored key does not switch it off.
+	require.NoError(t, db.Create(&models.Setting{Key: "feature.notifications.service.discord.enabled", Value: "false"}).Error)
 	assert.True(t, svc.isDispatchEnabled("discord"))
 	// Email is on by default; the other flagged types are on by default.
 	assert.True(t, svc.isDispatchEnabled("email"))
@@ -103,7 +105,7 @@ func TestIsDispatchEnabled_FromTable(t *testing.T) {
 }
 
 // TestSupportedNotificationProviderTypes_AreRegistered is the derived drift guard: every type the
-// table allowlists must have its package blank-imported and registered with the Hermes registry.
+// catalogue offers must have its package blank-imported and registered with the Hermes registry.
 func TestSupportedNotificationProviderTypes_AreRegistered(t *testing.T) {
 	registered := make(map[string]struct{}, len(notify.RegisteredTypes()))
 	for _, name := range notify.RegisteredTypes() {
@@ -112,12 +114,12 @@ func TestSupportedNotificationProviderTypes_AreRegistered(t *testing.T) {
 
 	for _, providerType := range SupportedNotificationProviderTypes() {
 		_, ok := registered[providerType]
-		assert.True(t, ok, "provider type %q is in the metadata table but not registered in the notify registry", providerType)
+		assert.True(t, ok, "provider type %q is in the catalogue but not registered in the notify registry", providerType)
 	}
 }
 
-// TestProviderTypeSettingsFlags pins the typed-settings and native-detailed-template flags. Only Pinglet
-// sets them in this commit; the other types must stay unset, and unknown types fail safe.
+// TestProviderTypeSettingsFlags pins the typed-settings and native-detailed-template flags. Only Pinglet and
+// Apprise set them; unknown types fail safe.
 func TestProviderTypeSettingsFlags(t *testing.T) {
 	tests := []struct {
 		providerType   string
@@ -131,37 +133,9 @@ func TestProviderTypeSettingsFlags(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.providerType, func(t *testing.T) {
-			assert.Equal(t, tt.typedSettings, providerHasTypedSettings(tt.providerType))
+			spec, _ := lookupProviderType(tt.providerType)
+			assert.Equal(t, tt.typedSettings, spec.TypedSettings)
 			assert.Equal(t, tt.nativeDetailed, providerUsesNativeDetailedTemplate(tt.providerType))
 		})
 	}
-}
-
-func TestProviderTokenRequired(t *testing.T) {
-	tests := []struct {
-		providerType string
-		want         bool
-	}{
-		{"slack", true},
-		{" Telegram ", true},
-		{"pushover", true},
-		{"gotify", false},
-		{"ntfy", false},
-		{"apprise", false},
-		{"webpush", false},
-		{"pinglet", false},
-		{"discord", false},
-		{"webhook", false},
-		{"unknown", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.providerType, func(t *testing.T) {
-			assert.Equal(t, tt.want, providerTokenRequired(tt.providerType))
-		})
-	}
-}
-
-func TestMissingTokenMessage(t *testing.T) {
-	assert.Equal(t, "Enter the Telegram bot token", missingTokenMessage("telegram"))
-	assert.Equal(t, "Enter the token for this provider", missingTokenMessage("gotify"))
 }

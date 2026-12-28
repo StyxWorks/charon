@@ -144,9 +144,9 @@ test.describe("Notification Templates", () => {
       page,
     }) => {
       const providerTypes = [
-        { type: "webhook", url: LITERAL_PUBLIC_WEBHOOK_URL },
-        { type: "ntfy", url: RESOLVABLE_NTFY_URL },
-        { type: "gotify", url: RESOLVABLE_GOTIFY_URL },
+        { type: "webhook", addressKey: "url", url: LITERAL_PUBLIC_WEBHOOK_URL },
+        { type: "ntfy", addressKey: "url", url: RESOLVABLE_NTFY_URL },
+        { type: "gotify", addressKey: "base_url", url: RESOLVABLE_GOTIFY_URL },
       ] as const;
 
       for (const providerType of providerTypes) {
@@ -158,7 +158,7 @@ test.describe("Notification Templates", () => {
           await page
             .getByTestId("provider-type")
             .selectOption(providerType.type);
-          await page.getByTestId("provider-url").fill(providerType.url);
+          await page.getByTestId(`provider-setting-${providerType.addressKey}`).fill(providerType.url);
 
           const [previewResponse] = await Promise.all([
             page.waitForResponse(
@@ -282,7 +282,7 @@ test.describe("Notification Templates", () => {
         await openAddProvider(page);
         await page.getByTestId("provider-name").fill(providerName);
         await page.getByTestId("provider-type").selectOption("webhook");
-        await page.getByTestId("provider-url").fill(LITERAL_PUBLIC_WEBHOOK_URL);
+        await page.getByTestId("provider-setting-url").fill(LITERAL_PUBLIC_WEBHOOK_URL);
         await page.getByRole("button", { name: "Custom", exact: true }).click();
         await page.getByTestId("provider-config").fill(UNESCAPED_TEMPLATE);
       });
@@ -351,7 +351,7 @@ test.describe("Notification Templates", () => {
         await openAddProvider(page);
         await page.getByTestId("provider-name").fill(providerName);
         await page.getByTestId("provider-type").selectOption("webhook");
-        await page.getByTestId("provider-url").fill(LITERAL_PUBLIC_WEBHOOK_URL);
+        await page.getByTestId("provider-setting-url").fill(LITERAL_PUBLIC_WEBHOOK_URL);
         await page
           .getByRole("combobox", { name: "Template" })
           .selectOption(templateId);

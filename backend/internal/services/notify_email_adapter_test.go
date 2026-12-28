@@ -244,3 +244,12 @@ func TestNewNotifyEmailConfigEndToEndSend(t *testing.T) {
 		t.Fatalf("subject = %q, want %q", fake.sendCalls[0].subject, "[Charon Alert] Uptime issue")
 	}
 }
+
+// TestFallbackEmailBodyTurnsLineBreaksIntoBR checks that the fallback body keeps a multi-line message's line
+// breaks as <br>, and that markup in those lines stays escaped.
+func TestFallbackEmailBodyTurnsLineBreaksIntoBR(t *testing.T) {
+	got := fallbackEmailBody("", "first\n<i>second</i>\r\n.")
+	if got != "first<br>&lt;i&gt;second&lt;/i&gt;<br>." {
+		t.Fatalf("unexpected fallback body: %q", got)
+	}
+}

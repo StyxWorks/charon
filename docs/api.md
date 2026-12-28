@@ -404,6 +404,13 @@ The proxy-layer trust list, shown on the Security page as **Trusted proxies**. L
 
 A refused entry returns `400` with `error_code` `trusted_proxy_invalid` or `trusted_proxy_too_broad`, and an `entry` field that names it. Too many entries (more than 64) returns `trusted_proxies_too_many`. A change that would lock you out of Charon's own interface returns `403` with `management_access_would_lock_out`. If the proxy cannot apply the new list, the previous list is restored and the reply is `500`.
 
+Administrators also get two extra fields on each of these replies. Both are `[]` when there is nothing to show, and other users don't receive them:
+
+- `detected_proxies` lists up to five addresses that send forwarded visitor addresses but are not on the list. Each entry has `address`, `kind` (`proxy`, `gateway` or `unknown`), `attached` (whether it shares a container network with Charon; it can be `true` for any `kind`, so check `kind` first), `requests`, `forwarded_requests` and `last_seen`. Charon never adds these addresses to the list. An administrator must save the list.
+- `trusted_gateways` lists the network gateway and first addresses that the list in force covers, leaving out Charon's own addresses. It is `[]` if Charon cannot read its network settings.
+
+The counts are kept in memory, so they start again when Charon restarts.
+
 #### Management Access
 
 The access lists that protect Charon's own interface, shown on the Access Lists page as **Management access**. All paths are under `/api/v1`.
@@ -429,7 +436,7 @@ Used by the Security page's Country database (GeoIP) card. All paths are under `
 | `POST /security/geoip/database` | Admin | Replaces the uploaded copy. Multipart form with one part named `file` (a `.mmdb` file, 32 MiB at most). |
 | `DELETE /security/geoip/database` | Admin | Removes the uploaded copy and goes back to the included copy. |
 | `POST /access-lists/self-check` | Admin | Checks an unsaved country list draft against the address you are using now. Nothing is saved. |
-| `GET /notifications/alerts` | Management users | Lists active alerts, such as country lists that are not enforced. |
+| `GET /notifications/alerts` | Management users | Lists active alerts, such as country lists that are not enforced, or `untrusted_proxy` (severity `warning`) when requests arrive through a proxy that is not on the trusted list. The `untrusted_proxy` alert carries no address or count; see [Trusted Proxies](configuration/trusted-proxies.md#when-charon-notices-a-proxy-it-does-not-trust). |
 
 Errors carry a fixed `error` message and an `error_code`, such as `geoip_too_large`, `geoip_wrong_type` or `geoip_busy`. Replacing or removing the database from a browser session is refused with `cross_origin_refused` unless the request comes from Charon's own page. Every change is written to the audit log.
 
@@ -1972,9 +1979,59 @@ The probe gives up after 2 seconds. A timeout reports `available: true` with rea
 
 Notification provider tokens, the mail server password and Web Push subscription secrets are never returned by the API. Provider responses show `has_token` instead, and the mail server password is shown as `********`.
 
+For a generated-type provider (every type except `email`, `webpush`, `apprise` and `pinglet`), settings are carried in `settings` (non-secret values) and `stored_secrets` (secret key names only, never values) instead of `url`/`token`. **`url` and `legacy_url` are always empty in a response for these types**, even for a provider created before this change — a client that reads one of these fields for its address should read `settings` instead.
+
+- **Creating or updating a generated-type provider** accepts `settings` (an object of setting keys to values) and `clear_settings` (an array of secret keys to remove). The older `url`/`token`/`clear_token` shape is still accepted when `settings` is absent, for the seven provider types that predate this change (`discord`, `slack`, `gotify`, `webhook`, `telegram`, `pushover`, `ntfy`) — but sending both shapes in the same request is refused with `400`. A blank or absent secret key means "keep the stored value"; to remove an optional secret, list its key in `clear_settings` instead.
+- **`POST /notifications/providers`** answers `400` with `error_code` `PROVIDER_TYPE_DISABLED` if the provider's type has been switched off by an admin (see Provider Types below).
 - **`POST /notifications/providers/test`** answers `400` with `error_code` `PROVIDER_CREDENTIAL_UNREADABLE` when a saved credential cannot be opened with the keys Charon is set up with. Enter the credential again on the provider, then test again.
 - **The mail server password** is changed only through `/settings/smtp`. The general settings endpoints (`POST /settings` and `PATCH /config`) answer `400` with `error_code` `use_typed_smtp_settings_endpoint` when asked to change `smtp_password` or `smtp_password_enc`.
 - **`GET /crowdsec/console/status`** does not include a key field. The Console enrollment key is used once, to enroll, and is not kept.
+
+#### Provider Types
+
+```http
+GET /notifications/provider-types
+```
+
+Any signed-in management user. Lists every provider type Charon offers, sorted by display name. Contains no saved setting values.
+
+**Response 200:**
+
+```json
+{
+  "types": [
+    {
+      "type": "matrix",
+      "display_name": "Matrix",
+      "categories": ["chat"],
+      "form": "generated",
+      "enabled": false,
+      "saved_count": 0,
+      "self_hosted": true,
+      "settings": [
+        { "key": "access_token", "label": "Access token", "type": "string", "required": true, "secret": true }
+      ]
+    }
+  ]
+}
+```
+
+- `form` is `generated` or `dedicated`. A dedicated type's `settings` is always empty — it keeps its own existing screen and request shape.
+- `settings` lists only the settings this provider type currently offers; a setting Hermes marks as host-provided is never included here, and is refused if sent on create or update.
+
+```http
+PUT /notifications/provider-types/:type
+```
+
+Admin only. Body: `{"enabled": true}`.
+
+| Case | Response |
+| --- | --- |
+| Saved, or already that value | `200`, `{"type", "enabled"}` |
+| `enabled` missing or not a boolean | `400`, `error_code` `INVALID_REQUEST` |
+| Unknown type | `404`, `error_code` `UNSUPPORTED_PROVIDER_TYPE` |
+
+Switching a type off keeps its saved providers and stops them from sending; it does not delete anything, and switching it back on resumes sending. A change writes one audit entry; saving the same value again does not.
 
 ### Live Logs & Notifications
 
@@ -2601,8 +2658,8 @@ Admin only. Returns the effective settings and how Charon sees the caller.
   "caller_client_key": "203.0.113.7",
   "caller_client_scope": "public",
   "untrusted_forwarded_headers": {
-    "local":  { "count": 3, "last_seen": "2026-09-24T10:11:12Z", "last_peer": "172.18.0.5", "last_peer_scope": "private" },
-    "public": { "count": 0, "last_seen": null, "last_peer": "", "last_peer_scope": "" }
+    "local":  { "count": 3, "last_seen": "2026-09-24T10:11:12Z", "last_peer": "172.18.0.5", "last_peer_scope": "private", "last_peer_kind": "proxy" },
+    "public": { "count": 0, "last_seen": null, "last_peer": "", "last_peer_scope": "", "last_peer_kind": "" }
   }
 }
 ```
@@ -2610,6 +2667,7 @@ Admin only. Returns the effective settings and how Charon sees the caller.
 - `trusted_proxy_count` is the number of entries in the effective (validated) trusted-proxy list.
 - `caller_client_key` and `caller_client_scope` (`loopback`, `private` or `public`) show the client identity Charon uses for the current request.
 - `untrusted_forwarded_headers` counts requests that carried `X-Forwarded-For` or `X-Real-IP` from a peer that is not a trusted proxy, kept separately for local (loopback or private) and public peers. `last_seen` is `null` while `count` is 0.
+- `last_peer_kind` is the kind of the last peer that sent such a header: `proxy`, `gateway` or `unknown` for a private peer. It is `""` for a loopback or public peer, or when no peer has been seen. The advice on the Login Protection card follows this value.
 
 ## Pagination
 

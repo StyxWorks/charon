@@ -17,7 +17,20 @@ import json from '@eslint/json';
 import markdown from '@eslint/markdown';
 import { fixupPluginRules } from '@eslint/compat';
 import i18nJson from 'eslint-plugin-i18n-json';
+import betterTailwindcss from 'eslint-plugin-better-tailwindcss';
+import tanstackQuery from '@tanstack/eslint-plugin-query';
+import regexpPlugin from 'eslint-plugin-regexp';
+import reactPerf from 'eslint-plugin-react-perf';
+import eslintReact from '@eslint-react/eslint-plugin';
 import path from 'node:path';
+import process from 'node:process';
+
+// Newly-added plugins (better-tailwindcss, @tanstack/query, regexp, react-perf,
+// @eslint-react) are still being triaged — see GH #2536 and #2537. Their rules
+// stay "off" by default so `npm run lint`'s --max-warnings 0 (and CI) aren't
+// blocked by the existing backlog; set ESLINT_DRY_RUN=1 to surface them as
+// warnings for a local triage pass.
+const DRY_RUN_SEVERITY = process.env.ESLINT_DRY_RUN === '1' ? 'warn' : 'off';
 
 // Legacy testing-library warnings tracked in GH #1853. These files keep
 // testing-library/no-node-access and no-container at "off" until their hits are
@@ -231,6 +244,77 @@ export default tseslint.config(
       'security/detect-unsafe-regex': 'warn',
       'no-unsanitized/method': 'error',
       'no-unsanitized/property': 'error',
+    },
+  },
+
+  // ── Tailwind CSS (dry run — not enforced yet, see GH #2536) ─────────────
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: betterTailwindcss.configs['recommended-warn'].plugins,
+    settings: {
+      'better-tailwindcss': {
+        entryPoint: 'src/index.css',
+      },
+    },
+    rules: Object.fromEntries(
+      Object.keys(betterTailwindcss.configs['recommended-warn'].rules).map(
+        name => [name, DRY_RUN_SEVERITY]
+      )
+    ),
+  },
+
+  // ── TanStack Query (dry run — not enforced yet, see GH #2537) ───────────
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: tanstackQuery.configs['flat/recommended'][0].plugins,
+    rules: Object.fromEntries(
+      Object.keys(tanstackQuery.configs['flat/recommended'][0].rules).map(
+        name => [name, DRY_RUN_SEVERITY]
+      )
+    ),
+  },
+
+  // ── Regexp safety (dry run — not enforced yet, see GH #2537) ────────────
+  // flat/recommended also tunes a few core rules (e.g. turns core
+  // no-invalid-regexp off in favor of regexp/no-invalid-regexp); only the
+  // regexp/-prefixed rules are dry-run-gated so core rule severities from
+  // eslint:recommended above are left untouched.
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: regexpPlugin.configs['flat/recommended'].plugins,
+    rules: Object.fromEntries(
+      Object.keys(regexpPlugin.configs['flat/recommended'].rules)
+        .filter(name => name.startsWith('regexp/'))
+        .map(name => [name, DRY_RUN_SEVERITY])
+    ),
+  },
+
+  // ── React render-perf pitfalls (dry run — not enforced yet, see GH #2537) ──
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: { 'react-perf': reactPerf },
+    rules: Object.fromEntries(
+      Object.keys(reactPerf.configs.recommended.rules).map(name => [
+        name,
+        DRY_RUN_SEVERITY,
+      ])
+    ),
+  },
+
+  // ── @eslint-react (dry run — not enforced yet, see GH #2537) ────────────
+  // exhaustive-deps is already enforced via eslint-plugin-react-hooks above;
+  // disabled here to avoid duplicate reports of the same issue.
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: eslintReact.configs.recommended.plugins,
+    rules: {
+      ...Object.fromEntries(
+        Object.keys(eslintReact.configs.recommended.rules).map(name => [
+          name,
+          DRY_RUN_SEVERITY,
+        ])
+      ),
+      '@eslint-react/exhaustive-deps': 'off',
     },
   },
 

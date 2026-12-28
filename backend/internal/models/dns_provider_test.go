@@ -20,7 +20,6 @@ func TestDNSProvider_Fields(t *testing.T) {
 		Enabled:            true,
 		IsDefault:          false,
 		PropagationTimeout: 120,
-		PollingInterval:    5,
 		SuccessCount:       0,
 		FailureCount:       0,
 	}
@@ -31,7 +30,6 @@ func TestDNSProvider_Fields(t *testing.T) {
 	assert.True(t, provider.Enabled)
 	assert.False(t, provider.IsDefault)
 	assert.Equal(t, 120, provider.PropagationTimeout)
-	assert.Equal(t, 5, provider.PollingInterval)
 	assert.Equal(t, 0, provider.SuccessCount)
 	assert.Equal(t, 0, provider.FailureCount)
 }

@@ -2,12 +2,10 @@
 package services
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"io"
 	"net/url"
-	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,11 +22,12 @@ type LogWatcher struct {
 	mu          sync.RWMutex
 	subscribers map[chan models.SecurityLogEntry]struct{}
 	logPath     string
-	ctx         context.Context
-	cancel      context.CancelFunc
 	started     bool
-	ingester    *StatsIngester // optional fan-out to StatsIngester; nil when not registered
+	cancel      context.CancelFunc // ends the read loop; nil until Start
+	done        chan struct{}      // closed when the read loop has returned; nil until Start
+	ingester    *StatsIngester     // optional fan-out to StatsIngester; nil when not registered
 	notifier    securityLogNotifier
+	observer    peerObserver // told about the peer of each parsed line; nil when not registered
 }
 
 // securityLogNotifier is told about each blocked proxied-host entry. *SecurityEventNotifier satisfies it.
@@ -36,35 +35,52 @@ type securityLogNotifier interface {
 	NotifyLogEntry(entry models.SecurityLogEntry)
 }
 
+// peerObserver is told which peer sent each logged request. *ProxyObserver satisfies it.
+type peerObserver interface {
+	Observe(p PeerObservation)
+}
+
 // NewLogWatcher creates a new LogWatcher instance for the given log file path.
 func NewLogWatcher(logPath string) *LogWatcher {
-	ctx, cancel := context.WithCancel(context.Background())
 	return &LogWatcher{
 		subscribers: make(map[chan models.SecurityLogEntry]struct{}),
 		logPath:     logPath,
-		ctx:         ctx,
-		cancel:      cancel,
 	}
 }
 
-// Start begins tailing the log file. This method is idempotent.
+// Start begins following the log file until ctx ends or Stop is called. This method is idempotent.
 func (w *LogWatcher) Start(ctx context.Context) error {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.started {
-		w.mu.Unlock()
 		return nil
 	}
 	w.started = true
-	w.mu.Unlock()
 
-	go w.tailFile()
+	loopCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	w.cancel, w.done = cancel, done
+	go func() {
+		defer close(done)
+		newFileFollower(w.logPath).Run(loopCtx, w.handleLine)
+	}()
 	logger.Log().WithField("path", w.logPath).Info("LogWatcher started")
 	return nil
 }
 
-// Stop halts the log watcher and closes all subscriber channels.
+// Stop ends the read loop, waits for the entry it is handling, then closes all subscriber channels. It returns at once
+// when Start was never called.
 func (w *LogWatcher) Stop() {
-	w.cancel()
+	w.mu.RLock()
+	cancel, done := w.cancel, w.done
+	w.mu.RUnlock()
+
+	// Wait without the lock: the loop needs it to finish the entry it is handling.
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -92,6 +108,14 @@ func (w *LogWatcher) RegisterSecurityNotifier(n securityLogNotifier) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.notifier = n
+}
+
+// RegisterPeerObserver wires an observer for the peers of logged requests.
+// This must be called before Start for the observer to see all entries.
+func (w *LogWatcher) RegisterPeerObserver(o peerObserver) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.observer = o
 }
 
 // Subscribe adds a new subscriber and returns a channel for receiving log entries.
@@ -161,93 +185,66 @@ func (w *LogWatcher) broadcast(entry models.SecurityLogEntry) {
 	}
 }
 
-// tailFile continuously reads new entries from the log file.
-// It handles file rotation and missing files gracefully.
-func (w *LogWatcher) tailFile() {
-	for {
-		select {
-		case <-w.ctx.Done():
-			return
-		default:
-		}
-
-		// Wait for file to exist
-		if _, err := os.Stat(w.logPath); os.IsNotExist(err) {
-			logger.Log().WithField("path", w.logPath).Debug("Log file not found, waiting...")
-			time.Sleep(time.Second)
-			continue
-		}
-
-		// Open the file
-		file, err := os.Open(w.logPath)
-		if err != nil {
-			logger.Log().WithError(err).WithField("path", w.logPath).Error("Failed to open log file for tailing")
-			time.Sleep(time.Second)
-			continue
-		}
-
-		// Seek to end of file (we only want new entries)
-		if _, err := file.Seek(0, io.SeekEnd); err != nil {
-			logger.Log().WithError(err).Warn("Failed to seek to end of log file")
-		}
-
-		w.readLoop(file)
-		if err := file.Close(); err != nil {
-			logger.Log().WithError(err).Warn("Failed to close log file")
-		}
-
-		// Brief pause before reopening (handles log rotation)
-		time.Sleep(time.Second)
+// handleLine parses one access log line, tells the peer observer about it and broadcasts the entry. Blank and
+// unparsable lines are skipped.
+func (w *LogWatcher) handleLine(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
 	}
+	caddyLog, ok := decodeAccessLog(line)
+	if !ok {
+		return
+	}
+	w.observePeer(caddyLog)
+	w.broadcast(*w.buildLogEntry(caddyLog))
 }
 
-// readLoop reads lines from the file until EOF or error.
-func (w *LogWatcher) readLoop(file *os.File) {
-	reader := bufio.NewReader(file)
-	for {
-		select {
-		case <-w.ctx.Done():
-			return
-		default:
-		}
-
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			if err == io.EOF {
-				// No new data, wait and retry
-				time.Sleep(100 * time.Millisecond)
-				continue
-			}
-			// File may have been rotated or truncated
-			logger.Log().WithError(err).Debug("Error reading log file, will reopen")
-			return
-		}
-
-		// Skip empty lines
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		entry := w.ParseLogEntry(line)
-		if entry != nil {
-			w.broadcast(*entry)
-		}
+// observePeer passes the peer of a logged request to the observer, if one is registered.
+func (w *LogWatcher) observePeer(caddyLog *models.CaddyAccessLog) {
+	w.mu.RLock()
+	observer := w.observer
+	w.mu.RUnlock()
+	if observer == nil {
+		return
 	}
+	observer.Observe(PeerObservation{
+		RemoteIP: caddyLog.Request.RemoteIP,
+		Forwarded: slices.ContainsFunc(caddyLog.Request.Headers["X-Forwarded-For"], func(v string) bool {
+			return strings.TrimSpace(v) != ""
+		}),
+		Time: accessLogTime(caddyLog),
+	})
 }
 
 // ParseLogEntry converts a Caddy JSON log line into a SecurityLogEntry.
 // Returns nil if the line cannot be parsed.
 func (w *LogWatcher) ParseLogEntry(line string) *models.SecurityLogEntry {
+	caddyLog, ok := decodeAccessLog(line)
+	if !ok {
+		return nil
+	}
+	return w.buildLogEntry(caddyLog)
+}
+
+// decodeAccessLog decodes one Caddy JSON log line. It returns false if the line is not valid.
+func decodeAccessLog(line string) (*models.CaddyAccessLog, bool) {
 	var caddyLog models.CaddyAccessLog
 	if err := json.Unmarshal([]byte(line), &caddyLog); err != nil {
 		logger.Log().WithError(err).WithField("line", line[:minInt(100, len(line))]).Debug("Failed to parse log line as JSON")
-		return nil
+		return nil, false
 	}
+	return &caddyLog, true
+}
 
-	// Convert Caddy timestamp (Unix float) to RFC3339
-	timestamp := time.Unix(int64(caddyLog.Ts), int64((caddyLog.Ts-float64(int64(caddyLog.Ts)))*1e9))
+// accessLogTime converts the timestamp of a log line (Unix seconds with a fraction).
+func accessLogTime(caddyLog *models.CaddyAccessLog) time.Time {
+	seconds := int64(caddyLog.Ts)
+	return time.Unix(seconds, int64((caddyLog.Ts-float64(seconds))*1e9))
+}
 
+// buildLogEntry converts a decoded log line into a SecurityLogEntry.
+func (w *LogWatcher) buildLogEntry(caddyLog *models.CaddyAccessLog) *models.SecurityLogEntry {
 	// Extract User-Agent from headers
 	userAgent := ""
 	if ua, ok := caddyLog.Request.Headers["User-Agent"]; ok && len(ua) > 0 {
@@ -255,7 +252,7 @@ func (w *LogWatcher) ParseLogEntry(line string) *models.SecurityLogEntry {
 	}
 
 	entry := &models.SecurityLogEntry{
-		Timestamp: timestamp.Format(time.RFC3339),
+		Timestamp: accessLogTime(caddyLog).Format(time.RFC3339),
 		Level:     caddyLog.Level,
 		Logger:    caddyLog.Logger,
 		ClientIP:  visitorAddress(caddyLog.Request.ClientIP, caddyLog.Request.RemoteIP),
@@ -273,7 +270,7 @@ func (w *LogWatcher) ParseLogEntry(line string) *models.SecurityLogEntry {
 	}
 
 	// Detect security events based on status codes and response headers
-	w.detectSecurityEvent(entry, &caddyLog)
+	w.detectSecurityEvent(entry, caddyLog)
 
 	return entry
 }

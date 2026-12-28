@@ -128,7 +128,7 @@ export default function ImportSuccessModal({
               <div>
                 <p className="text-sm font-medium text-blue-300">Certificate Provisioning</p>
                 <p className="text-xs text-gray-400 mt-1">
-                  SSL certificates will be automatically provisioned by Let's Encrypt.
+                  SSL certificates will be automatically provisioned.
                   This typically takes 1-5 minutes per domain.
                 </p>
                 <p className="text-xs text-gray-400 mt-2">

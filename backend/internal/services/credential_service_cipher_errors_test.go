@@ -10,6 +10,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/crypto/cryptotest"
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/services"
+	"github.com/styxworks/charon/backend/internal/testutil"
 )
 
 // otherKeyCipher returns a cipher built from a key that differs from the one
@@ -23,11 +24,10 @@ func otherKeyCipher(t *testing.T) crypto.VersionedCipher {
 
 func createCredentialWithKey(t *testing.T, ctx context.Context, svc services.CredentialService, providerID uint) *models.DNSProviderCredential {
 	t.Helper()
-	cred, err := svc.Create(ctx, providerID, services.CreateCredentialRequest{
+	cred, _, err := svc.Create(ctx, providerID, services.CreateCredentialRequest{
 		Label:       "Zone credential",
 		ZoneFilter:  "example.com",
-		Credentials: map[string]string{"api_token": "zone-token"},
-		Enabled:     true,
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("zone-token")},
 	})
 	require.NoError(t, err)
 	return cred
@@ -40,9 +40,9 @@ func TestCredentialService_CreateWithoutCipherStoresNothing(t *testing.T) {
 
 	svc := services.NewCredentialService(db, nil)
 	t.Cleanup(svc.Close)
-	_, err := svc.Create(ctx, provider.ID, services.CreateCredentialRequest{
+	_, _, err := svc.Create(ctx, provider.ID, services.CreateCredentialRequest{
 		Label:       "No key",
-		Credentials: map[string]string{"api_token": "token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("token")},
 	})
 	require.ErrorIs(t, err, services.ErrEncryptionFailed)
 
@@ -62,9 +62,9 @@ func TestCredentialService_UpdateCredentialsWithoutCipherKeepsStoredSecret(t *te
 	label := "Renamed"
 	svc := services.NewCredentialService(db, nil)
 	t.Cleanup(svc.Close)
-	_, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
+	_, _, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
 		Label:       &label,
-		Credentials: map[string]string{"api_token": "new-token"},
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("new-token")},
 	})
 	require.ErrorIs(t, err, services.ErrEncryptionFailed)
 
@@ -83,8 +83,8 @@ func TestCredentialService_UpdateCredentialsStoresNewSecret(t *testing.T) {
 	t.Cleanup(svc.Close)
 	cred := createCredentialWithKey(t, ctx, svc, provider.ID)
 
-	_, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
-		Credentials: map[string]string{"api_token": "replacement-token"},
+	_, _, err := svc.Update(ctx, provider.ID, cred.ID, services.UpdateCredentialRequest{
+		Credentials: map[string]string{"api_token": testutil.CloudflareToken("replacement-token")},
 	})
 	require.NoError(t, err)
 
@@ -94,7 +94,7 @@ func TestCredentialService_UpdateCredentialsStoresNewSecret(t *testing.T) {
 	assert.Equal(t, 1, stored.KeyVersion)
 	plaintext, err := encryptor.Decrypt(stored.CredentialsEncrypted)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"api_token":"replacement-token"}`, string(plaintext))
+	assert.JSONEq(t, `{"api_token":"`+testutil.CloudflareToken("replacement-token")+`"}`, string(plaintext))
 }
 
 func TestCredentialService_TestReportsUnreadableCredentials(t *testing.T) {

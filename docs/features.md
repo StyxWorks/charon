@@ -85,8 +85,9 @@ Need to secure `*.example.com` with a single certificate? Charon now supports DN
 
 **Supported Providers:**
 
-- Cloudflare, AWS Route 53, DigitalOcean, Google Cloud DNS, Azure DNS
+- Cloudflare, AWS Route 53, DigitalOcean, Google Cloud DNS, Azure DNS, Tencent Cloud DNSPod
 - Namecheap, GoDaddy, Hetzner, Vultr, DNSimple
+- Your own DNS server through RFC 2136, or the PowerDNS plugin
 
 Charon checks the addresses you enter for DNS providers and refuses ones that point back at the Charon host itself or at cloud-internal addresses.
 
@@ -128,7 +129,7 @@ Charon slows down repeated sign-in attempts automatically, so trying lots of pas
 
 ### 🧭 Trusted Proxies
 
-Charon trusts only the proxies you list, so it sees your visitors' real addresses and no one can fake them. Add your proxy on the Security page.
+Charon trusts only the proxies you list, so it sees your visitors' real addresses and no one can fake them. Add your proxy on the Security page. If Charon notices a proxy you haven't trusted yet, it shows a notice with a button that fills in the address for you. Nothing changes until you save.
 
 → [Learn More](configuration/trusted-proxies.md)
 
@@ -420,7 +421,7 @@ See exactly how your sites are performing — right from the home screen. The Da
 
 ### 🔔 Notifications
 
-Get alerted when it matters. Charon sends notifications through Discord, Gotify, Ntfy, Pinglet, Pushover, Slack, Telegram, Email, Custom Webhook, and Web Push providers, and through your own Apprise server for many more services. Choose a built-in JSON template or write your own to control exactly what your alerts look like, or turn on Web Push for alerts that land right on your phone or computer — no extra app required. Notification servers you run on your own home network work once an admin turns on the Private network servers setting.
+Get alerted when it matters. Charon sends notifications through Discord, Gotify, Matrix, Ntfy, Notifiarr, Pinglet, Pushover, Slack, Telegram, Email, Custom Webhook, and Web Push providers, and through your own Apprise server for many more services. Choose a built-in JSON template or write your own to control exactly what your alerts look like, or turn on Web Push for alerts that land right on your phone or computer — no extra app required. Notification servers you run on your own home network work once an admin turns on the Private network servers setting. Admins choose which provider types are offered on the Provider types screen, and saved passwords, tokens and secret addresses are stored encrypted once you set an encryption key.
 
 → [Learn More](features/notifications.md)
 

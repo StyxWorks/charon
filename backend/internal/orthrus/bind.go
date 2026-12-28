@@ -1,16 +1,14 @@
 package orthrus
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
-	"strconv"
+	"slices"
 	"strings"
+
+	"github.com/styxworks/charon/backend/internal/network"
 )
 
 // BindMode is the kind of listen setting an agent's external proxy uses.
@@ -37,16 +35,6 @@ const (
 	BindSourceConfigured       BindSource = "configured"
 )
 
-// procNetRoutePath is the kernel routing table. It is a fixed kernel interface,
-// not operator configuration, so it is not read from internal/config.
-const procNetRoutePath = "/proc/net/route"
-
-// Route flags from linux/route.h.
-const (
-	rtfUp      = 0x1
-	rtfGateway = 0x2
-)
-
 // LocalNetwork is one address Charon can bind the external proxy to.
 type LocalNetwork struct {
 	Interface string `json:"interface"`
@@ -65,18 +53,8 @@ type netEnv struct {
 
 // systemNetEnv reads the real host.
 func systemNetEnv() netEnv {
-	return netEnv{
-		interfaces: net.Interfaces,
-		addrs:      func(ifc net.Interface) ([]net.Addr, error) { return ifc.Addrs() },
-		routeTable: func() ([]byte, error) { return os.ReadFile(procNetRoutePath) },
-	}
-}
-
-// localAddr is one address on a running interface.
-type localAddr struct {
-	iface  string
-	addr   netip.Addr
-	prefix netip.Prefix // masked
+	host := network.SystemHostNetworks()
+	return netEnv{interfaces: host.Interfaces, addrs: host.Addrs, routeTable: host.IPv4RouteTable}
 }
 
 // ParseBindSetting validates a stored or submitted listen setting.
@@ -115,86 +93,39 @@ func usableAddr(a netip.Addr) bool {
 }
 
 // localAddrs lists every address on running interfaces.
-func (e netEnv) localAddrs() ([]localAddr, error) {
-	ifaces, err := e.interfaces()
+func (e netEnv) localAddrs() ([]network.InterfaceAddr, error) {
+	addrs, err := network.HostNetworks{Interfaces: e.interfaces, Addrs: e.addrs}.InterfaceAddrs()
 	if err != nil {
-		return nil, fmt.Errorf("orthrus: list interfaces: %w", err)
+		return nil, fmt.Errorf("orthrus: %w", err)
 	}
-	var out []localAddr
-	for _, ifc := range ifaces {
-		if ifc.Flags&net.FlagUp == 0 {
-			continue
-		}
-		addrs, err := e.addrs(ifc)
-		if err != nil {
-			return nil, fmt.Errorf("orthrus: list addresses of %s: %w", ifc.Name, err)
-		}
-		for _, a := range addrs {
-			p, err := netip.ParsePrefix(a.String())
-			if err != nil {
-				continue
-			}
-			addr := p.Addr().Unmap()
-			out = append(out, localAddr{
-				iface:  ifc.Name,
-				addr:   addr,
-				prefix: netip.PrefixFrom(addr, p.Bits()).Masked(),
-			})
-		}
-	}
-	return out, nil
+	return addrs, nil
 }
 
 // primaryRouteInterface returns the interface of the lowest-metric IPv4 default
 // route in a /proc/net/route table.
 func primaryRouteInterface(table []byte) (string, bool) {
 	best, bestMetric := "", uint64(0)
-	scanner := bufio.NewScanner(bytes.NewReader(table))
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) < 8 || fields[1] != "00000000" {
-			continue
-		}
-		flags, err := strconv.ParseUint(fields[3], 16, 32)
-		if err != nil || flags&rtfUp == 0 || flags&rtfGateway == 0 {
-			continue
-		}
-		metric, err := strconv.ParseUint(fields[6], 10, 32)
-		if err != nil {
-			continue
-		}
-		if best == "" || metric < bestMetric {
-			best, bestMetric = fields[0], metric
+	for _, r := range defaultRoutes(table) {
+		if r.HasMetric && (best == "" || r.Metric < bestMetric) {
+			best, bestMetric = r.Interface, r.Metric
 		}
 	}
 	return best, best != ""
 }
 
-// isDockerHostNetwork reports whether the interface list shows the host's
-// Docker bridges. Charon then shares the host namespace, so "its own Docker
-// network" does not exist.
-func isDockerHostNetwork(ifaces []net.Interface) bool {
-	for _, ifc := range ifaces {
-		if ifc.Name == "docker0" || strings.HasPrefix(ifc.Name, "br-") {
-			return true
-		}
-	}
-	return false
-}
-
 // firstAddrOf returns the preferred usable address of one interface: IPv4 first,
 // then IPv6.
-func firstAddrOf(addrs []localAddr, iface string) (netip.Addr, bool) {
+func firstAddrOf(addrs []network.InterfaceAddr, iface string) (netip.Addr, bool) {
 	var v6 netip.Addr
 	for _, la := range addrs {
-		if la.iface != iface || !usableAddr(la.addr) {
+		if la.Interface != iface || !usableAddr(la.Addr) {
 			continue
 		}
-		if la.addr.Is4() {
-			return la.addr, true
+		if la.Addr.Is4() {
+			return la.Addr, true
 		}
 		if !v6.IsValid() {
-			v6 = la.addr
+			v6 = la.Addr
 		}
 	}
 	return v6, v6.IsValid()
@@ -210,7 +141,7 @@ func (e netEnv) automaticBind() (netip.Addr, BindSource) {
 	fallback := netip.AddrFrom4([4]byte{127, 0, 0, 1})
 
 	ifaces, err := e.interfaces()
-	if err != nil || isDockerHostNetwork(ifaces) {
+	if err != nil || network.IsDockerHostNetwork(ifaces) {
 		return fallback, BindSourceLoopbackFallback
 	}
 	table, err := e.routeTable()
@@ -237,19 +168,19 @@ func (e netEnv) automaticBind() (netip.Addr, BindSource) {
 
 // singleUsableInterface returns the first usable address when exactly one
 // interface has one.
-func singleUsableInterface(locals []localAddr) (netip.Addr, bool) {
+func singleUsableInterface(locals []network.InterfaceAddr) (netip.Addr, bool) {
 	var found netip.Addr
 	var foundIface string
 	for _, la := range locals {
-		if !usableAddr(la.addr) {
+		if !usableAddr(la.Addr) {
 			continue
 		}
-		if foundIface != "" && la.iface != foundIface {
+		if foundIface != "" && la.Interface != foundIface {
 			return netip.Addr{}, false
 		}
 		if foundIface == "" {
-			foundIface = la.iface
-			found = la.addr
+			foundIface = la.Interface
+			found = la.Addr
 		}
 	}
 	return found, foundIface != ""
@@ -278,7 +209,7 @@ func (e netEnv) ResolveBind(setting string) (netip.Addr, BindMode, BindSource, e
 			return netip.Addr{}, mode, BindSourceConfigured, err
 		}
 		for _, la := range locals {
-			if la.addr == addr {
+			if la.Addr == addr {
 				return addr, mode, BindSourceConfigured, nil
 			}
 		}
@@ -290,8 +221,8 @@ func (e netEnv) ResolveBind(setting string) (netip.Addr, BindMode, BindSource, e
 			return netip.Addr{}, mode, BindSourceConfigured, err
 		}
 		for _, la := range locals {
-			if usableAddr(la.addr) && prefix.Contains(la.addr) {
-				return la.addr, mode, BindSourceConfigured, nil
+			if usableAddr(la.Addr) && prefix.Contains(la.Addr) {
+				return la.Addr, mode, BindSourceConfigured, nil
 			}
 		}
 		return netip.Addr{}, mode, BindSourceConfigured, fmt.Errorf("orthrus: no local address in %s", prefix)
@@ -310,14 +241,14 @@ func (e netEnv) LocalNetworks() ([]LocalNetwork, netip.Addr, BindSource) {
 		return networks, auto, source
 	}
 	for _, la := range locals {
-		if !usableAddr(la.addr) {
+		if !usableAddr(la.Addr) {
 			continue
 		}
 		networks = append(networks, LocalNetwork{
-			Interface: la.iface,
-			Address:   la.addr.String(),
-			CIDR:      la.prefix.String(),
-			Primary:   la.addr == auto,
+			Interface: la.Interface,
+			Address:   la.Addr.String(),
+			CIDR:      la.Prefix.String(),
+			Primary:   la.Addr == auto,
 		})
 	}
 	return networks, auto, source
@@ -333,15 +264,19 @@ func LocalNetworks() ([]LocalNetwork, netip.Addr, BindSource) {
 // and the first address of each directly attached IPv4 network, where Docker
 // places its bridge gateway. It returns nil when neither source can be read.
 func HostSideAddrs() []netip.Addr {
-	env := systemNetEnv()
+	return systemNetEnv().hostSideAddrs()
+}
+
+// hostSideAddrs reads each source on its own: one that fails does not hide the other.
+func (e netEnv) hostSideAddrs() []netip.Addr {
 	var out []netip.Addr
-	if table, err := env.routeTable(); err == nil {
+	if table, err := e.routeTable(); err == nil {
 		out = append(out, defaultGatewayAddrs(table)...)
 	}
-	if locals, err := env.localAddrs(); err == nil {
+	if locals, err := e.localAddrs(); err == nil {
 		for _, l := range locals {
-			if l.addr.Is4() && !l.addr.IsLoopback() {
-				out = append(out, l.prefix.Masked().Addr().Next())
+			if l.Addr.Is4() && !l.Addr.IsLoopback() {
+				out = append(out, l.Prefix.Addr().Next())
 			}
 		}
 	}
@@ -349,24 +284,20 @@ func HostSideAddrs() []netip.Addr {
 }
 
 // defaultGatewayAddrs returns the gateways of the IPv4 default routes in a
-// /proc/net/route table. The table stores each address as little-endian hex.
+// /proc/net/route table.
 func defaultGatewayAddrs(table []byte) []netip.Addr {
 	var out []netip.Addr
-	scanner := bufio.NewScanner(bytes.NewReader(table))
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) < 4 || fields[1] != "00000000" {
-			continue
+	for _, r := range defaultRoutes(table) {
+		if r.Gateway.IsValid() {
+			out = append(out, r.Gateway)
 		}
-		flags, err := strconv.ParseUint(fields[3], 16, 32)
-		if err != nil || flags&rtfUp == 0 || flags&rtfGateway == 0 {
-			continue
-		}
-		raw, err := hex.DecodeString(fields[2])
-		if err != nil || len(raw) != 4 {
-			continue
-		}
-		out = append(out, netip.AddrFrom4([4]byte{raw[3], raw[2], raw[1], raw[0]}))
 	}
 	return out
+}
+
+// defaultRoutes returns the active IPv4 default routes with a gateway. Rows that
+// cannot be read are left out rather than failing the lookup.
+func defaultRoutes(table []byte) []network.GatewayRoute {
+	routes, _ := network.IPv4GatewayRoutes(table)
+	return slices.DeleteFunc(routes, func(r network.GatewayRoute) bool { return !r.Default })
 }

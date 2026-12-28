@@ -27,7 +27,19 @@ export interface OrthrusAgent {
   // trust decision, gated behind an explicit typed-confirmation UI step
   // (see AgentWriteModeDialog) — not something the app polices further.
   write_enabled: boolean;
+  // Write request limit (see WRITE_RATE_LIMITS). Optional: an unset value means the default.
+  write_rate_burst?: number;
+  write_rate_per_minute?: number;
 }
+
+/**
+ * Bounds and defaults of the write request limit. The dialog validates against these and the
+ * backend enforces the same numbers (backend/internal/orthrus/write_limit.go). Keep them in step.
+ */
+export const WRITE_RATE_LIMITS = {
+  burst: { min: 1, max: 100, default: 5 },
+  perMinute: { min: 1, max: 120, default: 30 },
+} as const;
 
 export interface PatchAgentRequest {
   name?: string;
@@ -37,6 +49,8 @@ export interface PatchAgentRequest {
   external_proxy_port?: number;
   external_proxy_bind?: string;
   write_enabled?: boolean;
+  write_rate_burst?: number;
+  write_rate_per_minute?: number;
 }
 
 export interface ExternalProxyStatus {
@@ -61,6 +75,12 @@ export interface ExternalProxyStatus {
   // write_enabled while the agent was already connected — see reconnectNotice.
   configured_write_enabled: boolean;
   active_write_enabled: boolean;
+  // Write request limit: configured_* is the saved value, active_* the value the live session
+  // negotiated. Active values are 0 when the agent is offline or read-only.
+  configured_write_rate_burst: number;
+  configured_write_rate_per_minute: number;
+  active_write_rate_burst: number;
+  active_write_rate_per_minute: number;
 }
 
 export type ExternalProxyBindMode = '' | 'auto' | 'all' | 'address' | 'subnet';

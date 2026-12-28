@@ -270,15 +270,14 @@ func matchSet(t testing.TB, set map[string]any, p Probe, c *chain) bool {
 	return matched
 }
 
-// ipRangesMatch reports whether addr is inside one of the ranges of a remote_ip or client_ip matcher. Only the ranges key
-// is supported.
+// ipRangesMatch reports whether addr is inside one of the ranges of a remote_ip or client_ip matcher. Address and range
+// are compared as given, as Caddy compares them. Only the ranges key is supported.
 func ipRangesMatch(t testing.TB, raw any, addr netip.Addr, matcher string) bool {
 	t.Helper()
 	m := asMap(t, raw, matcher)
 	if len(m) != 1 {
 		t.Fatalf("caddymatchtest: %s supports only the ranges key, got %d keys", matcher, len(m))
 	}
-	addr = addr.Unmap()
 	for _, rawRange := range listOf(t, m["ranges"], matcher+" ranges") {
 		if parsePrefix(t, rawRange).Contains(addr) {
 			return true

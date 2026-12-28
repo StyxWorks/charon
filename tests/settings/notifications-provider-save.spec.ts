@@ -109,7 +109,7 @@ test.describe("Notification Provider Save Checks", () => {
         });
         await page.getByTestId("provider-name").fill(providerName);
         await page.getByTestId("provider-type").selectOption("webhook");
-        await page.getByTestId("provider-url").fill(RESOLVABLE_WEBHOOK_URL);
+        await page.getByTestId("provider-setting-url").fill(RESOLVABLE_WEBHOOK_URL);
       });
 
       await test.step("Untick several event boxes", async () => {
@@ -195,24 +195,45 @@ test.describe("Notification Provider Save Checks", () => {
         });
         await page.getByTestId("provider-name").fill(providerName);
         await page.getByTestId("provider-type").selectOption("slack");
-        await page.getByTestId("provider-url").fill("");
+        await page.getByTestId("provider-setting-webhook_url").fill("");
       });
 
-      await test.step("Save is rejected with a 400 that names the token field, with no success toast", async () => {
-        const [response] = await Promise.all([
-          page.waitForResponse(
-            (resp) =>
-              new RegExp(`${PROVIDERS_ENDPOINT}$`).test(resp.url()) &&
-              resp.request().method() === "POST",
-          ),
-          page.getByTestId("provider-save-btn").click(),
-        ]);
+      await test.step("Save is refused on the webhook URL field, with no request and no success toast", async () => {
+        let createRequests = 0;
+        page.on("request", (request) => {
+          if (
+            request.method() === "POST" &&
+            new RegExp(`${PROVIDERS_ENDPOINT}$`).test(request.url())
+          ) {
+            createRequests += 1;
+          }
+        });
+        await page.getByTestId("provider-save-btn").click();
+        await expect(
+          page.getByTestId("provider-setting-webhook_url-error"),
+        ).toBeVisible();
+        await expect(
+          page.getByTestId("provider-setting-webhook_url"),
+        ).toHaveAttribute("aria-invalid", "true");
+        expect(createRequests).toBe(0);
+        await expect(page.getByTestId("toast-success")).toHaveCount(0);
+      });
+
+      await test.step("The server refuses the same provider with a 400 that names the setting", async () => {
+        const response = await page.request.post(PROVIDERS_ENDPOINT, {
+          headers: { Authorization: `Bearer ${adminUser.token}` },
+          data: {
+            name: providerName,
+            type: "slack",
+            enabled: true,
+            settings: {},
+          },
+        });
         expect(response.status()).toBe(400);
         expect(await response.json()).toMatchObject({
           code: "PROVIDER_VALIDATION_FAILED",
-          field: "token",
+          field: "settings.webhook_url",
         });
-        await expect(page.getByTestId("toast-success")).toHaveCount(0);
       });
 
       await test.step("No provider with that name exists on the server or in the list", async () => {
@@ -245,10 +266,10 @@ test.describe("Notification Provider Save Checks", () => {
         });
         await page.getByTestId("provider-name").fill(providerName);
         await page.getByTestId("provider-type").selectOption("webhook");
-        await page.getByTestId("provider-url").fill(UNRESOLVABLE_WEBHOOK_URL);
+        await page.getByTestId("provider-setting-url").fill(UNRESOLVABLE_WEBHOOK_URL);
       });
 
-      await test.step("Save is rejected with a 400 that names the url field", async () => {
+      await test.step("Save is rejected with a 400 that names the url setting", async () => {
         const [response] = await Promise.all([
           page.waitForResponse(
             (resp) =>
@@ -260,13 +281,12 @@ test.describe("Notification Provider Save Checks", () => {
         expect(response.status()).toBe(400);
         expect(await response.json()).toMatchObject({
           code: "PROVIDER_VALIDATION_FAILED",
-          field: "url",
+          field: "settings.url",
         });
       });
 
-      await test.step("The error toast shows and the provider is not listed", async () => {
-        // The form shows the server's message in an error toast; it does not map the url field inline yet.
-        await expect(page.getByTestId("toast-error")).toBeVisible({
+      await test.step("The error shows on the address field and the provider is not listed", async () => {
+        await expect(page.getByTestId("provider-setting-url-error")).toBeVisible({
           timeout: 5000,
         });
         await expect(page.getByTestId("toast-success")).toHaveCount(0);
@@ -285,7 +305,7 @@ test.describe("Notification Provider Save Checks", () => {
      * a "Remove" checkbox that clears its credential.
      * Priority: P2
      */
-    test('should remove a saved Gotify token when "Remove the saved token" is ticked (#2368)', async ({
+    test('should remove a saved Gotify token when "Remove the saved value" is ticked (#2368)', async ({
       page,
       adminUser,
     }) => {
@@ -307,9 +327,9 @@ test.describe("Notification Provider Save Checks", () => {
         });
         await page.getByTestId("provider-name").fill(providerName);
         await page.getByTestId("provider-type").selectOption("gotify");
-        await page.getByTestId("provider-url").fill(RESOLVABLE_WEBHOOK_URL);
+        await page.getByTestId("provider-setting-base_url").fill(RESOLVABLE_WEBHOOK_URL);
         await page
-          .getByTestId("provider-gotify-token")
+          .getByTestId("provider-setting-token")
           .fill("fixture-gotify-token-clear");
 
         const [response] = await Promise.all([
@@ -324,7 +344,7 @@ test.describe("Notification Provider Save Checks", () => {
         createdId = String(((await response.json()) as { id: string }).id);
       });
 
-      await test.step("Open the edit form and tick Remove the saved token", async () => {
+      await test.step("Open the edit form and tick Remove the saved value", async () => {
         await page.reload();
         await waitForLoadingComplete(page);
         await page
@@ -332,14 +352,14 @@ test.describe("Notification Provider Save Checks", () => {
           .getByRole("button", { name: "Edit", exact: true })
           .click();
         await expect(
-          page.getByTestId("gotify-token-stored-indicator"),
+          page.getByTestId("provider-setting-token-stored"),
         ).toBeVisible({ timeout: 5000 });
 
         const removeBox = page.getByRole("checkbox", {
-          name: "Remove the saved token",
+          name: "Remove the saved value",
         });
         await removeBox.check();
-        await expect(page.getByTestId("provider-gotify-token")).toBeDisabled();
+        await expect(page.getByTestId("provider-setting-token")).toBeDisabled();
       });
 
       await test.step("Save and verify the request asks the server to clear the token", async () => {
@@ -351,8 +371,12 @@ test.describe("Notification Provider Save Checks", () => {
           ),
           page.getByTestId("provider-save-btn").click(),
         ]);
-        expect(request.postDataJSON()).toMatchObject({ clear_token: true });
-        expect(request.postDataJSON()).not.toHaveProperty("token");
+        expect(request.postDataJSON()).toMatchObject({
+          clear_settings: ["token"],
+        });
+        expect(request.postDataJSON().settings ?? {}).not.toHaveProperty(
+          "token",
+        );
       });
 
       await test.step("Reopen the provider and see that no token is stored", async () => {
@@ -367,9 +391,9 @@ test.describe("Notification Provider Save Checks", () => {
           { timeout: 5000 },
         );
         await expect(
-          page.getByTestId("gotify-token-stored-indicator"),
+          page.getByTestId("provider-setting-token-stored"),
         ).toHaveCount(0);
-        await expect(page.getByTestId("provider-gotify-token")).toBeEnabled();
+        await expect(page.getByTestId("provider-setting-token")).toBeEnabled();
 
         const saved = (await listProviders(page, adminUser.token)).find(
           (provider) => provider.id === createdId,

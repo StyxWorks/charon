@@ -59,6 +59,19 @@ func TestNewRouter(t *testing.T) {
 		router.ServeHTTP(rw, r)
 		assert.Equal(t, http.StatusOK, rw.Code, "route %s should return 200", asset.route)
 	}
+
+	// /sw.js must be served as the actual service worker script, not fall
+	// through to the SPA's index.html — browsers refuse to install a
+	// ServiceWorker whose script doesn't parse as JavaScript.
+	// #nosec G306 -- Test fixture needs to be world-readable for HTTP serving test
+	err = os.WriteFile(filepath.Join(tempDir, "sw.js"), []byte("self.addEventListener('push', () => {});"), 0o644)
+	assert.NoError(t, err)
+	swReq, _ := http.NewRequest("GET", "/sw.js", http.NoBody)
+	swW := httptest.NewRecorder()
+	router.ServeHTTP(swW, swReq)
+	assert.Equal(t, http.StatusOK, swW.Code)
+	assert.Contains(t, swW.Body.String(), "addEventListener")
+	assert.NotContains(t, swW.Body.String(), "<html></html>")
 }
 
 // TestNewRouter_WithDataDir verifies that /uploads is served from dataDir/uploads when dataDir is set.

@@ -1,100 +1,102 @@
-# QA Report: What a Backup Restore Keeps (`fix/restore-account-settings`)
+# QA Report: certificate authority settings (`fix/certificate-authority-settings`)
 
-- **Date:** 2026-12-24 (second run)
-- **Branch:** `fix/restore-account-settings`, commits `8ad326fb9`, `987afb4f0`, `a04f5e15d` and `6ba98b502`
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") for what a restore keeps for accounts, the emergency token and remote agents
+- **Date:** 2026-12-28
+- **Branch:** `fix/certificate-authority-settings`, `ce5b50fad`, compared with `origin/development`
+- **Issues:** GitHub #2500, #2503, #2504, #2530, #2532
+- **Spec:** `docs/plans/archive/2026-12-27_dns-followups_spec.md`, section 4.3
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol"), backend, frontend and documentation
+- **Tested by:** The automated QA agent (Claude Code)
 
 ## Verdict: PASS
 
-The restore changes pass every check on a running server, and all blocking items are fixed. One backend test outside this change failed in the full run because it depended on timing (F7). It was fixed afterwards in `6ba98b502`, which changes test code only.
-
-| ID | Severity | Status | Summary |
-| --- | --- | --- | --- |
-| F1 | High | Fixed | A live restore with a stored emergency token is applied at once |
-| F2 | High (blocks CI) | Fixed | Patch coverage is now 98.9% (was 86.0%) |
-| F3 | Medium (tests) | Fixed | `tests/uptime-orthrus.spec.ts` passes and is in the CI list |
-| F4 | Medium | Fixed | Both kinds of restore treat a backup without some tables the same way |
-| F5 | Low | Fixed | Every agent is shown as offline after a restore until it connects again |
-| F6 | Medium | Tracked in #2424, not from this branch | The emergency token management API answers 403 to a signed-in administrator |
-| F7 | Medium (blocks CI at times) | Fixed, not from this branch | One audit log test depended on timing |
-
-### F7: Audit log test that depended on timing
-
-- **What:** `TestSecurityService_LogAudit_ChannelFullFallsBackToSyncWrite` failed once in the full run with `Condition never satisfied`.
-- **Where:** `backend/internal/services/security_service_test.go:801`. This branch does not change that file or `security_service.go`.
-- **Cause:** The test fills the audit queue and expects it to be full, but the background worker is already emptying it. The test's own record then waits behind 99 others. The test allows 1 second. In a measurement under load the record was stored after 3.7 seconds. No record was lost, so the application is not at fault.
-- **Also:** In 6 of 8 measurements without load the queue was not full, so the test often does not reach the code it is named after.
-- **Fix:** The test now uses a service without a running worker, so the queue stays full, and reads the stored record directly after `LogAudit` returns. Two other tests in the same file now wait for the queue to drain instead of pausing for a fixed time.
-- **After the fix:** The three tests passed 50 times in a row with `-race`, and 10 times under processor load. The whole services package passed without `-race`, and `make lint-backend` reported 0 issues. The full `-race` coverage run was not repeated.
+Every required gate that was run passed. No code or test was changed during QA.
 
 ## 1. Definition of Done
 
 | Step | Result | Numbers / notes |
 | --- | --- | --- |
-| Playwright, targeted (Firefox, one worker, one group at a time) | PASS | 184 passed, 0 failed, 0 skipped |
-| GORM scan | PASS | 0 critical, 0 high, 0 medium |
-| Backend tests with `-race` | PASS after fix | 1 test failed (F7), no data race reported; see F7 for the re-run |
-| Backend coverage | PASS | 94.7% statements, 93.7% lines (minimum 87%) |
-| Patch coverage, from `origin/development` | PASS | 98.9%, 356 of 360 lines |
-| Frontend tests, types and build | Not run | No frontend file changed |
-| Lefthook pre-commit on the 24 changed files | PASS | 13 passed, 10 had no matching files |
-| `go build ./...` | PASS | |
-| `make lint-backend` (run last) | PASS | 0 issues |
-| CodeQL and Trivy | Left to CI | Fix with no new feature |
+| Image built from this tree (`make build-offline`) | PASS | |
+| Contract test against that image | PASS | 182 passing tests and subtests, 0 failed, 0 skipped |
+| Playwright, Firefox, certificates, settings and import | PASS | 139 tests. First run 134 passed, 2 failed, 2 skipped, 1 did not run. The two affected files then passed with one worker, 62 of 62 (finding 1) |
+| Playwright, Firefox, proxy and redirection hosts, import, onboarding, accessibility, users | PASS | 160 passed, 1 skipped, 0 failed |
+| Playwright, `security-tests`, 3 spec files | PASS | 164 passed, 1 skipped, 0 failed |
+| GORM security scan | PASS | 0 critical, high or medium. 3 suggestions, 1 existing suppression |
+| Backend tests with `-race` and coverage | PASS | 95.1% statements, 94.2% lines. `internal/caddy` 98.6%, `internal/api/handlers` 94.4% statements |
+| Frontend tests and coverage | PASS | 458 files, 5862 passed, 2 todo. 94.32% lines, 88.82% branches |
+| Patch coverage | PASS | 100% (219 of 219 changed lines: backend 169, frontend 50) |
+| Frontend type check and build | PASS | |
+| `go build ./...`, `go vet -tags=integration ./integration/`, `go mod tidy -diff` | PASS | |
+| `lefthook run pre-commit --all-files` | PASS | No files modified |
+| `make lint-backend` | PASS | 0 issues |
+| Lint of new code in `backend/integration` (`integration` build tag) | PASS | 0 new issues |
+| CodeQL Go and JavaScript (`lefthook run codeql`) | PASS | 0 blocking. Go has 1 result, covered by an existing suppression in a file this branch does not change. JavaScript has 0 |
+| Trivy image scan, critical and high | PASS | 0 vulnerabilities |
+| Trivy filesystem scan, critical and high | PASS | 0 dependency vulnerabilities. See section 3 for the other hits |
+| Documentation sync and strict site build | PASS | `zensical` 0.1.8, the pinned version. No issues found |
 
-Lines without a test: `backend/internal/orthrus/restore_fixup.go` 21-22 and `backend/internal/database/account_sessions.go` 244-245.
+Firefox specs, certificates, settings and import: `settings/certificate-settings`, `core/certificates`,
+`certificate-delete`, `certificate-export`, `certificate-bulk-delete`,
+`integration/import-save-route-regression`, `integration/import-to-production`,
+`integration/proxy-certificate`, `integration/proxy-dns-integration` and
+`integration/wildcard-dns01-certificate-save-regression`.
 
-Playwright specs in this run: the five `orthrus-*` specs and `uptime-orthrus` (79 tests), the six `tasks/backups-*` specs and `integration/backup-restore-e2e` (105 tests). The sign-in, user management and `security-tests` specs passed in the first run, on the earlier commits, and were not run again.
+Firefox specs, hosts and the rest: `core/proxy-hosts`, `core/proxy-host-save-path`,
+`core/proxy-host-duplicate`, `redirection-hosts`, `core/caddy-import`, `core/admin-onboarding`,
+`a11y/settings.a11y` and `settings/user-management`.
 
-The slow services test package is tracked in #2425, and other browser tests that CI does not run in #2426.
+`security-tests` specs: `zzz-security-ui/system-security-settings`, `authorization-rbac` and
+`system-settings-feature-toggles`.
 
-## 2. Checks on a running server
+### Test environment
 
-The agent was the real agent program. The restart-time restores used backups with an older layout.
+- The E2E stack used its own Compose project on ports 8180, 28080 and 22020, with the image built by
+  `make build-offline`. It was removed afterwards.
+- The E2E environment (`CHARON_ENV=e2e`) issues from Caddy's local authority only. The Playwright runs
+  cover the settings page, the API and regressions, not issuance. The contract test and the unit tests
+  cover the issuer configuration.
+- The host names of Let's Encrypt and ZeroSSL pointed at the loopback address inside the E2E container,
+  and its log holds no request to them.
+- The machine restarted during QA. Steps without a complete result were run again.
 
-### Same server
+## 2. Security review
 
-| Check | Live restore | Restart-time restore |
-| --- | --- | --- |
-| Applied without a restart, with a current emergency token stored | PASS | - |
-| The current emergency token is kept | PASS | PASS |
-| A disabled account stays disabled, and the administrator stays signed in | PASS | PASS |
-| Permitted hosts stay as they are now, in both permission modes | PASS | PASS |
-| An agent keeps its current write access and external proxy port, with write access on and off | PASS | PASS |
-| An agent deleted since the backup comes back offline, with both settings off | PASS | PASS |
-| All agents are offline first, and a connected agent is online again after it reconnects | PASS | PASS |
-| The current write access is in force after the agent reconnects | PASS | PASS |
+- A saved ACME email that is not one plain address, or that contains braces, is left out of the Caddy
+  configuration. The settings API refuses such an address, and the warnings do not log it.
+- A refused apply restores the earlier values of the settings that change the proxy configuration.
+- Public IP addresses get a certificate from Caddy's local authority, so no address is sent to a public
+  certificate authority.
+- No Gotify or token handling changed. No dependency or suppression file changed.
 
-### Backups without some tables
+## 3. Findings
 
-| Missing in the backup | Live restore | Restart-time restore |
-| --- | --- | --- |
-| Emergency tokens | PASS, current token kept | PASS, current token kept |
-| Permitted hosts | PASS, current lists kept | PASS, current lists kept |
-| Agents | PASS, no agents afterwards, as documented | PASS, no agents afterwards, as documented |
-| All three | Not tried | PASS |
-| Several account, token and agent columns | - | PASS, filled in |
+No finding that blocks this change.
 
-After each restart-time restore the server was started once more. It started without errors, the tables, columns and indexes were the same as in a normal database, and the database integrity check passed.
+| # | Finding | Severity | Status |
+| --- | --- | --- | --- |
+| 1 | E2E specs interfere through backups when run with parallel workers | Low | Not caused by this change. No open issue found; file one |
+| 2 | Trivy DS-0002: `agent/Dockerfile` has no non-root user | High (scanner rating) | Existing, file not changed. GitHub #1775 is closed |
+| 3 | Trivy reports a Google service account secret in two pages under `docs-site/site/` | False positive | Local, git-ignored build output of documentation text |
 
-### Rebuilt server
+Finding 1 detail: the cleanup in `tests/core/certificates.spec.ts` (line 902) deletes every backup made
+since its group started, including one another spec is still creating. That failed
+`import-save-route-regression`. A certificate delete also answers 409 while another test's backup runs,
+which failed `should create backup before deletion`. CI uses one worker. Suggested fix: each spec deletes
+only the backups it created.
 
-| Check | Live restore | Restart-time restore |
-| --- | --- | --- |
-| Agents take the key, write access and external proxy port from the backup | PASS | PASS |
-| An agent connects with the key from the backup, and its write access is in force | PASS | PASS |
-| Without a current emergency token, the backup's token works | PASS | PASS |
-| With a current emergency token, the current one is kept | PASS | First run only |
+## 4. Not run
 
-### Checked in the first run only, on the earlier commits
+- Chromium, WebKit and the full Playwright suite. CI runs them.
+- `govulncheck`. No dependency changed.
+- `make lint-agent` and `make lint-plugins`. Neither folder changed.
+- Suppression audit. No suppression file changed.
+- Issuance against a real certificate authority. Live issuance is unverified.
+- ZeroSSL's free plan limits stated in the interface and documentation were not checked against ZeroSSL's
+  site.
 
-Upgrade from the previous version, an account whose role changed, an account removed since the backup, a host that comes back, the case where no enabled administrator would be left, and closing the connection of a deleted agent. All passed.
+## 5. Before merge
 
-**Documentation:** `docs/features/backup-restore.md` and `ARCHITECTURE.md` match what was seen.
-
-## 3. Not tested
-
-- Other browsers and the full Playwright suite (CI).
-- The restore through the page on the separate test server: those checks used the API.
-- Encrypted and remote backups.
-- A current database that cannot be read at the restart (unit test only).
+- `origin/development` has 3 commits that this branch does not (ESLint plugin tooling). The gates ran on
+  the branch head, not on the merged result.
+- Behaviour change for the release notes: an install with staging selected (or `CHARON_ACME_STAGING=true`
+  and no choice saved) and no ACME email now gets staging certificates, which browsers do not trust.
+- CI must pass, including CodeQL, Trivy and the cross-browser Playwright runs.

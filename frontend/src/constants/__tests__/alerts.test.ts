@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ALERT_PRESENTATION, filterKnownAlerts, getAlertPresentation } from '../alerts'
-import { GEOIP_TROUBLESHOOTING_DOCS_URL } from '../docs'
+import { GEOIP_TROUBLESHOOTING_DOCS_URL, TRUSTED_PROXIES_DOCS_URL } from '../docs'
 
 import type { ActiveAlert } from '../../api/system'
 
@@ -14,6 +14,16 @@ const geoip: ActiveAlert = {
 }
 
 describe('ALERT_PRESENTATION', () => {
+  it('registers untrusted_proxy with the trusted proxies page and no issue link', () => {
+    const presentation = ALERT_PRESENTATION.untrusted_proxy
+    expect(presentation.titleKey).toBe('notificationCenter.alerts.untrusted_proxy.title')
+    expect(presentation.messageKey({ key: 'untrusted_proxy', severity: 'warning' })).toBe(
+      'notificationCenter.alerts.untrusted_proxy.message',
+    )
+    expect(presentation.docsUrl).toBe(TRUSTED_PROXIES_DOCS_URL)
+    expect(presentation.showIssueLink).toBe(false)
+  })
+
   it('registers geoip_unavailable with its docs page and issue link', () => {
     const presentation = ALERT_PRESENTATION.geoip_unavailable
     expect(presentation.titleKey).toBe('notificationCenter.alerts.geoip_unavailable.title')

@@ -13,14 +13,20 @@ import (
 // trigger the update callbacks again.
 func changeProviderURLBeforeWrite(t *testing.T, db *gorm.DB, id, url string) {
 	t.Helper()
-	const callbackName = "test:change-provider-url-before-write"
+	changeProviderBeforeWrite(t, db, "UPDATE notification_providers SET url = ? WHERE id = ?", url, id)
+}
+
+// changeProviderBeforeWrite runs statement once, just before the first provider update in the test is written.
+func changeProviderBeforeWrite(t *testing.T, db *gorm.DB, statement string, args ...any) {
+	t.Helper()
+	const callbackName = "test:change-provider-before-write"
 	fired := false
 	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
 		if fired {
 			return
 		}
 		fired = true
-		if err := tx.Exec("UPDATE notification_providers SET url = ? WHERE id = ?", url, id).Error; err != nil {
+		if err := tx.Exec(statement, args...).Error; err != nil {
 			_ = tx.AddError(err)
 		}
 	}))
@@ -78,4 +84,15 @@ func TestUpdateProvider_UnchangedRowIsWrittenWithoutConflict(t *testing.T) {
 	update.Name = "renamed"
 	require.NoError(t, svc.UpdateProvider(&update))
 	assert.Equal(t, "renamed", reloadProvider(t, svc, created.ID).Name)
+}
+
+// Only the storage form changes here, so no other compared column can report the conflict.
+func TestUpdateProvider_ChangedSettingsVersionAloneIsAConflict(t *testing.T) {
+	svc, created := createdTokenProvider(t, "gotify")
+	changeProviderBeforeWrite(t, svc.DB, "UPDATE notification_providers SET settings_version = ? WHERE id = ?", columnSettingsVersion, created.ID)
+
+	update := updateProviderURL(created, "")
+	update.Name = "renamed during save"
+	require.ErrorIs(t, svc.UpdateProvider(&update), ErrProviderChanged)
+	assert.Equal(t, created.Name, reloadProvider(t, svc, created.ID).Name)
 }

@@ -145,16 +145,21 @@ export default function DNSProviderCard({
           </div>
 
           {/* Settings */}
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <p className="text-content-muted">{t('dnsProviders.propagationTimeout')}</p>
-              <p className="font-medium text-content-primary">{provider.propagation_timeout}s</p>
-            </div>
-            <div>
-              <p className="text-content-muted">{t('dnsProviders.pollingInterval')}</p>
-              <p className="font-medium text-content-primary">{provider.polling_interval}s</p>
-            </div>
+          <div className="text-sm">
+            <p className="text-content-muted">{t('dnsProviders.propagationTimeout')}</p>
+            <p className="font-medium text-content-primary">{provider.propagation_timeout}s</p>
           </div>
+
+          {/* Why the running config leaves this provider out. A passing test does not clear it. */}
+          {provider.config_issue && (
+            <div className="bg-warning/10 border border-warning/20 rounded-lg p-3">
+              <p className="text-xs font-medium text-content-primary mb-1 flex items-center gap-1">
+                <AlertTriangle className="w-3 h-3 text-warning" aria-hidden="true" />
+                {t('dnsProviders.configIssue')}
+              </p>
+              <p className="text-xs text-content-secondary">{provider.config_issue}</p>
+            </div>
+          )}
 
           {/* Last Error */}
           {provider.last_error && (
@@ -176,17 +181,20 @@ export default function DNSProviderCard({
                 <Edit className="w-4 h-4 mr-2" />
                 {t('common.edit')}
               </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onTest(provider.uuid)}
-                isLoading={isTesting}
-                disabled={!provider.has_credentials}
-                className="flex-1"
-              >
-                <TestTube className="w-4 h-4 mr-2" />
-                {t('common.test')}
-              </Button>
+              {/* The test checks the provider's own credentials, which multi-credential mode never uses (GitHub #2501). */}
+              {!provider.use_multi_credentials && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onTest(provider.uuid)}
+                  isLoading={isTesting}
+                  disabled={!provider.has_credentials}
+                  className="flex-1"
+                >
+                  <TestTube className="w-4 h-4 mr-2" />
+                  {t('common.test')}
+                </Button>
+              )}
               <Button
                 variant="danger"
                 size="sm"

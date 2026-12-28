@@ -71,7 +71,7 @@ func TestApplyConfig_SingleCredential_BackwardCompatibility(t *testing.T) {
 		ProviderType:        "cloudflare",
 		UseMultiCredentials: false,
 		CredentialsEncrypted: encryptCredentials(t, map[string]string{
-			"api_token": "test-single-token",
+			"api_token": testutil.CloudflareToken("test-single-token"),
 		}),
 		PropagationTimeout: 60,
 		Enabled:            true,
@@ -134,7 +134,7 @@ func TestApplyConfig_SingleCredential_BackwardCompatibility(t *testing.T) {
 	providerConfig := dnsChallenge["provider"].(map[string]any)
 
 	assert.Equal(t, "cloudflare", providerConfig["name"])
-	assert.Equal(t, "test-single-token", providerConfig["api_token"])
+	assert.Equal(t, testutil.CloudflareToken("test-single-token"), providerConfig["api_token"])
 }
 
 // TestApplyConfig_MultiCredential_ExactMatch tests that multi-credential providers
@@ -158,7 +158,7 @@ func TestApplyConfig_MultiCredential_ExactMatch(t *testing.T) {
 		Label:         "Example.com Credential",
 		ZoneFilter:    "example.com",
 		CredentialsEncrypted: encryptCredentials(t, map[string]string{
-			"api_token": "token-example-com",
+			"api_token": testutil.CloudflareToken("token-example-com"),
 		}),
 		Enabled: true,
 	}
@@ -170,7 +170,7 @@ func TestApplyConfig_MultiCredential_ExactMatch(t *testing.T) {
 		Label:         "Example.org Credential",
 		ZoneFilter:    "example.org",
 		CredentialsEncrypted: encryptCredentials(t, map[string]string{
-			"api_token": "token-example-org",
+			"api_token": testutil.CloudflareToken("token-example-org"),
 		}),
 		Enabled: true,
 	}
@@ -238,8 +238,8 @@ func TestApplyConfig_MultiCredential_ExactMatch(t *testing.T) {
 	require.NotNil(t, orgPolicy, "Policy for *.example.org should exist")
 
 	// Verify each policy uses the correct credential
-	assertDNSChallengeCredential(t, comPolicy, "cloudflare", "token-example-com")
-	assertDNSChallengeCredential(t, orgPolicy, "cloudflare", "token-example-org")
+	assertDNSChallengeCredential(t, comPolicy, "cloudflare", testutil.CloudflareToken("token-example-com"))
+	assertDNSChallengeCredential(t, orgPolicy, "cloudflare", testutil.CloudflareToken("token-example-org"))
 }
 
 // TestApplyConfig_MultiCredential_WildcardMatch tests wildcard zone matching
@@ -262,7 +262,7 @@ func TestApplyConfig_MultiCredential_WildcardMatch(t *testing.T) {
 		Label:         "Wildcard Example.com",
 		ZoneFilter:    "*.example.com",
 		CredentialsEncrypted: encryptCredentials(t, map[string]string{
-			"api_token": "token-wildcard",
+			"api_token": testutil.CloudflareToken("token-wildcard"),
 		}),
 		Enabled: true,
 	}
@@ -311,7 +311,7 @@ func TestApplyConfig_MultiCredential_WildcardMatch(t *testing.T) {
 	require.NotNil(t, dnsPolicy, "DNS challenge policy should exist")
 
 	// Verify it uses the wildcard credential
-	assertDNSChallengeCredential(t, dnsPolicy, "cloudflare", "token-wildcard")
+	assertDNSChallengeCredential(t, dnsPolicy, "cloudflare", testutil.CloudflareToken("token-wildcard"))
 }
 
 // TestApplyConfig_MultiCredential_CatchAll tests catch-all credential (empty zone_filter)
@@ -334,7 +334,7 @@ func TestApplyConfig_MultiCredential_CatchAll(t *testing.T) {
 		Label:         "Catch-All",
 		ZoneFilter:    "",
 		CredentialsEncrypted: encryptCredentials(t, map[string]string{
-			"api_token": "token-catch-all",
+			"api_token": testutil.CloudflareToken("token-catch-all"),
 		}),
 		Enabled: true,
 	}
@@ -383,7 +383,7 @@ func TestApplyConfig_MultiCredential_CatchAll(t *testing.T) {
 	require.NotNil(t, dnsPolicy, "DNS challenge policy should exist")
 
 	// Verify it uses the catch-all credential
-	assertDNSChallengeCredential(t, dnsPolicy, "cloudflare", "token-catch-all")
+	assertDNSChallengeCredential(t, dnsPolicy, "cloudflare", testutil.CloudflareToken("token-catch-all"))
 }
 
 // assertDNSChallengeCredential is a helper to verify DNS challenge uses correct credentials

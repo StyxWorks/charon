@@ -3,6 +3,7 @@ package builtin
 import (
 	"testing"
 
+	"github.com/styxworks/charon/backend/internal/testutil"
 	"github.com/styxworks/charon/backend/pkg/dnsprovider"
 )
 
@@ -38,11 +39,8 @@ func TestCloudflareProvider(t *testing.T) {
 	}
 
 	optional := p.OptionalCredentialFields()
-	if len(optional) != 1 {
-		t.Errorf("expected 1 optional field, got %d", len(optional))
-	}
-	if optional[0].Name != "zone_id" {
-		t.Errorf("expected zone_id field, got %s", optional[0].Name)
+	if len(optional) != 0 {
+		t.Errorf("expected no optional fields, got %d", len(optional))
 	}
 
 	// Test credential validation
@@ -51,7 +49,7 @@ func TestCloudflareProvider(t *testing.T) {
 		t.Error("expected validation error for empty credentials")
 	}
 
-	err = p.ValidateCredentials(map[string]string{"api_token": "test"})
+	err = p.ValidateCredentials(map[string]string{"api_token": fakeCloudflareToken})
 	if err != nil {
 		t.Errorf("validation failed: %v", err)
 	}
@@ -60,11 +58,11 @@ func TestCloudflareProvider(t *testing.T) {
 		t.Error("expected SupportsMultiCredential to be false")
 	}
 
-	config := p.BuildCaddyConfig(map[string]string{"api_token": "test"})
+	config := p.BuildCaddyConfig(map[string]string{"api_token": fakeCloudflareToken})
 	if config["name"] != "cloudflare" {
 		t.Error("expected caddy config name to be cloudflare")
 	}
-	if config["api_token"] != "test" {
+	if config["api_token"] != fakeCloudflareToken {
 		t.Error("expected api_token in caddy config")
 	}
 
@@ -252,7 +250,9 @@ func TestGoogleCloudDNSProvider(t *testing.T) {
 		t.Error("expected validation error for empty credentials")
 	}
 
-	creds := map[string]string{"service_account_json": "{}"}
+	creds := map[string]string{
+		"service_account_json": testutil.GoogleServiceAccountKey(nil), googleKeyPath: "/data/key.json",
+	}
 
 	err = p.ValidateCredentials(creds)
 	if err != nil {
@@ -652,13 +652,13 @@ func TestDNSimpleProvider(t *testing.T) {
 	}
 
 	required := p.RequiredCredentialFields()
-	if len(required) != 1 {
-		t.Errorf("expected 1 required field, got %d", len(required))
+	if len(required) != 2 || required[0].Name != "api_token" || required[1].Name != "account_id" {
+		t.Errorf("required fields = %v, want api_token and account_id", required)
 	}
 
 	optional := p.OptionalCredentialFields()
-	if optional == nil {
-		t.Error("optional fields should not be nil")
+	if optional == nil || len(optional) != 0 {
+		t.Errorf("optional fields = %v, want an empty list", optional)
 	}
 
 	err := p.ValidateCredentials(map[string]string{})
@@ -666,7 +666,13 @@ func TestDNSimpleProvider(t *testing.T) {
 		t.Error("expected validation error for empty credentials")
 	}
 
-	creds := map[string]string{"api_token": "test-token"}
+	// Without an Account ID the Caddy module can panic (GitHub #2496).
+	err = p.ValidateCredentials(map[string]string{"api_token": "test-token"})
+	if err == nil || err.Error() != "account_id is required" {
+		t.Errorf("error without an Account ID = %v, want account_id is required", err)
+	}
+
+	creds := map[string]string{"api_token": "test-token", "account_id": "12345"}
 
 	err = p.ValidateCredentials(creds)
 	if err != nil {
@@ -713,6 +719,7 @@ func TestProviderRegistration(t *testing.T) {
 		"hetzner",
 		"vultr",
 		"dnsimple",
+		"tencentcloud",
 	}
 
 	for _, providerType := range providers {

@@ -24,6 +24,7 @@ func TestNormalizeTrustedProxies_Canonicalises(t *testing.T) {
 		{"duplicates merge and sort", []string{"10.0.0.2", "10.0.0.1", "10.0.0.2/32"}, []string{"10.0.0.1/32", "10.0.0.2/32"}},
 		{"loopback is never stored", []string{"127.0.0.1", "::1", "172.18.0.5"}, []string{"172.18.0.5/32"}},
 		{"empty list stores nothing", nil, []string{}},
+		{"IPv6 range next to the IPv4-mapped block", []string{"::fffe:0:0/96"}, []string{"::fffe:0:0/96"}},
 		{"IPv6 /24 is masked to its network", []string{"2001:db8::/24"}, []string{"2001:d00::/24"}},
 		{"IPv4 /16 is not flagged", []string{"198.51.0.0/16"}, []string{"198.51.0.0/16"}},
 	}
@@ -50,6 +51,9 @@ func TestNormalizeTrustedProxies_Refusals(t *testing.T) {
 		{"IPv4 /7 is wider than /8", []string{"10.0.0.0/7"}, ErrTrustedProxyTooBroad, "10.0.0.0/7"},
 		{"IPv6 /23 is wider than /24", []string{"2001:db8::/23"}, ErrTrustedProxyTooBroad, "2001:db8::/23"},
 		{"IPv4-mapped zero range", []string{"::ffff:0:0/96"}, ErrTrustedProxyTooBroad, "::ffff:0:0/96"},
+		{"IPv6 range that holds the IPv4-mapped block", []string{"::/24"}, ErrTrustedProxyCoversIPv4, "::/24"},
+		{"narrowest IPv6 range that holds the block", []string{"::fffe:0:0/95"}, ErrTrustedProxyCoversIPv4, "::fffe:0:0/95"},
+		{"covering all IPv4 is a kind of too broad", []string{"::/64"}, ErrTrustedProxyTooBroad, "::/64"},
 		{"invalid entry after a valid one", []string{"10.0.0.1", "bogus"}, ErrTrustedProxyInvalid, "bogus"},
 	}
 	for _, tt := range tests {

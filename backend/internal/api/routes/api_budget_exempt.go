@@ -16,6 +16,12 @@ import (
 //   - GET /api/v1/auth/host-icons/:uuid: host icon image. A page that shows many hosts (the app launcher grid and the
 //     proxy host icon column) loads one per host at once, which can spend the burst on its own. It is a read-only
 //     image fetch that the handler checks per host (callerMayOpen).
+//   - GET /api/v1/auth/verify: the sign-in gateway's own check. A protected host's page load fires one of these per
+//     asset file (every script and stylesheet), all at once, which can spend a strict budget on its own before a
+//     single page finishes loading. The route already carries its own purpose-built throttle
+//     (middleware.AuthRateLimitVerify): a valid gateway cookie is never charged, and a cookie that fails verification
+//     is charged to the sign-in session budget. It is also reachable only through Caddy's verified self-hop (see
+//     AuthHandler.Verify), so exempting it here does not open it to an arbitrary caller.
 //
 // Exemptions are by exact method and route template, never by prefix. An API key is never exempt (see
 // cerberus.isExemptRoute). Admin control-plane calls, including /api/v1/security/api-rate-limit, are exempt for
@@ -25,4 +31,5 @@ var apiBudgetExemptRoutes = []cerberus.RouteKey{
 	{Method: http.MethodGet, Path: "/api/v1/auth/me"},
 	{Method: http.MethodGet, Path: "/api/v1/auth/host-icons/:uuid"},
 	{Method: http.MethodGet, Path: "/api/v1/setup"},
+	{Method: http.MethodGet, Path: "/api/v1/auth/verify"},
 }

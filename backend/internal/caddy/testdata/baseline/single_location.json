@@ -14,6 +14,24 @@
             {
               "match": [
                 {
+                  "vars_regexp": {
+                    "{http.vars.client_ip}": {
+                      "name": "charon_mapped",
+                      "pattern": "(?i)^(?:::|(?:0{1,4}:){5})ffff:(\\d+\\.\\d+\\.\\d+\\.\\d+)$"
+                    }
+                  }
+                }
+              ],
+              "handle": [
+                {
+                  "client_ip": "{http.regexp.charon_mapped.1}",
+                  "handler": "vars"
+                }
+              ]
+            },
+            {
+              "match": [
+                {
                   "host": [
                     "app.example.com"
                   ],
@@ -144,7 +162,9 @@
                 "module": "acme"
               },
               {
-                "module": "zerossl"
+                "ca": "https://acme.zerossl.com/v2/DV90",
+                "email": "admin@example.com",
+                "module": "acme"
               }
             ]
           }

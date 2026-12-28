@@ -66,6 +66,13 @@ type OrthrusAgent struct {
 	// effect on the agent's next reconnect (see AgentSession handshake).
 	WriteEnabled bool `json:"write_enabled" gorm:"default:false"`
 
+	// WriteRateBurst and WriteRatePerMinute bound the write-request limiter for this
+	// agent when WriteEnabled is true. Defaults and bounds live in
+	// internal/orthrus (write_limit.go); GORM tags cannot reference them, so a test
+	// in internal/services asserts the two stay equal. Applied at connect time.
+	WriteRateBurst     int `json:"write_rate_burst" gorm:"not null;default:5"`
+	WriteRatePerMinute int `json:"write_rate_per_minute" gorm:"not null;default:30"`
+
 	LastHeartbeat *time.Time `json:"last_heartbeat,omitempty"`
 	LastSeen      *time.Time `json:"last_seen,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`

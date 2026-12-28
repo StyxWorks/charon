@@ -388,7 +388,7 @@ else
     curl -s -b "${TMP_COOKIE}" http://localhost:8280/api/v1/security/status | jq .
     echo ""
     echo "=== DEBUG: Caddy config (first proxy route handlers) ==="
-    docker exec "${CONTAINER_NAME}" /app/charon caddy-admin get /config/ | jq '.apps.http.servers.charon_server.routes[0].handle // []'
+    docker exec "${CONTAINER_NAME}" /app/charon caddy-admin get /config/ | jq '.apps.http.servers.charon_server.routes | map(select(.match[0].host)) | .[0].handle // []'
     echo ""
     echo "=== DEBUG: Container logs (last 100 lines) ==="
     docker logs ${CONTAINER_NAME} 2>&1 | tail -100

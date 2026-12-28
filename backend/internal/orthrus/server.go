@@ -117,7 +117,12 @@ func (s *OrthrusServer) HandleWebSocket(c *gin.Context) {
 		return
 	}
 
-	session, err := NewAgentSession(agent.UUID, agent.Name, agent.WriteEnabled, s.auditLogger, conn)
+	write := WriteAccess{
+		Enabled:   agent.WriteEnabled,
+		Burst:     agent.WriteRateBurst,
+		PerMinute: agent.WriteRatePerMinute,
+	}
+	session, err := NewAgentSession(agent.UUID, agent.Name, write, s.auditLogger, conn)
 	if err != nil {
 		logger.Log().WithError(err).Error("orthrus: create agent session failed")
 		_ = conn.CloseNow()

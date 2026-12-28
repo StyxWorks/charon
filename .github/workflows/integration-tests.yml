@@ -662,3 +662,116 @@ jobs:
           # The script removes its own containers and volumes; this catches a run aborted before its trap ran.
           docker ps -aq --filter "name=charon-setup-" | xargs -r docker rm -f -v || true
           docker volume ls -q --filter "name=charon-setup-" | xargs -r docker volume rm || true
+
+  client-address:
+    name: Client Address Integration
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12 # test-only work; image is built upstream in `build`.
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download Charon image artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: charon-integration-image
+          path: /tmp
+      - name: Load Charon image
+        run: docker load -i /tmp/charon-image.tar
+
+      - name: Generate per-run setup code
+        id: setup-code
+        run: |
+          setup_token="$(openssl rand -hex 32)"
+          echo "::add-mask::${setup_token}"
+          echo "setup_token=${setup_token}" >> "$GITHUB_OUTPUT"
+
+      - name: Run client address integration tests
+        id: client-address-test
+        env:
+          CHARON_SETUP_TOKEN: ${{ steps.setup-code.outputs.setup_token }}
+        run: |
+          chmod +x scripts/client_address_integration.sh
+          scripts/client_address_integration.sh 2>&1 | tee client-address-test-output.txt
+          exit "${PIPESTATUS[0]}"
+
+      - name: Client Address Integration Summary
+        if: always()
+        run: |
+          {
+            echo "## 📍 Client Address Integration Test Results"
+            if [ "${{ steps.client-address-test.outcome }}" == "success" ]; then
+              echo "✅ **Every vector row matches the real proxy**"
+              echo ""
+              echo '```'
+              grep -E "Controls refused|Rows passed|=== ALL" client-address-test-output.txt | head -20 || echo "See logs for details"
+              echo '```'
+            else
+              echo "❌ **Client address tests failed**"
+              echo ""
+              echo '```'
+              grep -E "✗|ERROR|FAILED|Rows failed" client-address-test-output.txt | head -40 || echo "See logs for details"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cleanup
+        if: always()
+        run: |
+          # The script removes its own containers and network; this catches a run aborted before its trap ran.
+          docker ps -aq --filter "name=charon-client-address-" | xargs -r docker rm -f -v || true
+          docker network rm charon-client-address-net 2>/dev/null || true
+
+  dns-provider-config:
+    name: DNS Provider Config Integration
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12 # test-only work; image is built upstream in `build`.
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download Charon image artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: charon-integration-image
+          path: /tmp
+      - name: Load Charon image
+        run: docker load -i /tmp/charon-image.tar
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0.0.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      # The script fails when the test did not run, because `go test` exits 0 when no test matches.
+      - name: Check every DNS provider config against the built Caddy
+        id: dns-provider-config-test
+        run: |
+          chmod +x scripts/dns_provider_config_integration.sh
+          scripts/dns_provider_config_integration.sh 2>&1 | tee dns-provider-config-test-output.txt
+          exit "${PIPESTATUS[0]}"
+
+      - name: DNS Provider Config Summary
+        if: always()
+        run: |
+          {
+            echo "## 🌐 DNS Provider Config Test Results"
+            if [ "${{ steps.dns-provider-config-test.outcome }}" == "success" ]; then
+              echo "✅ **Every DNS provider config matches the built Caddy**"
+              echo ""
+              echo '```'
+              grep -E "^( {4})?--- PASS|=== ALL" dns-provider-config-test-output.txt || echo "See logs for details"
+              echo '```'
+            else
+              echo "❌ **DNS provider config tests failed**"
+              echo ""
+              echo '```'
+              grep -E -- "--- FAIL|ERROR|Error|want" dns-provider-config-test-output.txt | head -40 || echo "See logs for details"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

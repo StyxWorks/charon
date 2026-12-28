@@ -18,7 +18,6 @@ import (
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/network"
 	"github.com/styxworks/charon/backend/internal/security"
-	"github.com/styxworks/charon/backend/pkg/dnsprovider"
 )
 
 // serverShutdownGracePeriod bounds how long Caddy's http app waits for open
@@ -216,218 +215,25 @@ func GenerateConfig(hosts []models.ProxyHost, storageDir, acmeEmail, frontendDir
 		}
 	}
 
-	// Group hosts by DNS provider for TLS automation policies
-	// We need separate policies for:
-	// 1. Wildcard domains with DNS challenge (per DNS provider)
-	// 2. Regular domains with HTTP challenge (default policy)
-	var tlsPolicies []*AutomationPolicy
-
-	// Build a map of DNS provider ID to DNS provider config for quick lookup
-	dnsProviderMap := make(map[uint]DNSProviderConfig)
-	for _, cfg := range dnsProviderConfigs {
-		dnsProviderMap[cfg.ID] = cfg
-	}
-
-	// Build a map of DNS provider ID to domains that need DNS challenge
-	dnsProviderDomains := make(map[uint][]string)
-	var httpChallengeDomains []string
-
-	isE2E := os.Getenv("CHARON_ENV") == "e2e"
-
 	// Each resource's TLS ownership is decided before the policies and the custom certificates are built, so both follow
 	// the same owner. Ownership applies whether or not ACME is on, because custom certificates load either way.
 	tlsCands := newTLSCandidates(hosts, redirectHosts)
 	claimTLSDomains(tlsCands)
 
-	if acmeEmail != "" || isE2E {
-		// Owned domains go into the policy buckets in the order the configuration has always used (input order, then
-		// redirection hosts), so a configuration without path routes stays byte-identical.
-		for _, c := range tlsCands {
-			if len(c.owned) == 0 {
-				continue
-			}
-			if c.dns {
-				dnsProviderDomains[*c.dnsProviderID] = append(dnsProviderDomains[*c.dnsProviderID], c.owned...)
-				continue
-			}
-			// Skip IP addresses for ACME issuers (they'll get internal issuer later)
-			for _, d := range c.owned {
-				if net.ParseIP(d) == nil {
-					httpChallengeDomains = append(httpChallengeDomains, d)
-				}
-			}
+	var plan certificatePlan
+	if os.Getenv("CHARON_ENV") == "e2e" {
+		plan = planInternalCertificates(tlsCands)
+	} else {
+		stored := resolvedOpts.storedCertificates
+		if stored == nil {
+			stored = storedCertificatesIn(storageDir)
 		}
-
-		// Create DNS challenge policies for each DNS provider
-		for providerID, domains := range dnsProviderDomains {
-			if isE2E {
-				tlsPolicies = append(tlsPolicies, &AutomationPolicy{
-					Subjects:   dedupeDomains(domains),
-					IssuersRaw: []any{map[string]any{"module": "internal"}},
-				})
-				continue
-			}
-
-			// Find the DNS provider config
-			dnsConfig, ok := dnsProviderMap[providerID]
-			if !ok {
-				logger.Log().WithField("provider_id", providerID).Warn("DNS provider not found in decrypted configs")
-				continue
-			}
-
-			// **CHANGED: Multi-credential support**
-			// If provider uses multi-credentials, create separate policies per domain
-			if dnsConfig.UseMultiCredentials && len(dnsConfig.ZoneCredentials) > 0 {
-				// Get provider plugin from registry
-				provider, providerOK := dnsprovider.Global().Get(dnsConfig.ProviderType)
-				if !providerOK {
-					logger.Log().WithField("provider_type", dnsConfig.ProviderType).Warn("DNS provider type not found in registry")
-					continue
-				}
-
-				// Create a separate TLS automation policy for each domain with its own credentials
-				for baseDomain, credentials := range dnsConfig.ZoneCredentials {
-					// Find all domains that match this base domain
-					var matchingDomains []string
-					for _, domain := range domains {
-						if extractBaseDomain(domain) == baseDomain {
-							matchingDomains = append(matchingDomains, domain)
-						}
-					}
-
-					if len(matchingDomains) == 0 {
-						continue // No domains for this credential
-					}
-
-					// Build provider config using registry plugin
-					var providerConfig map[string]any
-					if provider.SupportsMultiCredential() {
-						providerConfig = provider.BuildCaddyConfigForZone(baseDomain, credentials)
-					} else {
-						providerConfig = provider.BuildCaddyConfig(credentials)
-					}
-
-					// Get propagation timeout from provider
-					propagationTimeout := int64(provider.PropagationTimeout().Seconds())
-
-					// Build issuer config with these credentials
-					var issuers []any
-					switch sslProvider {
-					case "letsencrypt":
-						issuers = append(issuers, buildACMEIssuer(acmeEmail, acmeStaging, providerConfig, propagationTimeout))
-					case "zerossl":
-						issuers = append(issuers, buildZeroSSLIssuer(providerConfig, propagationTimeout))
-					default: // "both" or empty
-						issuers = append(issuers, buildACMEIssuer(acmeEmail, acmeStaging, providerConfig, propagationTimeout))
-						issuers = append(issuers, buildZeroSSLIssuer(providerConfig, propagationTimeout))
-					}
-
-					// Create TLS automation policy for this domain with zone-specific credentials
-					tlsPolicies = append(tlsPolicies, &AutomationPolicy{
-						Subjects:   dedupeDomains(matchingDomains),
-						IssuersRaw: issuers,
-					})
-
-					logger.Log().WithFields(map[string]any{
-						"provider_id":     providerID,
-						"base_domain":     baseDomain,
-						"domain_count":    len(matchingDomains),
-						"credential_used": true,
-					}).Debug("created DNS challenge policy with zone-specific credential")
-				}
-
-				// Skip the original single-credential logic below
-				continue
-			}
-
-			// **ORIGINAL: Single-credential mode (backward compatible)**
-			// Get provider plugin from registry
-			provider, ok := dnsprovider.Global().Get(dnsConfig.ProviderType)
-			if !ok {
-				logger.Log().WithField("provider_type", dnsConfig.ProviderType).Warn("DNS provider type not found in registry")
-				continue
-			}
-
-			// Build provider config using registry plugin
-			providerConfig := provider.BuildCaddyConfig(dnsConfig.Credentials)
-
-			// Get propagation timeout from provider
-			propagationTimeout := int64(provider.PropagationTimeout().Seconds())
-
-			// Create DNS challenge issuer
-			var issuers []any
-			switch sslProvider {
-			case "letsencrypt":
-				issuers = append(issuers, buildACMEIssuer(acmeEmail, acmeStaging, providerConfig, propagationTimeout))
-			case "zerossl":
-				// ZeroSSL with DNS challenge
-				issuers = append(issuers, buildZeroSSLIssuer(providerConfig, propagationTimeout))
-			default: // "both" or empty
-				issuers = append(issuers, buildACMEIssuer(acmeEmail, acmeStaging, providerConfig, propagationTimeout))
-				issuers = append(issuers, buildZeroSSLIssuer(providerConfig, propagationTimeout))
-			}
-
-			tlsPolicies = append(tlsPolicies, &AutomationPolicy{
-				Subjects:   dedupeDomains(domains),
-				IssuersRaw: issuers,
-			})
-		}
-
-		// Create default HTTP challenge policy for non-wildcard domains
-		if len(httpChallengeDomains) > 0 {
-			if isE2E {
-				tlsPolicies = append(tlsPolicies, &AutomationPolicy{
-					Subjects:   dedupeDomains(httpChallengeDomains),
-					IssuersRaw: []any{map[string]any{"module": "internal"}},
-				})
-			} else {
-				var issuers []any
-				switch sslProvider {
-				case "letsencrypt":
-					issuers = append(issuers, buildACMEIssuer(acmeEmail, acmeStaging, nil, 0))
-				case "zerossl":
-					issuers = append(issuers, buildZeroSSLIssuer(nil, 0))
-				default: // "both" or empty
-					issuers = append(issuers, buildACMEIssuer(acmeEmail, acmeStaging, nil, 0))
-					issuers = append(issuers, buildZeroSSLIssuer(nil, 0))
-				}
-
-				tlsPolicies = append(tlsPolicies, &AutomationPolicy{
-					Subjects:   dedupeDomains(httpChallengeDomains),
-					IssuersRaw: issuers,
-				})
-			}
-		}
-
-		// Create default policy if no specific domains were configured
-		if len(tlsPolicies) == 0 {
-			if isE2E {
-				tlsPolicies = append(tlsPolicies, &AutomationPolicy{
-					IssuersRaw: []any{map[string]any{"module": "internal"}},
-				})
-			} else {
-				var issuers []any
-				switch sslProvider {
-				case "letsencrypt":
-					issuers = append(issuers, buildACMEIssuer(acmeEmail, acmeStaging, nil, 0))
-				case "zerossl":
-					issuers = append(issuers, buildZeroSSLIssuer(nil, 0))
-				default: // "both" or empty
-					issuers = append(issuers, buildACMEIssuer(acmeEmail, acmeStaging, nil, 0))
-					issuers = append(issuers, buildZeroSSLIssuer(nil, 0))
-				}
-
-				tlsPolicies = append(tlsPolicies, &AutomationPolicy{
-					IssuersRaw: issuers,
-				})
-			}
-		}
-
-		config.Apps.TLS = &TLSApp{
-			Automation: &AutomationConfig{
-				Policies: tlsPolicies,
-			},
-		}
+		settings := issuerSettings{sslProvider: sslProvider, acmeEmail: acmeEmail, staging: acmeStaging}
+		plan = planCertificates(tlsCands, dnsProviderConfigs, settings, stored)
+	}
+	config.Apps.TLS = &TLSApp{Automation: &AutomationConfig{Policies: withAddressPolicy(plan.policies, tlsCands)}}
+	if resolvedOpts.dnsIssues != nil {
+		resolvedOpts.dnsIssues(plan.issues)
 	}
 
 	// Collect CUSTOM certificates only (not Let's Encrypt - those are managed by ACME)
@@ -455,12 +261,14 @@ func GenerateConfig(hosts []models.ProxyHost, storageDir, acmeEmail, frontendDir
 		}
 	}
 
+	certificates := CertificatesConfig{}
+	var customNames []string
 	if len(customCerts) > 0 {
 		// Resolve the secret cipher from GenerateConfigOption(s)
 		certSecrets := resolvedOpts.secrets
 
-		var loadPEM []LoadPEMConfig
-		for _, cert := range customCerts {
+		for _, id := range slices.Sorted(maps.Keys(customCerts)) {
+			cert := customCerts[id]
 			// Determine private key: prefer encrypted, fall back to plaintext for migration
 			var keyPEM string
 			switch {
@@ -492,21 +300,18 @@ func GenerateConfig(hosts []models.ProxyHost, storageDir, acmeEmail, frontendDir
 				fullCert = fullCert + "\n" + cert.CertificateChain
 			}
 
-			loadPEM = append(loadPEM, LoadPEMConfig{
+			customNames = append(customNames, certificateNames(fullCert)...)
+			certificates.LoadPEM = append(certificates.LoadPEM, LoadPEMConfig{
 				Certificate: fullCert,
 				Key:         keyPEM,
 				Tags:        []string{cert.UUID},
 			})
 		}
-
-		if len(loadPEM) > 0 {
-			if config.Apps.TLS == nil {
-				config.Apps.TLS = &TLSApp{}
-			}
-			config.Apps.TLS.Certificates = &CertificatesConfig{
-				LoadPEM: loadPEM,
-			}
-		}
+	}
+	plan.warnWithoutProvider(customNames)
+	certificates.Automate = automatedNames(tlsCands, plan.kept, customNames)
+	if len(certificates.LoadPEM) > 0 || len(certificates.Automate) > 0 {
+		config.Apps.TLS.Certificates = &certificates
 	}
 
 	if len(hosts) == 0 && len(redirectHosts) == 0 && frontendDir == "" {
@@ -943,13 +748,14 @@ func GenerateConfig(hosts []models.ProxyHost, storageDir, acmeEmail, frontendDir
 
 	// An IP literal can be claimed by a host-only host and by a path-prefixed host; it is one subject.
 	ipSubjects = dedupeDomains(ipSubjects)
-	autoHTTPS := &AutoHTTPSConfig{Disable: false, DisableRedir: false}
+	autoHTTPS := &AutoHTTPSConfig{SkipCertificates: plan.skipped}
 	if len(ipSubjects) > 0 {
 		// Skip AutoHTTPS/ACME for IP literals to avoid ERR_SSL_PROTOCOL_ERROR
 		autoHTTPS.Skip = append(autoHTTPS.Skip, ipSubjects...)
 	}
 
 	trustedProxies := trustedProxiesFor(resolvedOpts.trustedProxies)
+	routes = append(clientAddressRoutes(trustedProxies.Ranges), routes...)
 
 	config.Apps.HTTP.Servers["charon_server"] = &Server{
 		Listen:               []string{":80", ":443"},
@@ -961,21 +767,6 @@ func GenerateConfig(hosts []models.ProxyHost, storageDir, acmeEmail, frontendDir
 		Logs: &ServerLogs{
 			DefaultLoggerName: "access_log",
 		},
-	}
-
-	// Provide internal certificates for IP subjects when present so optional TLS can succeed without ACME
-	if len(ipSubjects) > 0 {
-		if config.Apps.TLS == nil {
-			config.Apps.TLS = &TLSApp{}
-		}
-		policy := &AutomationPolicy{
-			Subjects:   ipSubjects,
-			IssuersRaw: []any{map[string]any{"module": "internal"}},
-		}
-		if config.Apps.TLS.Automation == nil {
-			config.Apps.TLS.Automation = &AutomationConfig{}
-		}
-		config.Apps.TLS.Automation.Policies = append(config.Apps.TLS.Automation.Policies, policy)
 	}
 
 	return config, nil
@@ -1961,14 +1752,17 @@ func getDefaultSecurityHeaderProfile() *models.SecurityHeaderProfile {
 	}
 }
 
-// buildACMEIssuer builds a tls.issuance.acme issuer config. When providerConfig is
-// non-nil, a DNS-01 challenge is configured under challenges.dns (the shape the ACME
-// issuer's Challenges.DNS field expects). Pass a nil providerConfig for the plain
-// HTTP-01 issuer used for non-wildcard/default policies.
-func buildACMEIssuer(acmeEmail string, acmeStaging bool, providerConfig map[string]any, propagationTimeoutSeconds int64) map[string]any {
+// buildACMEIssuer builds a tls.issuance.acme issuer config. ca is the directory URL of the
+// certificate authority; empty means Let's Encrypt production, Caddy's default. An email that
+// UsableACMEEmail refuses is left out. When providerConfig is non-nil, a DNS-01 challenge is
+// configured under challenges.dns (the shape the ACME issuer's Challenges.DNS field expects).
+// Pass a nil providerConfig for the plain HTTP-01 issuer used for non-wildcard/default policies.
+func buildACMEIssuer(acmeEmail, ca string, providerConfig map[string]any, propagationTimeoutSeconds int64) map[string]any {
 	acmeIssuer := map[string]any{
 		"module": "acme",
-		"email":  acmeEmail,
+	}
+	if email, usable := UsableACMEEmail(acmeEmail); usable {
+		acmeIssuer["email"] = email
 	}
 	if providerConfig != nil {
 		acmeIssuer["challenges"] = map[string]any{
@@ -1978,29 +1772,10 @@ func buildACMEIssuer(acmeEmail string, acmeStaging bool, providerConfig map[stri
 			},
 		}
 	}
-	if acmeStaging {
-		acmeIssuer["ca"] = "https://acme-staging-v02.api.letsencrypt.org/directory"
+	if ca != "" {
+		acmeIssuer["ca"] = ca
 	}
 	return acmeIssuer
-}
-
-// buildZeroSSLIssuer builds a tls.issuance.zerossl issuer config. Unlike the ACME
-// issuer, Caddy's ZeroSSLIssuer has no "challenges" field at all -- DNS-01 validation
-// is configured via its cname_validation (*DNSChallengeConfig) field, so provider and
-// propagation_timeout are nested directly under cname_validation, not under a "dns"
-// sub-key. Pass a nil providerConfig for the plain issuer used for non-wildcard/default
-// policies.
-func buildZeroSSLIssuer(providerConfig map[string]any, propagationTimeoutSeconds int64) map[string]any {
-	zeroSSLIssuer := map[string]any{
-		"module": "zerossl",
-	}
-	if providerConfig != nil {
-		zeroSSLIssuer["cname_validation"] = map[string]any{
-			"provider":            providerConfig,
-			"propagation_timeout": propagationTimeoutSeconds * 1_000_000_000, // seconds to nanoseconds
-		}
-	}
-	return zeroSSLIssuer
 }
 
 // hasWildcard checks if any domain in the list is a wildcard domain

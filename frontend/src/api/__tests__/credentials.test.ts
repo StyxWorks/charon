@@ -23,7 +23,6 @@ const mockCredential: DNSProviderCredential = {
   zone_filter: '*.example.com',
   enabled: true,
   propagation_timeout: 120,
-  polling_interval: 2,
   key_version: 1,
   success_count: 5,
   failure_count: 0,
@@ -36,7 +35,6 @@ const mockCredentialRequest: CredentialRequest = {
   zone_filter: '*.example.com',
   credentials: { api_token: 'test-token-123' },
   propagation_timeout: 120,
-  polling_interval: 2,
   enabled: true,
 }
 

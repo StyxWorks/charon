@@ -9,7 +9,7 @@ import type { ForwardedHeaderObservation, LoginProtectionStatus } from '../../ap
 
 vi.mock('../../api/security')
 
-const empty: ForwardedHeaderObservation = { count: 0, last_seen: null, last_peer: '', last_peer_scope: '' }
+const empty: ForwardedHeaderObservation = { count: 0, last_seen: null, last_peer: '', last_peer_scope: '', last_peer_kind: '' }
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 
 const status = (overrides: Partial<LoginProtectionStatus> = {}): LoginProtectionStatus => ({
@@ -88,7 +88,7 @@ describe('<LoginProtectionCard />', () => {
 
   it('warns and suggests a /32 for a recent private IPv4 peer', async () => {
     vi.mocked(securityApi.getLoginProtectionStatus).mockResolvedValue(
-      withHeaders({ count: 3, last_seen: minutesAgo(5), last_peer: '172.18.0.5', last_peer_scope: 'private' })
+      withHeaders({ count: 3, last_seen: minutesAgo(5), last_peer: '172.18.0.5', last_peer_scope: 'private', last_peer_kind: 'proxy' })
     )
     const view = await renderCard()
 
@@ -99,20 +99,37 @@ describe('<LoginProtectionCard />', () => {
     expect(alert).toHaveTextContent('add 172.18.0.5/32 to CHARON_TRUSTED_PROXIES')
   })
 
-  it('suggests a /128 for an IPv6 loopback peer', async () => {
+  it('suggests a /128 for a private IPv6 peer', async () => {
     vi.mocked(securityApi.getLoginProtectionStatus).mockResolvedValue(
-      withHeaders({ count: 1, last_seen: minutesAgo(120), last_peer: '::1', last_peer_scope: 'loopback' })
+      withHeaders({ count: 1, last_seen: minutesAgo(120), last_peer: 'fd00::5', last_peer_scope: 'private', last_peer_kind: 'proxy' })
     )
     const view = await renderCard()
 
     const alert = await within(view).findByRole('alert')
-    expect(alert).toHaveTextContent('add ::1/128 to CHARON_TRUSTED_PROXIES')
+    expect(alert).toHaveTextContent('add fd00::5/128 to CHARON_TRUSTED_PROXIES')
     expect(alert).toHaveTextContent('2 hours ago')
+  })
+
+  it.each([
+    ['gateway', '172.17.0.1', 'private', 'gateway'],
+    ['private address that cannot be classed', '172.18.0.5', 'private', 'unknown'],
+    ['loopback', '::1', 'loopback', ''],
+  ] as const)('reports a %s peer without suggesting to trust it', async (_name, peer, scope, kind) => {
+    vi.mocked(securityApi.getLoginProtectionStatus).mockResolvedValue(
+      withHeaders({ count: 3, last_seen: minutesAgo(5), last_peer: peer, last_peer_scope: scope, last_peer_kind: kind })
+    )
+    const view = await renderCard()
+
+    const alert = await within(view).findByRole('alert')
+    expect(alert).toHaveTextContent(`Forwarded client addresses from ${peer} are being ignored (3×, last 5 minutes ago)`)
+    expect(alert).toHaveTextContent('does not suggest adding it to CHARON_TRUSTED_PROXIES')
+    expect(alert).not.toHaveTextContent('/32')
+    expect(alert).not.toHaveTextContent('/128')
   })
 
   it('shows seconds for very recent observations', async () => {
     vi.mocked(securityApi.getLoginProtectionStatus).mockResolvedValue(
-      withHeaders({ count: 1, last_seen: new Date().toISOString(), last_peer: '10.0.0.2', last_peer_scope: 'private' })
+      withHeaders({ count: 1, last_seen: new Date().toISOString(), last_peer: '10.0.0.2', last_peer_scope: 'private', last_peer_kind: 'proxy' })
     )
     const view = await renderCard()
     expect(await within(view).findByRole('alert')).toHaveTextContent(/now|seconds? ago/)
@@ -135,7 +152,7 @@ describe('<LoginProtectionCard />', () => {
   it('keeps the private warning when later public noise arrives, and shows both', async () => {
     vi.mocked(securityApi.getLoginProtectionStatus).mockResolvedValue(
       withHeaders(
-        { count: 4, last_seen: minutesAgo(600), last_peer: '172.18.0.5', last_peer_scope: 'private' },
+        { count: 4, last_seen: minutesAgo(600), last_peer: '172.18.0.5', last_peer_scope: 'private', last_peer_kind: 'proxy' },
         { count: 9, last_seen: minutesAgo(1), last_peer: '203.0.113.9', last_peer_scope: 'public' }
       )
     )
@@ -151,7 +168,7 @@ describe('<LoginProtectionCard />', () => {
   it('ignores observations older than 24 hours', async () => {
     vi.mocked(securityApi.getLoginProtectionStatus).mockResolvedValue(
       withHeaders(
-        { count: 4, last_seen: minutesAgo(25 * 60), last_peer: '172.18.0.5', last_peer_scope: 'private' },
+        { count: 4, last_seen: minutesAgo(25 * 60), last_peer: '172.18.0.5', last_peer_scope: 'private', last_peer_kind: 'proxy' },
         { count: 2, last_seen: minutesAgo(30 * 60), last_peer: '203.0.113.9', last_peer_scope: 'public' }
       )
     )
@@ -162,7 +179,7 @@ describe('<LoginProtectionCard />', () => {
 
   it('ignores observations with an unparseable timestamp', async () => {
     vi.mocked(securityApi.getLoginProtectionStatus).mockResolvedValue(
-      withHeaders({ count: 1, last_seen: 'not-a-date', last_peer: '10.0.0.2', last_peer_scope: 'private' })
+      withHeaders({ count: 1, last_seen: 'not-a-date', last_peer: '10.0.0.2', last_peer_scope: 'private', last_peer_kind: 'proxy' })
     )
     const view = await renderCard()
     expect(await within(view).findByText('On')).toBeInTheDocument()

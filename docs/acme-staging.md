@@ -54,6 +54,10 @@ docker-compose restart
 
 Now when you add domains, they'll use staging certificates.
 
+**Or turn it on from the settings page:** Go to **Settings → System**, choose **Let's Encrypt (Staging)** under **SSL Provider**, and click **Save Settings**. The change takes effect right away. Choosing a provider in Settings → System is the simplest way to control which certificates Charon asks for.
+
+**Staging works without an email address.** Charon still asks for staging certificates when no ACME email is saved. Browsers do not trust them, so you will see the same "Not Secure" warning described below.
+
 ---
 
 ## Switch to Production
@@ -62,7 +66,9 @@ When you're ready for real certificates:
 
 ### Step 1: Turn Off Staging
 
-Remove or change the line:
+If you turned staging on in Settings → System, choose **Let's Encrypt (Prod)** under **SSL Provider** there and click **Save Settings**.
+
+If you turned it on with `docker-compose.yml`, remove or change the line:
 
 ```yaml
 environment:
@@ -98,10 +104,11 @@ Charon will automatically get real certificates on the next request.
 
 ### Check Your Config
 
-Look at your `docker-compose.yml`:
+Look at your `docker-compose.yml`, and at **Settings → System**:
 
-- **Has `CHARON_ACME_STAGING=true`** → Staging mode
-- **Doesn't have the line** → Production mode
+- **SSL Provider shows "Let's Encrypt (Staging)"** → Staging mode
+- **Has `CHARON_ACME_STAGING=true` and you never picked a provider in Settings → System** → Staging mode
+- **Neither of the above** → Production mode
 
 ### Check Your Browser
 

@@ -131,7 +131,7 @@ func TestMatchesAny(t *testing.T) {
 		{name: "bare address is a host prefix", match: []any{remoteIP("198.51.100.7")}, probe: Probe{Addr: addr("198.51.100.7")}, matches: true},
 		{name: "bare address does not match its neighbour", match: []any{remoteIP("198.51.100.7")}, probe: Probe{Addr: addr("198.51.100.8")}, matches: false},
 		{name: "IPv6 range", match: []any{remoteIP("2001:db8::/32")}, probe: Probe{Addr: addr("2001:db8::1")}, matches: true},
-		{name: "IPv4-mapped address matches IPv4 range", match: []any{remoteIP("10.0.0.0/8")}, probe: Probe{Addr: addr("::ffff:10.1.1.1")}, matches: true},
+		{name: "address and range are compared as given", match: []any{remoteIP("10.0.0.0/8")}, probe: Probe{Addr: addr("::ffff:10.1.1.1")}, matches: false},
 		{name: "IPv4 range does not match IPv6 address", match: []any{remoteIP("10.0.0.0/8")}, probe: Probe{Addr: addr("2001:db8::1")}, matches: false},
 		{name: "invalid probe address matches no range", match: []any{remoteIP("0.0.0.0/0")}, probe: Probe{}, matches: false},
 		{

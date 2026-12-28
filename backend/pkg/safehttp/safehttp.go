@@ -70,9 +70,10 @@ func ValidateURLSyntax(raw string, p Policy) (*url.URL, error) {
 		return nil, errors.New("url must not contain a fragment")
 	}
 
+	// The messages below never repeat the input: API clients see them, and it may hold a secret.
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("invalid url format: %w", err)
+		return nil, errors.New("invalid url format")
 	}
 
 	switch u.Scheme {
@@ -82,7 +83,7 @@ func ValidateURLSyntax(raw string, p Policy) (*url.URL, error) {
 			return nil, errors.New("http scheme not allowed (use https)")
 		}
 	default:
-		return nil, fmt.Errorf("unsupported scheme %q (only http and https are allowed)", u.Scheme)
+		return nil, errors.New("unsupported scheme (only http and https are allowed)")
 	}
 
 	if u.Opaque != "" {
@@ -108,7 +109,7 @@ func ValidateURLSyntax(raw string, p Policy) (*url.URL, error) {
 	if port := u.Port(); port != "" {
 		n, convErr := strconv.Atoi(port)
 		if convErr != nil || n < 1 || n > 65535 {
-			return nil, fmt.Errorf("invalid port: %s", port)
+			return nil, errors.New("port must be a number between 1 and 65535")
 		}
 	}
 

@@ -118,7 +118,8 @@ func TestBaselineRoutingEquivalenceNewestHostFirst(t *testing.T) {
 }
 
 // multiHostNoPathGolden pins a multi-host configuration with no path routes: a redirect, a wildcard, a plain host with
-// two names and an IP host. The TLS subjects and route order of this shape must not change.
+// two names and an IP host. Its TLS subjects and route order change only on
+// purpose: the wildcard has no DNS provider, so it is skipped (GitHub #2498).
 const multiHostNoPathGolden = "multi_host_no_paths.json"
 
 // multiHostNoPathJSON generates the configuration of the no-path fixture with one redirection host.

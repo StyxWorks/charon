@@ -1,12 +1,12 @@
-import { Network, XCircle } from 'lucide-react'
-import { useId, useState } from 'react'
+import { AlertTriangle, Network, XCircle } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { trustedProxyErrorMessage } from '../api/errorBody'
 import { TRUSTED_PROXIES_DOCS_URL } from '../constants/docs'
 import { useAuth } from '../hooks/useAuth'
 import { useResetTrustedProxies, useSaveTrustedProxies, useTrustedProxies } from '../hooks/useSecurity'
-import { parseTrustedProxyLines } from '../utils/trustedProxyLines'
+import { appendTrustedProxyLine, hasTrustedProxyLine, parseTrustedProxyLines } from '../utils/trustedProxyLines'
 import { DocsLink } from './DocsLink'
 import { Alert } from './ui/Alert'
 import { Button } from './ui/Button'
@@ -14,6 +14,7 @@ import { Card } from './ui/Card'
 import { Label } from './ui/Label'
 import { Skeleton } from './ui/Skeleton'
 import { Textarea } from './ui/Textarea'
+import { UntrustedProxyNotice } from './UntrustedProxyNotice'
 
 import type { TrustedProxySource } from '../api/security'
 
@@ -35,6 +36,7 @@ export function TrustedProxiesCard() {
   const headingId = useId()
   const fieldId = useId()
   const hintId = useId()
+  const fieldRef = useRef<HTMLTextAreaElement>(null)
   const { data, isLoading, isError } = useTrustedProxies()
   const saveMutation = useSaveTrustedProxies()
   const resetMutation = useResetTrustedProxies()
@@ -63,6 +65,14 @@ export function TrustedProxiesCard() {
     resetMutation.mutate(undefined, { onSuccess: () => setDraft(null) })
   }
 
+  // Fills the box only: the administrator still has to press Save. Earlier results no longer describe the box.
+  const handleAdd = (address: string) => {
+    saveMutation.reset()
+    resetMutation.reset()
+    setDraft(appendTrustedProxyLine(fieldValue, address))
+    fieldRef.current?.focus()
+  }
+
   let body: React.ReactNode
   if (isLoading) {
     body = <Skeleton className="h-24 w-full" data-testid="trusted-proxies-skeleton" />
@@ -71,6 +81,8 @@ export function TrustedProxiesCard() {
   } else {
     const dropped = isAdmin ? (data.dropped_entries ?? []) : []
     const warnings = isAdmin ? (data.warnings ?? []) : []
+    const detectedProxies = isAdmin ? (data.detected_proxies ?? []) : []
+    const trustedGateways = isAdmin ? (data.trusted_gateways ?? []) : []
     const apiLayer = isAdmin ? (data.api_layer ?? []) : []
     body = (
       <>
@@ -90,6 +102,20 @@ export function TrustedProxiesCard() {
           )}
         </ul>
 
+        {detectedProxies.map((proxy) => (
+          <UntrustedProxyNotice
+            key={proxy.address}
+            proxy={proxy}
+            addDisabled={busy || hasTrustedProxyLine(fieldValue, proxy.address)}
+            onAdd={handleAdd}
+          />
+        ))}
+        {trustedGateways.length > 0 && (
+          <Alert role="note" variant="warning" icon={AlertTriangle}>
+            {t('security.trustedProxies.trustedGateway', { addresses: trustedGateways.join(', ') })}
+          </Alert>
+        )}
+
         {isAdmin ? (
           <form
             className="space-y-3"
@@ -102,6 +128,7 @@ export function TrustedProxiesCard() {
               <Label htmlFor={fieldId}>{t('security.trustedProxies.fieldLabel')}</Label>
               <Textarea
                 id={fieldId}
+                ref={fieldRef}
                 rows={4}
                 spellCheck={false}
                 className="font-mono"

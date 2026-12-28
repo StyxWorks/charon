@@ -30,9 +30,9 @@ func TestGenerateConfig_RedirectHostsOnly(t *testing.T) {
 	require.NotNil(t, cfg.Apps.HTTP)
 	server := cfg.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.Len(t, server.Routes, 1)
-	assert.Equal(t, []string{"old.example.com"}, server.Routes[0].Match[0].Host)
-	assert.Equal(t, "static_response", server.Routes[0].Handle[0]["handler"])
+	require.Len(t, siteRoutes(server), 1)
+	assert.Equal(t, []string{"old.example.com"}, siteRoutes(server)[0].Match[0].Host)
+	assert.Equal(t, "static_response", siteRoutes(server)[0].Handle[0]["handler"])
 }
 
 // TestGenerateConfig_RedirectHostsPrecedeProxyHostRoutes confirms
@@ -63,9 +63,9 @@ func TestGenerateConfig_RedirectHostsPrecedeProxyHostRoutes(t *testing.T) {
 	server := cfg.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
 	// Redirect route first, then ProxyHost's main route.
-	require.Len(t, server.Routes, 2)
-	assert.Equal(t, []string{"redirected.example.com"}, server.Routes[0].Match[0].Host)
-	assert.Equal(t, "static_response", server.Routes[0].Handle[0]["handler"])
+	require.Len(t, siteRoutes(server), 2)
+	assert.Equal(t, []string{"redirected.example.com"}, siteRoutes(server)[0].Match[0].Host)
+	assert.Equal(t, "static_response", siteRoutes(server)[0].Handle[0]["handler"])
 }
 
 // TestGenerateConfig_CrossResourceGhostHost_RedirectionWinsOverProxyHost
@@ -98,8 +98,8 @@ func TestGenerateConfig_CrossResourceGhostHost_RedirectionWinsOverProxyHost(t *t
 	require.NoError(t, err)
 	server := cfg.Apps.HTTP.Servers["charon_server"]
 	require.NotNil(t, server)
-	require.Len(t, server.Routes, 1) // ProxyHost's route was dropped as a Ghost Host
-	assert.Equal(t, "static_response", server.Routes[0].Handle[0]["handler"])
+	require.Len(t, siteRoutes(server), 1) // ProxyHost's route was dropped as a Ghost Host
+	assert.Equal(t, "static_response", siteRoutes(server)[0].Handle[0]["handler"])
 }
 
 // TestGenerateConfig_RedirectHostDomains_GetTLSAutomationPolicy confirms a
@@ -149,7 +149,7 @@ func TestGenerateConfig_DisabledRedirectHost_NoRouteNoTLS(t *testing.T) {
 	require.NoError(t, err)
 	server := cfg.Apps.HTTP.Servers["charon_server"]
 	if server != nil {
-		assert.Empty(t, server.Routes)
+		assert.Empty(t, siteRoutes(server))
 	}
 	if cfg.Apps.TLS != nil && cfg.Apps.TLS.Automation != nil {
 		for _, policy := range cfg.Apps.TLS.Automation.Policies {

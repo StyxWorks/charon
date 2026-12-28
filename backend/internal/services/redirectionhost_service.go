@@ -74,7 +74,8 @@ func (s *RedirectionHostService) validateRedirectionHost(host *models.Redirectio
 // checkHostWrite runs the validation and uniqueness checks shared by Create
 // and Update. It must run inside the write-locked transaction so the checks
 // and the subsequent write are atomic. A non-nil certificate_id must reference
-// an existing certificate. When admin is false, the DNS binding must not change.
+// an existing certificate. When admin is false, the DNS binding must not change. A
+// wildcard host cannot take a DNS provider that is unable to issue certificates.
 func (s *RedirectionHostService) checkHostWrite(tx *gorm.DB, host *models.RedirectionHost, excludeID uint, admin bool) error {
 	if err := s.validateRedirectionHost(host); err != nil {
 		return err
@@ -88,12 +89,21 @@ func (s *RedirectionHostService) checkHostWrite(tx *gorm.DB, host *models.Redire
 	if err := ensureCertificateExists(tx, host.CertificateID); err != nil {
 		return err
 	}
-	stored, err := storedRedirectionAdminFields(tx, excludeID)
+	stored, err := storedRedirectionRow(tx, excludeID)
 	if err != nil {
 		return err
 	}
+	var storedAdmin hostAdminFields
+	var before *hostDNSBinding
+	if stored != nil {
+		storedAdmin = hostAdminFields{dnsProviderID: stored.DNSProviderID, useDNSChallenge: stored.UseDNSChallenge}
+		before = &hostDNSBinding{domainNames: stored.DomainNames, dnsProviderID: stored.DNSProviderID}
+	}
 	next := hostAdminFields{dnsProviderID: host.DNSProviderID, useDNSChallenge: host.UseDNSChallenge}
-	return ensureAdminOnlyFieldsUnchanged(admin, stored, next)
+	if err := ensureAdminOnlyFieldsUnchanged(admin, storedAdmin, next); err != nil {
+		return err
+	}
+	return refuseUnautomatedWildcard(tx, before, hostDNSBinding{domainNames: host.DomainNames, dnsProviderID: host.DNSProviderID})
 }
 
 // Create validates and creates a new redirection host. It is the trusted

@@ -52,8 +52,7 @@ Ensure your domain is properly configured in DigitalOcean DNS:
 
 Expand **Advanced Settings** to customize:
 
-- **Propagation Timeout:** `90` seconds (DigitalOcean propagates quickly)
-- **Polling Interval:** `10` seconds (default)
+- **Propagation Timeout:** Leave blank to use the recommended `120` seconds (DigitalOcean propagates quickly). Allowed range: 30 to 600
 - **Set as Default:** Enable if this is your primary DNS provider
 
 ## Step 4: Test Connection
@@ -92,8 +91,7 @@ Charon will automatically obtain a wildcard certificate using DNS-01 challenge.
 Provider Type: digitalocean
 Name: DigitalOcean - example.com
 API Token: dop_v1_********************************
-Propagation Timeout: 90 seconds
-Polling Interval: 10 seconds
+Propagation Timeout: 120 seconds
 Default: Yes
 ```
 
@@ -136,7 +134,7 @@ The Personal Access Token needs **Write** scope, which includes:
   ```
 
 - Check DigitalOcean Status page for service issues
-- Increase Propagation Timeout to 120 seconds as a workaround
+- Raise Propagation Timeout (up to 600 seconds) as a workaround
 
 **Error:** `Record creation failed`
 

@@ -91,7 +91,7 @@ func TestNotificationProviderHandler_AppriseIgnoredForOtherTypes(t *testing.T) {
 
 	var stored models.NotificationProvider
 	require.NoError(t, db.First(&stored, "name = ?", "Discord").Error)
-	assert.Empty(t, stored.ServiceConfig, "an apprise object on another type writes no service_config")
+	assert.JSONEq(t, `{"values":{},"secret_keys":["webhook_url"]}`, stored.ServiceConfig, "an apprise object on another type is not stored")
 }
 
 func TestNotificationProviderHandler_ListRedactsApprise_ForNonAdmins(t *testing.T) {

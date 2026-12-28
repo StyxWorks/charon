@@ -4,7 +4,8 @@ import { toast } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import { type OrthrusAgent } from '../../api/orthrus';
+import { writeAccessErrorMessage } from '../../api/errorBody';
+import { type OrthrusAgent, type PatchAgentRequest, WRITE_RATE_LIMITS } from '../../api/orthrus';
 import { useAgentProxyStatus, usePatchAgent } from '../../hooks/useOrthrus';
 import { Button } from '../ui/Button';
 import {
@@ -17,6 +18,8 @@ import {
 } from '../ui/Dialog';
 import { Input } from '../ui/Input';
 import { Switch } from '../ui/Switch';
+import { AgentWriteRateFields } from './AgentWriteRateFields';
+import { normalizeWriteRate, parseWriteRateInput } from './writeRateLimit';
 
 interface AgentWriteModeDialogProps {
   agent: OrthrusAgent;
@@ -38,6 +41,10 @@ interface AgentWriteModeDialogProps {
  * deliberate operator-consent trust model: the typed-name confirmation step
  * below exists specifically to make that unambiguous before the toggle can
  * be turned on.
+ *
+ * The write request limit (burst and per-minute) is shown only while write
+ * access is on. Save sends only the fields that changed, so an unchanged
+ * toggle never writes a false audit entry.
  */
 export function AgentWriteModeDialog({ agent, open, onClose }: AgentWriteModeDialogProps) {
   const { t } = useTranslation();
@@ -47,16 +54,38 @@ export function AgentWriteModeDialog({ agent, open, onClose }: AgentWriteModeDia
 
   const { data: proxyStatus } = useAgentProxyStatus(agent.uuid, open && isOnline);
 
+  // Compared and seeded against the effective values the backend enforces, so an out-of-bounds stored value
+  // (R7) shows and compares as the number actually in use.
+  const storedBurst = normalizeWriteRate(agent.write_rate_burst, WRITE_RATE_LIMITS.burst);
+  const storedPerMinute = normalizeWriteRate(agent.write_rate_per_minute, WRITE_RATE_LIMITS.perMinute);
+
   const [desiredEnabled, setDesiredEnabled] = useState(agent.write_enabled);
   const [confirmText, setConfirmText] = useState('');
+  const [burstText, setBurstText] = useState(String(storedBurst));
+  const [perMinuteText, setPerMinuteText] = useState(String(storedPerMinute));
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Re-seed on open or when the stored write mode changes (adjust-during-render, no effect).
-  const [seededFor, setSeededFor] = useState({ open, writeEnabled: agent.write_enabled });
-  if (seededFor.open !== open || seededFor.writeEnabled !== agent.write_enabled) {
-    setSeededFor({ open, writeEnabled: agent.write_enabled });
+  // Re-seed on open or when a stored value changes (adjust-during-render, no effect). A refetch that
+  // leaves the stored values unchanged does not touch an edit in progress.
+  const [seededFor, setSeededFor] = useState({
+    open,
+    writeEnabled: agent.write_enabled,
+    burst: storedBurst,
+    perMinute: storedPerMinute,
+  });
+  if (
+    seededFor.open !== open ||
+    seededFor.writeEnabled !== agent.write_enabled ||
+    seededFor.burst !== storedBurst ||
+    seededFor.perMinute !== storedPerMinute
+  ) {
+    setSeededFor({ open, writeEnabled: agent.write_enabled, burst: storedBurst, perMinute: storedPerMinute });
     if (open) {
       setDesiredEnabled(agent.write_enabled);
       setConfirmText('');
+      setBurstText(String(storedBurst));
+      setPerMinuteText(String(storedPerMinute));
+      setSaveError(null);
     }
   }
 
@@ -68,22 +97,50 @@ export function AgentWriteModeDialog({ agent, open, onClose }: AgentWriteModeDia
   // dialog session must not require typing anything either.
   const requiresConfirmation = desiredEnabled && !agent.write_enabled;
   const confirmMatches = confirmText.trim() === agent.name;
-  const canSave = !requiresConfirmation || confirmMatches;
+
+  // The limit fields exist only while write access is on. When it is off they are neither validated
+  // nor sent, so a stale invalid value cannot block turning access off.
+  const burstValue = parseWriteRateInput(burstText, WRITE_RATE_LIMITS.burst);
+  const perMinuteValue = parseWriteRateInput(perMinuteText, WRITE_RATE_LIMITS.perMinute);
+  const rateValid = burstValue !== null && perMinuteValue !== null;
+  const changedBurst =
+    desiredEnabled && burstValue !== null && burstValue !== storedBurst ? burstValue : undefined;
+  const changedPerMinute =
+    desiredEnabled && perMinuteValue !== null && perMinuteValue !== storedPerMinute
+      ? perMinuteValue
+      : undefined;
+  const rateChanged = changedBurst !== undefined || changedPerMinute !== undefined;
+
+  const canSave = (!requiresConfirmation || confirmMatches) && (!desiredEnabled || rateValid);
+
+  const handleReset = () => {
+    setBurstText(String(WRITE_RATE_LIMITS.burst.default));
+    setPerMinuteText(String(WRITE_RATE_LIMITS.perMinute.default));
+    setSaveError(null);
+  };
 
   const handleSave = () => {
     if (!canSave) return;
-    const wasTurnedOn = requiresConfirmation; // off→on transition — same predicate
-                                                // already computed above to gate
-                                                // the typed-confirmation step; reused
-                                                // here rather than re-derived, since
-                                                // desiredEnabled/agent.write_enabled
-                                                // cannot change between this render
-                                                // and this synchronous save call.
+
+    // Send only what changed. An unchanged toggle is not sent, so a rate-only save does not create a
+    // false orthrus_write_enabled / orthrus_write_disabled audit entry.
+    const req: PatchAgentRequest = {};
+    if (desiredEnabled !== agent.write_enabled) req.write_enabled = desiredEnabled;
+    if (changedBurst !== undefined) req.write_rate_burst = changedBurst;
+    if (changedPerMinute !== undefined) req.write_rate_per_minute = changedPerMinute;
+
+    if (Object.keys(req).length === 0) {
+      onClose();
+      return;
+    }
+
+    // A change to write access or to the limit only takes effect on the agent's next reconnect.
+    const needsRestart = requiresConfirmation || rateChanged;
     patch(
-      { uuid: agent.uuid, req: { write_enabled: desiredEnabled } },
+      { uuid: agent.uuid, req },
       {
         onSuccess: (updatedAgent) => {
-          if (wasTurnedOn && updatedAgent.status === 'online') {
+          if (needsRestart && updatedAgent.status === 'online') {
             toast.success(
               t('hecate.writeMode.restartRequiredToast', { name: agent.name }),
               { id: `write-mode-restart-${agent.uuid}`, duration: 8000 },
@@ -91,12 +148,24 @@ export function AgentWriteModeDialog({ agent, open, onClose }: AgentWriteModeDia
           }
           onClose();
         },
+        onError: (saveErr) => {
+          setSaveError(writeAccessErrorMessage(saveErr, t));
+        },
       },
     );
   };
 
+  // Active values are 0 while the agent is offline or read-only, so the limits are compared only when
+  // write access is on at both ends. The live limit must match the normalized stored value.
+  const liveRatesDiffer =
+    proxyStatus !== undefined &&
+    agent.write_enabled &&
+    proxyStatus.active_write_enabled &&
+    (proxyStatus.active_write_rate_burst !== storedBurst ||
+      proxyStatus.active_write_rate_per_minute !== storedPerMinute);
   const configuredDiffersFromActive =
-    proxyStatus !== undefined && proxyStatus.active_write_enabled !== agent.write_enabled;
+    proxyStatus !== undefined &&
+    (proxyStatus.active_write_enabled !== agent.write_enabled || liveRatesDiffer);
 
   const auditLogHref = `/audit-logs?resource_uuid=${encodeURIComponent(agent.uuid)}&event_category=orthrus_write`;
 
@@ -121,6 +190,7 @@ export function AgentWriteModeDialog({ agent, open, onClose }: AgentWriteModeDia
               onCheckedChange={(checked) => {
                 setDesiredEnabled(checked);
                 if (!checked) setConfirmText('');
+                setSaveError(null);
               }}
               disabled={isPending}
             />
@@ -150,6 +220,24 @@ export function AgentWriteModeDialog({ agent, open, onClose }: AgentWriteModeDia
             </div>
           )}
 
+          {/* Write request limit — only while write access is on */}
+          {desiredEnabled && (
+            <AgentWriteRateFields
+              burstText={burstText}
+              perMinuteText={perMinuteText}
+              onBurstChange={(text) => {
+                setBurstText(text);
+                setSaveError(null);
+              }}
+              onPerMinuteChange={(text) => {
+                setPerMinuteText(text);
+                setSaveError(null);
+              }}
+              onReset={handleReset}
+              disabled={isPending}
+            />
+          )}
+
           {/* Security warning — distinct from AgentExternalProxyDialog's
               network-exposure warning: different DOM node, different copy,
               describes a permissions escalation rather than a network
@@ -167,6 +255,12 @@ export function AgentWriteModeDialog({ agent, open, onClose }: AgentWriteModeDia
           {configuredDiffersFromActive && (
             <p className="text-xs text-content-secondary italic">
               {t('hecate.writeMode.reconnectNotice')}
+            </p>
+          )}
+
+          {saveError && (
+            <p role="alert" className="text-xs text-destructive">
+              {saveError}
             </p>
           )}
 

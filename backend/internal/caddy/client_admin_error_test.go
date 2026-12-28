@@ -213,6 +213,7 @@ func TestConfigSecretValuesCollectsOnlyCredentialLeaves(t *testing.T) {
 	body := []byte(`{
 		"name":"plain-name",
 		"provider":{"name":"cloudflare","api_token":"FAKE-cfg-0013"},
+		"zone":{"provider":{"name":"tencentcloud","SecretId":"FAKE-cfg-0021","SecretKey":"FAKE-cfg-0022"}},
 		"crowdsec":{"api_key":"FAKE-cfg-0014","retries":"FAKE-cfg-0015"},
 		"token_path":"/etc/charon/FAKE-cfg-path",
 		"headers":{"request":{"set":{"Cookie":["FAKE-cfg-0016"],"Accept":["FAKE-cfg-0017"]}}},
@@ -222,10 +223,10 @@ func TestConfigSecretValuesCollectsOnlyCredentialLeaves(t *testing.T) {
 
 	values := configSecretValues(body)
 
-	for _, want := range []string{"FAKE-cfg-0013", "FAKE-cfg-0014", "FAKE-cfg-0016", "FAKE-cfg-0018"} {
+	for _, want := range []string{"FAKE-cfg-0013", "FAKE-cfg-0014", "FAKE-cfg-0016", "FAKE-cfg-0018", "FAKE-cfg-0021", "FAKE-cfg-0022"} {
 		require.Contains(t, values, want)
 	}
-	for _, unwanted := range []string{"plain-name", "cloudflare", "FAKE-cfg-0015", "FAKE-cfg-path", "FAKE-cfg-0017"} {
+	for _, unwanted := range []string{"plain-name", "cloudflare", "tencentcloud", "FAKE-cfg-0015", "FAKE-cfg-path", "FAKE-cfg-0017"} {
 		require.NotContains(t, values, unwanted)
 	}
 }

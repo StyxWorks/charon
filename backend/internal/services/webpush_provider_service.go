@@ -73,6 +73,10 @@ func (s *NotificationService) ProvisionWebPush(name, vapidSubject string) (*mode
 		return nil, fmt.Errorf(`%w: vapid_subject must start with "mailto:" or "https://"`, ErrWebPushInvalidRequest)
 	}
 
+	if err := s.CheckProviderTypeSwitch("webpush"); err != nil {
+		return nil, err
+	}
+
 	var count int64
 	if err := withTransientSQLiteLockRetry(func() error {
 		return s.DB.Model(&models.NotificationProvider{}).Where("type = ?", "webpush").Count(&count).Error
