@@ -60,12 +60,16 @@ import {
 } from '../../utils/wait-helpers';
 import { getToastLocator } from '../../utils/ui-helpers';
 
-/** Reloads the page and returns the stored settings it loaded, so a test does not read a field before it is filled. */
-async function reloadAndReadSettings(page: Page): Promise<Record<string, string>> {
+/**
+ * Loads System Settings afresh and returns the stored settings it fetched, so a test does not read a field before it is filled.
+ * Leaves the page first: a request the old page still had in flight would match too, and its body is lost on navigation.
+ */
+async function loadAndReadSettings(page: Page): Promise<Record<string, string>> {
+  await page.goto('about:blank');
   const loaded = page.waitForResponse(
     (response) => response.url().endsWith('/api/v1/settings') && response.request().method() === 'GET'
   );
-  await page.reload();
+  await page.goto('/settings/system');
   return (await loaded).json();
 }
 
@@ -262,7 +266,7 @@ test.describe('System Settings', () => {
       let originalKeepalive = '';
 
       await test.step('Save is off until a setting changes', async () => {
-        originalKeepalive = (await reloadAndReadSettings(page))['caddy.keepalive_idle'] ?? '';
+        originalKeepalive = (await loadAndReadSettings(page))['caddy.keepalive_idle'] ?? '';
         await expect(keepaliveInput).toHaveValue(originalKeepalive);
         await expect(saveButton.first()).toBeDisabled();
         await keepaliveInput.fill(originalKeepalive === '2m' ? '3m' : '2m');
@@ -438,7 +442,7 @@ test.describe('System Settings', () => {
       let originalUrl: string;
 
       await test.step('Get original URL value', async () => {
-        originalUrl = (await reloadAndReadSettings(page))['app.public_url'] ?? '';
+        originalUrl = (await loadAndReadSettings(page))['app.public_url'] ?? '';
         await expect(publicUrlInput).toHaveValue(originalUrl);
       });
 
