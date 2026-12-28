@@ -39,31 +39,29 @@ func validCertificatePEM(t *testing.T, names ...string) string {
 // The expected values are those of CertMagic v0.25.6 (SubjectIsInternal, SubjectQualifiesForPublicCert).
 func TestInternalNames(t *testing.T) {
 	tests := []struct {
-		name             string
-		internalSuffix   bool
-		internalWildcard bool
+		name     string
+		internal bool
 	}{
-		{"localhost", true, false},
-		{"app.localhost", true, false},
-		{"app.local", true, false},
-		{"app.internal", true, false},
-		{"app.home.arpa", true, false},
-		{"home.arpa", false, false},
-		{"app.lan", false, false},
-		{"example.com", false, false},
-		{"mylocal", false, false},
-		{"*.localhost", true, true},
-		{"*.home.arpa", true, true},
-		{"*.app.internal", true, true},
-		{"*.lan", false, true},
-		{"*.corp", false, true},
-		{"*.example.lan", false, false},
-		{"*.example.org", false, false},
+		{"localhost", true},
+		{"app.localhost", true},
+		{"app.local", true},
+		{"app.internal", true},
+		{"app.home.arpa", true},
+		{"home.arpa", false},
+		{"app.lan", false},
+		{"example.com", false},
+		{"mylocal", false},
+		{"*.localhost", true},
+		{"*.home.arpa", true},
+		{"*.app.internal", true},
+		{"*.lan", true},
+		{"*.corp", true},
+		{"*.example.lan", false},
+		{"*.example.org", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.internalSuffix, hasInternalSuffix(tt.name))
-			require.Equal(t, tt.internalWildcard, isInternalWildcard(tt.name))
+			require.Equal(t, tt.internal, isInternalName(tt.name))
 		})
 	}
 }

@@ -12,17 +12,13 @@ import (
 // internalSuffixes are the name endings Caddy never requests a public certificate for.
 var internalSuffixes = []string{".localhost", ".local", ".internal", ".home.arpa"}
 
-// hasInternalSuffix mirrors the suffix rule of CertMagic's SubjectIsInternal. Use it for plain names.
-func hasInternalSuffix(name string) bool {
-	return name == "localhost" || slices.ContainsFunc(internalSuffixes, func(suffix string) bool {
-		return strings.HasSuffix(name, suffix)
-	})
-}
-
-// isInternalWildcard mirrors CertMagic's SubjectQualifiesForPublicCert: a wildcard with an internal suffix, or with
-// only one dot (*.lan), gets no public certificate, so Caddy's local authority issues it.
-func isInternalWildcard(name string) bool {
-	return isWildcard(name) && (hasInternalSuffix(name) || strings.Count(name, ".") == 1)
+// isInternalName reports whether Caddy's local authority issues for name, because no public authority does: localhost, a
+// name with an internal ending, or a wildcard with only one dot (*.lan). It mirrors CertMagic's
+// SubjectQualifiesForPublicCert. Caddy does this only while no policy lists the name.
+func isInternalName(name string) bool {
+	return name == "localhost" ||
+		(isWildcard(name) && strings.Count(name, ".") == 1) ||
+		slices.ContainsFunc(internalSuffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
 }
 
 func isWildcard(name string) bool {
