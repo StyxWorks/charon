@@ -11,11 +11,12 @@ import (
 )
 
 // Folders CertMagic stores a certificate under, one per certificate authority. They must match Caddy's storage layout:
-// check them when Caddy or CertMagic is updated.
+// check them when Caddy or CertMagic is updated. CertMagic lowercases every storage key, so the names are lowercase even
+// where the URL of the authority is not.
 const (
 	letsEncryptFolder        = "acme-v02.api.letsencrypt.org-directory"
 	letsEncryptStagingFolder = "acme-staging-v02.api.letsencrypt.org-directory"
-	zeroSSLFolder            = "zerossl"
+	zeroSSLFolder            = "acme.zerossl.com-v2-dv90"
 )
 
 // storedCertificateLookup reports whether Caddy's storage holds a certificate for wildcard that Caddy would still
@@ -28,18 +29,11 @@ func (s issuerSettings) issuerFolders() []string {
 	if s.acmeEmail == "" {
 		return []string{letsEncryptFolder}
 	}
-	acme := letsEncryptFolder
-	if s.staging {
-		acme = letsEncryptStagingFolder
+	var folders []string
+	for _, authority := range s.authorities() {
+		folders = append(folders, authority.folder)
 	}
-	switch s.sslProvider {
-	case "letsencrypt":
-		return []string{acme}
-	case "zerossl":
-		return []string{zeroSSLFolder}
-	default: // "both" or empty
-		return []string{acme, zeroSSLFolder}
-	}
+	return folders
 }
 
 // storedCertificatesIn returns the lookup for the certificates below Caddy's storage root.

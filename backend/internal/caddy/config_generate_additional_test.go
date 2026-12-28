@@ -11,40 +11,6 @@ import (
 	"github.com/styxworks/charon/backend/internal/models"
 )
 
-func TestGenerateConfig_ZerosslAndBothProviders(t *testing.T) {
-	hosts := []models.ProxyHost{
-		{
-			UUID:        "h1",
-			DomainNames: "a.example.com",
-			Enabled:     true,
-			ForwardHost: "127.0.0.1",
-			ForwardPort: 8080,
-		},
-	}
-
-	// Zerossl provider
-	cfgZ, err := GenerateConfig(hosts, "/data/caddy/data", "admin@example.com", "/frontend/dist", "zerossl", false, false, false, false, false, "", nil, nil, nil, nil, nil)
-	require.NoError(t, err)
-	require.NotNil(t, cfgZ.Apps.TLS)
-	// Expect only zerossl issuer present
-	issuers := cfgZ.Apps.TLS.Automation.Policies[0].IssuersRaw
-	foundZerossl := false
-	for _, i := range issuers {
-		m := i.(map[string]any)
-		if m["module"] == "zerossl" {
-			foundZerossl = true
-		}
-	}
-	require.True(t, foundZerossl)
-
-	// Default/both provider
-	cfgBoth, err := GenerateConfig(hosts, "/data/caddy/data", "admin@example.com", "/frontend/dist", "", false, false, false, false, false, "", nil, nil, nil, nil, nil)
-	require.NoError(t, err)
-	issuersBoth := cfgBoth.Apps.TLS.Automation.Policies[0].IssuersRaw
-	// We should have at least 2 issuers (acme + zerossl)
-	require.GreaterOrEqual(t, len(issuersBoth), 2)
-}
-
 func TestGenerateConfig_SecurityPipeline_Order_Locations(t *testing.T) {
 	keyPath := withTestBouncerKey(t)
 	// Create host with a location so location-level handlers are generated

@@ -706,62 +706,6 @@ func TestBuildSecurityHeadersHandler_CompleteProfile(t *testing.T) {
 	require.Contains(t, headers["Permissions-Policy"][0], "camera=(self)")
 }
 
-// TestGenerateConfig_SSLProviderZeroSSL verifies ZeroSSL issuer configuration
-func TestGenerateConfig_SSLProviderZeroSSL(t *testing.T) {
-	hosts := []models.ProxyHost{
-		{
-			UUID:        "test-uuid",
-			DomainNames: "test.example.com",
-			ForwardHost: "app",
-			ForwardPort: 8080,
-			Enabled:     true,
-		},
-	}
-
-	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "zerossl", false, false, false, false, false, "", nil, nil, nil, nil, nil)
-	require.NoError(t, err)
-	require.NotNil(t, config.Apps.TLS)
-	require.NotNil(t, config.Apps.TLS.Automation)
-	require.Len(t, config.Apps.TLS.Automation.Policies, 1)
-
-	issuers := config.Apps.TLS.Automation.Policies[0].IssuersRaw
-	require.Len(t, issuers, 1)
-
-	issuer := issuers[0].(map[string]any)
-	require.Equal(t, "zerossl", issuer["module"])
-}
-
-// TestGenerateConfig_SSLProviderBoth verifies both Let's Encrypt and ZeroSSL
-func TestGenerateConfig_SSLProviderBoth(t *testing.T) {
-	hosts := []models.ProxyHost{
-		{
-			UUID:        "test-uuid",
-			DomainNames: "test.example.com",
-			ForwardHost: "app",
-			ForwardPort: 8080,
-			Enabled:     true,
-		},
-	}
-
-	// Test with "both" provider
-	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "both", false, false, false, false, false, "", nil, nil, nil, nil, nil)
-	require.NoError(t, err)
-	require.NotNil(t, config.Apps.TLS)
-	require.NotNil(t, config.Apps.TLS.Automation)
-	require.Len(t, config.Apps.TLS.Automation.Policies, 1)
-
-	issuers := config.Apps.TLS.Automation.Policies[0].IssuersRaw
-	require.Len(t, issuers, 2)
-
-	// First should be ACME (Let's Encrypt)
-	issuer1 := issuers[0].(map[string]any)
-	require.Equal(t, "acme", issuer1["module"])
-
-	// Second should be ZeroSSL
-	issuer2 := issuers[1].(map[string]any)
-	require.Equal(t, "zerossl", issuer2["module"])
-}
-
 // TestGenerateConfig_DuplicateDomains verifies Ghost Host duplicate detection
 func TestGenerateConfig_DuplicateDomains(t *testing.T) {
 	hosts := []models.ProxyHost{

@@ -41,7 +41,14 @@ const (
 	contractProviderID   = uint(1)
 	contractCredential   = "contract-credential"
 	contractEmail        = "admin@example.org"
-	contractLetsEncrypt  = "acme-v02.api.letsencrypt.org-directory"
+
+	// The authorities by their storage folders. CertMagic lowercases these, also where the URL is not lowercase.
+	contractLetsEncrypt = "acme-v02.api.letsencrypt.org-directory"
+	contractZeroSSL     = "acme.zerossl.com-v2-dv90"
+
+	// The authorities by their ACME directories. Charon sends none for Let's Encrypt, which is Caddy's default.
+	contractLetsEncryptCA = ""
+	contractZeroSSLCA     = "https://acme.zerossl.com/v2/DV90"
 
 	// contractStorageDir and the log directory derived from it are created inside the
 	// container, where the unprivileged runtime user can write only below /tmp.
@@ -252,18 +259,18 @@ type contractMode struct {
 	name            string
 	sslProvider     string
 	multiCredential bool
-	issuers         []string
+	cas             []string // the ACME directory of each issuer
 
 	// authorities are the issuers Caddy asks for a public name when an email is set, by the names of its storage folders.
 	authorities []string
 }
 
 var contractModes = []contractMode{
-	{name: "acme", sslProvider: "letsencrypt", issuers: []string{"acme"}, authorities: []string{contractLetsEncrypt}},
-	{name: "zerossl", sslProvider: "zerossl", issuers: []string{"zerossl"}, authorities: []string{"zerossl"}},
+	{name: "acme", sslProvider: "letsencrypt", cas: []string{contractLetsEncryptCA}, authorities: []string{contractLetsEncrypt}},
+	{name: "zerossl", sslProvider: "zerossl", cas: []string{contractZeroSSLCA}, authorities: []string{contractZeroSSL}},
 	{
-		name: "multi-credential", multiCredential: true, issuers: []string{"acme", "zerossl"},
-		authorities: []string{contractLetsEncrypt, "zerossl"},
+		name: "multi-credential", multiCredential: true, cas: []string{contractLetsEncryptCA, contractZeroSSLCA},
+		authorities: []string{contractLetsEncrypt, contractZeroSSL},
 	},
 }
 
@@ -596,22 +603,17 @@ func checkContractRow(t *testing.T, image string, plugin dnsprovider.ProviderPlu
 				return
 			}
 			challenges := dnsChallenges(t, config)
-			issuers := make([]string, 0, len(challenges))
-			for issuer := range challenges {
-				issuers = append(issuers, issuer)
-			}
-			slices.Sort(issuers)
-			if !slices.Equal(issuers, mode.issuers) {
-				t.Fatalf("DNS challenge set for issuers %v, want %v", issuers, mode.issuers)
+			if cas := slices.Sorted(maps.Keys(challenges)); !slices.Equal(cas, mode.cas) {
+				t.Fatalf("DNS challenge set for ACME directories %q, want %q", cas, mode.cas)
 			}
 
-			for issuer, challenge := range challenges {
+			for ca, challenge := range challenges {
 				want := maps.Clone(row.want)
 				if row.keyFile != "" {
 					want[row.keyFile] = requireKeyFile(t, jsonObject(t, challenge["provider"])[row.keyFile])
 				}
 				if !reflect.DeepEqual(challenge["provider"], any(want)) {
-					t.Errorf("%s provider config = %v, want %v", issuer, challenge["provider"], want)
+					t.Errorf("provider config for ACME directory %q = %v, want %v", ca, challenge["provider"], want)
 				}
 			}
 			requireAccepted(t, image, config)
@@ -666,8 +668,8 @@ func plainSubjects(t *testing.T, config map[string]any) any {
 	issuers, _ := policy["issuers"].([]any)
 	for _, raw := range issuers {
 		issuer := jsonObject(t, raw)
-		if issuer["challenges"] != nil || issuer["cname_validation"] != nil {
-			t.Errorf("issuer %v has a DNS challenge", issuer["module"])
+		if issuer["challenges"] != nil {
+			t.Errorf("the issuer for ACME directory %v has a DNS challenge", issuer["ca"])
 		}
 	}
 	return policy["subjects"]
@@ -689,7 +691,7 @@ func storeContractCertificate(t *testing.T, storageDir string) {
 		t.Fatalf("create the certificate: %v", err)
 	}
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	for _, issuer := range []string{contractLetsEncrypt, "zerossl"} {
+	for _, issuer := range []string{contractLetsEncrypt, contractZeroSSL} {
 		dir := filepath.Join(storageDir, "certificates", issuer, "wildcard_."+contractBaseDomain)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatalf("create the storage directory: %v", err)
@@ -792,7 +794,8 @@ func workingContractConfig(t *testing.T, mode contractMode) map[string]any {
 	return generateContractConfig(t, "cloudflare", contractRows["cloudflare"].creds, mode)
 }
 
-// dnsChallenges returns the DNS challenge object of each issuer in the wildcard's policy, by issuer module.
+// dnsChallenges returns the DNS challenge object of each issuer in the wildcard's policy, by the issuer's ACME
+// directory.
 func dnsChallenges(t *testing.T, config map[string]any) map[string]map[string]any {
 	t.Helper()
 	policies, ok := jsonPath(t, config, "apps", "tls", "automation")["policies"].([]any)
@@ -808,18 +811,14 @@ func dnsChallenges(t *testing.T, config map[string]any) map[string]map[string]an
 		issuers, _ := jsonObject(t, policy)["issuers"].([]any)
 		for _, raw := range issuers {
 			issuer := jsonObject(t, raw)
-			module := fmt.Sprint(issuer["module"])
-			if _, seen := challenges[module]; seen {
-				t.Fatalf("%s covers the wildcard twice", module)
+			if issuer["module"] != "acme" {
+				t.Fatalf("unexpected issuer %q for the wildcard", issuer["module"])
 			}
-			switch module {
-			case "acme":
-				challenges[module] = jsonPath(t, issuer, "challenges", "dns")
-			case "zerossl":
-				challenges[module] = jsonPath(t, issuer, "cname_validation")
-			default:
-				t.Fatalf("unexpected issuer %q for the wildcard", module)
+			ca, _ := issuer["ca"].(string)
+			if _, seen := challenges[ca]; seen {
+				t.Fatalf("ACME directory %q covers the wildcard twice", ca)
 			}
+			challenges[ca] = jsonPath(t, issuer, "challenges", "dns")
 		}
 	}
 	if len(challenges) == 0 {
@@ -947,7 +946,8 @@ func runCaddy(t *testing.T, image string, config map[string]any, names int) cadd
 			Issuer     string `json:"issuer"`
 		}
 		if json.Unmarshal([]byte(line), &entry) == nil && entry.Message == "could not get certificate from issuer" {
-			run.refused[entry.Identifier] = append(run.refused[entry.Identifier], entry.Issuer)
+			// The log has the case of the URL. Lowercase, as in the storage folder.
+			run.refused[entry.Identifier] = append(run.refused[entry.Identifier], strings.ToLower(entry.Issuer))
 		}
 	}
 	return run

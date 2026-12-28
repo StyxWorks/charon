@@ -39,7 +39,8 @@ func TestGenerateConfig_SkipsLegacyInvalidDomainEntries(t *testing.T) {
 		},
 	}
 
-	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "", false, false, false, false, true, "", nil, nil, nil, nil, nil)
+	// With Let's Encrypt only, the config names no authority URL, so any "https://" comes from a stored domain.
+	config, err := GenerateConfig(hosts, "/tmp/caddy-data", "admin@example.com", "", "letsencrypt", false, false, false, false, true, "", nil, nil, nil, nil, nil)
 	require.NoError(t, err, "a legacy bad row must not fail the whole generation")
 
 	raw, err := json.Marshal(config)

@@ -639,3 +639,72 @@ func TestPlanInternalCertificates_WithoutNamesCoversEverything(t *testing.T) {
 	require.Len(t, plan.policies, 1)
 	require.Empty(t, plan.policies[0].Subjects)
 }
+
+// Both authorities are ACME services, so they take the same DNS-01 challenge (GitHub #2521).
+func TestGenerateConfig_CertificateAuthorities(t *testing.T) {
+	const (
+		email     = "admin@example.org"
+		stagingCA = "https://acme-staging-v02.api.letsencrypt.org/directory"
+		zeroSSLCA = "https://acme.zerossl.com/v2/DV90"
+	)
+	t.Setenv("CHARON_ENV", "")
+	settings := []struct {
+		name        string
+		sslProvider string
+		staging     bool
+		cas         []string // empty for Let's Encrypt production, which is Caddy's default
+	}{
+		{"letsencrypt", "letsencrypt", false, []string{""}},
+		{"letsencrypt staging", "letsencrypt", true, []string{stagingCA}},
+		{"zerossl", "zerossl", false, []string{zeroSSLCA}},
+		{"both", "both", false, []string{"", zeroSSLCA}},
+		{"unset", "", false, []string{"", zeroSSLCA}},
+		// A test system must not get trusted certificates from the fallback.
+		{"unset staging", "", true, []string{stagingCA}},
+	}
+
+	credentials := map[string]string{"api_token": testutil.CloudflareToken("authority")}
+	single := DNSProviderConfig{ID: testProviderID, ProviderType: "cloudflare", Credentials: credentials, PropagationTimeout: 5}
+	multi := zoneCredentialConfig(testProviderID, "cloudflare", map[string]map[string]string{"example.org": credentials})
+	multi.PropagationTimeout = 5
+	challenges := map[string]any{"dns": map[string]any{
+		"provider":            map[string]any{"name": "cloudflare", "api_token": credentials["api_token"]},
+		"propagation_timeout": int64(5_000_000_000),
+	}}
+	shapes := []struct {
+		name       string
+		domains    string
+		providerID uint
+		providers  []DNSProviderConfig
+		challenges map[string]any
+	}{
+		{"plain name", "app.example.org", 0, nil, nil},
+		{"no public name", "nas.local", 0, nil, nil},
+		{"DNS-01", testWildcard, testProviderID, []DNSProviderConfig{single}, challenges},
+		{"DNS-01 with zone credentials", testWildcard, testProviderID, []DNSProviderConfig{multi}, challenges},
+	}
+
+	for _, setting := range settings {
+		for _, shape := range shapes {
+			t.Run(setting.name+"/"+shape.name, func(t *testing.T) {
+				var want []any
+				for _, ca := range setting.cas {
+					issuer := map[string]any{"module": "acme", "email": email}
+					if ca != "" {
+						issuer["ca"] = ca
+					}
+					if shape.challenges != nil {
+						issuer["challenges"] = shape.challenges
+					}
+					want = append(want, issuer)
+				}
+
+				config, err := GenerateConfig([]models.ProxyHost{planHost(shape.domains, shape.providerID)}, t.TempDir(), email, "",
+					setting.sslProvider, setting.staging, false, false, false, false, "", nil, nil, nil, nil, shape.providers)
+				require.NoError(t, err)
+				require.Len(t, config.Apps.TLS.Automation.Policies, 1)
+				require.Equal(t, want, config.Apps.TLS.Automation.Policies[0].IssuersRaw)
+			})
+		}
+	}
+}

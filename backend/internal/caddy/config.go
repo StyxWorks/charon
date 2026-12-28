@@ -1772,11 +1772,12 @@ func getDefaultSecurityHeaderProfile() *models.SecurityHeaderProfile {
 	}
 }
 
-// buildACMEIssuer builds a tls.issuance.acme issuer config. When providerConfig is
-// non-nil, a DNS-01 challenge is configured under challenges.dns (the shape the ACME
-// issuer's Challenges.DNS field expects). Pass a nil providerConfig for the plain
-// HTTP-01 issuer used for non-wildcard/default policies.
-func buildACMEIssuer(acmeEmail string, acmeStaging bool, providerConfig map[string]any, propagationTimeoutSeconds int64) map[string]any {
+// buildACMEIssuer builds a tls.issuance.acme issuer config. ca is the directory URL of the
+// certificate authority; empty means Let's Encrypt production, Caddy's default. When
+// providerConfig is non-nil, a DNS-01 challenge is configured under challenges.dns (the
+// shape the ACME issuer's Challenges.DNS field expects). Pass a nil providerConfig for the
+// plain HTTP-01 issuer used for non-wildcard/default policies.
+func buildACMEIssuer(acmeEmail, ca string, providerConfig map[string]any, propagationTimeoutSeconds int64) map[string]any {
 	acmeIssuer := map[string]any{
 		"module": "acme",
 		"email":  acmeEmail,
@@ -1789,29 +1790,10 @@ func buildACMEIssuer(acmeEmail string, acmeStaging bool, providerConfig map[stri
 			},
 		}
 	}
-	if acmeStaging {
-		acmeIssuer["ca"] = "https://acme-staging-v02.api.letsencrypt.org/directory"
+	if ca != "" {
+		acmeIssuer["ca"] = ca
 	}
 	return acmeIssuer
-}
-
-// buildZeroSSLIssuer builds a tls.issuance.zerossl issuer config. Unlike the ACME
-// issuer, Caddy's ZeroSSLIssuer has no "challenges" field at all -- DNS-01 validation
-// is configured via its cname_validation (*DNSChallengeConfig) field, so provider and
-// propagation_timeout are nested directly under cname_validation, not under a "dns"
-// sub-key. Pass a nil providerConfig for the plain issuer used for non-wildcard/default
-// policies.
-func buildZeroSSLIssuer(providerConfig map[string]any, propagationTimeoutSeconds int64) map[string]any {
-	zeroSSLIssuer := map[string]any{
-		"module": "zerossl",
-	}
-	if providerConfig != nil {
-		zeroSSLIssuer["cname_validation"] = map[string]any{
-			"provider":            providerConfig,
-			"propagation_timeout": propagationTimeoutSeconds * 1_000_000_000, // seconds to nanoseconds
-		}
-	}
-	return zeroSSLIssuer
 }
 
 // hasWildcard checks if any domain in the list is a wildcard domain
