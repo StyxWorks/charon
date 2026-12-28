@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-95e08cda03092b1e
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:5cf25b6461a9795650643b2f4f9c1e1be964a6862526fb76dc0b640dad42de6e
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-5a844b511df326c1
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:5dfa1428cfa1b4d2b677d8df4c7a663d75b4b98a2d39462f3521f5b6ba9a0bf1
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -912,9 +912,9 @@ RUN set -e; \
     _retry go get go.opentelemetry.io/otel@v1.48.0; \
     # GHSA-xmrv-pmrh-hhx2: AWS SDK v2 event stream injection
     # renovate: datasource=go depName=github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream
-    _retry go get github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream@v1.8.2; \
+    _retry go get github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream@v1.8.3; \
     # renovate: datasource=go depName=github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs
-    _retry go get github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs@v1.96.1; \
+    _retry go get github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs@v1.96.2; \
     _retry go get github.com/aws/aws-sdk-go-v2/service/kinesis@v1.43.7; \
     _retry go get github.com/aws/aws-sdk-go-v2/service/s3@v1.102.1; \
     # CVE-2026-32952: go-ntlmssp DoS via malicious NTLM challenge response
