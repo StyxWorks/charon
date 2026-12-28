@@ -257,6 +257,18 @@ describe('ProxyHostForm', () => {
     expect(screen.getByLabelText(/Application Preset/)).toHaveAttribute('role', 'combobox')
   })
 
+  it('offers an automatic certificate without naming an authority', async () => {
+    renderWithClient(
+      <ProxyHostForm onSubmit={mockOnSubmit} onCancel={mockOnCancel} />
+    )
+
+    expect(await screen.findByRole('combobox', { name: 'SSL Certificate' })).toHaveTextContent(
+      'certificates.autoManage'
+    )
+    expect(screen.getByText('certificates.autoManageHelp')).toBeInTheDocument()
+    expect(screen.queryByText(/Let's Encrypt/)).not.toBeInTheDocument()
+  })
+
   it('prompts to save new base domain', async () => {
     renderWithClient(
       <ProxyHostForm onSubmit={mockOnSubmit} onCancel={mockOnCancel} />

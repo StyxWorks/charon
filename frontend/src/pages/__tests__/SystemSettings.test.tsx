@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AxiosError, type AxiosResponse } from 'axios'
 import { MemoryRouter } from 'react-router'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 
@@ -378,6 +379,103 @@ describe('SystemSettings', () => {
       expect(idle).toHaveValue('30s')
       expect(count).toHaveValue(9)
       expect(saveButtons()[0]).toBeEnabled()
+    })
+
+    describe('certificate settings', () => {
+      const EMAIL = 'caddy.acme_email'
+      const emailField = () => screen.findByRole('textbox', { name: 'ACME Email' })
+      const needsEmail = /ZeroSSL needs an email address/
+      const freePlan = /free ZeroSSL account holds 3 certificates and no wildcard/
+      const untrusted = /Browsers do not trust them/
+
+      it('sends a trimmed ACME email and shows the saved one', async () => {
+        seedStored({ [EMAIL]: 'old@example.com' })
+        const user = userEvent.setup()
+        renderWithProviders(<SystemSettings />)
+
+        const email = await emailField()
+        await waitFor(() => expect(email).toHaveValue('old@example.com'))
+        expect(email).toHaveAccessibleDescription(/not remove it/)
+        await user.clear(email)
+        await user.type(email, 'new@example.com ')
+        await user.click(saveButtons()[0])
+
+        await waitFor(() => expect(toast.success).toHaveBeenCalled())
+        expect(vi.mocked(settingsApi.patchConfig).mock.calls[0][0]).toEqual({ [EMAIL]: 'new@example.com' })
+        expect(email).toHaveValue('new@example.com')
+      })
+
+      it.each([
+        ['acme_email_required', '', 'The ACME email can be changed but not removed.'],
+        ['invalid_acme_email', 'a{b@example.com', 'Enter one valid email address, without a name or braces.'],
+      ])('translates the refusal %s', async (error_code, typed, text) => {
+        seedStored({ [EMAIL]: 'old@example.com' })
+        const response = { status: 400, statusText: 'Bad Request', headers: {}, config: {}, data: { error_code } } as AxiosResponse
+        vi.mocked(settingsApi.patchConfig).mockRejectedValue(
+          new AxiosError('server text', 'ERR_BAD_REQUEST', undefined, undefined, response)
+        )
+        const user = userEvent.setup()
+        renderWithProviders(<SystemSettings />)
+
+        const email = await emailField()
+        await waitFor(() => expect(email).toHaveValue('old@example.com'))
+        await user.clear(email)
+        if (typed) {
+          await user.click(email)
+          await user.paste(typed)
+        }
+        await user.click(saveButtons()[0])
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(`Failed to save settings: ${text}`))
+        expect(email).toHaveValue(typed)
+      })
+
+      it('shows each warning only for the authority it is about', async () => {
+        seedStored({ 'caddy.ssl_provider': 'letsencrypt-staging' })
+        const user = userEvent.setup()
+        renderWithProviders(<SystemSettings />)
+
+        expect(await screen.findByText(untrusted)).toBeInTheDocument()
+        expect(screen.queryByText(freePlan)).not.toBeInTheDocument()
+
+        await selectOption(user, providerSelect(), 'ZeroSSL')
+        expect(screen.getByText(freePlan)).toBeInTheDocument()
+        expect(screen.getByText(needsEmail)).toBeInTheDocument()
+        expect(screen.queryByText(untrusted)).not.toBeInTheDocument()
+
+        await selectOption(user, providerSelect(), "Let's Encrypt (Prod)")
+        for (const text of [untrusted, freePlan, needsEmail]) expect(screen.queryByText(text)).not.toBeInTheDocument()
+      })
+
+      it('removes the missing email warning when an address is typed', async () => {
+        seedStored({ 'caddy.ssl_provider': 'zerossl' })
+        const user = userEvent.setup()
+        renderWithProviders(<SystemSettings />)
+
+        expect(await screen.findByText(needsEmail)).toBeInTheDocument()
+        await user.type(await emailField(), 'certs@example.com')
+        expect(screen.queryByText(needsEmail)).not.toBeInTheDocument()
+      })
+
+      it('warns about a saved address that cannot be used', async () => {
+        seedStored({ 'caddy.ssl_provider': 'zerossl', [EMAIL]: 'certs{x}@example.com' })
+        renderWithProviders(<SystemSettings />)
+
+        expect(await screen.findByText(needsEmail)).toBeInTheDocument()
+      })
+
+      it.each([
+        ['no missing email warning when one is saved', true, 0],
+        ['the missing email warning when none is saved', false, 1],
+      ])('shows standard users %s, and no email field', async (_name, hasValue, warnings) => {
+        mockUser = { role: 'user' }
+        seedStored({ 'caddy.ssl_provider': 'zerossl', [`${EMAIL}.has_value`]: hasValue })
+        renderWithProviders(<SystemSettings />)
+
+        expect(await screen.findByText(freePlan)).toBeInTheDocument()
+        expect(screen.queryAllByText(needsEmail)).toHaveLength(warnings)
+        expect(screen.queryByRole('textbox', { name: 'ACME Email' })).not.toBeInTheDocument()
+      })
     })
   })
 

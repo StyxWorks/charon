@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import client from '../api/client'
+import { acmeEmailErrorMessage } from '../api/errorBody'
 import { getFeatureFlags, updateFeatureFlags } from '../api/featureFlags'
 import { checkHealth } from '../api/health'
 import { getSettings, patchConfig, updateSetting, testPublicURL, type SettingsMap } from '../api/settings'
@@ -49,9 +50,13 @@ const UPTIME_BOUNDS: Record<string, { min: number; max: number }> = {
 
 const SSL_PROVIDERS = ['auto', 'letsencrypt-staging', 'letsencrypt-prod', 'zerossl']
 
+/** A rough shape check for warnings only. The server decides which addresses it accepts; it also refuses braces. */
+const EMAIL_SHAPE = /^[^\s@{}]+@[^\s@{}]+$/
+
 /** The settings of the General Configuration and Application URL cards, which are saved together. */
 type GeneralSettingKey =
   | 'caddy.ssl_provider'
+  | 'caddy.acme_email'
   | 'caddy.keepalive_idle'
   | 'caddy.keepalive_count'
   | 'ui.domain_link_behavior'
@@ -67,6 +72,7 @@ function storedGeneralSettings(settings: SettingsMap | undefined): GeneralSettin
   const sslProvider = settingString(settings, 'caddy.ssl_provider') ?? ''
   return {
     'caddy.ssl_provider': SSL_PROVIDERS.includes(sslProvider) ? sslProvider : 'auto',
+    'caddy.acme_email': settingString(settings, 'caddy.acme_email') ?? '',
     'caddy.keepalive_idle': settingString(settings, 'caddy.keepalive_idle') ?? '',
     'caddy.keepalive_count': settingString(settings, 'caddy.keepalive_count') ?? '',
     'ui.domain_link_behavior': settingString(settings, 'ui.domain_link_behavior') || 'new_tab',
@@ -121,6 +127,12 @@ export default function SystemSettings() {
   const storedGeneral = storedGeneralSettings(settings)
   const generalValues: GeneralSettings = { ...storedGeneral, ...generalEdits }
   const publicURL = generalValues['app.public_url']
+
+  const sslProvider = generalValues['caddy.ssl_provider']
+  // Other roles do not receive the address, only whether one is saved.
+  const hasAcmeEmail = isAdmin
+    ? EMAIL_SHAPE.test(generalValues['caddy.acme_email'].trim())
+    : settings?.['caddy.acme_email.has_value'] === true
 
   const editGeneral = (key: GeneralSettingKey, value: string) =>
     setGeneralEdits((prev) => ({ ...prev, [key]: value }))
@@ -238,7 +250,7 @@ export default function SystemSettings() {
     },
     onError: (error: Error) => {
       // The edits stay, so the user can correct them.
-      toast.error(t('systemSettings.settingsFailed', { error: error.message }))
+      toast.error(t('systemSettings.settingsFailed', { error: acmeEmailErrorMessage(error, t) ?? error.message }))
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['settings'] })
@@ -451,7 +463,7 @@ export default function SystemSettings() {
             <div className="space-y-2">
               <Label htmlFor="ssl-provider">{t('systemSettings.general.sslProvider')}</Label>
               <Select
-                value={generalValues['caddy.ssl_provider']}
+                value={sslProvider}
                 onValueChange={(value) => editGeneral('caddy.ssl_provider', value)}
               >
                 <SelectTrigger id="ssl-provider">
@@ -467,7 +479,34 @@ export default function SystemSettings() {
               <p className="text-sm text-content-muted">
                 {t('systemSettings.general.sslProviderHelper')}
               </p>
+              {sslProvider === 'letsencrypt-staging' && (
+                <Alert variant="warning">{t('systemSettings.general.stagingUntrusted')}</Alert>
+              )}
+              {sslProvider === 'zerossl' && (
+                <Alert variant="warning">{t('systemSettings.general.zeroSslFreePlan')}</Alert>
+              )}
+              {sslProvider === 'zerossl' && settings !== undefined && !hasAcmeEmail && (
+                <Alert variant="warning">{t('systemSettings.general.zeroSslNeedsEmail')}</Alert>
+              )}
             </div>
+
+            {isAdmin && (
+              <div className="space-y-2">
+                <Label htmlFor="acme-email">{t('systemSettings.general.acmeEmail')}</Label>
+                <Input
+                  id="acme-email"
+                  type="email"
+                  autoComplete="email"
+                  value={generalValues['caddy.acme_email']}
+                  onChange={(e) => editGeneral('caddy.acme_email', e.target.value)}
+                  placeholder="admin@example.com"
+                  aria-describedby="acme-email-helper"
+                />
+                <p id="acme-email-helper" className="text-sm text-content-muted">
+                  {t('systemSettings.general.acmeEmailHelper')}
+                </p>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="domain-behavior">{t('systemSettings.general.domainLinkBehavior')}</Label>

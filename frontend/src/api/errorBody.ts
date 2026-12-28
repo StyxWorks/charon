@@ -326,6 +326,24 @@ export function trustedProxyErrorMessage(err: unknown, t: TFunction): string | n
 }
 
 /**
+ * Coded refusals of the ACME email setting with a translated text of their own, keyed by the server's `error_code`.
+ */
+const ACME_EMAIL_CODE_MESSAGE_KEYS = {
+  acme_email_required: 'systemSettings.general.acmeEmailRequired',
+  invalid_acme_email: 'systemSettings.general.acmeEmailInvalid',
+} as const
+
+/**
+ * Translated text for a refused ACME email.
+ * @param err - The value thrown by the request
+ * @param t - The translation function of the calling component or hook
+ * @returns The text, or null when the refusal is not about the ACME email
+ */
+export function acmeEmailErrorMessage(err: unknown, t: TFunction): string | null {
+  return codedErrorMessage(err, t, ACME_EMAIL_CODE_MESSAGE_KEYS)
+}
+
+/**
  * Coded permission refusals with a translated text of their own, keyed by the server's `error_code`.
  */
 const PERMISSIONS_CODE_MESSAGE_KEYS = {
