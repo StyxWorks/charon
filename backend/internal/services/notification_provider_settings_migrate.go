@@ -89,7 +89,12 @@ func migrateProviderRow(tx *gorm.DB, cipher crypto.VersionedCipher, row *models.
 		return false, err
 	}
 	converted := *row
-	if err := sealSettingsIntoColumns(cipher, &converted, settings); err != nil {
+	// An encrypted row stays encrypted.
+	version := sealedSettingsVersion
+	if row.SettingsVersion == encryptedSettingsVersion {
+		version = encryptedSettingsVersion
+	}
+	if err := sealSettingsIntoColumns(cipher, &converted, settings, version); err != nil {
 		return false, err
 	}
 	// The nested transaction is a savepoint, so a failed write undoes this row only.

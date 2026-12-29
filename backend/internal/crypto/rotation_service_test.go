@@ -49,6 +49,7 @@ func newRotationFixture(t *testing.T) *rotationFixture {
 		&models.Setting{},
 		&models.NotificationProvider{},
 		&models.WebPushSubscription{},
+		&models.MatrixE2EEState{},
 	))
 	return &rotationFixture{t: t, db: db}
 }
@@ -132,6 +133,10 @@ func (f *rotationFixture) seedAll(svc *EncryptionService, tag int) map[string]an
 	require.NoError(f.t, f.db.Create(&subscription).Error)
 	ids["webpush_subscription_auth"] = subscription.ID
 	f.setCipher("webpush_subscription_auth", subscription.ID, seal(f.t, svc, "auth"), tag)
+	matrix := models.MatrixE2EEState{ID: push.ID, Generation: uuid.NewString()}
+	require.NoError(f.t, f.db.Create(&matrix).Error)
+	ids["matrix_e2ee_keys"] = matrix.ID
+	f.setCipher("matrix_e2ee_keys", matrix.ID, seal(f.t, svc, "pickle-key"), tag)
 	return ids
 }
 
@@ -756,4 +761,34 @@ func TestRotateAll_TextIDRowsRotateAndUnreadableIDsAreNamed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"text_secrets#" + unreadableRow}, report.unreadable)
 	assert.Contains(t, buf.String(), unreadableRow, "the unreadable row is named by its id")
+}
+
+func TestRotateAll_RewritesPickleKeyAndLeavesMatrixStateUntouched(t *testing.T) {
+	f := newRotationFixture(t)
+	current, next := key(t), key(t)
+	rs := f.newService(config.EncryptionKeys{Current: current, Next: next})
+	row := models.MatrixE2EEState{
+		ID:               uuid.NewString(),
+		Generation:       uuid.NewString(),
+		PickleKeyEnc:     seal(t, service(t, current), "pickle-key"),
+		PickleKeyVersion: rs.versionOfKey(t, current),
+		State:            []byte("sealed-by-the-module"),
+		Revision:         7,
+	}
+	require.NoError(t, f.db.Create(&row).Error)
+	var before models.MatrixE2EEState
+	require.NoError(t, f.db.Where("id = ?", row.ID).Take(&before).Error)
+
+	_, err := rs.RotateAll(context.Background())
+	require.NoError(t, err)
+
+	var after models.MatrixE2EEState
+	require.NoError(t, f.db.Where("id = ?", row.ID).Take(&after).Error)
+	assert.NotEqual(t, before.PickleKeyEnc, after.PickleKeyEnc)
+	assert.Equal(t, rs.versionOfKey(t, next), after.PickleKeyVersion)
+	plain, err := service(t, next).Decrypt(after.PickleKeyEnc)
+	require.NoError(t, err)
+	assert.Equal(t, "pickle-key", string(plain))
+	after.PickleKeyEnc, after.PickleKeyVersion = before.PickleKeyEnc, before.PickleKeyVersion
+	assert.Equal(t, before, after, "rotation touches only the pickle key columns")
 }

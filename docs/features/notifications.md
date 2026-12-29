@@ -26,7 +26,7 @@ Notifications can be triggered by various events:
 | **Custom Webhook** | ✅ Yes | ✅ HTTP API | ✅ Template-Controlled |
 | **Web Push** | ✅ Yes | ✅ Browser Push | ✅ Native OS/Browser Notifications |
 | **Email** | ❌ No | ✅ SMTP | ✅ HTML Branded Templates |
-| **Matrix** | ✅ Yes | ✅ Your Matrix server | ⚠️ Plain text, not end-to-end encrypted |
+| **Matrix** | ✅ Yes | ✅ Your Matrix server | ⚠️ Plain text, or optional end-to-end encryption (Experimental) |
 | **Notifiarr** | ✅ Yes | ✅ Notifiarr API | ✅ Template-Controlled |
 | **Trigv** | ✅ Yes | ✅ Trigv API | ✅ Template-Controlled |
 
@@ -132,6 +132,7 @@ Charon can only read the newer protected settings with a version that knows abou
 
 - **Seven older provider types may stop sending.** Discord, Slack, Gotify, Custom Webhook, Telegram, Pushover and ntfy use the new protected form. The older version cannot read it, so those providers stop sending. They are not deleted. Upgrading again, or entering their details again on the older version, starts them sending.
 - **Matrix and Notifiarr providers stop sending** on the older version, because it does not know those types.
+- **Encrypted Matrix providers** send nothing on the older version and can only be deleted. See [Encrypted Matrix Messages](#encrypted-matrix-messages).
 - **Web Push:** have each device subscribe again after going back.
 - **Mail server password:** enter it again.
 
@@ -573,7 +574,7 @@ If an alert is rejected with error 403 or 404 after the update, your proxy may a
 
 Matrix is an open chat system. Charon can post alerts into a Matrix room, which is a chat room you or your team already use. Matrix is **off by default**. An administrator turns it on under [Provider types](#turning-a-provider-type-on-or-off).
 
-> **Important:** Charon's Matrix support does **not** send end-to-end encrypted messages yet. Use a room that is **not** set to encryption. Anyone who runs your Matrix server can read these alerts.
+> **Important:** Alerts sent with the basic Matrix setup below are **not** encrypted. Anyone who runs your Matrix server can read them. To lock them so only the people you choose can read them, use [Encrypted Matrix Messages](#encrypted-matrix-messages) instead.
 
 If your Matrix server runs on your home network, an admin must first turn on the **Private network servers** switch. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
 
@@ -591,6 +592,147 @@ If your Matrix server runs on your home network, an admin must first turn on the
 4. Enter your Matrix server address, the access token and the room ID
 5. Tick the events you want sent, then click **Save**
 6. Click **Send Test Notification** to check the test message appears in your room
+
+### Encrypted Matrix Messages
+
+> **Experimental.** This feature is new. It has only been tried against **Synapse**, a common Matrix server program. If you run a different server, test it with a room you do not need before you rely on it.
+
+Normally, your Matrix server can read every alert Charon posts. With encryption turned on, Charon locks each alert before it sends it. Only the people on your list, and the bot's own devices, get the key to unlock it. Your server still passes the message along, but it cannot read what is inside.
+
+Think of it like a sealed envelope. The post office can see who sent it, who it is for, when it was sent and roughly how thick it is, but not what is written inside.
+
+**What you need before you start**
+
+- A Matrix server you run or manage, and an admin account on it (or a way to create accounts).
+- **Element**, the Matrix app. You will use the web version in your browser.
+- A terminal window, for one command. On Mac or Linux, use the Terminal app. On Windows, use Git Bash or WSL.
+- An encryption key for Charon already set up. See [Encryption Key Rotation](key-rotation.md). Charon refuses to turn encryption on without one.
+- Each encrypted provider needs **its own** bot account login. Two providers cannot share one login.
+
+**Step 1: Make a bot account**
+
+Create a new account on your Matrix server just for Charon, such as `alerts-bot`. Do not use your own account. Then, in Element signed in as your own account, invite the bot to the room that should receive alerts. Sign in to Element as the bot and accept the invitation.
+
+The room itself must have encryption turned on. If it does not, open the room's settings in Element and turn it on there. A room that is encrypted cannot be switched back.
+
+**Step 2: Create a recovery key**
+
+Still in Element, signed in as the bot, click **"Create recovery key"**. Element shows you a long key. Copy it and save it in a password manager. Charon asks for it once in Step 6 and does not keep it. Element may word these buttons slightly differently, depending on its version.
+
+**Step 3: Get a new access token**
+
+Do not copy the token from Element. Charon needs its own token, which makes a separate device for the bot.
+
+1. Create a file named `login.json` with this text. Replace the three placeholder values: your server address, the bot's name (without the `@` and server part), and the bot's password.
+
+   ```json
+   {
+     "type": "m.login.password",
+     "identifier": {"type": "m.id.user", "user": "alerts-bot"},
+     "password": "the bot account's password",
+     "initial_device_display_name": "Charon"
+   }
+   ```
+
+2. In your terminal, run this command. Replace `https://matrix.example.org` with your server address.
+
+   ```sh
+   curl -sS https://matrix.example.org/_matrix/client/v3/login -H 'Content-Type: application/json' -d @login.json
+   ```
+
+3. The answer contains a long value named `access_token`. Copy that value, without the quote marks. This is the token you will paste into Charon.
+4. **Delete the `login.json` file right away.** It holds the bot's password.
+
+Each encrypted provider needs its own token. If you add a second encrypted provider, repeat this step with a new login.
+
+**Step 4: Remove the Element session**
+
+Element is the browser session you used in Steps 1 and 2. Remove it so that Element stops receiving the room keys, which would defeat the lock. Open the bot's sessions list in Element's settings (under Security or Sessions), find the Element session and click **"Remove this device"**. The bot's recovery key setup stays on its account, so Charon can still use it. Element may word these options slightly differently, depending on its version.
+
+**Step 5: Add the provider in Charon**
+
+1. Go to **Settings** → **Notifications** and click **"Add Provider"**, then select **Matrix**.
+2. Enter a **Name**, your server address, the room ID and the new access token from Step 3.
+3. Tick **"Encrypt messages (Experimental)"**.
+4. Under **"Who may read the alerts"**, type each person's Matrix ID on its own line, such as `@alice:example.org`. You need at least one person, and you can list up to 100.
+5. Choose what happens when a message cannot be encrypted (see below).
+6. Click **Save**. The form stays open and says **"Now set up encryption below."**
+
+**Step 6: Set up encryption**
+
+1. In the **Set up encryption** box, paste the recovery key from Step 2.
+2. Click **"Set up"**. The status changes from **Not set up yet** to **Ready**. The button is greyed out while you have unsaved changes, so click **Save** first.
+3. Click **Send Test Notification** to check a test alert reaches the room, and that the people on your list can read it.
+
+If you change the token or the server address later, press **Set up** again. If the bot's device is unchanged, you can leave the recovery key box empty, and Charon only checks the earlier setup.
+
+**Before a person can read alerts**
+
+Each person on your list must **verify** their Matrix device in Element. Charon gives the key only to verified devices. Anyone who is not ready appears under **"People who did not get the last message"** in the provider's panel, with a reason:
+
+| What the panel says | What it means | What to do |
+| --- | --- | --- |
+| device not verified | This person's device is not verified. | Ask them to verify their device in Element. |
+| identity changed | This person's identity is different from the one Charon saw before. | Check that the change is genuine, then click **"Trust again"** and confirm. |
+| device key changed | One of this person's devices has new keys. | Check that it is genuine, then click **"Trust again"** and confirm. |
+| not in the list of people who may read | This person is not on your list. | Add them to the list and save, if they should read alerts. |
+| too many devices | This person has more devices than Charon can handle. | Remove devices they no longer use in Element. |
+| could not get the key | Charon could not get a key for this person. | Ask them to check their devices in Element, then try a test. |
+
+**Start over.** If the panel reports a problem with the saved setup that a normal setup cannot fix, a **"Start over"** button appears. It drops every identity Charon has remembered, so Charon trusts whatever identity each person shows next. It needs the recovery key. Only use it when you understand that trade-off, and confirm the dialog.
+
+Start over needs a bot device that has not been set up before, so get a new token first:
+
+- **"The stored encryption data cannot be opened":** first check that Charon still has the same encryption key. If the key is right, create a new token (Step 3), save it, click **"Set up"**, then click **"Start over"**.
+- **"This access token belongs to a different device":** create a new token (Step 3), save it and click **"Set up"**. If the same message appears again, click **"Start over"**.
+
+If you click **"Start over"** with the token that is already set up, Charon refuses and keeps what it has remembered.
+
+**If a message cannot be encrypted**
+
+Choose one of three options for each provider. The default is the second one.
+
+| Choice | What Charon sends | Trade-off |
+| --- | --- | --- |
+| **Don't send** | Nothing is posted. The alert is kept in Charon only. | Nothing reaches the room, so people may miss the alert. |
+| **Send a short notice without details** (recommended) | One fixed line: "Charon has a new alert that could not be encrypted. Open Charon to read it." | Your server learns that an alert happened, but not what it says. |
+| **Send the whole alert without encryption** | The full alert, in plain text. | Your server and everyone in the room can read it. Your server could also cause encryption to fail on purpose, then read the alert. This choice needs you to tick **"I understand"**. Use it only if you accept that risk. |
+
+A few things to know:
+
+- Until setup is confirmed with **Ready**, the full unencrypted choice sends the short notice instead. This stops a half-finished setup from leaking alert details. The same happens when the bot's security keys change later, until you click **"Set up"** again.
+- If your Matrix server is down, the fallback fails too. Charon tries once and records that nothing reached the room.
+- The notice is sent at most once every 5 minutes for each provider.
+
+**Alerts that could not be encrypted**
+
+When an alert cannot be encrypted, or is held back because the provider's settings changed while it was waiting, Charon records it in its own notification list (the bell icon), titled **"Alert not encrypted"** with the provider's name. The record shows the alert, the reason, and what was sent (nothing, the short notice, or the full alert).
+
+- Charon keeps about **60 records per provider per hour**. After that, it adds one line saying how many more could not be recorded.
+- Charon keeps only the **newest 200 records in total**, across all providers. A provider that fails often can push out records from your other providers. Older records are removed for good.
+- Records of **security alerts** show client addresses, so only admins can see them.
+
+**What your Matrix server still sees**
+
+Encryption hides the contents of an alert, not everything about it. Your server can still see:
+
+- who sent the message (the bot's account),
+- which room it went to,
+- when it was sent,
+- roughly how big it was.
+
+**Changing who can read alerts**
+
+- **Removing a person** from the list stops them getting the key for new alerts. An alert that had already started encrypting may still reach them. This window ends within a minute.
+- **Changing only the room ID** does not stop an alert that is already waiting. It goes to the **old room**, still encrypted.
+- **Turning encryption off** asks you to confirm. After you save, alerts are sent without encryption, and your server can read them.
+- **Deleting the provider** removes its saved setup. Charon does not log the bot's device out of Matrix. To stop that device, sign in to Element as the bot, open the sessions list and click **"Remove this device"** for the device named **Charon**.
+
+**Backups, restores and going back to an older Charon**
+
+- **Restoring an older backup** brings back the older setup. Anything Charon learned about people after the backup is forgotten: it trusts the identity that someone it first saw after the backup shows next, and you may need to repeat a **"Trust again"** you did since then. If the bot's device no longer exists, create a new token (Step 3), save it and click **"Set up"**. If the panel says the token belongs to a different device, click **"Start over"**.
+- A backup only works with the same encryption key that was set when it was made. See [Backup & Restore](backup-restore.md).
+- **Going back to an older Charon:** an older version cannot edit or turn off an encrypted Matrix provider, and it **sends nothing** for it. You can only delete it. Also, an older version ignores the admin-only setting for alert records, so **records of security alerts become visible to everyone who can sign in**. Charon has no button to delete these records, so keep this in mind before you go back.
 
 ### Notifiarr
 

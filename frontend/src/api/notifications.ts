@@ -1,4 +1,5 @@
 import client from './client';
+import { ENCRYPTION_REQUEST_TIMEOUT_MS, type ProviderEncryption } from './matrixEncryption';
 import { isDedicatedProviderType, providerHasTypedSettings, providerUserEntersToken } from './notificationProviderMeta';
 
 type PingletPriority = '' | 'silent' | 'normal' | 'urgent';
@@ -52,6 +53,8 @@ export interface NotificationProvider {
   apprise?: AppriseSettings;
   /** Settings of a generated type: the saved values that are not secret, or on save every value entered. */
   settings?: Record<string, ProviderSettingValue>;
+  /** Matrix only. Omitted on save keeps the stored settings; omitted from non-admin reads. */
+  encryption?: ProviderEncryption;
   /** Response-only: the keys of the settings whose value is saved but never returned. */
   stored_secrets?: string[];
   /** Request-only, update only: the keys of the saved secrets to remove. */
@@ -89,6 +92,9 @@ const sanitizeProviderForWriteAction = (data: Partial<NotificationProvider>): Pa
   }
   if (type !== 'apprise') {
     delete payload.apprise;
+  }
+  if (type !== 'matrix') {
+    delete payload.encryption;
   }
 
   if (!isDedicatedProviderType(type)) {
@@ -172,7 +178,9 @@ export const deleteProvider = async (id: string) => {
 export const testProvider = async (provider: Partial<NotificationProvider>) => {
   const payload = sanitizeProviderForReadLikeAction(provider);
   delete payload.settings;
-  await client.post('/notifications/providers/test', payload);
+  // A Matrix test may have to encrypt first, which takes longer than the default timeout.
+  const config = payload.type === 'matrix' ? [{ timeout: ENCRYPTION_REQUEST_TIMEOUT_MS }] : [];
+  await client.post('/notifications/providers/test', payload, ...config);
 };
 
 /**
@@ -200,6 +208,7 @@ export interface NotificationTemplate {
  */
 export const previewProvider = async (provider: Partial<NotificationProvider>, data?: Record<string, unknown>) => {
   const payload: Record<string, unknown> = sanitizeProviderForReadLikeAction(provider) as Record<string, unknown>;
+  delete payload.encryption;
   if (data) payload.data = data;
   const response = await client.post('/notifications/providers/preview', payload);
   return response.data;

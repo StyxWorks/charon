@@ -15,7 +15,7 @@ Charon reads its keys from settings (environment variables) in your Docker Compo
 
 | Setting name | What it is | Needed? |
 | --- | --- | --- |
-| `CHARON_ENCRYPTION_KEY` | The key that locks new secrets. | **Yes**, to lock DNS logins, remote backup settings, tunnel settings, uploaded certificate keys, notification tokens, the mail server password and Web Push subscription secrets. |
+| `CHARON_ENCRYPTION_KEY` | The key that locks new secrets. | **Yes**, to lock DNS logins, remote backup settings, tunnel settings, uploaded certificate keys, notification tokens, the mail server password, Web Push subscription secrets and the saved setup of encrypted Matrix providers. |
 | `CHARON_ENCRYPTION_KEY_NEXT` | The new key you are rotating to. | Only while you rotate. |
 | `CHARON_ENCRYPTION_KEY_V1` to `CHARON_ENCRYPTION_KEY_V10` | Old keys. They keep older secrets readable. | Only if older secrets or older backups still need them. |
 
@@ -137,6 +137,12 @@ Keep the offline copy for as long as any backup made **before** the rotation may
 If you go back to an older version of Charon after a rotation, the older version may not be able to read secrets protected by the new key. Keep **all** of your keys set until you are sure you will not go back.
 
 After going back to an older version, enter notification provider tokens and the mail server password again, and have each device subscribe to Web Push again (see [Notifications](notifications.md)).
+
+An older version also cannot manage an encrypted Matrix provider. It sends nothing for it, and you can only delete it. Going back to an older version also makes alert records meant for admins visible to everyone who can sign in (see [Encrypted Matrix Messages](notifications.md#encrypted-matrix-messages)).
+
+### Encrypted Matrix Providers
+
+Rotation also re-locks the saved setup of each encrypted Matrix provider. You do not need to set up the bot's account again. If that setup cannot be unlocked because the old key is gone, Matrix alerts for that provider are not sent, and each alert is recorded in Charon instead. Keep every key you have used until rotation is finished.
 
 ### Old Backups
 

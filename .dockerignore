@@ -146,6 +146,7 @@ docs/
 !README.md
 !CONTRIBUTING.md
 !LICENSE
+!THIRD_PARTY_NOTICES.md
 
 # -----------------------------------------------------------------------------
 # Docker Compose (not needed inside image)

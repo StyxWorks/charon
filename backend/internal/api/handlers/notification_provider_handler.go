@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	notify "github.com/styxworks/hermes"
+	"github.com/styxworks/hermes/providers/matrix/e2ee"
 
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/services"
@@ -46,6 +47,8 @@ type notificationProviderUpsertRequest struct {
 	NotifySecurityACLDenies         bool                    `json:"notify_security_acl_denies"`
 	NotifySecurityRateLimitHits     bool                    `json:"notify_security_rate_limit_hits"`
 	NotifySecurityCrowdSecDecisions bool                    `json:"notify_security_crowdsec_decisions"`
+
+	Encryption *models.EncryptionRequest `json:"encryption,omitempty"`
 }
 
 type notificationProviderTestRequest struct {
@@ -58,6 +61,9 @@ type notificationProviderTestRequest struct {
 	Token    string `json:"token,omitempty"`
 
 	Settings map[string]any `json:"settings,omitempty"`
+
+	// Encryption only matters when it is on and not saved: a test is otherwise sent with what is stored.
+	Encryption json.RawMessage `json:"encryption,omitempty"`
 }
 
 func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider {
@@ -71,6 +77,7 @@ func (r notificationProviderUpsertRequest) toModel() models.NotificationProvider
 		ClearToken:                      r.ClearToken,
 		Settings:                        r.Settings,
 		ClearSettings:                   r.ClearSettings,
+		Encryption:                      r.Encryption,
 		Enabled:                         r.Enabled,
 		NotifyProxyHosts:                r.NotifyProxyHosts,
 		NotifyRemoteServers:             r.NotifyRemoteServers,
@@ -135,12 +142,17 @@ func respondTemplateCheckFailure(c *gin.Context, code string, validationErr *ser
 
 // respondProviderValidationError answers a user-correctable configuration error. The field key is
 // present only when the error names one, so legacy errors keep their original response shape.
-func respondProviderValidationError(c *gin.Context, validationErr *services.ProviderValidationError) {
-	response := providerErrorBody(c, "PROVIDER_VALIDATION_FAILED", "validation", validationErr.Message)
+func respondProviderValidationError(c *gin.Context, validationErr *services.ProviderValidationError) string {
+	status, code, category := http.StatusBadRequest, "PROVIDER_VALIDATION_FAILED", "validation"
+	if errors.Is(validationErr, services.ErrMatrixE2EENoEncryptionKey) {
+		status, code, category = http.StatusConflict, "E2EE_NO_ENCRYPTION_KEY", "conflict"
+	}
+	response := providerErrorBody(c, code, category, validationErr.Message)
 	if validationErr.Field != "" {
 		response["field"] = validationErr.Field
 	}
-	c.JSON(http.StatusBadRequest, response)
+	c.JSON(status, response)
+	return code
 }
 
 // presentProvider prepares a stored provider for an API response: it reports which secrets exist and never
@@ -253,13 +265,13 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	}
 
 	if errors.Is(err, services.ErrProviderCredentialUnreadable) {
-		return "PROVIDER_CREDENTIAL_UNREADABLE", "validation", "The stored provider credential cannot be opened with the configured encryption keys"
+		return "PROVIDER_CREDENTIAL_UNREADABLE", "validation", services.CredentialUnreadableMessage
 	}
 
 	// Checked before the generic URL branch: the wrapper reduces validator errors to "destination url
 	// validation failed", so the specific diagnosis must be matched on the sentinel.
 	if errors.Is(err, services.ErrPrivateDestinationDisabled) {
-		return "PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", "validation", `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
+		return "PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", "validation", services.PrivateDestinationMessage
 	}
 
 	if errors.Is(err, services.ErrWebPushTestTimedOut) {
@@ -371,6 +383,11 @@ func (h *NotificationProviderHandler) List(c *gin.Context) {
 	for i := range providers {
 		presentProvider(&providers[i])
 	}
+	views := make([]*models.NotificationProvider, len(providers))
+	for i := range providers {
+		views[i] = &providers[i]
+	}
+	h.attachEncryption(views...)
 	jsonListForRole(c, http.StatusOK, providers, notificationProviderRedactedFields, notificationProviderFlags)
 }
 
@@ -520,6 +537,8 @@ func (h *NotificationProviderHandler) Create(c *gin.Context) {
 		return
 	}
 	presentProvider(&provider)
+	h.attachEncryption(&provider)
+	h.auditEncryptionChange(c, nil, provider)
 	c.JSON(http.StatusCreated, provider)
 }
 
@@ -567,6 +586,8 @@ func (h *NotificationProviderHandler) Update(c *gin.Context) {
 	provider.LastMigratedAt = nil
 	provider.LegacyURL = ""
 
+	h.attachEncryption(&existing) // what it was, for the audit log
+
 	if err := h.service.UpdateProviderContext(c.Request.Context(), &provider); err != nil {
 		var validationErr *services.ProviderValidationError
 		if errors.As(err, &validationErr) {
@@ -584,6 +605,8 @@ func (h *NotificationProviderHandler) Update(c *gin.Context) {
 		return
 	}
 	presentProvider(&provider)
+	h.attachEncryption(&provider)
+	h.auditEncryptionChange(c, existing.EncryptionView, provider)
 	c.JSON(http.StatusOK, provider)
 }
 
@@ -654,6 +677,11 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 
 	providerID := strings.TrimSpace(req.ID)
 	if providerID == "" {
+		// An unsaved provider with encryption on has nothing to encrypt with, and is never tested in plain text.
+		if providerType == "matrix" && asksForEncryption(req.Encryption) {
+			h.respondEncryptionRequestError(c, e2ee.ErrNotSetUp)
+			return
+		}
 		respondSanitizedProviderError(c, http.StatusBadRequest, "MISSING_PROVIDER_ID", "validation", "Trusted provider ID is required for test dispatch")
 		return
 	}
@@ -675,6 +703,11 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 	}
 
 	storedType := strings.ToLower(strings.TrimSpace(provider.Type))
+	// Encryption ticked but not saved: the stored provider would post in plain text, so the test is refused.
+	if storedType == "matrix" && !services.ProviderEncrypted(provider) && asksForEncryption(req.Encryption) {
+		respondSanitizedProviderError(c, http.StatusBadRequest, "E2EE_NOT_SET_UP", "validation", "Save the provider and set up encryption before you test it.")
+		return
+	}
 	if !services.ProviderConfigured(provider) {
 		respondSanitizedProviderError(c, http.StatusBadRequest, "PROVIDER_CONFIG_MISSING", "validation", "Trusted provider configuration is incomplete")
 		return
@@ -709,12 +742,27 @@ func (h *NotificationProviderHandler) Test(c *gin.Context) {
 			respondSanitizedProviderError(c, http.StatusInternalServerError, "TEMPLATE_READ_FAILED", "internal", "Failed to read the saved template")
 			return
 		}
+		if fault, ok := services.ClassifyMatrixEncryptionError(err); ok {
+			message := fault.Message
+			var fallback *services.MatrixFallbackError
+			if errors.As(err, &fallback) {
+				message += " " + fallback.Note + "."
+			}
+			respondEncryptionFault(c, fault, message)
+			return
+		}
 		// Classify on the stored row's type: req.Type is client-supplied and must not steer the message.
 		code, category, message := classifyProviderTestFailure(provider.Type, err)
 		respondSanitizedProviderError(c, http.StatusBadRequest, code, category, message)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Test notification sent"})
+}
+
+// asksForEncryption reports whether a request's encryption object turns encryption on.
+func asksForEncryption(raw json.RawMessage) bool {
+	var req models.EncryptionRequest
+	return json.Unmarshal(raw, &req) == nil && req.Enabled != nil && *req.Enabled
 }
 
 // Templates returns a list of built-in templates a provider can use.
@@ -795,7 +843,7 @@ func (h *NotificationProviderHandler) Preview(c *gin.Context) {
 
 // notificationProviderRedactedFields are the provider fields that can carry a
 // webhook secret or a destination. Only administrators receive them.
-var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet", "apprise", "settings", "stored_secrets"}
+var notificationProviderRedactedFields = []string{"url", "config", "service_config", "legacy_url", "pinglet", "apprise", "settings", "stored_secrets", "encryption"}
 
 // notificationProviderFlags tells non-admin callers whether a destination is set without revealing it.
 func notificationProviderFlags(p models.NotificationProvider) map[string]any {

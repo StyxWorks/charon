@@ -73,6 +73,7 @@ func buildEncryptedStores() []EncryptedStore {
 		{Name: "tunnels", Table: "tunnel_configs", CipherColumn: "encrypted_credentials", VersionColumn: "key_version"},
 		{Name: "notification_provider_tokens", Table: "notification_providers", CipherColumn: "token_enc", VersionColumn: "token_key_version", SecretOptional: true},
 		{Name: "webpush_subscription_auth", Table: "web_push_subscriptions", CipherColumn: "auth_enc", VersionColumn: "auth_key_version", SecretOptional: true},
+		{Name: "matrix_e2ee_keys", Table: "matrix_e2ee_states", CipherColumn: "pickle_key_enc", VersionColumn: "pickle_key_version"},
 	}
 	for _, key := range EncryptedSettingKeys {
 		stores = append(stores, settingStore(key))

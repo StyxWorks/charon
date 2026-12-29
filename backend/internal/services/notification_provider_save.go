@@ -21,6 +21,8 @@ type settingsRequest struct {
 	replace bool
 	// legacy: the client did not send settings, so errors name the url and token fields it knows.
 	legacy bool
+	// reseal: encryption is turned on or off, so the settings are stored again even when none changed.
+	reseal bool
 }
 
 func (r *settingsRequest) accountsFor(key string) bool {
@@ -187,7 +189,7 @@ func mergeSettings(spec providerTypeSpec, current *currentSettings, req *setting
 	}
 	maps.Copy(merged, req.values)
 
-	changed = !settingsEqual(spec, current.values, merged) || slices.ContainsFunc(current.unreadable, req.accountsFor)
+	changed = req.reseal || !settingsEqual(spec, current.values, merged) || slices.ContainsFunc(current.unreadable, req.accountsFor)
 	if !changed {
 		return merged, false, nil
 	}
@@ -207,30 +209,32 @@ func mergeSettings(spec providerTypeSpec, current *currentSettings, req *setting
 // prepareGeneratedSave checks a create or update of a generated type and puts what will be stored into the
 // columns of provider. existing is the stored row on update and nil on create. It reports whether the settings
 // changed; when they did not, provider carries the stored columns untouched and its settings were not checked
-// again, so a provider with an old invalid value can still be renamed or switched off.
-func (s *NotificationService) prepareGeneratedSave(ctx context.Context, spec providerTypeSpec, provider, existing *models.NotificationProvider) (bool, error) {
+// again, so a provider with an old invalid value can still be renamed or switched off. rebound reports that the
+// access token or homeserver of an existing Matrix provider changed.
+func (s *NotificationService) prepareGeneratedSave(ctx context.Context, spec providerTypeSpec, provider, existing *models.NotificationProvider) (changed, rebound bool, err error) {
 	var current currentSettings
 	if existing != nil {
-		var err error
 		if current, err = s.currentProviderSettings(spec, *existing); err != nil {
-			return false, err
+			return false, false, err
 		}
 	}
+	version := settingsVersionFor(spec.Type, provider.Encryption, existing)
 	req, err := newSettingsRequest(spec, provider, current.sealedKeys)
 	if err != nil {
-		return false, requestFieldError(spec, req.legacy, err)
+		return false, false, requestFieldError(spec, req.legacy, err)
 	}
 	if existing == nil {
 		req.clear = nil // nothing is stored yet
 	}
+	req.reseal = existing != nil && (version == encryptedSettingsVersion) != (existing.SettingsVersion == encryptedSettingsVersion)
 	merged, changed, err := mergeSettings(spec, &current, &req)
 	if err != nil {
-		return false, requestFieldError(spec, req.legacy, err)
+		return false, false, requestFieldError(spec, req.legacy, err)
 	}
 	changed = changed || existing == nil
 	if changed {
 		if err := s.checkChangedSettings(spec, provider, &current, merged, &req); err != nil {
-			return false, requestFieldError(spec, req.legacy, err)
+			return false, false, requestFieldError(spec, req.legacy, err)
 		}
 	}
 
@@ -238,30 +242,36 @@ func (s *NotificationService) prepareGeneratedSave(ctx context.Context, spec pro
 	// first, because the template check rewrites the selector.
 	checkTopic := changed || (!templateSelectionUnchanged(provider, existing) && len(current.unreadable) == 0)
 	if err := s.validateCustomProviderTemplate(ctx, provider, existing); err != nil {
-		return false, err
+		return false, false, err
 	}
 	if checkTopic && spec.Type == "ntfy" {
 		form := *provider
 		form.OpenedSettings = merged
 		if err := s.checkNtfyTopic(form, realisticProbeMessages(form.Type)); err != nil {
-			return false, requestFieldError(spec, req.legacy, err)
+			return false, false, requestFieldError(spec, req.legacy, err)
 		}
 	}
 
 	provider.Settings, provider.ClearSettings, provider.OpenedSettings = nil, nil, nil
 	if changed {
-		return true, s.storeProviderSettings(provider, merged)
+		rebound = existing != nil && spec.Type == matrixProviderType && matrixConnectionChanged(&current, merged)
+		return true, rebound, sealSettingsIntoColumns(s.secrets, provider, merged, version)
 	}
 	provider.URL, provider.LegacyURL, provider.Token = existing.URL, existing.LegacyURL, ""
 	provider.ServiceConfig, provider.SettingsVersion = existing.ServiceConfig, existing.SettingsVersion
 	provider.TokenEnc, provider.TokenKeyVersion, provider.LegacyToken = existing.TokenEnc, existing.TokenKeyVersion, existing.LegacyToken
-	return false, nil
+	return false, false, nil
 }
 
 // checkChangedSettings runs every check on settings that are about to be stored.
 func (s *NotificationService) checkChangedSettings(spec providerTypeSpec, provider *models.NotificationProvider, current *currentSettings, merged map[string]any, req *settingsRequest) error {
 	if err := checkRequiredSettings(spec, merged); err != nil {
 		return err
+	}
+	if spec.Type == matrixProviderType {
+		if err := checkMatrixAccessToken(merged); err != nil {
+			return err
+		}
 	}
 	if err := s.checkSettingsOffline(spec, provider, merged); err != nil {
 		return err

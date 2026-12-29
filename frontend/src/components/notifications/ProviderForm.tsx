@@ -16,6 +16,7 @@ import {
   type NotificationProvider,
   type NotificationTemplate,
 } from '../../api/notifications';
+import { MATRIX_ENCRYPTION_QUERY_KEY } from '../../hooks/useMatrixEncryption';
 import { findProviderType, useNotificationProviderTypes } from '../../hooks/useNotificationProviderTypes';
 import { toast } from '../../utils/toast';
 import { Button } from '../ui/Button';
@@ -33,25 +34,45 @@ import {
   type ProviderFormValues,
 } from './generatedSettings';
 import { GENERIC_TEMPLATE_PRESETS } from './genericTemplates';
+import { MatrixEncryptionFields } from './MatrixEncryptionFields';
+import { MatrixEncryptionPanel } from './MatrixEncryptionPanel';
+import {
+  buildEncryptionRequest,
+  hasUnsavedSetupChanges,
+  initialEncryptionValues,
+  type SetupPrompt,
+} from './matrixEncryptionSettings';
 import { PingletProviderFields } from './PingletProviderFields';
 import { EMPTY_PINGLET_SETTINGS, PINGLET_TEMPLATE_PRESETS } from './pingletSettings';
 
+import type { ProviderEncryption } from '../../api/matrixEncryption';
 import type { NotificationProviderType } from '../../api/notificationProviderTypes';
 
 const PREFERRED_PROVIDER_TYPE = 'discord';
 const SETTING_FIELD_PREFIX = 'settings.';
+/** The encryption fields a refused save can name, and the form field that shows each. */
+const ENCRYPTION_ERROR_FIELDS = {
+  'encryption.allowed_users': 'encryption_form.allowed_users',
+  'encryption.acknowledge_plaintext': 'encryption_form.acknowledged',
+} as const;
 
 /**
  * Builds the request body for save, test and preview from the form values. Apprise Basic Auth is
  * form-only: it is packed into the token field here, and `apprise_auth` is never sent as its own key.
  */
-const buildProviderRequest = (data: ProviderFormValues, typeInfo: NotificationProviderType): Partial<NotificationProvider> => {
+const buildProviderRequest = (
+  data: ProviderFormValues,
+  typeInfo: NotificationProviderType,
+  storedEncryption?: ProviderEncryption,
+): Partial<NotificationProvider> => {
   const { type } = typeInfo;
   const {
     apprise_auth: appriseAuth,
     clear_token: clearToken,
     cleared_settings: _clearedSettings,
     setting_groups: _settingGroups,
+    encryption_form: encryptionForm,
+    encryption: _savedEncryption,
     ...formValues
   } = data;
   const payload: Partial<NotificationProvider> = { ...formValues, type };
@@ -62,6 +83,8 @@ const buildProviderRequest = (data: ProviderFormValues, typeInfo: NotificationPr
 
   delete payload.gotify_token;
   delete payload.token;
+  const encryption = type === 'matrix' && encryptionForm ? buildEncryptionRequest(encryptionForm, storedEncryption) : undefined;
+  if (encryption) payload.encryption = encryption;
   // Each typed settings object is sent only with its own provider type.
   if (type !== 'pinglet') delete payload.pinglet;
   if (type !== 'apprise') delete payload.apprise;
@@ -89,6 +112,14 @@ const settingErrorOf = (error: unknown): { key: string; message: string } | unde
   return field?.startsWith(SETTING_FIELD_PREFIX)
     ? { key: field.slice(SETTING_FIELD_PREFIX.length), message: error.message }
     : undefined;
+};
+
+/** The encryption field a refused save names, with the server's message. */
+const encryptionErrorOf = (error: unknown) => {
+  if (!isAxiosError<{ field?: string }>(error)) return undefined;
+  const field = error.response?.data?.field;
+  const name = Object.entries(ENCRYPTION_ERROR_FIELDS).find(([key]) => key === field)?.[1];
+  return name ? { name, message: error.message } : undefined;
 };
 
 const defaultProviderValues: ProviderFormValues = {
@@ -124,6 +155,7 @@ const initialFormValues = (typeInfo: NotificationProviderType, initialData?: Par
   settings: initialSettingValues(typeInfo, initialData),
   setting_groups: initialGroupChoices(typeInfo, initialData),
   cleared_settings: {},
+  encryption_form: initialEncryptionValues(initialData?.encryption),
 });
 
 /** The starter texts for a type, or undefined when Charon has none that the type accepts. */
@@ -140,13 +172,15 @@ interface ProviderFormProps {
   onClose: () => void;
   /** Saves the provider. A rejection is shown by the form, on the setting it names or as a toast. */
   onSubmit: (data: Partial<NotificationProvider>) => Promise<unknown>;
+  /** The provider was saved a moment ago and still has to be set up. */
+  setupPrompt?: SetupPrompt;
 }
 
 const ProviderFormFields: FC<ProviderFormProps & {
   /** The types to choose from. Holds only the provider's own type when editing. */
   types: NotificationProviderType[];
   initialType: NotificationProviderType;
-}> = ({ initialData, isAdmin, onClose, onSubmit, types: currentTypes, initialType: currentInitialType }) => {
+}> = ({ initialData, isAdmin, onClose, onSubmit, setupPrompt, types: currentTypes, initialType: currentInitialType }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   // The descriptions are fixed for as long as the form is open, so a background refetch cannot reset what was typed.
@@ -195,6 +229,8 @@ const ProviderFormFields: FC<ProviderFormProps & {
     // The server may prune an expired Web Push subscription during a test, so refresh that list whatever the outcome.
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['webpushSubscriptions'] });
+      // A test of an encrypted provider can change its encryption status.
+      queryClient.invalidateQueries({ queryKey: [MATRIX_ENCRYPTION_QUERY_KEY] });
     }
   });
 
@@ -207,6 +243,11 @@ const ProviderFormFields: FC<ProviderFormProps & {
   const isPinglet = type === 'pinglet';
   const isApprise = type === 'apprise';
   const isNew = !watchedId;
+  const encryptionForm = useWatch({ control, name: 'encryption_form' });
+  const settings = useWatch({ control, name: 'settings' });
+  const clearedSettings = useWatch({ control, name: 'cleared_settings' });
+  const storedEncryption = initialData?.encryption;
+  const offersEncryption = type === 'matrix' && isAdmin;
   // A preview never uses a saved secret, so it cannot match a send exactly.
   const previewUsesExamples = typeInfo.form === 'generated' && Boolean(initialData?.stored_secrets?.length);
 
@@ -216,11 +257,11 @@ const ProviderFormFields: FC<ProviderFormProps & {
       toast.error(t('notificationProviders.saveBeforeTesting'));
       return;
     }
-    testMutation.mutate(buildProviderRequest(formData, typeInfo));
+    testMutation.mutate(buildProviderRequest(formData, typeInfo, storedEncryption));
   };
 
   const handlePreview = async () => {
-    const request = buildProviderRequest(getValues(), typeInfo);
+    const request = buildProviderRequest(getValues(), typeInfo, storedEncryption);
     if (request.settings) {
       request.settings = previewSettings(typeInfo, request.settings);
     }
@@ -245,7 +286,7 @@ const ProviderFormFields: FC<ProviderFormProps & {
     const next = findProviderType(types, event.target.value);
     if (!next) return;
     const blank = initialFormValues(next);
-    for (const name of ['settings', 'setting_groups', 'cleared_settings', 'gotify_token', 'clear_token', 'apprise', 'apprise_auth'] as const) {
+    for (const name of ['settings', 'setting_groups', 'cleared_settings', 'gotify_token', 'clear_token', 'apprise', 'apprise_auth', 'encryption_form'] as const) {
       setValue(name, blank[name], { shouldDirty: false, shouldTouch: false });
     }
     clearErrors('settings');
@@ -269,13 +310,18 @@ const ProviderFormFields: FC<ProviderFormProps & {
 
   const save = async (data: ProviderFormValues) => {
     try {
-      await onSubmit(buildProviderRequest(data, typeInfo));
+      await onSubmit(buildProviderRequest(data, typeInfo, storedEncryption));
     } catch (err: unknown) {
       const refused = settingErrorOf(err);
       const key = refused && fieldForSetting(refused.key);
       if (refused && key) {
         setError(`settings.${key}`, { type: 'server', message: refused.message });
         setSettingToFocus({ key });
+        return;
+      }
+      const refusedEncryption = offersEncryption ? encryptionErrorOf(err) : undefined;
+      if (refusedEncryption) {
+        setError(refusedEncryption.name, { type: 'server', message: refusedEncryption.message }, { shouldFocus: true });
         return;
       }
       toast.error(err instanceof Error ? err.message : String(err));
@@ -326,6 +372,21 @@ const ProviderFormFields: FC<ProviderFormProps & {
           control={control}
           errors={errors}
           initialData={initialData}
+        />
+      )}
+
+      {offersEncryption && (
+        <MatrixEncryptionFields register={register} control={control} errors={errors} stored={storedEncryption} />
+      )}
+
+      {offersEncryption && initialData?.id && storedEncryption?.enabled && encryptionForm && (
+        <MatrixEncryptionPanel
+          providerId={initialData.id}
+          hasUnsavedChanges={hasUnsavedSetupChanges(
+            { settings, cleared_settings: clearedSettings, encryption_form: encryptionForm },
+            initialData,
+          )}
+          setupPrompt={setupPrompt}
         />
       )}
 

@@ -9,11 +9,13 @@ import { Link } from 'react-router';
 import { PROVIDER_TYPES_PATH } from '../api/notificationProviderMeta';
 import { getProviders, createProvider, updateProvider, deleteProvider, testProvider, type NotificationProvider, getExternalTemplates, previewExternalTemplate, type ExternalTemplate, createExternalTemplate, updateExternalTemplate, deleteExternalTemplate, provisionWebPush, getWebPushVapidPublicKey, subscribeWebPush, listWebPushSubscriptions, unsubscribeWebPush, type WebPushSubscription } from '../api/notifications';
 import { isBlankSetting } from '../components/notifications/generatedSettings';
+import { setupPromptAfterSave, type SetupPrompt } from '../components/notifications/matrixEncryptionSettings';
 import { PrivateNetworkCard } from '../components/notifications/PrivateNetworkCard';
 import { ProviderForm } from '../components/notifications/ProviderForm';
 import { Button, buttonVariants } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { useAuth } from '../hooks/useAuth';
+import { MATRIX_ENCRYPTION_QUERY_KEY } from '../hooks/useMatrixEncryption';
 import { findProviderType, useNotificationProviderTypes } from '../hooks/useNotificationProviderTypes';
 import { toast } from '../utils/toast';
 import { urlBase64ToUint8Array } from '../utils/webpush';
@@ -322,6 +324,8 @@ const Notifications: FC = () => {
   const queryClient = useQueryClient();
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // The provider whose form stays open after a save, so it can be set up. `saves` restarts the form from the saved values.
+  const [awaitingSetup, setAwaitingSetup] = useState<{ id: string; prompt: SetupPrompt; saves: number } | null>(null);
   const [managingTemplates, setManagingTemplates] = useState(false);
   // The create form has its own flag, so saving a new template closes only the form and keeps the list in view.
   const [creatingTemplate, setCreatingTemplate] = useState(false);
@@ -342,17 +346,35 @@ const Notifications: FC = () => {
   // The provider form shows a failed create or update itself, on the setting the server names or as a toast.
   const createMutation = useMutation({
     mutationFn: createProvider,
-    onSuccess: () => {
+    onSuccess: (created) => {
+      if (created?.encryption?.enabled) {
+        // Listed at once, so its row can open before the list is read again.
+        queryClient.setQueryData<NotificationProvider[]>(['notificationProviders'], (list) =>
+          list && !list.some((provider) => provider.id === created.id) ? [...list, created] : list);
+        setEditingId(created.id);
+        setAwaitingSetup({ id: created.id, prompt: 'enabled', saves: 0 });
+      }
       queryClient.invalidateQueries({ queryKey: ['notificationProviders'] });
       setIsAdding(false);
     },
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<NotificationProvider> }) => updateProvider(id, data),
-    onSuccess: (_data, variables) => {
+    mutationFn: ({ id, data }: { id: string; data: Partial<NotificationProvider>; previous: NotificationProvider }) =>
+      updateProvider(id, data),
+    onSuccess: (saved, variables) => {
+      // A save can void the setup, so the cached status is dropped rather than shown.
+      queryClient.removeQueries({ queryKey: [MATRIX_ENCRYPTION_QUERY_KEY, variables.id] });
+      const prompt = setupPromptAfterSave(variables.data, variables.previous);
+      if (prompt) {
+        queryClient.setQueryData<NotificationProvider[]>(['notificationProviders'], (list) =>
+          list?.map((provider) => (provider.id === variables.id ? saved : provider)));
+        setAwaitingSetup((current) => ({ id: variables.id, prompt, saves: (current?.saves ?? 0) + 1 }));
+      } else {
+        setEditingId(null);
+        setAwaitingSetup(null);
+      }
       queryClient.invalidateQueries({ queryKey: ['notificationProviders'] });
-      setEditingId(null);
       // Keep a deterministic update indicator for UI feedback and E2E stability.
       setUpdateIndicatorId(variables.id);
       toast.success(t('common.saved'));
@@ -536,10 +558,12 @@ const Notifications: FC = () => {
           <Card key={provider.id} className="p-4" data-testid={`provider-row-${provider.id}`}>
             {editingId === provider.id && !isUnknownType(provider.type) ? (
               <ProviderForm
+                key={awaitingSetup?.id === provider.id ? awaitingSetup.saves : 0}
                 initialData={provider}
                 isAdmin={isAdmin}
-                onClose={() => setEditingId(null)}
-                onSubmit={(data) => updateMutation.mutateAsync({ id: provider.id, data })}
+                setupPrompt={awaitingSetup?.id === provider.id ? awaitingSetup.prompt : undefined}
+                onClose={() => { setEditingId(null); setAwaitingSetup(null); }}
+                onSubmit={(data) => updateMutation.mutateAsync({ id: provider.id, data, previous: provider })}
               />
             ) : (
               <div className="flex items-center justify-between">
@@ -605,7 +629,7 @@ const Notifications: FC = () => {
                     </Button>
                   )}
                   {isAdmin && !isUnknownType(provider.type) && (
-                    <Button variant="secondary" size="sm" onClick={() => setEditingId(provider.id)} aria-label={t('common.edit')}>
+                    <Button variant="secondary" size="sm" onClick={() => { setEditingId(provider.id); setAwaitingSetup(null); }} aria-label={t('common.edit')}>
                       <Edit2 className="w-4 h-4" />
                     </Button>
                   )}

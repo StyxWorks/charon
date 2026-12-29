@@ -591,6 +591,8 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 	// Notification Service (needed for multiple handlers)
 	notificationService := services.NewNotificationService(db, mailService, services.WithSecretCipher(secrets), services.WithLifetime(ctx))
+	// A restore replaces the encryption data, so what is held in memory is dropped.
+	backupService.AddRestoreFixup("matrix_e2ee_cache", notificationService.ResetMatrixEncryption)
 	// Security event notices for refused requests go through the same delivery path as other notifications.
 	securityEventNotifier := services.NewSecurityEventNotifier(notificationService, notificationService.SecurityEventSubscriptions)
 	cerb.SetSecurityEventNotifier(securityEventNotifier)
@@ -1048,6 +1050,10 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 		management.POST("/notifications/providers/test", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.Test)
 		management.POST("/notifications/providers/preview", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.Preview)
 		management.GET("/notifications/templates", notificationProviderHandler.Templates)
+		// End-to-end encryption of a Matrix provider.
+		management.GET("/notifications/providers/:id/encryption", middleware.RequireRole(models.RoleAdmin), notificationProviderHandler.Encryption)
+		management.POST("/notifications/providers/:id/encryption/setup", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.SetUpEncryption)
+		management.POST("/notifications/providers/:id/encryption/reset-user", middleware.RequireRole(models.RoleAdmin), handlers.LimitSmallJSONBody(), notificationProviderHandler.ResetEncryptionUser)
 
 		// Web Push provisioning + subscription lifecycle (PR #1340).
 		// Provisioning creates the shared VAPID identity, so it is admin-only,

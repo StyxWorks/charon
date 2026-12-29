@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	notify "github.com/styxworks/hermes"
+	"github.com/styxworks/hermes/providers/matrix"
+	"github.com/styxworks/hermes/providers/matrix/e2ee"
 	"github.com/styxworks/hermes/transport"
 
 	"github.com/styxworks/charon/backend/internal/models"
@@ -204,10 +206,17 @@ func registryTypeForProvider(providerType string) string {
 // not by this function — the module's email package has a different shape
 // (Mailer/TemplateRenderer, not a Wrapper-backed Sender) and Charon's
 // dispatch code never routes an "email" provider.Type through here.
-func buildNotifySender(provider models.NotificationProvider, w *transport.Wrapper) (notify.Sender, error) {
+//
+// A row of an encrypted provider always posts encrypted: without withMatrixEncryptor it gets an encryptor
+// that refuses every message, so no caller can post its content in plain text by accident.
+func buildNotifySender(provider models.NotificationProvider, w *transport.Wrapper, opts ...notifySenderOption) (notify.Sender, error) {
 	tmpl, customTemplate := resolveTemplateFields(provider)
 	config, err := providerConfigMap(provider, w, tmpl, customTemplate)
 	if err != nil {
+		return nil, fmt.Errorf("notify provider adapter: %w", err)
+	}
+
+	if err = requireEncryption(provider, config, opts); err != nil {
 		return nil, fmt.Errorf("notify provider adapter: %w", err)
 	}
 
@@ -216,4 +225,34 @@ func buildNotifySender(provider models.NotificationProvider, w *transport.Wrappe
 		return nil, fmt.Errorf("notify provider adapter: %w", err)
 	}
 	return wrapWithTemplateGuard(sender, provider, tmpl, customTemplate), nil
+}
+
+// notifySenderSettings holds what buildNotifySender takes besides the provider row and the transport.
+type notifySenderSettings struct {
+	encryptor matrix.Encryptor
+}
+
+// notifySenderOption sets one of notifySenderSettings.
+type notifySenderOption func(*notifySenderSettings)
+
+// withMatrixEncryptor gives the sender of an encrypted Matrix provider what encrypts its messages.
+func withMatrixEncryptor(enc matrix.Encryptor) notifySenderOption {
+	return func(s *notifySenderSettings) { s.encryptor = enc }
+}
+
+// requireEncryption turns encryption on in the config of an encrypted provider.
+func requireEncryption(provider models.NotificationProvider, config map[string]any, opts []notifySenderOption) error {
+	if provider.SettingsVersion != encryptedSettingsVersion {
+		return nil
+	}
+	if registryTypeForProvider(provider.Type) != matrixProviderType {
+		return fmt.Errorf("provider type %q cannot be encrypted", normalizeProviderType(provider.Type))
+	}
+	settings := notifySenderSettings{encryptor: refusingMatrixEncryptor{err: e2ee.ErrNotSetUp}}
+	for _, opt := range opts {
+		opt(&settings)
+	}
+	config["encrypt"] = true
+	config["encryptor"] = settings.encryptor
+	return nil
 }

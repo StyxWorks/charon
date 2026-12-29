@@ -398,6 +398,9 @@ var credentialRouteClasses = map[string]CredentialPolicy{
 	"POST /api/v1/notifications/providers":                             CredentialSessionOnly, // stores provider secrets
 	"PUT /api/v1/notifications/providers/:id":                          CredentialSessionOnly, // stores provider secrets
 	"DELETE /api/v1/notifications/providers/:id":                       CredentialAPIKeyOK,
+	"GET /api/v1/notifications/providers/:id/encryption":               CredentialAPIKeyOK,    // judged: read-only, no credential or secret
+	"POST /api/v1/notifications/providers/:id/encryption/setup":        CredentialSessionOnly, // judged: takes a recovery key
+	"POST /api/v1/notifications/providers/:id/encryption/reset-user":   CredentialSessionOnly, // judged: changes which identity is trusted
 	"POST /api/v1/notifications/providers/preview":                     CredentialAPIKeyOK,
 	"POST /api/v1/notifications/providers/test":                        CredentialAPIKeyOK,
 	"POST /api/v1/notifications/providers/webpush/provision":           CredentialSessionOnly, // judged: creates VAPID key material
