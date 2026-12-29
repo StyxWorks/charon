@@ -91,13 +91,9 @@ SCAN_FAILED=0
 
 # Function to run CodeQL scan for a language
 run_codeql_scan() {
-    local lang=$1
+    local lang=$1 # go | js
     local source_root=$2
-    local db_name="codeql-db-${lang}"
     local sarif_file="codeql-results-${lang}.sarif"
-    local suite=""
-    local build_mode_args=()
-    local codescanning_config="${PROJECT_ROOT}/.github/codeql/codeql-config.yml"
 
     # Remove generated artifacts that can create noisy/false findings during CodeQL analysis
     rm -rf "${PROJECT_ROOT}/frontend/coverage" \
@@ -106,62 +102,35 @@ run_codeql_scan() {
           "${PROJECT_ROOT}/test-results" \
           "${PROJECT_ROOT}/coverage"
 
-    if [[ "${lang}" == "javascript" ]]; then
-        build_mode_args=(--build-mode=none)
-        suite="codeql/javascript-queries:codeql-suites/javascript-security-and-quality.qls"
-    fi
-
     log_step "CODEQL" "Scanning ${lang} code in ${source_root}"
 
-    if [[ "${lang}" == "go" ]]; then
-        # Delegate to the pre-commit Go scan so the skill and the hook share one
-        # implementation: it stages every go.work module and writes
-        # ${sarif_file} to the repo root, the same path used below.
-        if ! bash "${PROJECT_ROOT}/scripts/pre-commit-hooks/codeql-go-scan.sh"; then
-            log_error "CodeQL Go scan failed"
+    # Both languages delegate to their pre-commit scan so the skill and the hooks
+    # share one implementation (the Go scan stages every go.work module). Each
+    # script writes ${sarif_file} at the repo root only after its whole scan
+    # succeeded, so a failed run is detected here instead of reading stale output.
+    local scan_script
+    case "${lang}" in
+        go) scan_script="scripts/pre-commit-hooks/codeql-go-scan.sh" ;;
+        js) scan_script="scripts/pre-commit-hooks/codeql-js-scan.sh" ;;
+        *)
+            log_error "No CodeQL scan script for language: ${lang}"
             return 1
-        fi
-    else
-        # Clean previous database
-        rm -rf "${db_name}"
-
-        # Create database
-        log_info "Creating CodeQL database..."
-        if ! codeql database create "${db_name}" \
-            --language="${lang}" \
-            "${build_mode_args[@]}" \
-            --source-root="${source_root}" \
-            --codescanning-config="${codescanning_config}" \
-            --threads="${CODEQL_THREADS}" \
-            --overwrite 2>&1 | while read -r line; do
-                # Filter verbose output, show important messages
-                if [[ "${line}" == *"error"* ]] || [[ "${line}" == *"Error"* ]]; then
-                    log_error "${line}"
-                elif [[ "${line}" == *"warning"* ]]; then
-                    log_warning "${line}"
-                fi
-            done; then
-            log_error "Failed to create CodeQL database for ${lang}"
-            return 1
-        fi
-
-        # Run analysis
-        log_info "Analyzing with CI-aligned suite: ${suite}"
-        if ! codeql database analyze "${db_name}" \
-            "${suite}" \
-            --format=sarif-latest \
-            --output="${sarif_file}" \
-            --sarif-add-baseline-file-info \
-            --threads="${CODEQL_THREADS}" 2>&1; then
-            log_error "CodeQL analysis failed for ${lang}"
-            return 1
-        fi
+            ;;
+    esac
+    if ! bash "${PROJECT_ROOT}/${scan_script}"; then
+        log_error "CodeQL ${lang} scan failed"
+        return 1
     fi
 
     log_success "SARIF output: ${sarif_file}"
 
+    if [[ ! -f "${sarif_file}" ]]; then
+        log_error "CodeQL ${lang} scan finished without writing ${sarif_file}"
+        return 1
+    fi
+
     # Parse results
-    if command -v jq &> /dev/null && [[ -f "${sarif_file}" ]]; then
+    if command -v jq &> /dev/null; then
         local total_findings
         local error_count
         local warning_count
@@ -213,7 +182,7 @@ if [[ "${LANGUAGE}" == "all" ]] || [[ "${LANGUAGE}" == "go" ]]; then
 fi
 
 if [[ "${LANGUAGE}" == "all" ]] || [[ "${LANGUAGE}" == "js" ]]; then
-    if ! run_codeql_scan "javascript" "frontend"; then
+    if ! run_codeql_scan "js" "frontend"; then
         SCAN_FAILED=1
     fi
 fi

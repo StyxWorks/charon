@@ -46,16 +46,7 @@ if ! command -v jq &> /dev/null; then
 fi
 
 check_sarif "codeql-results-go.sarif" "go"
-
-# Support both JS artifact names, preferring the CI-aligned canonical file.
-if [ -f "codeql-results-js.sarif" ]; then
-    check_sarif "codeql-results-js.sarif" "js"
-elif [ -f "codeql-results-javascript.sarif" ]; then
-    echo -e "⚠️  Using legacy JS SARIF artifact name: codeql-results-javascript.sarif"
-    check_sarif "codeql-results-javascript.sarif" "js"
-else
-    check_sarif "codeql-results-js.sarif" "js"
-fi
+check_sarif "codeql-results-js.sarif" "js"
 
 if [ $FAILED -eq 1 ]; then
     echo ""

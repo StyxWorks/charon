@@ -82,6 +82,8 @@ SKIP_DIRS=(
     "codeql-agent-results"
     "my-codeql-db"
     ".trivy_logs"
+    "docs-site/site"
+    "playwright/.auth"
 )
 
 SKIP_DIR_FLAGS=()

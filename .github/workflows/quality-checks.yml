@@ -240,6 +240,34 @@ jobs:
       - name: bats (suppression expiry guard)
         run: bats scripts/tests/check-suppression-expiry.bats
 
+  security-scanner-scripts:
+    name: Security scanner scripts (bats)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install bats + shellcheck + jq
+        run: |
+          set -euo pipefail
+          bash scripts/ci/apt-install.sh bats shellcheck jq
+
+      - name: shellcheck (security scanner scripts)
+        run: |
+          shellcheck --severity=error \
+            scripts/security-scan.sh \
+            scripts/lib/go-toolchain.sh \
+            scripts/lib/govulncheck.sh \
+            scripts/pre-commit-hooks/codeql-go-scan.sh \
+            scripts/pre-commit-hooks/codeql-js-scan.sh \
+            scripts/pre-commit-hooks/codeql-check-findings.sh \
+            scripts/security/codeql-findings-gate.sh \
+            tools/codeql_scan.sh
+
+      - name: bats (CodeQL SARIF publish, CodeQL findings gate and govulncheck exit codes)
+        run: bats scripts/tests/codeql-scan-sarif.bats scripts/tests/security-scan-govulncheck.bats scripts/security/tests/codeql-findings-gate.bats
+
   container-prune-tests:
     name: Container registry prune scripts (bats)
     runs-on: ubuntu-latest

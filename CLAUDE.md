@@ -119,15 +119,18 @@ never affected by this.
 
    ```bash
    gh extension install github/gh-codeql   # once
-   gh codeql set-version v2.26.0           # matches this repo's query pack pins
+   # Use the CODEQL_VERSION value at the top of scripts/install-codeql.sh
+   gh codeql set-version <CODEQL_VERSION>
    gh codeql install-stub "$HOME/.local/bin"
    ```
 
-3. **Verify**: `codeql version` should report `2.26.0` or later and
+3. **Verify**: `codeql version` should report the `CODEQL_VERSION` value from
+   `scripts/install-codeql.sh` (or a later release) and
    `lefthook run codeql` should complete without pack-resolution errors.
 4. If a newer/older pin is ever needed, update `CODEQL_VERSION` at the top
    of `scripts/install-codeql.sh` and re-validate `lefthook run codeql`
-   locally before committing the bump.
+   locally before committing the bump. Do not copy the version into other
+   docs; `scripts/install-codeql.sh` is the single source.
 
 ## Frontend Workflow
 
