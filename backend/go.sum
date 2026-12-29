@@ -203,8 +203,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/studio-b12/gowebdav v0.13.0 h1:OcwSg6IQHOFNdYHn3bPOHwSE8looG8N56Y5xTT1asqQ=
 github.com/studio-b12/gowebdav v0.13.0/go.mod h1:bHA7t77X/QFExdeAnDzK6vKM34kEZAcE1OX4MfiwjkE=
-github.com/styxworks/hermes v0.16.0 h1:0hcfKpv8QuIEVh8awNBBlpsxDV9EIwi+4+VtewKwLzs=
-github.com/styxworks/hermes v0.16.0/go.mod h1:RXjnNteXOSycB9gkLBnZx2q04VbeB78TcILeutuLRZ0=
+github.com/styxworks/hermes v0.17.1 h1:qgTd8afOorV+6O0UYfqi2yWKnxhjE8dNdUQoJ+evJ4M=
+github.com/styxworks/hermes v0.17.1/go.mod h1:GPmo3TMVyHz8Kn33GxA20KEpi1kmyuy18a0l+tuekJw=
 github.com/styxworks/hermes/providers/matrix/e2ee v0.1.9 h1:5DhwLUpe3Kl04+y7/eMKJWpfYK+6SJJA7MQxp0Qi9XI=
 github.com/styxworks/hermes/providers/matrix/e2ee v0.1.9/go.mod h1:2xrfaIdlQDQcZqQZM9EV4akbT3rsWuMnqXHFV1yhXuU=
 github.com/tidwall/gjson v1.22.2 h1:AlQkGFBbKQkRpU5F7VeHZz66aai/QZLfQlqhQjvnwI4=
