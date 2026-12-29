@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -107,7 +108,7 @@ func TestMatrixE2EEStore_ConcurrentSavesHaveOneWinner(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			errs[i] = store.Save(context.Background(), []byte{byte('a' + i)}, 0)
+			errs[i] = store.Save(context.Background(), []byte(strconv.Itoa(i)), 0)
 		}()
 	}
 	close(start)
@@ -120,7 +121,7 @@ func TestMatrixE2EEStore_ConcurrentSavesHaveOneWinner(t *testing.T) {
 	require.NoError(t, errs[winner])
 	require.ErrorIs(t, errs[1-winner], e2ee.ErrConflict)
 	saved := readMatrixState(t, db, row.ID)
-	assert.Equal(t, []byte{byte('a' + winner)}, saved.State)
+	assert.Equal(t, []byte(strconv.Itoa(winner)), saved.State)
 	assert.Equal(t, uint64(1), saved.Revision)
 }
 

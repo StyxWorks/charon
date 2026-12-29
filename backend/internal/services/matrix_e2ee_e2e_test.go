@@ -18,7 +18,7 @@ import (
 const (
 	matrixAlertTitle = "Proxy host down"
 	matrixAlertBody  = "very private alert body"
-	matrixBotToken   = "fake-token-of-the-new-device"
+	matrixBotToken   = "fake-token-of-the-new-device" //nolint:gosec // G101: fake test token
 )
 
 // matrixEnv is a Charon notification service and a fake homeserver, with a bot account as its owner leaves

@@ -428,7 +428,7 @@ func TestMatrixE2EEAPI_RecoveringUnreadableData(t *testing.T) {
 		saveNewToken := func(t *testing.T, e *matrixEnv) {
 			e.hs.addToken("fake-second-device-token", fakeBot, "CHARON2")
 			update := e.edit(t)
-			update.Settings = map[string]any{"base_url": e.hs.server.URL, "room_id": string(fakeRoom), "access_token": "fake-second-device-token"}
+			update.Settings = map[string]any{"base_url": e.hs.server.URL, "room_id": string(fakeRoom), "access_token": "fake-second-device-token"} //nolint:gosec // G101: fake test token
 			require.NoError(t, e.svc.UpdateProvider(update))
 		}
 

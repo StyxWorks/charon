@@ -32,7 +32,7 @@ import (
 
 const (
 	testRecoveryKey = "EsTc RECOVERY KEY SENTINEL 4bvP"
-	testMatrixToken = "syt_matrix_access_token_sentinel"
+	testMatrixToken = "syt_matrix_access_token_sentinel" //nolint:gosec // G101: fake test token
 	serverSecret    = "server-supplied-text-sentinel"
 )
 
