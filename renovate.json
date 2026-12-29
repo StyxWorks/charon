@@ -6,7 +6,6 @@
     ":separateMultipleMajorReleases",
     "helpers:pinGitHubActionDigests"
   ],
-  
   "assignees": ["Wikid82"],
   "prHourlyLimit": 0,
   "prConcurrentLimit": 0,

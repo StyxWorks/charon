@@ -225,17 +225,6 @@ jobs:
                   core.warning('Failed to add assignee to PR: ' + assignErr.message);
                 }
 
-                try {
-                  await github.rest.pulls.requestReviewers({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    pull_number: pr.data.number,
-                    reviewers: ['Wikid82'],
-                  });
-                } catch (reviewErr) {
-                  core.warning('Failed to request reviewer on PR: ' + reviewErr.message);
-                }
-
                 // Attempt to enable GitHub's native auto-merge for safe (non-sensitive)
                 // propagation PRs, so they don't require a human to notice and click
                 // merge. This repo only allows merge commits (allow_squash_merge and

@@ -162,7 +162,6 @@ jobs:
             automated
             docker
           assignees: Wikid82
-          reviewers: Wikid82
 
       - name: Report failure via GitHub Issue
         if: failure()

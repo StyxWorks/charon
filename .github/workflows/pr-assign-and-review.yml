@@ -1,0 +1,101 @@
+name: Auto-assign PRs and Request Review on Forks
+
+# Globally assigns the maintainer to every pull request and requests their
+# review only when the PR originates from a fork.
+#
+# Security: uses pull_request_target so fork PRs receive write permissions for
+# assignees/reviewers, but NEVER checks out or executes untrusted PR code and
+# reads PR metadata strictly from context.payload (no template interpolation).
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  assign-and-review:
+    name: Assign PR and request review for forks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Assign maintainer and request review on fork PRs
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const maintainer = 'Wikid82';
+            const pr = context.payload.pull_request;
+            if (!pr?.number) {
+              core.info('No pull_request payload found; skipping.');
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const pull_number = pr.number;
+            const maintainerLower = maintainer.toLowerCase();
+
+            // 1. Global assignee: ensure the maintainer is assigned to every PR.
+            const alreadyAssigned = (pr.assignees || []).some(
+              (a) => a.login?.toLowerCase() === maintainerLower,
+            );
+            if (!alreadyAssigned) {
+              try {
+                await github.rest.issues.addAssignees({
+                  owner,
+                  repo,
+                  issue_number: pull_number,
+                  assignees: [maintainer],
+                });
+                core.info(`Assigned ${maintainer} to PR #${pull_number}`);
+              } catch (err) {
+                core.warning(`Failed to add assignee ${maintainer} to PR #${pull_number}: ${err.message}`);
+              }
+            }
+
+            // 2. Fork reviewer: request review only for PRs coming from a fork,
+            //    once ready for review, and never when the maintainer is the PR author.
+            const baseFullName = `${owner}/${repo}`.toLowerCase();
+            const headFullName = pr.head?.repo?.full_name?.toLowerCase() || '';
+            const isFork = headFullName !== baseFullName;
+
+            if (!isFork) {
+              core.info(`PR #${pull_number} is from an in-repo branch; skipping review request.`);
+              return;
+            }
+
+            if (pr.draft) {
+              core.info(`Fork PR #${pull_number} is still a draft; deferring review request until ready_for_review.`);
+              return;
+            }
+
+            if (pr.user?.login?.toLowerCase() === maintainerLower) {
+              core.info(`Skipping review request on fork PR #${pull_number}: PR author is ${pr.user.login}.`);
+              return;
+            }
+
+            const alreadyRequested = (pr.requested_reviewers || []).some(
+              (r) => r.login?.toLowerCase() === maintainerLower,
+            );
+            if (alreadyRequested) {
+              core.info(`Review already requested from ${maintainer} on fork PR #${pull_number}.`);
+              return;
+            }
+
+            try {
+              await github.rest.pulls.requestReviewers({
+                owner,
+                repo,
+                pull_number,
+                reviewers: [maintainer],
+              });
+              core.info(`Requested review from ${maintainer} on fork PR #${pull_number}`);
+            } catch (err) {
+              core.warning(`Failed to request review from ${maintainer} on fork PR #${pull_number}: ${err.message}`);
+            }
