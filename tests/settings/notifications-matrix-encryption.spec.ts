@@ -128,6 +128,18 @@ async function fillMatrixSettings(page: Page, name: string): Promise<void> {
   await page.getByTestId('provider-setting-access_token').fill(ACCESS_TOKEN);
 }
 
+/** Saves the open edit form and returns the accepted update request body. */
+async function saveProvider(page: Page, providerId: string): Promise<{ settings?: Record<string, unknown> }> {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (resp) => resp.url().endsWith(`${PROVIDERS_ENDPOINT}/${providerId}`) && resp.request().method() === 'PUT'
+    ),
+    page.getByTestId('provider-save-btn').click(),
+  ]);
+  expect(response.status()).toBe(200);
+  return response.request().postDataJSON() as { settings?: Record<string, unknown> };
+}
+
 async function openEditForm(page: Page, providerId: string): Promise<void> {
   await page.getByTestId(`provider-row-${providerId}`).getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByTestId('provider-name')).toBeVisible();
@@ -258,6 +270,53 @@ test.describe('Matrix notification encryption', () => {
       await test.step('Change the allowed users without saving', async () => {
         await allowedUsersBox(page).fill(`${ALICE}\n${BOB}`);
         await expect(setUpButton(page)).toBeDisabled();
+      });
+    });
+
+    test.fixme('turning encryption on for a saved provider keeps the form open for setup', async ({ page, adminUser }) => {
+      const id = await createMatrixProvider(page, adminUser.token, providerName, null);
+
+      await test.step('Edit the unencrypted provider and turn encryption on', async () => {
+        await openNotificationsPage(page);
+        await openEditForm(page, id);
+        await expect(setUpButton(page)).toBeHidden();
+        await encryptCheckbox(page).check();
+        await allowedUsersBox(page).fill(ALICE);
+        await saveProvider(page, id);
+      });
+
+      await test.step('The form stays open and asks for setup', async () => {
+        await expect(page.getByTestId('provider-name')).toBeVisible();
+        await expect(page.getByText('Now set up encryption below.')).toBeVisible();
+        await expect(encryptionStatus(page, /not set up yet/i)).toBeVisible();
+        await expect(setUpButton(page)).toBeEnabled();
+      });
+    });
+
+    test.fixme('a new access token keeps the form open to check setup again', async ({ page, adminUser }) => {
+      const id = await createMatrixProvider(page, adminUser.token, providerName);
+      const accessToken = page.getByTestId('provider-setting-access_token');
+      const recheckMessage = page.getByText(/setup must be checked again/i);
+
+      await test.step('Edit the encrypted provider and save a new access token', async () => {
+        await openNotificationsPage(page);
+        await openEditForm(page, id);
+        await accessToken.fill(`${ACCESS_TOKEN}-2`);
+        const body = await saveProvider(page, id);
+        expect(body.settings).toHaveProperty('access_token', `${ACCESS_TOKEN}-2`);
+      });
+
+      await test.step('The form stays open with the recheck message and an empty token field', async () => {
+        await expect(recheckMessage).toBeVisible();
+        await expect(accessToken).toHaveValue('');
+        await expect(encryptionStatus(page, /not set up yet/i)).toBeVisible();
+      });
+
+      await test.step('Saving again without changes closes the form', async () => {
+        const body = await saveProvider(page, id);
+        expect(body.settings ?? {}).not.toHaveProperty('access_token');
+        await expect(page.getByTestId('provider-name')).toBeHidden();
+        await expect(recheckMessage).toBeHidden();
       });
     });
   });
