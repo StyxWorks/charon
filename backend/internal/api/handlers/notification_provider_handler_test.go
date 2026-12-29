@@ -784,7 +784,7 @@ var credentialEndpoints = []string{
 
 func TestNotificationProviderHandler_TokenWriteOnly_RejectsEveryType(t *testing.T) {
 	r, _ := setupNotificationProviderTest(t)
-	const secret = "secret-credential-value" //nolint:gosec // G101: dummy credential asserting it is never echoed
+	const secret = "secret-credential-value"
 
 	claimedTypes := []string{"ntfy", "gotify", "slack", "telegram", "pushover", "pinglet", "discord", "", "unknown-type"}
 	for _, endpoint := range credentialEndpoints {

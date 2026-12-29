@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Security Scan Go Vulnerability - Execution Script
 #
-# This script wraps the Go vulnerability checker (govulncheck) to detect
-# known vulnerabilities in Go code and dependencies.
+# This script runs the pinned govulncheck to detect known vulnerabilities in Go
+# code and dependencies. The pin is read from scripts/security-scan.sh so the
+# skill and the repo scan can never disagree.
+#
+# govulncheck exit codes: 0 clean, 3 vulnerabilities found, anything else is a
+# scan error. The binary is run directly, not through `go run`, which would
+# collapse exit code 3 into 1 (GitHub #2400).
 
 set -euo pipefail
 
@@ -18,6 +23,11 @@ source "${SKILLS_SCRIPTS_DIR}/_error_handling_helpers.sh"
 source "${SKILLS_SCRIPTS_DIR}/_environment_helpers.sh"
 
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+
+# shellcheck source=../../../scripts/lib/go-toolchain.sh
+source "${PROJECT_ROOT}/scripts/lib/go-toolchain.sh"
+# shellcheck source=../../../scripts/lib/govulncheck.sh
+source "${PROJECT_ROOT}/scripts/lib/govulncheck.sh"
 
 # Validate environment
 log_step "ENVIRONMENT" "Validating prerequisites"
@@ -59,39 +69,41 @@ if [[ ! -f "go.mod" ]]; then
     exit 1
 fi
 
-# Execute govulncheck
-log_step "SCANNING" "Running Go vulnerability check"
+# Use the workspace toolchain, then resolve the pinned govulncheck binary.
+go_toolchain_on_path "${PROJECT_ROOT}" || error_exit "Could not select the Go workspace toolchain"
+GOVULNCHECK_VERSION="$(govulncheck_pinned_version "${PROJECT_ROOT}/scripts/security-scan.sh")" \
+    || error_exit "Could not read the pinned govulncheck version"
+GOVULNCHECK_BIN="$(govulncheck_ensure "${GOVULNCHECK_VERSION}")" \
+    || error_exit "Could not install govulncheck@${GOVULNCHECK_VERSION}"
+
+# Build govulncheck arguments
+GOVULNCHECK_ARGS=()
+if [[ "${FORMAT}" != "text" ]]; then
+    GOVULNCHECK_ARGS+=("-format=${FORMAT}")
+fi
+if [[ "${MODE}" != "source" ]]; then
+    GOVULNCHECK_ARGS+=("-mode=${MODE}")
+fi
+GOVULNCHECK_ARGS+=("./...")
+
+# Execute the scan
+log_step "SCANNING" "Running Go vulnerability check (govulncheck@${GOVULNCHECK_VERSION})"
 log_info "Format: ${FORMAT}"
 log_info "Mode: ${MODE}"
 log_info "Working directory: $(pwd)"
 
-# Build govulncheck command
-GOVULNCHECK_CMD="go run golang.org/x/vuln/cmd/govulncheck@latest"
+exit_code=0
+"${GOVULNCHECK_BIN}" "${GOVULNCHECK_ARGS[@]}" || exit_code=$?
 
-# Add format flag if not text (text is default)
-if [[ "${FORMAT}" != "text" ]]; then
-    GOVULNCHECK_CMD="${GOVULNCHECK_CMD} -format=${FORMAT}"
-fi
-
-# Add mode flag if not source (source is default)
-if [[ "${MODE}" != "source" ]]; then
-    GOVULNCHECK_CMD="${GOVULNCHECK_CMD} -mode=${MODE}"
-fi
-
-# Add target (all packages)
-GOVULNCHECK_CMD="${GOVULNCHECK_CMD} ./..."
-
-# Execute the scan
-if eval "${GOVULNCHECK_CMD}"; then
+if [[ ${exit_code} -eq 0 ]]; then
     log_success "No vulnerabilities found"
     exit 0
-else
-    exit_code=$?
-    if [[ ${exit_code} -eq 3 ]]; then
-        log_error "Vulnerabilities detected (exit code 3)"
-        log_info "Review the output above for details and remediation advice"
-    else
-        log_error "Vulnerability scan failed with exit code: ${exit_code}"
-    fi
-    exit "${exit_code}"
 fi
+
+if [[ ${exit_code} -eq 3 ]]; then
+    log_error "Vulnerabilities detected (exit code 3)"
+    log_info "Review the output above for details and remediation advice"
+else
+    log_error "Vulnerability scan failed with exit code: ${exit_code}"
+fi
+exit "${exit_code}"

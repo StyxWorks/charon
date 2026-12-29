@@ -11,8 +11,8 @@ ignore:
   # Status: No v3 patch — fixed only in go-jose/v4 v4.1.6
   # Note: Grype reports this finding under the GHSA ID (CVE is only a related ID), so the
   #       rule must match the GHSA; Trivy reports the CVE, so .trivyignore keeps the CVE.
+  # Review by: 2027-03-29 (re-verified still present 2026-12-29)
   #
-  # Review: Revisit once Caddy is rebuilt against go-jose/v4 >= v4.1.6 (or v3 is patched).
   # Removal criteria: rebuild the image and confirm GHSA-mgcc-cww5-fp2q no longer appears in
   # the current scan output, then remove this entry and the corresponding .trivyignore entry.
   - vulnerability: GHSA-mgcc-cww5-fp2q
@@ -28,38 +28,7 @@ ignore:
       On Go 1.24 and later, crafted large or degenerate RSA parameters can make that
       validation consume cubic CPU time, allowing remote denial of service in applications
       that parse JWKs from untrusted sources.
-    expiry: "2027-01-01"
-
-  # GHSA-4w3g-jfj2-cw2q / CVE-2026-116585 and GHSA-vvm8-gf78-28g4 / CVE-2026-116586: Go JOSE
-  # panics during CBC-HMAC processing and when parsing deeply nested JSON (DoS)
-  # Severity: HIGH — Package: github.com/go-jose/go-jose/v3 v3.0.5 (embedded in /usr/bin/caddy)
-  # Status: No v3 patch available.
-  #
-  # Re-added 2026-12-04: these two entries were incorrectly removed earlier the same day after
-  # Grype's scan of the toolchain SBOM didn't surface them — that was a Grype CVE-DB matching
-  # gap on this package, not a real fix. Trivy's PR image gate on the rebuilt Alpine 3.25 image
-  # (PR #2166) confirmed both GHSAs are still present in the shipped Caddy binary. Matched by
-  # GHSA ID here (Grype's native identifier for this package); .trivyignore keeps the CVE
-  # aliases, consistent with the GHSA-mgcc-cww5-fp2q entry above.
-  #
-  # Review: Revisit once Caddy is rebuilt against go-jose/v4 >= v4.1.6 (or v3 is patched).
-  - vulnerability: GHSA-4w3g-jfj2-cw2q
-    package:
-      name: github.com/go-jose/go-jose/v3
-      type: go-module
-    reason: |
-      HIGH — Panic during CBC-HMAC processing. No v3 patch available. Reachability unchanged
-      from the GHSA-mgcc-cww5-fp2q entry above.
-    expiry: "2027-01-01"
-  - vulnerability: GHSA-vvm8-gf78-28g4
-    package:
-      name: github.com/go-jose/go-jose/v3
-      type: go-module
-    reason: |
-      HIGH — Parsing deeply nested JSON structures can hit Go's stack limit, causing the
-      application to crash. No v3 patch available. Reachability unchanged from the
-      GHSA-mgcc-cww5-fp2q entry above.
-    expiry: "2027-01-01"
+    expiry: "2027-03-29"
 
   # CVE-2026-154739 / CVE-2026-154740: SQLite FTS5 heap buffer overflows
   # Severity: HIGH — Packages: sqlite and sqlite-libs 3.54.1-r1 (Alpine v3.25)
@@ -96,17 +65,6 @@ ignore:
     reason: |
       No fixed package. No Charon binary links this library.
     expiry: "2027-01-23"
-
-# Match exclusions (patterns to ignore during scanning)
-# Use sparingly - prefer specific CVE suppressions above
-match:
-  # Exclude test fixtures and example code from vulnerability scanning
-  exclude:
-    - path: "**/test/**"
-    - path: "**/tests/**"
-    - path: "**/testdata/**"
-    - path: "**/examples/**"
-    - path: "**/*_test.go"
 
 # Output configuration (optional)
 # These settings can be overridden via CLI flags

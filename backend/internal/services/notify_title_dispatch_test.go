@@ -35,7 +35,7 @@ func titleDispatchProviders(template, customTemplate string) []titleDispatchCase
 		},
 		{
 			name:      "telegram",
-			provider:  base(models.NotificationProvider{Type: "telegram", URL: "-100123", LegacyToken: "123456:test-bot-token"}), //nolint:gosec // G101: test fixture placeholder token
+			provider:  base(models.NotificationProvider{Type: "telegram", URL: "-100123", LegacyToken: "123456:test-bot-token"}),
 			textField: "text",
 		},
 	}

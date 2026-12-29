@@ -36,7 +36,7 @@ func TestHandlersRunCSCLIOnlyThroughTheHelper(t *testing.T) {
 			if !ok || fn.Body == nil || fn.Name.Name == "runCSCLI" {
 				continue
 			}
-			ast.Inspect(fn.Body, func(n ast.Node) bool { //nolint:unparam // ast.Inspect needs the bool
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok || len(call.Args) < 2 {
 					return true

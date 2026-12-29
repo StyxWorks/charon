@@ -309,7 +309,7 @@ func TestCrowdsecFiles_List_SkipsInaccessibleDirs(t *testing.T) {
 	f.put("config/ok.yaml", "a: 1\n")
 	locked := filepath.Join(f.dir, "lost+found")
 	require.NoError(t, os.MkdirAll(locked, 0o750))
-	require.NoError(t, os.Chmod(locked, 0o000))       // #nosec G302 -- test fixture
+	require.NoError(t, os.Chmod(locked, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o750) }) // #nosec G302 -- test fixture
 	assert.Equal(t, []string{filepath.Join("config", "ok.yaml")}, f.list())
 }
@@ -346,7 +346,7 @@ func TestCrowdsecFiles_Write_Success(t *testing.T) {
 	assert.Equal(t, "written", resp["status"])
 	assert.Empty(t, resp["backup"], "nothing to back up for a new file")
 
-	b, err := os.ReadFile(filepath.Join(f.dir, "config", "new", "dir", "a.yaml")) // #nosec G304 -- test path
+	b, err := os.ReadFile(filepath.Join(f.dir, "config", "new", "dir", "a.yaml"))
 	require.NoError(t, err)
 	assert.Equal(t, "key: value\n", string(b))
 	info, err := os.Stat(filepath.Join(f.dir, "config", "new", "dir", "a.yaml"))
@@ -399,7 +399,7 @@ func TestCrowdsecFiles_Write_Validation(t *testing.T) {
 	_, err := os.Stat(filepath.Join(f.root, "escape.yaml"))
 	assert.True(t, os.IsNotExist(err))
 	assert.Empty(t, f.glob("filebackup"))
-	b, err := os.ReadFile(filepath.Join(f.dir, "sentinel.yaml")) // #nosec G304 -- test path
+	b, err := os.ReadFile(filepath.Join(f.dir, "sentinel.yaml"))
 	require.NoError(t, err)
 	assert.Equal(t, "keep: me\n", string(b))
 }
@@ -594,8 +594,8 @@ func TestCrowdsecFiles_Read_UnreadableFileIs500(t *testing.T) {
 	t.Parallel()
 	f := newFilesFixture(t)
 	p := f.put("config/locked.yaml", "a: 1\n")
-	require.NoError(t, os.Chmod(p, 0o000))       // #nosec G302 -- test fixture
-	t.Cleanup(func() { _ = os.Chmod(p, 0o600) }) // #nosec G302 -- test fixture
+	require.NoError(t, os.Chmod(p, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
 	w := f.read("config/locked.yaml")
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.JSONEq(t, `{"error":"failed to read file"}`, w.Body.String())
@@ -668,7 +668,7 @@ func TestResolveWritable_UninspectablePathIs500(t *testing.T) {
 	f := newFilesFixture(t)
 	locked := filepath.Join(f.dir, "locked")
 	require.NoError(t, os.MkdirAll(locked, 0o750))
-	require.NoError(t, os.Chmod(locked, 0o000))       // #nosec G302 -- test fixture
+	require.NoError(t, os.Chmod(locked, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o750) }) // #nosec G302 -- test fixture
 
 	// Lstat fails with EACCES (not ENOENT) below an unsearchable directory.
@@ -810,7 +810,7 @@ func TestCrowdsecFiles_Write_PartialInPlaceFailureIs500AndKeepsBackup(t *testing
 
 	backups := f.glob("filebackup")
 	require.Len(t, backups, 1, "the backup is kept on a partial failure")
-	b, err := os.ReadFile(filepath.Join(backups[0], "config", "a.yaml")) // #nosec G304 -- test path
+	b, err := os.ReadFile(filepath.Join(backups[0], "config", "a.yaml"))
 	require.NoError(t, err)
 	assert.Equal(t, "v: 0\n", string(b))
 }

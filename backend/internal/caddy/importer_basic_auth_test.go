@@ -558,7 +558,7 @@ func TestImportResult_RedactCaddyfileRedactsLegacyBase64Hash(t *testing.T) {
 // TestImportResult_RedactCaddyfileBlanksUnimportedBasicAuth covers prompts that never became a host: no hash is known,
 // so the password tokens must be blanked from the Caddyfile text itself.
 func TestImportResult_RedactCaddyfileBlanksUnimportedBasicAuth(t *testing.T) {
-	argon := "$argon2id$v=19$m=47104,t=1,p=1$cqTdhFGkQkE1A7+ue0WELw$OjznnTHhUmBBQNCP2XX/cjt5LDP70aGOOtjXFJE2Rr4" // #nosec G101 -- throwaway argon2id test vector, not a credential
+	argon := "$argon2id$v=19$m=47104,t=1,p=1$cqTdhFGkQkE1A7+ue0WELw$OjznnTHhUmBBQNCP2XX/cjt5LDP70aGOOtjXFJE2Rr4"
 	tests := []struct {
 		name    string
 		content string

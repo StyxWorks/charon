@@ -426,7 +426,7 @@ func TestEmergencyServer_TokenRedaction(t *testing.T) {
 			token:    "short",
 			expected: "[EMERGENCY_TOKEN:***]",
 		},
-		{ //nolint:gosec // test fixture demonstrating token masking format
+		{
 			name:     "ValidToken",
 			token:    strings.Repeat("a", 64),
 			expected: "[EMERGENCY_TOKEN:aaaa...aaaa]",

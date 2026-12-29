@@ -249,3 +249,24 @@ func TestOpenFileDBReadOnly_RejectsWrites(t *testing.T) {
 	require.Equal(t, int64(1), count)
 	require.Error(t, readOnly.Create(&probeRow{}).Error, "a read-only handle must refuse writes")
 }
+
+// TestOpenMemoryDB_KeepsIdleConnections checks that connections released after a burst stay in the pool. Closing
+// one right after its query is cancelled races with the driver's cancellation goroutine (GitHub #2376).
+func TestOpenMemoryDB_KeepsIdleConnections(t *testing.T) {
+	const burst = 12
+	sqlDB := sqlHandle(t, OpenMemoryDB(t))
+
+	conns := make([]*sql.Conn, 0, burst)
+	for range burst {
+		conn, connErr := sqlDB.Conn(context.Background())
+		require.NoError(t, connErr)
+		conns = append(conns, conn)
+	}
+	for _, conn := range conns {
+		require.NoError(t, conn.Close())
+	}
+
+	stats := sqlDB.Stats()
+	require.Zero(t, stats.MaxIdleClosed)
+	require.Equal(t, burst, stats.Idle)
+}

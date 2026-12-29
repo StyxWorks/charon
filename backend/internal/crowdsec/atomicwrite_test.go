@@ -702,7 +702,7 @@ func TestSweepStaleTempsSkipsEntriesItCannotInspectOrRemove(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: restore owner access so cleanup can remove it
 
 	// Readable but not searchable: the names list, but the entry cannot be inspected.
-	require.NoError(t, os.Chmod(dir, 0o400)) //nolint:gosec // G302: test needs a directory that cannot be searched
+	require.NoError(t, os.Chmod(dir, 0o400)) // test needs a directory that cannot be searched
 	sweepStaleTemps(dir, "acquis.yaml.tmp-", staleTempAge, time.Now())
 	// Searchable but not writable: the entry is inspected, but cannot be removed.
 	require.NoError(t, os.Chmod(dir, 0o500)) //nolint:gosec // G302: test needs a directory that cannot be written

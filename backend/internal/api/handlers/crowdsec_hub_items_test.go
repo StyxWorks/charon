@@ -242,7 +242,7 @@ func TestAddHubItemsReportOmitsFieldWhenScanFails(t *testing.T) {
 	dir := t.TempDir()
 	bad := filepath.Join(dir, "config", "scenarios")
 	require.NoError(t, os.MkdirAll(bad, 0o750))
-	require.NoError(t, os.Chmod(bad, 0o000))       //nolint:gosec // G302: test makes a directory unreadable
+	require.NoError(t, os.Chmod(bad, 0o000))       // test makes a directory unreadable
 	t.Cleanup(func() { _ = os.Chmod(bad, 0o700) }) //nolint:gosec // G302: restore so TempDir cleanup works
 	h, _ := newImportRouter(t, dir)
 

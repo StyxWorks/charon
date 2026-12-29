@@ -442,12 +442,12 @@ func TestCopyDir(t *testing.T) {
 	dstDir := filepath.Join(tmpDir, "dest")
 
 	// Create source directory structure
-	require.NoError(t, os.MkdirAll(filepath.Join(srcDir, "subdir"), 0o750)) // #nosec G301 -- test fixture
+	require.NoError(t, os.MkdirAll(filepath.Join(srcDir, "subdir"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(srcDir, "file1.txt"), []byte("file1"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(srcDir, "subdir", "file2.txt"), []byte("file2"), 0o600))
 
 	// Create destination directory
-	require.NoError(t, os.MkdirAll(dstDir, 0o750)) // #nosec G301 -- test fixture
+	require.NoError(t, os.MkdirAll(dstDir, 0o750))
 
 	// Test successful copy
 	err := copyTree(srcDir, dstDir, nil)
@@ -737,13 +737,13 @@ func TestCopyDirAndCopyFile(t *testing.T) {
 		dstDir := filepath.Join(tmpDir, "dest")
 
 		// Create complex directory structure
-		require.NoError(t, os.MkdirAll(filepath.Join(srcDir, "a", "b", "c"), 0o750)) // #nosec G301 -- test fixture
+		require.NoError(t, os.MkdirAll(filepath.Join(srcDir, "a", "b", "c"), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(srcDir, "root.txt"), []byte("root"), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(srcDir, "a", "level1.txt"), []byte("level1"), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(srcDir, "a", "b", "level2.txt"), []byte("level2"), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(srcDir, "a", "b", "c", "level3.txt"), []byte("level3"), 0o600))
 
-		require.NoError(t, os.MkdirAll(dstDir, 0o750)) // #nosec G301 -- test fixture
+		require.NoError(t, os.MkdirAll(dstDir, 0o750))
 
 		err := copyTree(srcDir, dstDir, nil)
 		require.NoError(t, err)
@@ -766,7 +766,7 @@ func TestCopyDirAndCopyFile(t *testing.T) {
 		dstDir := filepath.Join(tmpDir, "dest")
 
 		require.NoError(t, os.WriteFile(srcFile, []byte("test"), 0o600))
-		require.NoError(t, os.MkdirAll(dstDir, 0o750)) // #nosec G301 -- test fixture
+		require.NoError(t, os.MkdirAll(dstDir, 0o750))
 
 		err := copyTree(srcFile, dstDir, nil)
 		require.Error(t, err)

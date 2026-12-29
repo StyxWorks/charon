@@ -127,7 +127,7 @@ func TestAcquisitionCharacterisationGetDirectoryIsGeneric500(t *testing.T) {
 func TestAcquisitionCharacterisationGetUnreadableFileIsCoded500(t *testing.T) {
 	requireNotRoot(t)
 	acquis := filepath.Join(t.TempDir(), "acquis.yaml")
-	require.NoError(t, os.WriteFile(acquis, []byte("secret\n"), 0o000)) //nolint:gosec // G306: deliberately unreadable file under test
+	require.NoError(t, os.WriteFile(acquis, []byte("secret\n"), 0o000)) // deliberately unreadable file under test
 	r := newAcquisitionCharacterisationRouter(t, acquis)
 
 	requireCodedAcquisitionError(t, getAcquisitionCharacterisation(r), codeAcquisitionUnreadable, msgAcquisitionUnreadable)

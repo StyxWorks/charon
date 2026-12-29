@@ -80,7 +80,7 @@ func TestUpgradeWebSocket_NonWebSocketRequestFails(t *testing.T) {
 	srv := newUpgradeTestServer(t, upgradeErr)
 
 	// A plain GET without upgrade headers passes the origin check but fails the handshake.
-	resp, err := http.Get(srv.URL + "/ws") //nolint:noctx // test-only request against httptest server
+	resp, err := http.Get(srv.URL + "/ws")
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 

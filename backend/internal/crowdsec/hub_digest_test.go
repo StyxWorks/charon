@@ -155,9 +155,9 @@ const (
 )
 
 func TestPullVerifiesRecordedIndexFormat(t *testing.T) {
-	index, err := os.ReadFile(recordedIndexFixture) //nolint:gosec // G304: fixed testdata path
+	index, err := os.ReadFile(recordedIndexFixture)
 	require.NoError(t, err)
-	item, err := os.ReadFile(recordedItemFixture) //nolint:gosec // G304: fixed testdata path
+	item, err := os.ReadFile(recordedItemFixture)
 	require.NoError(t, err)
 	require.Contains(t, string(index), hubcachetest.SHA256Hex(item), "fixture digest must be the sha256 of the item body")
 

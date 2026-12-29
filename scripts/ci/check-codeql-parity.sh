@@ -61,6 +61,18 @@ grep -Fq 'codeql/go-queries:codeql-suites/go-security-and-quality.qls' "$GO_PREC
 grep -Fq 'codeql/javascript-queries:codeql-suites/javascript-security-and-quality.qls' "$JS_PRECOMMIT_SCRIPT" || fail "JS pre-commit script must use javascript-security-and-quality suite"
 ! grep -Fq 'codeql/javascript-queries:codeql-suites/javascript-security-experimental.qls' "$JS_PRECOMMIT_SCRIPT" || fail "JS pre-commit script must NOT use javascript-security-experimental suite"
 
+# Both local scans must publish SARIF atomically (GitHub #2191): remove the old
+# file before scanning and rename a finished partial file into place only after
+# the whole scan succeeded. The skill's JS branch must delegate to the JS script
+# (its failure path is then detected), and the legacy JS SARIF name must not
+# come back anywhere in the local tooling.
+for scan_script in "$GO_PRECOMMIT_SCRIPT" "$JS_PRECOMMIT_SCRIPT"; do
+  grep -Fq 'rm -f "$SARIF_FILE"' "$scan_script" || fail "$scan_script must remove its stale SARIF before scanning (GitHub #2191)"
+  grep -Fq 'mv -f "$SARIF_TMP" "$SARIF_FILE"' "$scan_script" || fail "$scan_script must publish its SARIF only after success via mv from a temp file (GitHub #2191)"
+done
+grep -Fq "$JS_PRECOMMIT_SCRIPT" "$SKILL_CODEQL_SCRIPT" || fail "$SKILL_CODEQL_SCRIPT must delegate its JS scan to $JS_PRECOMMIT_SCRIPT instead of duplicating it"
+! grep -Fq 'codeql-results-javascript' "$SKILL_CODEQL_SCRIPT" "$FINDINGS_CHECK_SCRIPT" "$JS_PRECOMMIT_SCRIPT" "$GO_PRECOMMIT_SCRIPT" "$CODEQL_WORKFLOW" || fail "The legacy codeql-results-javascript.sarif name must not be used; the JS SARIF is codeql-results-js.sarif"
+
 # Local Go scan must cover every go.work module (GitHub #1483), not only
 # backend. It stages the go.work modules from the shared module list, copies
 # tracked plus untracked-but-not-ignored files (--exclude-standard), and must

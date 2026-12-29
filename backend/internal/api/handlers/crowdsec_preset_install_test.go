@@ -406,7 +406,7 @@ func TestApplyKeepsNewerCacheEntryOnMismatch(t *testing.T) {
 	require.Equal(t, http.StatusConflict, code, resp)
 	require.NotEqual(t, key, newerKey)
 	require.True(t, h.entryExists(), "the newer entry survives")
-	raw, err := os.ReadFile(filepath.Join(h.cacheDir, "collections", filepath.FromSlash(installSlug), "metadata.json")) // #nosec G304 -- test path
+	raw, err := os.ReadFile(filepath.Join(h.cacheDir, "collections", filepath.FromSlash(installSlug), "metadata.json"))
 	require.NoError(t, err)
 	require.Contains(t, string(raw), newerKey)
 }

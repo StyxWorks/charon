@@ -26,24 +26,24 @@ func setupLogsTest(t *testing.T) (engine *gin.Engine, tmpDir string) {
 	// It derives it from cfg.DatabasePath
 
 	dataDir := filepath.Join(tmpDir, "data")
-	err = os.MkdirAll(dataDir, 0o750) // #nosec G301 -- test directory
+	err = os.MkdirAll(dataDir, 0o750)
 	require.NoError(t, err)
 
 	dbPath := filepath.Join(dataDir, "charon.db")
 
 	// Create logs dir
 	logsDir := filepath.Join(dataDir, "logs")
-	err = os.MkdirAll(logsDir, 0o750) // #nosec G301 -- test directory
+	err = os.MkdirAll(logsDir, 0o750)
 	require.NoError(t, err)
 
 	// Create dummy log files with JSON content
 	log1 := `{"level":"info","ts":1600000000,"msg":"request handled","request":{"method":"GET","host":"example.com","uri":"/","remote_ip":"1.2.3.4"},"status":200}`
 	log2 := `{"level":"error","ts":1600000060,"msg":"error handled","request":{"method":"POST","host":"api.example.com","uri":"/submit","remote_ip":"5.6.7.8"},"status":500}`
 
-	err = os.WriteFile(filepath.Join(logsDir, "access.log"), []byte(log1+"\n"+log2+"\n"), 0o600) // #nosec G306 -- test fixture
+	err = os.WriteFile(filepath.Join(logsDir, "access.log"), []byte(log1+"\n"+log2+"\n"), 0o600)
 	require.NoError(t, err)
 	// Write a charon.log and create a cpmp.log symlink to it for backward compatibility (cpmp is legacy)
-	err = os.WriteFile(filepath.Join(logsDir, "charon.log"), []byte("app log line 1\napp log line 2"), 0o600) // #nosec G306 -- test fixture
+	err = os.WriteFile(filepath.Join(logsDir, "charon.log"), []byte("app log line 1\napp log line 2"), 0o600)
 	require.NoError(t, err)
 	// Create legacy cpmp log symlink (cpmp is a legacy name for Charon)
 	_ = os.Symlink(filepath.Join(logsDir, "charon.log"), filepath.Join(logsDir, "cpmp.log"))
@@ -197,7 +197,7 @@ func TestRead_SkippedLinesInResponse(t *testing.T) {
 	// One valid JSON line, one corrupted line (NUL byte, not valid JSON).
 	logsDir := filepath.Join(tmpDir, "data", "logs")
 	content := "{\"level\":\"info\",\"ts\":1,\"msg\":\"ok\"}\ncorrupt\x00line\n"
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "corrupt.log"), []byte(content), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "corrupt.log"), []byte(content), 0o600))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/logs/corrupt.log", http.NoBody)
 	resp := httptest.NewRecorder()

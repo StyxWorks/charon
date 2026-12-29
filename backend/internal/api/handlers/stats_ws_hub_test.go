@@ -215,7 +215,7 @@ func TestStatsWSHub_StatsWSHandler_NonWebSocketRequest(t *testing.T) {
 	defer srv.Close()
 
 	// Plain HTTP GET — no WebSocket upgrade headers — websocket.Accept will fail.
-	resp, err := http.Get(srv.URL + "/ws") //nolint:noctx
+	resp, err := http.Get(srv.URL + "/ws")
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	// The handler returns after the upgrade error — any HTTP response is acceptable.

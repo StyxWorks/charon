@@ -270,7 +270,6 @@ func (h *BackupHandler) Restore(c *gin.Context) {
 	if err != nil {
 		// Safe: user input sanitized via util.SanitizeForLog() which removes
 		// control characters (0x00-0x1F, 0x7F) including CRLF
-		// codeql[go/log-injection]
 		middleware.GetRequestLogger(c).WithField("action", "restore_backup").
 			WithField("filename", util.SanitizeForLog(filepath.Base(filename))).
 			WithField("error", util.SanitizeForLog(err.Error())).Error("Failed to start restore job")
@@ -460,7 +459,7 @@ func (h *BackupHandler) Upload(c *gin.Context) {
 		}
 		filename = fmt.Sprintf("uploaded_%s%s", timestamp, ext)
 		destPath := filepath.Join(h.service.BackupDir, filename)
-		if writeErr := os.WriteFile(destPath, fullContent, 0o600); writeErr != nil { // #nosec G306 -- backup archive, 0600 is intentional
+		if writeErr := os.WriteFile(destPath, fullContent, 0o600); writeErr != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to store uploaded file"})
 			return
 		}

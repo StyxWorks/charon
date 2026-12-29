@@ -164,7 +164,7 @@ func TestUserHandler_AcceptInvite_SkipsSeedingOnDevBuild(t *testing.T) {
 	handler, db := setupUserHandlerWithProxyHosts(t)
 
 	expiresAt := time.Now().Add(24 * time.Hour)
-	user := &models.User{ //nolint:gosec // G101: dummy invite token fixture
+	user := &models.User{
 		UUID:            uuid.NewString(),
 		Email:           "accept-devbuild@example.com",
 		Name:            "Accept User",

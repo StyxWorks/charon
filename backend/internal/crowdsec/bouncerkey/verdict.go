@@ -97,7 +97,7 @@ func checkAttempt(ctx context.Context, doer Doer, key string, opts CheckOptions)
 	}
 	req.Header.Set("X-Api-Key", key)
 
-	resp, err := doer.Do(req) //nolint:gosec // G704: BaseURL comes from trusted config, not user input
+	resp, err := doer.Do(req) // BaseURL comes from trusted config, not user input
 	if err != nil {
 		return VerdictUnknown
 	}

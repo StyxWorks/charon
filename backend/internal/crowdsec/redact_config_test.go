@@ -456,7 +456,6 @@ func TestConfigMergeAndScanFailWhenAPathCannotBeRead(t *testing.T) {
 // Compound names that end in, or contain, a credential word are blanked wherever they appear.
 func TestRedactConfigFileBlanksCompoundCredentialNames(t *testing.T) {
 	t.Parallel()
-	//nolint:gosec // G101: fake fixture values
 	src := `integration:
   db_password: FAKE-a-0001
   SMTP_PASSWD: FAKE-b-0002

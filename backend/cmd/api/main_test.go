@@ -438,7 +438,7 @@ func TestMain_DefaultStartupGracefulShutdown_InProcess(t *testing.T) {
 		var results []probe
 		for _, path := range []string{"/api/v1/health", "/api/v1/maintenance/status"} {
 			p := probe{path: path}
-			resp, err := http.Get("http://127.0.0.1:" + httpPort + path) //nolint:noctx,gosec // local test server on a free port
+			resp, err := http.Get("http://127.0.0.1:" + httpPort + path)
 			if err != nil {
 				p.err = err
 			} else {

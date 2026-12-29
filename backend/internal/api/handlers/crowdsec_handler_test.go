@@ -73,8 +73,6 @@ func (f *fastCmdExec) Execute(ctx context.Context, name string, args ...string) 
 }
 
 // newTestCrowdsecHandler creates a CrowdsecHandler and registers cleanup to prevent goroutine leaks
-//
-//nolint:unparam // binPath kept for future test variants
 func newTestCrowdsecHandler(t *testing.T, db *gorm.DB, executor CrowdsecExecutor, binPath, dataDir string) *CrowdsecHandler {
 	h := NewCrowdsecHandler(db, executor, binPath, dataDir, nil)
 	// Override CmdExec to avoid 60s LAPI wait timeout during Start
@@ -180,8 +178,8 @@ func TestImportCreatesBackup(t *testing.T) {
 	db := setupCrowdDB(t)
 	tmpDir := t.TempDir()
 	// create existing config dir with a marker file
-	_ = os.MkdirAll(tmpDir, 0o750)                                                // #nosec G301 -- test directory
-	_ = os.WriteFile(filepath.Join(tmpDir, "existing.conf"), []byte("v1"), 0o600) // #nosec G306 -- test fixture
+	_ = os.MkdirAll(tmpDir, 0o750)
+	_ = os.WriteFile(filepath.Join(tmpDir, "existing.conf"), []byte("v1"), 0o600)
 
 	fe := &fakeExec{}
 	h := newTestCrowdsecHandler(t, db, fe, "/bin/false", tmpDir)
@@ -247,9 +245,9 @@ func TestExportConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// create some files to export
-	_ = os.MkdirAll(filepath.Join(tmpDir, "conf.d"), 0o750)                             // #nosec G301 -- test directory
-	_ = os.WriteFile(filepath.Join(tmpDir, "conf.d", "a.conf"), []byte("rule1"), 0o600) // #nosec G306 -- test fixture
-	_ = os.WriteFile(filepath.Join(tmpDir, "b.conf"), []byte("rule2"), 0o600)           // #nosec G306 -- test fixture
+	_ = os.MkdirAll(filepath.Join(tmpDir, "conf.d"), 0o750)
+	_ = os.WriteFile(filepath.Join(tmpDir, "conf.d", "a.conf"), []byte("rule1"), 0o600)
+	_ = os.WriteFile(filepath.Join(tmpDir, "b.conf"), []byte("rule2"), 0o600)
 
 	fe := &fakeExec{}
 	h := newTestCrowdsecHandler(t, db, fe, "/bin/false", tmpDir)
@@ -277,9 +275,9 @@ func TestListAndReadFile(t *testing.T) {
 	db := setupCrowdDB(t)
 	tmpDir := t.TempDir()
 	// create a nested file
-	_ = os.MkdirAll(filepath.Join(tmpDir, "conf.d"), 0o750)                             // #nosec G301 -- test directory
-	_ = os.WriteFile(filepath.Join(tmpDir, "conf.d", "a.conf"), []byte("rule1"), 0o600) // #nosec G306 -- test fixture
-	_ = os.WriteFile(filepath.Join(tmpDir, "b.conf"), []byte("rule2"), 0o600)           // #nosec G306 -- test fixture
+	_ = os.MkdirAll(filepath.Join(tmpDir, "conf.d"), 0o750)
+	_ = os.WriteFile(filepath.Join(tmpDir, "conf.d", "a.conf"), []byte("rule1"), 0o600)
+	_ = os.WriteFile(filepath.Join(tmpDir, "b.conf"), []byte("rule2"), 0o600)
 
 	fe := &fakeExec{}
 	h := newTestCrowdsecHandler(t, db, fe, "/bin/false", tmpDir)
@@ -387,7 +385,7 @@ func TestWriteFileNeverRenamesDataDir(t *testing.T) {
 	t.Parallel()
 	db := setupCrowdDB(t)
 	tmpDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "existing.conf"), []byte("v1"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "existing.conf"), []byte("v1"), 0o600))
 	before, err := os.Stat(tmpDir)
 	require.NoError(t, err)
 
@@ -567,10 +565,10 @@ func TestListFilesMissingDir(t *testing.T) {
 func TestListFilesReturnsEntries(t *testing.T) {
 	t.Parallel()
 	dataDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "root.txt"), []byte("root"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "root.txt"), []byte("root"), 0o600))
 	nestedDir := filepath.Join(dataDir, "nested")
-	require.NoError(t, os.MkdirAll(nestedDir, 0o750))                                               // #nosec G301 -- test directory
-	require.NoError(t, os.WriteFile(filepath.Join(nestedDir, "child.txt"), []byte("child"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.MkdirAll(nestedDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(nestedDir, "child.txt"), []byte("child"), 0o600))
 
 	h := newTestCrowdsecHandler(t, OpenTestDB(t), &fakeExec{}, "/bin/false", dataDir)
 
@@ -983,7 +981,7 @@ func TestGetAcquisitionConfigSuccess(t *testing.T) {
 	// Create a temp acquis.yaml to test with
 	tmpDir := t.TempDir()
 	acquisDir := filepath.Join(tmpDir, "crowdsec")
-	require.NoError(t, os.MkdirAll(acquisDir, 0o750)) // #nosec G301 -- test directory
+	require.NoError(t, os.MkdirAll(acquisDir, 0o750))
 
 	acquisContent := `# Test acquisition config
 source: file
@@ -993,7 +991,7 @@ labels:
   type: caddy
 `
 	acquisPath := filepath.Join(acquisDir, "acquis.yaml")
-	require.NoError(t, os.WriteFile(acquisPath, []byte(acquisContent), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(acquisPath, []byte(acquisContent), 0o600))
 	t.Setenv("CHARON_CROWDSEC_ACQUIS_PATH", acquisPath)
 
 	h := newTestCrowdsecHandler(t, OpenTestDB(t), &fakeExec{}, "/bin/false", tmpDir)
@@ -1954,7 +1952,7 @@ func TestCrowdsecHandler_ListDecisions_WithConfigYaml(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	// Create config.yaml to trigger the config path code
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("# test config"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("# test config"), 0o600))
 
 	mockExec := &mockCmdExecutor{
 		output: []byte(`[{"id": 1, "origin": "cscli", "type": "ban", "scope": "ip", "value": "10.0.0.1"}]`),
@@ -1994,7 +1992,7 @@ func TestCrowdsecHandler_BanIP_WithConfigYaml(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	// Create config.yaml to trigger the config path code
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("# test config"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("# test config"), 0o600))
 
 	mockExec := &mockCmdExecutor{
 		output: []byte("Decision created"),
@@ -2023,7 +2021,7 @@ func TestCrowdsecHandler_UnbanIP_WithConfigYaml(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	// Create config.yaml to trigger the config path code
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("# test config"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("# test config"), 0o600))
 
 	mockExec := &mockCmdExecutor{
 		output: []byte("Decision deleted"),
@@ -2050,7 +2048,7 @@ func TestCrowdsecHandler_Status_LAPIReady(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	// Create config.yaml
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("# test config"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("# test config"), 0o600))
 
 	// Mock executor that returns success for LAPI status
 	mockExec := &mockCmdExecutor{
@@ -2397,7 +2395,7 @@ func TestCrowdsecHandler_GetPresets_DirectoryReadError(t *testing.T) {
 	h := newTestCrowdsecHandler(t, db, &fakeExec{}, "/bin/false", tmpDir)
 
 	// Make cache directory unreadable to trigger error path
-	require.NoError(t, os.Chmod(cacheDir, 0o000)) // #nosec G302 -- Intentional test permission
+	require.NoError(t, os.Chmod(cacheDir, 0o000))
 	t.Cleanup(func() {
 		_ = os.Chmod(cacheDir, 0o755) // #nosec G302 -- Restore permissions for cleanup
 	})
@@ -2523,7 +2521,7 @@ func TestCrowdsecHandler_ListFiles_WalkError(t *testing.T) {
 	tmpDir := t.TempDir()
 	restrictedDir := filepath.Join(tmpDir, "restricted")
 	require.NoError(t, os.MkdirAll(restrictedDir, 0o755)) // #nosec G301 -- test directory
-	require.NoError(t, os.Chmod(restrictedDir, 0o000))    // #nosec G302 -- Intentional test permission
+	require.NoError(t, os.Chmod(restrictedDir, 0o000))
 	t.Cleanup(func() {
 		_ = os.Chmod(restrictedDir, 0o755) // #nosec G302 -- Restore for cleanup
 	})
@@ -2719,7 +2717,7 @@ func TestCrowdsecHandler_ExportConfig_WriteError(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create data directory with a file
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("test"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("test"), 0o600))
 
 	db := setupCrowdDB(t)
 	h := newTestCrowdsecHandler(t, db, &fakeExec{}, "/bin/false", tmpDir)
@@ -2751,10 +2749,10 @@ func TestCrowdsecHandler_ExportConfig_PermissionsDenied(t *testing.T) {
 	restrictedFile := filepath.Join(tmpDir, "restricted.conf")
 
 	// Create file and make it unreadable
-	require.NoError(t, os.WriteFile(restrictedFile, []byte("secret"), 0o600)) // #nosec G306 -- test fixture
-	require.NoError(t, os.Chmod(restrictedFile, 0o000))                       // #nosec G302 -- Intentional test permission
+	require.NoError(t, os.WriteFile(restrictedFile, []byte("secret"), 0o600))
+	require.NoError(t, os.Chmod(restrictedFile, 0o000))
 	t.Cleanup(func() {
-		_ = os.Chmod(restrictedFile, 0o600) // #nosec G302 -- Restore for cleanup
+		_ = os.Chmod(restrictedFile, 0o600) // Restore for cleanup
 	})
 
 	db := setupCrowdDB(t)
@@ -2784,12 +2782,12 @@ common:
   daemonize: false
   log_level: info
 `
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configContent), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configContent), 0o600))
 
 	// Create nested directory structure
 	confDir := filepath.Join(tmpDir, "conf.d")
-	require.NoError(t, os.MkdirAll(confDir, 0o750))                                                // #nosec G301 -- test directory
-	require.NoError(t, os.WriteFile(filepath.Join(confDir, "parser.yaml"), []byte("test"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.MkdirAll(confDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(confDir, "parser.yaml"), []byte("test"), 0o600))
 
 	db := setupCrowdDB(t)
 	h := newTestCrowdsecHandler(t, db, &fakeExec{}, "/bin/false", tmpDir)
@@ -2886,7 +2884,7 @@ func TestCrowdsecHandler_ListFiles_PermissionDenied(t *testing.T) {
 	tmpDir := t.TempDir()
 	restrictedDir := filepath.Join(tmpDir, "restricted")
 	require.NoError(t, os.MkdirAll(restrictedDir, 0o755)) // #nosec G301 -- test directory
-	require.NoError(t, os.Chmod(restrictedDir, 0o000))    // #nosec G302 -- Intentional test permission
+	require.NoError(t, os.Chmod(restrictedDir, 0o000))
 	t.Cleanup(func() {
 		_ = os.Chmod(restrictedDir, 0o755) // #nosec G302 -- Restore for cleanup
 	})
@@ -2916,13 +2914,13 @@ func TestCrowdsecHandler_ListFiles_FilteringLogic(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create diverse file structure to test filtering
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("config"), 0o600))           // #nosec G306 -- test fixture
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "hidden.txt"), []byte("hidden"), 0o600))            // #nosec G306 -- test fixture
-	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "subdir"), 0o750))                                   // #nosec G301 -- test directory
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "subdir", "nested.conf"), []byte("nested"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("config"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "hidden.txt"), []byte("hidden"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "subdir"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "subdir", "nested.conf"), []byte("nested"), 0o600))
 
 	// Create empty directory (should not appear in files list)
-	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "emptydir"), 0o750)) // #nosec G301 -- test directory
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "emptydir"), 0o750))
 
 	h := newTestCrowdsecHandler(t, OpenTestDB(t), &fakeExec{}, "/bin/false", tmpDir)
 
@@ -2976,8 +2974,8 @@ func TestCrowdsecHandler_ExportConfig_MultipleDirectories(t *testing.T) {
 	}
 	for _, dir := range dirs {
 		dirPath := filepath.Join(tmpDir, dir)
-		require.NoError(t, os.MkdirAll(dirPath, 0o750))                                              // #nosec G301 -- test directory
-		require.NoError(t, os.WriteFile(filepath.Join(dirPath, "test.yaml"), []byte("test"), 0o600)) // #nosec G306 -- test fixture
+		require.NoError(t, os.MkdirAll(dirPath, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dirPath, "test.yaml"), []byte("test"), 0o600))
 	}
 
 	db := setupCrowdDB(t)
@@ -3028,8 +3026,8 @@ func TestCrowdsecHandler_ListFiles_DeepNesting(t *testing.T) {
 
 	// Create deeply nested structure
 	deepPath := filepath.Join(tmpDir, "a", "b", "c", "d")
-	require.NoError(t, os.MkdirAll(deepPath, 0o750))                                              // #nosec G301 -- test directory
-	require.NoError(t, os.WriteFile(filepath.Join(deepPath, "deep.conf"), []byte("deep"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.MkdirAll(deepPath, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(deepPath, "deep.conf"), []byte("deep"), 0o600))
 
 	h := newTestCrowdsecHandler(t, OpenTestDB(t), &fakeExec{}, "/bin/false", tmpDir)
 
@@ -3167,7 +3165,7 @@ func TestCrowdsecHandler_WriteFile_BackupCreation(t *testing.T) {
 
 	// Create existing file
 	existingFile := filepath.Join(tmpDir, "existing.conf")
-	require.NoError(t, os.WriteFile(existingFile, []byte("old content"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(existingFile, []byte("old content"), 0o600))
 
 	db := setupCrowdDB(t)
 	h := newTestCrowdsecHandler(t, db, &fakeExec{}, "/bin/false", tmpDir)
@@ -3217,7 +3215,7 @@ func TestCrowdsecHandler_ReadFile_PathTraversal(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create file in temp dir
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "safe.conf"), []byte("safe"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "safe.conf"), []byte("safe"), 0o600))
 
 	h := newTestCrowdsecHandler(t, OpenTestDB(t), &fakeExec{}, "/bin/false", tmpDir)
 
@@ -3242,7 +3240,7 @@ func TestCrowdsecHandler_Status_WithConfigFile(t *testing.T) {
 
 	// Create config.yaml
 	configPath := filepath.Join(tmpDir, "config.yaml")
-	require.NoError(t, os.WriteFile(configPath, []byte("# test config"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(configPath, []byte("# test config"), 0o600))
 
 	mockExec := &mockCmdExecutor{
 		output: []byte("LAPI OK"),

@@ -172,12 +172,12 @@ func TestHubEndpoints(t *testing.T) {
 
 	// Create cache and hub service
 	cacheDir := filepath.Join(tmpDir, "cache")
-	require.NoError(t, os.MkdirAll(cacheDir, 0o750)) // #nosec G301 -- test fixture
+	require.NoError(t, os.MkdirAll(cacheDir, 0o750))
 	cache, err := crowdsec.NewHubCache(cacheDir, time.Hour)
 	require.NoError(t, err)
 
 	dataDir := filepath.Join(tmpDir, "data")
-	require.NoError(t, os.MkdirAll(dataDir, 0o750)) // #nosec G301 -- test fixture
+	require.NoError(t, os.MkdirAll(dataDir, 0o750))
 	hub := crowdsec.NewHubService(nil, cache, dataDir)
 
 	h := newTestCrowdsecHandler(t, db, &fakeExec{}, "/bin/false", tmpDir)
@@ -200,12 +200,12 @@ func TestGetCachedPreset(t *testing.T) {
 
 	// Create cache - removed test preset storage since we can't easily mock it
 	cacheDir := filepath.Join(tmpDir, "cache")
-	require.NoError(t, os.MkdirAll(cacheDir, 0o750)) // #nosec G301 -- test fixture
+	require.NoError(t, os.MkdirAll(cacheDir, 0o750))
 	cache, err := crowdsec.NewHubCache(cacheDir, time.Hour)
 	require.NoError(t, err)
 
 	dataDir := filepath.Join(tmpDir, "data")
-	require.NoError(t, os.MkdirAll(dataDir, 0o750)) // #nosec G301 -- test fixture
+	require.NoError(t, os.MkdirAll(dataDir, 0o750))
 	hub := crowdsec.NewHubService(nil, cache, dataDir)
 
 	h := newTestCrowdsecHandler(t, db, &fakeExec{}, "/bin/false", tmpDir)
@@ -229,12 +229,12 @@ func TestGetCachedPreset_NotFound(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	cacheDir := filepath.Join(tmpDir, "cache")
-	require.NoError(t, os.MkdirAll(cacheDir, 0o750)) // #nosec G301 -- test fixture
+	require.NoError(t, os.MkdirAll(cacheDir, 0o750))
 	cache, err := crowdsec.NewHubCache(cacheDir, time.Hour)
 	require.NoError(t, err)
 
 	dataDir := filepath.Join(tmpDir, "data")
-	require.NoError(t, os.MkdirAll(dataDir, 0o750)) // #nosec G301 -- test fixture
+	require.NoError(t, os.MkdirAll(dataDir, 0o750))
 	hub := crowdsec.NewHubService(nil, cache, dataDir)
 
 	h := newTestCrowdsecHandler(t, db, &fakeExec{}, "/bin/false", tmpDir)

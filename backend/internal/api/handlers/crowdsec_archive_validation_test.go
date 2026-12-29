@@ -159,7 +159,6 @@ func TestConfigArchiveValidator_InvalidFormats(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(tmpDir, tt.filename)
-			// #nosec G306 -- Test file, 0o600 not required
 			err := os.WriteFile(path, []byte(tt.content), 0o600)
 			require.NoError(t, err)
 
@@ -373,7 +372,6 @@ func TestImportConfig_Rollback(t *testing.T) {
 
 	// Create existing config
 	existingConfig := filepath.Join(tmpDir, "existing.yaml")
-	// #nosec G306 -- Test file, 0o600 not required
 	err := os.WriteFile(existingConfig, []byte("existing: true"), 0o600)
 	require.NoError(t, err)
 

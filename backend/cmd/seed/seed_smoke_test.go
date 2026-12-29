@@ -25,7 +25,6 @@ func TestSeedMain_Smoke(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 
-	// #nosec G301 -- Test data directory, 0o755 acceptable for test environment
 	err = os.MkdirAll("data", 0o750)
 	if err != nil {
 		t.Fatalf("mkdir data: %v", err)

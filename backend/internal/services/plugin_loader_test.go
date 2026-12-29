@@ -178,7 +178,7 @@ func TestLoadPluginNotInAllowlist(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	pluginFile := filepath.Join(tmpDir, "unknown-provider.so")
-	if err := os.WriteFile(pluginFile, []byte("fake plugin"), 0o600); err != nil { // #nosec G306 -- test fixture
+	if err := os.WriteFile(pluginFile, []byte("fake plugin"), 0o600); err != nil {
 		t.Fatalf("failed to create plugin file: %v", err)
 	}
 
@@ -205,7 +205,7 @@ func TestLoadPluginSignatureMismatch(t *testing.T) {
 	tmpDir := t.TempDir()
 	pluginFile := filepath.Join(tmpDir, "cloudflare.so")
 	content := []byte("fake cloudflare plugin content")
-	if err := os.WriteFile(pluginFile, content, 0o600); err != nil { // #nosec G306 -- test fixture
+	if err := os.WriteFile(pluginFile, content, 0o600); err != nil {
 		t.Fatalf("failed to create plugin file: %v", err)
 	}
 
@@ -232,7 +232,7 @@ func TestLoadPluginSignatureMatch(t *testing.T) {
 	tmpDir := t.TempDir()
 	pluginFile := filepath.Join(tmpDir, "cloudflare.so")
 	content := []byte("fake cloudflare plugin content")
-	if err := os.WriteFile(pluginFile, content, 0o600); err != nil { // #nosec G306 -- test fixture
+	if err := os.WriteFile(pluginFile, content, 0o600); err != nil {
 		t.Fatalf("failed to create plugin file: %v", err)
 	}
 
@@ -273,7 +273,7 @@ func TestLoadPluginPermissiveMode(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	pluginFile := filepath.Join(tmpDir, "any-plugin.so")
-	if err := os.WriteFile(pluginFile, []byte("fake plugin"), 0o600); err != nil { // #nosec G306 -- test fixture
+	if err := os.WriteFile(pluginFile, []byte("fake plugin"), 0o600); err != nil {
 		t.Fatalf("failed to create plugin file: %v", err)
 	}
 
@@ -341,7 +341,7 @@ func TestLoadAllPluginsSkipsDirectories(t *testing.T) {
 	setPluginFolderMode(t, tmpDir)
 	// Create a subdirectory
 	subDir := filepath.Join(tmpDir, "subdir")
-	if err := os.Mkdir(subDir, 0o750); err != nil { // #nosec G301 -- test directory
+	if err := os.Mkdir(subDir, 0o750); err != nil {
 		t.Fatalf("failed to create subdir: %v", err)
 	}
 
@@ -361,10 +361,10 @@ func TestLoadAllPluginsSkipsNonSoFiles(t *testing.T) {
 	tmpDir := t.TempDir()
 	setPluginFolderMode(t, tmpDir)
 	// Create non-.so files
-	if err := os.WriteFile(filepath.Join(tmpDir, "readme.txt"), []byte("readme"), 0o600); err != nil { // #nosec G306 -- test fixture
+	if err := os.WriteFile(filepath.Join(tmpDir, "readme.txt"), []byte("readme"), 0o600); err != nil {
 		t.Fatalf("failed to create txt file: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "plugin.dll"), []byte("dll"), 0o600); err != nil { // #nosec G306 -- test fixture
+	if err := os.WriteFile(filepath.Join(tmpDir, "plugin.dll"), []byte("dll"), 0o600); err != nil {
 		t.Fatalf("failed to create dll file: %v", err)
 	}
 
@@ -397,7 +397,7 @@ func TestLoadAllPluginsWorldWritableDirectory(t *testing.T) {
 	}
 
 	// Create a .so file so ReadDir returns something
-	if err := os.WriteFile(filepath.Join(pluginDir, "test.so"), []byte("test"), 0o600); err != nil { // #nosec G306 -- test fixture
+	if err := os.WriteFile(filepath.Join(pluginDir, "test.so"), []byte("test"), 0o600); err != nil {
 		t.Fatalf("failed to create so file: %v", err)
 	}
 
@@ -573,7 +573,7 @@ func TestSignatureWorkflowEndToEnd(t *testing.T) {
 	content := []byte("this is fake plugin content for e2e test")
 
 	// Write plugin file
-	if err := os.WriteFile(pluginFile, content, 0o600); err != nil { // #nosec G306 -- test fixture
+	if err := os.WriteFile(pluginFile, content, 0o600); err != nil {
 		t.Fatalf("failed to write plugin: %v", err)
 	}
 
@@ -598,7 +598,7 @@ func TestSignatureWorkflowEndToEnd(t *testing.T) {
 	}
 
 	// Step 4: Modify the plugin file (simulating tampering)
-	if writeErr := os.WriteFile(pluginFile, []byte("TAMPERED CONTENT"), 0o600); writeErr != nil { // #nosec G306 -- test fixture
+	if writeErr := os.WriteFile(pluginFile, []byte("TAMPERED CONTENT"), 0o600); writeErr != nil {
 		t.Fatalf("failed to tamper plugin: %v", writeErr)
 	}
 

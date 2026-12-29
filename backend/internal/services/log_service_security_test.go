@@ -20,7 +20,7 @@ func securityFixtureService(t *testing.T) (svc *LogService, logsDir string) {
 	dataDir := filepath.Join(tmpDir, "data")
 	logsDir = filepath.Join(dataDir, "logs")
 	require.NoError(t, os.MkdirAll(logsDir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "real.log"), []byte("line\n"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "real.log"), []byte("line\n"), 0o600))
 
 	service := NewLogService(&config.Config{DatabasePath: filepath.Join(dataDir, "charon.db")})
 	return service, logsDir
@@ -66,7 +66,7 @@ func TestGetLogPath_SymlinkEscapeRejected(t *testing.T) {
 	// Plant a symlink inside the log dir pointing OUTSIDE all log dirs.
 	outsideDir := t.TempDir()
 	secret := filepath.Join(outsideDir, "secret")
-	require.NoError(t, os.WriteFile(secret, []byte("top secret"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(secret, []byte("top secret"), 0o600))
 	require.NoError(t, os.Symlink(secret, filepath.Join(logsDir, "evil.log")))
 
 	_, err := service.GetLogPath("evil.log")
@@ -81,7 +81,7 @@ func TestGetLogPath_SymlinkedLogDirStillAllowed(t *testing.T) {
 	tmpDir := t.TempDir()
 	realDir := filepath.Join(tmpDir, "real-logs")
 	require.NoError(t, os.MkdirAll(realDir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(realDir, "contained.log"), []byte("line\n"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(realDir, "contained.log"), []byte("line\n"), 0o600))
 
 	linkDir := filepath.Join(tmpDir, "link-logs")
 	require.NoError(t, os.Symlink(realDir, linkDir))
@@ -134,7 +134,7 @@ func TestGetLogPath_ListServableNamesError(t *testing.T) {
 	// must be wrapped and surfaced.
 	tmpDir := t.TempDir()
 	notDir := filepath.Join(tmpDir, "not-a-dir")
-	require.NoError(t, os.WriteFile(notDir, []byte("x"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(notDir, []byte("x"), 0o600))
 
 	service := &LogService{LogDir: notDir}
 	_, err := service.GetLogPath("real.log")
@@ -168,7 +168,7 @@ func TestGetLogPath_SkipsUnresolvableLogDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	caddyDir := filepath.Join(tmpDir, "caddy-logs")
 	require.NoError(t, os.MkdirAll(caddyDir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(caddyDir, "caddy.log"), []byte("line\n"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(caddyDir, "caddy.log"), []byte("line\n"), 0o600))
 
 	service := &LogService{
 		LogDir:      filepath.Join(tmpDir, "missing-logs"), // does not exist
@@ -192,9 +192,9 @@ func TestQueryLogs_InvalidFilenamePropagatesSentinel(t *testing.T) {
 func TestListServableNames_RawEntriesPreDedup(t *testing.T) {
 	service, logsDir := securityFixtureService(t)
 	require.NoError(t, os.Symlink(filepath.Join(logsDir, "real.log"), filepath.Join(logsDir, "alias.log")))
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "rotated.log.1"), []byte("x\n"), 0o600)) // #nosec G306 -- test fixture
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "notes.txt"), []byte("x\n"), 0o600))     // #nosec G306 -- test fixture
-	require.NoError(t, os.MkdirAll(filepath.Join(logsDir, "sub.log"), 0o750))                       // directory with log-ish name
+	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "rotated.log.1"), []byte("x\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "notes.txt"), []byte("x\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(logsDir, "sub.log"), 0o750)) // directory with log-ish name
 
 	names, err := service.listServableNames()
 	require.NoError(t, err)

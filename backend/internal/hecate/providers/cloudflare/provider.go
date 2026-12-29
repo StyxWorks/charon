@@ -188,7 +188,7 @@ func (p *CloudflareTunnelProvider) Start(ctx context.Context) error {
 	scanWg.Add(1)
 	go func() {
 		defer scanWg.Done()
-		defer stdoutR.Close() //nolint:errcheck
+		defer stdoutR.Close()
 		s := bufio.NewScanner(stdoutR)
 		for s.Scan() {
 			p.buf.Write(s.Text())
@@ -199,7 +199,7 @@ func (p *CloudflareTunnelProvider) Start(ctx context.Context) error {
 	scanWg.Add(1)
 	go func() {
 		defer scanWg.Done()
-		defer stderrR.Close() //nolint:errcheck
+		defer stderrR.Close()
 		s := bufio.NewScanner(stderrR)
 		for s.Scan() {
 			p.buf.Write(s.Text())

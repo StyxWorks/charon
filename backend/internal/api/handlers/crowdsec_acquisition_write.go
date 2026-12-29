@@ -83,7 +83,7 @@ func replaceAcquisitionConfig(path, content string, now time.Time) (backupPath s
 	switch {
 	case statErr == nil:
 		mode = info.Mode().Perm()
-		old, readErr := os.ReadFile(path) //nolint:gosec // G304: acquisition path is operator config (CHARON_CROWDSEC_ACQUIS_PATH), validated by resolveAcquisitionConfigPath and cleaned above
+		old, readErr := os.ReadFile(path) // acquisition path is operator config (CHARON_CROWDSEC_ACQUIS_PATH), validated by resolveAcquisitionConfigPath and cleaned above
 		if readErr != nil {
 			return "", fmt.Errorf("%w: read acquisition config: %w", errAcquisitionRead, readErr)
 		}

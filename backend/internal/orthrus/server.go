@@ -46,7 +46,7 @@ func NewOrthrusServer(db *gorm.DB, ca *InternalCA) (*OrthrusServer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("orthrus: create handshake guard: %w", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background()) //nolint:gosec // G118: cancel ownership transferred to struct; Stop() is responsible for calling it
+	ctx, cancel := context.WithCancel(context.Background()) // cancel ownership transferred to struct; Stop() is responsible for calling it
 	return &OrthrusServer{
 		db:               db,
 		ca:               ca,

@@ -140,7 +140,7 @@ func TestReplaceAcquisitionConfigReturnsTheBackupAfterAnInPlaceSave(t *testing.T
 	acquis := filepath.Join(dir, "acquis.yaml")
 	require.NoError(t, os.WriteFile(acquis, []byte("original\n"), 0o640)) //nolint:gosec // G306: deliberate 0640 to verify mode preservation
 	stubWriteFileAtomic(t, func(path string, data []byte, mode fs.FileMode, _ crowdsec.AtomicWriteOptions) (crowdsec.AtomicWriteResult, error) {
-		if err := os.WriteFile(path, data, mode); err != nil { //nolint:gosec // G306: test writes the fake in-place result
+		if err := os.WriteFile(path, data, mode); err != nil {
 			return crowdsec.AtomicWriteResult{}, err
 		}
 		return crowdsec.AtomicWriteResult{InPlace: true, OwnerKept: true}, nil

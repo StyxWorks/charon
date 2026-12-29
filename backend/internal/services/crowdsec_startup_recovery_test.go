@@ -22,7 +22,7 @@ type orderRecordingExecutor struct {
 }
 
 func (e *orderRecordingExecutor) Start(context.Context, string, string) (int, error) {
-	b, _ := os.ReadFile(e.markerPath) // #nosec G304 -- test path
+	b, _ := os.ReadFile(e.markerPath)
 	e.markerAtStart, e.started = string(b), true
 	return 4242, nil
 }

@@ -56,7 +56,7 @@ func TestManualBackup_V2Format_IncludesManifestAndCrowdsec(t *testing.T) {
 	assert.True(t, strings.HasSuffix(filename, ".zip"), "unencrypted filenames end in .zip, got %s", filename)
 
 	zipPath := filepath.Join(svc.BackupDir, filename)
-	r, err := zip.OpenReader(zipPath) // #nosec G304 -- test-controlled path
+	r, err := zip.OpenReader(zipPath)
 	require.NoError(t, err)
 	defer func() { _ = r.Close() }()
 

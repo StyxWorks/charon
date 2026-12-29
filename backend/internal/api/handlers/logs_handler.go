@@ -92,7 +92,7 @@ func (h *LogsHandler) Download(c *gin.Context) {
 		}
 	}()
 
-	// #nosec G304 -- path is the symlink-RESOLVED location returned by
+	// Path is the symlink-RESOLVED location returned by
 	// LogService.GetLogPath, which enforces filepath.Base equality, a raw
 	// directory-entry allowlist, and both-sides EvalSymlinks containment
 	// inside the configured log directories; opening the resolved path closes

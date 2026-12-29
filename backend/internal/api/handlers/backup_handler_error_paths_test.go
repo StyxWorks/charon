@@ -86,7 +86,7 @@ func TestBackupHandler_Upload_AgeKind_MissingPassphrase_ReturnsPassphraseRequire
 
 	record, err := svc.CreateBackupWithOptions(services.BackupOptions{Type: "manual", Encrypt: true, Passphrase: "correct-passphrase"})
 	require.NoError(t, err)
-	content, err := os.ReadFile(svc.BackupDir + "/" + record.Filename) // #nosec G304 -- test-controlled path
+	content, err := os.ReadFile(svc.BackupDir + "/" + record.Filename)
 	require.NoError(t, err)
 
 	body, contentType := buildMultipartUpload(t, "whatever.zip.age", content, nil) // no passphrase field
@@ -105,7 +105,7 @@ func TestBackupHandler_Upload_AgeKind_WrongPassphrase_ReturnsPassphraseInvalid(t
 
 	record, err := svc.CreateBackupWithOptions(services.BackupOptions{Type: "manual", Encrypt: true, Passphrase: "correct-passphrase"})
 	require.NoError(t, err)
-	content, err := os.ReadFile(svc.BackupDir + "/" + record.Filename) // #nosec G304 -- test-controlled path
+	content, err := os.ReadFile(svc.BackupDir + "/" + record.Filename)
 	require.NoError(t, err)
 
 	body, contentType := buildMultipartUpload(t, "whatever.zip.age", content, map[string]string{"passphrase": "wrong-passphrase"})

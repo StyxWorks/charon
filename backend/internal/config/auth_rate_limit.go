@@ -14,8 +14,8 @@ const (
 	EnvAuthRateLimitLoginWindow     = "CHARON_AUTH_RATELIMIT_LOGIN_WINDOW"
 	EnvAuthRateLimitSessionRequests = "CHARON_AUTH_RATELIMIT_SESSION_REQUESTS"
 	EnvAuthRateLimitSessionWindow   = "CHARON_AUTH_RATELIMIT_SESSION_WINDOW"
-	EnvAuthRateLimitScriptRequests  = "CHARON_AUTH_RATELIMIT_APIKEY_REQUESTS" //nolint:gosec // G101: an environment variable name, not a credential
-	EnvAuthRateLimitScriptWindow    = "CHARON_AUTH_RATELIMIT_APIKEY_WINDOW"   //nolint:gosec // G101: an environment variable name, not a credential
+	EnvAuthRateLimitScriptRequests  = "CHARON_AUTH_RATELIMIT_APIKEY_REQUESTS"
+	EnvAuthRateLimitScriptWindow    = "CHARON_AUTH_RATELIMIT_APIKEY_WINDOW"
 )
 
 // Production defaults and bounds for the sign-in throttle.

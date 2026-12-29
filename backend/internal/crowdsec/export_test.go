@@ -103,7 +103,7 @@ func TestWriteExportArchiveUnreadableFileFails(t *testing.T) {
 	dir := t.TempDir()
 	writeExportTree(t, dir, map[string]string{"a.yaml": "a", "secret.conf": "x"})
 	p := filepath.Join(dir, "secret.conf")
-	require.NoError(t, os.Chmod(p, 0o000)) // #nosec G302 -- intentional test permission
+	require.NoError(t, os.Chmod(p, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
 
 	_, _, err := WriteExportArchive(context.Background(), dir, io.Discard)
@@ -119,7 +119,7 @@ func TestWriteExportArchiveUnreadableDirectorySkipped(t *testing.T) {
 	dir := t.TempDir()
 	writeExportTree(t, dir, map[string]string{"a.yaml": "a", "locked/x.yaml": "x", "z.yaml": "z"})
 	locked := filepath.Join(dir, "locked")
-	require.NoError(t, os.Chmod(locked, 0o000))       // #nosec G302 -- intentional test permission
+	require.NoError(t, os.Chmod(locked, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) // #nosec G302 -- restore test directory
 
 	var buf bytes.Buffer

@@ -33,7 +33,7 @@ const (
 type StatsIngester struct {
 	db           *gorm.DB
 	ingestCh     chan models.SecurityLogEntry
-	droppedCount atomic.Int64  //nolint:govet // atomic.Int64 is properly aligned
+	droppedCount atomic.Int64
 	hub          BroadcastHub  // optional; nil when WebSocket push not required
 	statsSvc     *StatsService // optional; nil disables snapshot broadcasts
 	// broadcastInterval is the snapshot push cadence; tests override it in-package.

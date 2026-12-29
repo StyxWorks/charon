@@ -37,7 +37,7 @@ func TestSnapshotWithoutHubFailsWhenTheItemFileCannotBeRead(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "crowdsec")
 	item := filepath.Join(dir, "config", "hub", "collections", "c.yaml")
 	writeFile(t, item, "old")
-	require.NoError(t, os.Chmod(item, 0o000)) //nolint:gosec // G302: test needs an unreadable file
+	require.NoError(t, os.Chmod(item, 0o000)) // test needs an unreadable file
 
 	_, err := snapshotWithoutHub(dir, itemState{LocalPath: item})
 
@@ -151,7 +151,7 @@ func TestRestoreSavedItemFailsWhenTheSavedFileCannotBeCopied(t *testing.T) {
 	t.Parallel()
 	skipIfRoot(t)
 	snap, saved := savedItemSnapshot(t)
-	require.NoError(t, os.Chmod(saved, 0o000)) //nolint:gosec // G302: test needs an unreadable file
+	require.NoError(t, os.Chmod(saved, 0o000)) // test needs an unreadable file
 
 	require.ErrorContains(t, restoreSavedItem(snap, t.TempDir()), "restore saved item")
 }

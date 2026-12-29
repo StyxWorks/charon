@@ -64,7 +64,7 @@ func TestRestoreBackupSafe_ApplyFailure_DiscardsStagedSnapshot(t *testing.T) {
 	require.NoError(t, err)
 
 	filename := "zip_slip_legacy.zip"
-	out, err := os.Create(filepath.Join(svc.BackupDir, filename)) // #nosec G304 -- test-controlled path
+	out, err := os.Create(filepath.Join(svc.BackupDir, filename))
 	require.NoError(t, err)
 	w := zip.NewWriter(out)
 	dbWriter, err := w.Create("charon.db")
