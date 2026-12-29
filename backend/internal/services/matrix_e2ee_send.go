@@ -105,6 +105,9 @@ func (o *matrixEncryption) encrypt(ctx context.Context, req matrix.EncryptReques
 	if o.entry == nil {
 		return refusingMatrixEncryptor{err: o.refusal}.Encrypt(ctx, req)
 	}
+	if o.manager.queued != nil {
+		o.manager.queued()
+	}
 	select {
 	case o.entry.gate <- struct{}{}:
 	case <-ctx.Done():

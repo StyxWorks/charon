@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -76,6 +77,8 @@ type NotificationService struct {
 	dispatchSwitchWarnings sync.Map
 	// matrixE2EE holds the encryptors of the encrypted Matrix providers.
 	matrixE2EE *matrixE2EEManager
+	// matrixLimits rate-limits what alerts that cannot be encrypted cause.
+	matrixLimits matrixFailureLimits
 }
 
 // NotificationServiceOption configures a NotificationService at construction time.
@@ -278,9 +281,25 @@ func (s *NotificationService) Create(nType models.NotificationType, title, messa
 	return notification, result.Error
 }
 
-func (s *NotificationService) List(unreadOnly bool) ([]models.Notification, error) {
+// NotificationAudience says whose view of the in-app notifications a call takes. Without AllNotifications the
+// admin-only ones are left out.
+type NotificationAudience bool
+
+// AllNotifications is the view of an admin.
+const AllNotifications NotificationAudience = true
+
+// visibleNotifications starts a query over the notifications the audience may see.
+func (s *NotificationService) visibleNotifications(audience []NotificationAudience) *gorm.DB {
+	query := s.DB.Model(&models.Notification{})
+	if !slices.Contains(audience, AllNotifications) {
+		query = query.Where("admin_only = ?", false)
+	}
+	return query
+}
+
+func (s *NotificationService) List(unreadOnly bool, audience ...NotificationAudience) ([]models.Notification, error) {
 	var notifList []models.Notification
-	query := s.DB.Order("created_at desc")
+	query := s.visibleNotifications(audience).Order("created_at desc")
 	if unreadOnly {
 		query = query.Where("read = ?", false)
 	}
@@ -288,12 +307,12 @@ func (s *NotificationService) List(unreadOnly bool) ([]models.Notification, erro
 	return notifList, result.Error
 }
 
-func (s *NotificationService) MarkAsRead(id string) error {
-	return s.DB.Model(&models.Notification{}).Where("id = ?", id).Update("read", true).Error
+func (s *NotificationService) MarkAsRead(id string, audience ...NotificationAudience) error {
+	return s.visibleNotifications(audience).Where("id = ?", id).Update("read", true).Error
 }
 
-func (s *NotificationService) MarkAllAsRead() error {
-	return s.DB.Model(&models.Notification{}).Where("read = ?", false).Update("read", true).Error
+func (s *NotificationService) MarkAllAsRead(audience ...NotificationAudience) error {
+	return s.visibleNotifications(audience).Where("read = ?", false).Update("read", true).Error
 }
 
 // External Notifications (Custom Webhooks)
@@ -419,18 +438,6 @@ func notifyMessageDataFor(providerType string, data map[string]any) map[string]a
 // *transport.Wrapper (wrapperFor) — gaining that wrapper's
 // retry/backoff behavior for every dispatch that goes through this path.
 func (s *NotificationService) dispatchViaNotify(ctx context.Context, p models.NotificationProvider, eventType, title, message string, data map[string]any) {
-	p, err := s.providerWithCredential(p)
-	if err != nil {
-		logger.Log().WithError(err).WithField("provider_id", p.ID).Warn("Stored notification credential could not be opened")
-		return
-	}
-	p = s.providerForSend(p)
-	sender, encryption, err := s.senderFor(p)
-	if err != nil {
-		logger.Log().WithError(err).WithField("provider", util.SanitizeForLog(p.Name)).Error("Failed to build notify sender")
-		return
-	}
-
 	msg := notify.Message{
 		Title:     title,
 		Body:      message,
@@ -438,11 +445,38 @@ func (s *NotificationService) dispatchViaNotify(ctx context.Context, p models.No
 		Data:      notifyMessageDataFor(p.Type, data),
 	}
 
+	// An alert of an encrypted provider that is not sent is recorded in Charon.
+	p, err := s.providerWithCredential(p)
+	if err != nil {
+		if p.SettingsVersion == encryptedSettingsVersion {
+			s.recordMatrixFailure(p, msg, err, matrixSentNothing)
+			return
+		}
+		logger.Log().WithError(err).WithField("provider_id", p.ID).Warn("Stored notification credential could not be opened")
+		return
+	}
+	p = s.providerForSend(p)
+	sender, encryption, err := s.senderFor(p)
+	if err != nil {
+		if p.SettingsVersion == encryptedSettingsVersion {
+			s.recordMatrixFailure(p, msg, err, matrixSentNothing)
+			return
+		}
+		logger.Log().WithError(err).WithField("provider", util.SanitizeForLog(p.Name)).Error("Failed to build notify sender")
+		return
+	}
+
 	sendCtx, cancel := sendContext(ctx)
 	defer cancel()
-	if err := encryption.send(sendCtx, sender, msg); err != nil {
-		logNotifySendFailure(p, msg, err)
+	err = encryption.send(sendCtx, sender, msg)
+	if err == nil {
+		return
 	}
+	if cause := encryption.failure(sendCtx); cause != nil {
+		s.recordMatrixFailure(p, msg, cause, s.matrixFallback(sendCtx, p, msg, cause, true))
+		return
+	}
+	logNotifySendFailure(p, msg, err)
 }
 
 // dispatchEmailViaNotify sends an email notification through the extracted
@@ -568,7 +602,21 @@ func (s *NotificationService) testProviderViaNotify(provider models.Notification
 	}
 	ctx, cancel := sendContext(base)
 	defer cancel()
-	return encryption.send(ctx, sender, sendTestMessage(provider.Type))
+	msg := sendTestMessage(provider.Type)
+	err = encryption.send(ctx, sender, msg)
+	if err == nil {
+		return nil
+	}
+	// The admin is always told why the test could not be encrypted, also when a fallback was delivered.
+	if cause := encryption.failure(ctx); cause != nil {
+		switch s.matrixFallback(ctx, provider, msg, cause, false) {
+		case matrixSentNotice:
+			return &MatrixFallbackError{Note: "A short notice was sent instead", Err: err}
+		case matrixSentPlain:
+			return &MatrixFallbackError{Note: "The test message was sent without encryption", Err: err}
+		}
+	}
+	return err
 }
 
 // TestEmailProvider sends a test email to the recipients configured in

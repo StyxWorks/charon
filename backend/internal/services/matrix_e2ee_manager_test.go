@@ -169,7 +169,7 @@ func TestMatrixE2EEFailClosed(t *testing.T) {
 	for name, tc := range broken {
 		t.Run(name, func(t *testing.T) {
 			e := newMatrixEnv(t)
-			e.create(t, encryptionOn())
+			e.create(t, encryptionSkipping())
 			e.setUp(t)
 			tc.damage(t, e)
 			before := e.hs.requestCount()
@@ -212,24 +212,37 @@ func holdGate(t *testing.T, e *matrixEnv) func() {
 	return func() { <-entry.gate }
 }
 
-// sendQueued starts a test send of the provider as it is now, changes something while it waits, and returns
-// its result.
-func sendQueued(t *testing.T, e *matrixEnv, change func()) error {
+// whileQueued starts send, changes something while it waits its turn, and returns once it has finished.
+func whileQueued(t *testing.T, e *matrixEnv, send, change func()) {
 	t.Helper()
 	release := holdGate(t, e)
-	row := e.row(t)
-	done := make(chan error, 1)
-	go func() { done <- e.svc.TestProvider(row) }()
-	time.Sleep(200 * time.Millisecond)
+	queued := make(chan struct{})
+	e.svc.matrixE2EE.queued = func() { close(queued) }
+	defer func() { e.svc.matrixE2EE.queued = nil }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		send()
+	}()
+	wait := func(signal <-chan struct{}) {
+		select {
+		case <-signal:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the queued send did not finish")
+		}
+	}
+	wait(queued)
 	change()
 	release()
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(30 * time.Second):
-		t.Fatal("the queued send did not finish")
-		return nil
-	}
+	wait(done)
+}
+
+// sendQueued runs a test send of the provider as it is now through whileQueued, and returns its result.
+func sendQueued(t *testing.T, e *matrixEnv, change func()) (err error) {
+	t.Helper()
+	row := e.row(t)
+	whileQueued(t, e, func() { err = e.svc.TestProvider(row) }, change)
+	return err
 }
 
 func TestMatrixE2EE_QueuedSend(t *testing.T) {

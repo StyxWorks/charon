@@ -76,6 +76,13 @@ func encryptionOn() *models.EncryptionRequest {
 	return &models.EncryptionRequest{Enabled: matrixBool(true), AllowedUsers: []string{string(fakeAlice)}}
 }
 
+// encryptionSkipping is encryptionOn for a test of what is not posted: a failure sends nothing at all.
+func encryptionSkipping() *models.EncryptionRequest {
+	req := encryptionOn()
+	req.OnFailure = matrixText(matrixOnFailureSkip)
+	return req
+}
+
 func (e *matrixEnv) newProvider(encryption *models.EncryptionRequest) *models.NotificationProvider {
 	return &models.NotificationProvider{
 		Name: "matrix", Type: "matrix", Enabled: true, Template: "minimal", NotifyProxyHosts: true,
@@ -173,7 +180,7 @@ func (e *matrixEnv) requireNothingPosted(t *testing.T, action func()) {
 
 func TestMatrixE2EE_SetupThenEncryptedSendAndTest(t *testing.T) {
 	e := newMatrixEnv(t)
-	e.create(t, encryptionOn())
+	e.create(t, encryptionSkipping())
 
 	e.requireNothingPosted(t, func() { e.dispatch(t) })
 	require.ErrorIs(t, e.svc.TestProvider(e.row(t)), e2ee.ErrNotSetUp)
@@ -207,21 +214,21 @@ func TestMatrixE2EE_SkippedRecipientsAreCollected(t *testing.T) {
 func TestMatrixE2EE_EachSentinelPostsNothing(t *testing.T) {
 	t.Run("recovery key required, then wrong", func(t *testing.T) {
 		e := newMatrixEnv(t)
-		e.create(t, encryptionOn())
+		e.create(t, encryptionSkipping())
 		require.ErrorIs(t, e.setUpWith(t, matrixBotToken, ""), e2ee.ErrRecoveryKeyRequired)
 		require.ErrorIs(t, e.setUpWith(t, matrixBotToken, "EsTc 5rr1 4jhk Cx4V nqkJ 9pUd 4Vvd UJCa 7wfh Ukzr 9x2T"), e2ee.ErrRecoveryKeyMismatch)
 		e.requireNothingPosted(t, func() { e.dispatch(t) })
 	})
 	t.Run("cross-signing missing", func(t *testing.T) {
 		e := newMatrixEnv(t)
-		e.create(t, encryptionOn())
+		e.create(t, encryptionSkipping())
 		delete(e.hs.master, fakeBot)
 		require.ErrorIs(t, e.setUpWith(t, matrixBotToken, e.recoveryKey), e2ee.ErrCrossSigningMissing)
 		e.requireNothingPosted(t, func() { e.dispatch(t) })
 	})
 	t.Run("room not encrypted", func(t *testing.T) {
 		e := newMatrixEnv(t)
-		e.create(t, encryptionOn())
+		e.create(t, encryptionSkipping())
 		e.setUp(t)
 		e.hs.encryption = nil
 		e.requireNothingPosted(t, func() {
@@ -234,7 +241,9 @@ func TestMatrixE2EE_EachSentinelPostsNothing(t *testing.T) {
 	})
 	t.Run("no recipients", func(t *testing.T) {
 		e := newMatrixEnv(t)
-		e.create(t, &models.EncryptionRequest{Enabled: matrixBool(true), AllowedUsers: []string{"@nobody:example.org"}})
+		e.create(t, &models.EncryptionRequest{
+			Enabled: matrixBool(true), AllowedUsers: []string{"@nobody:example.org"}, OnFailure: matrixText(matrixOnFailureSkip),
+		})
 		e.setUp(t)
 		e.requireNothingPosted(t, func() {
 			require.ErrorIs(t, e.svc.TestProvider(e.row(t)), e2ee.ErrNoRecipients)
@@ -247,7 +256,7 @@ func TestMatrixE2EE_EachSentinelPostsNothing(t *testing.T) {
 
 func TestMatrixE2EE_DeviceMismatchThenStartOver(t *testing.T) {
 	e := newMatrixEnv(t)
-	e.create(t, encryptionOn())
+	e.create(t, encryptionSkipping())
 	e.setUp(t)
 	before := e.state(t)
 
@@ -289,7 +298,7 @@ func TestMatrixE2EE_DeviceMismatchThenStartOver(t *testing.T) {
 
 func TestMatrixE2EE_ResetUser(t *testing.T) {
 	e := newMatrixEnv(t)
-	e.create(t, encryptionOn())
+	e.create(t, encryptionSkipping())
 	e.setUp(t)
 	e.requireNextSendEncrypted(t)
 	e.alice = e.hs.member(t, fakeAlice, "ALICE2") // a new identity for alice

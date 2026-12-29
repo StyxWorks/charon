@@ -48,6 +48,8 @@ type matrixE2EEManager struct {
 	mu      sync.Mutex
 	entries map[string]*matrixE2EEEntry
 	epoch   uint64 // raised by reset
+	// queued, when set by a test, is called as a send starts to wait its turn.
+	queued func()
 }
 
 // encryptorFor returns the Encryptor of an encrypted provider. p must carry its opened settings.

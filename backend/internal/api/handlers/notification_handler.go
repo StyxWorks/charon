@@ -15,9 +15,14 @@ func NewNotificationHandler(service *services.NotificationService) *Notification
 	return &NotificationHandler{service: service}
 }
 
+// notificationAudience lets only admins see and change admin-only notifications.
+func notificationAudience(c *gin.Context) services.NotificationAudience {
+	return services.NotificationAudience(isAdmin(c))
+}
+
 func (h *NotificationHandler) List(c *gin.Context) {
 	unreadOnly := c.Query("unread") == "true"
-	notifications, err := h.service.List(unreadOnly)
+	notifications, err := h.service.List(unreadOnly, notificationAudience(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list notifications"})
 		return
@@ -27,7 +32,7 @@ func (h *NotificationHandler) List(c *gin.Context) {
 
 func (h *NotificationHandler) MarkAsRead(c *gin.Context) {
 	id := c.Param("id")
-	if err := h.service.MarkAsRead(id); err != nil {
+	if err := h.service.MarkAsRead(id, notificationAudience(c)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to mark notification as read"})
 		return
 	}
@@ -35,7 +40,7 @@ func (h *NotificationHandler) MarkAsRead(c *gin.Context) {
 }
 
 func (h *NotificationHandler) MarkAllAsRead(c *gin.Context) {
-	if err := h.service.MarkAllAsRead(); err != nil {
+	if err := h.service.MarkAllAsRead(notificationAudience(c)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to mark all notifications as read"})
 		return
 	}

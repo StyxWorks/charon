@@ -57,9 +57,11 @@ type fakeHomeserver struct {
 	server *httptest.Server
 	mux    *http.ServeMux
 
-	mu          sync.Mutex
-	requests    []string
-	posts       []fakePost
+	mu       sync.Mutex
+	requests []string
+	posts    []fakePost
+	// onSend, when set, answers a room send in place of the homeserver. The post is recorded either way.
+	onSend      func(w http.ResponseWriter, r *http.Request)
 	tokens      map[string]fakeDeviceID
 	encryption  jsonObject // content of m.room.encryption, nil if unset
 	members     map[id.UserID]string
@@ -205,8 +207,13 @@ func (hs *fakeHomeserver) roomSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hs.mu.Lock()
-	defer hs.mu.Unlock()
 	hs.posts = append(hs.posts, fakePost{Room: id.RoomID(r.PathValue("room")), EventType: r.PathValue("type"), Body: body})
+	onSend := hs.onSend
+	hs.mu.Unlock()
+	if onSend != nil {
+		onSend(w, r)
+		return
+	}
 	fakeReply(w, http.StatusOK, jsonObject{"event_id": "$sent"})
 }
 

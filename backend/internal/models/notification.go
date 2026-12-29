@@ -23,6 +23,10 @@ type Notification struct {
 	Message   string           `json:"message"`
 	Read      bool             `json:"read" gorm:"index"`
 	CreatedAt time.Time        `json:"created_at" gorm:"index"`
+	// AdminOnly hides the notification from users who are not admins.
+	AdminOnly bool `gorm:"not null;default:false" json:"-"`
+	// Kind groups notifications that have their own rules; empty for most.
+	Kind string `gorm:"not null;default:'';index" json:"-"`
 }
 
 func (n *Notification) BeforeCreate(tx *gorm.DB) (err error) {
