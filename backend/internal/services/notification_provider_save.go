@@ -268,6 +268,11 @@ func (s *NotificationService) checkChangedSettings(spec providerTypeSpec, provid
 	if err := checkRequiredSettings(spec, merged); err != nil {
 		return err
 	}
+	if spec.Type == matrixProviderType {
+		if err := checkMatrixAccessToken(merged); err != nil {
+			return err
+		}
+	}
 	if err := s.checkSettingsOffline(spec, provider, merged); err != nil {
 		return err
 	}

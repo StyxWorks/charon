@@ -443,3 +443,21 @@ func wrongKeyCipher(t *testing.T) crypto.VersionedCipher {
 	require.NoError(t, err)
 	return cryptotest.SingleKey(svc)
 }
+
+// A recovery key pasted into the access token field is refused, and the working token stays.
+func TestMatrixE2EESave_RecoveryKeyIsNoAccessToken(t *testing.T) {
+	e := newMatrixEnv(t)
+	e.create(t, encryptionSkipping())
+	before := e.row(t)
+	update := e.edit(t)
+	update.Settings = map[string]any{ //nolint:gosec // G101: fake recovery key
+		"base_url": e.hs.server.URL, "room_id": string(fakeRoom), "access_token": "EsTc not a real recovery key",
+	}
+
+	var refused *ProviderValidationError
+	require.ErrorAs(t, e.svc.UpdateProvider(update), &refused)
+
+	assert.Equal(t, "settings.access_token", refused.Field)
+	assert.Contains(t, refused.Message, "Set up encryption")
+	assert.Equal(t, before.TokenEnc, e.row(t).TokenEnc)
+}

@@ -393,6 +393,7 @@ func TestClassifyMatrixEncryptionError(t *testing.T) {
 		{ErrMatrixE2EEStateUnreadable, "E2EE_STATE_UNREADABLE", 409},
 		{noEncryptionKeyError(), "E2EE_NO_ENCRYPTION_KEY", 409},
 		{&MatrixEncryptionError{Err: errors.New("e2ee: whoami failed: M_UNKNOWN_TOKEN")}, "E2EE_TOKEN_REJECTED", 400},
+		{&MatrixEncryptionError{Err: errors.New("e2ee: whoami failed: M_MISSING_TOKEN")}, "E2EE_TOKEN_REJECTED", 400},
 		{&MatrixEncryptionError{Err: errors.New("e2ee: whoami failed: status 401")}, "E2EE_TOKEN_REJECTED", 400},
 		{&MatrixEncryptionError{Err: context.DeadlineExceeded}, "E2EE_TIMEOUT", 400},
 		{&MatrixEncryptionError{Err: errors.New("secret server text")}, "E2EE_FAILED", 400},

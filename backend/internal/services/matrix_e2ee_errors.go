@@ -78,7 +78,8 @@ func ClassifyMatrixEncryptionError(err error) (MatrixEncryptionFault, bool) {
 	// The module never wraps a request error, so the homeserver's answer is only in its text.
 	text := failed.Err.Error()
 	switch {
-	case strings.Contains(text, "M_UNKNOWN_TOKEN"), strings.Contains(text, "status 401"):
+	// A server answers M_MISSING_TOKEN to a token it cannot read, such as one with spaces.
+	case strings.Contains(text, "M_UNKNOWN_TOKEN"), strings.Contains(text, "M_MISSING_TOKEN"), strings.Contains(text, "status 401"):
 		return MatrixEncryptionFault{"E2EE_TOKEN_REJECTED", http.StatusBadRequest, "The server rejected the access token."}, true
 	case errors.Is(err, context.DeadlineExceeded):
 		return MatrixEncryptionFault{"E2EE_TIMEOUT", http.StatusBadRequest, "The server took too long. Try again."}, true

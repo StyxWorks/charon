@@ -297,3 +297,12 @@ func (s *NotificationService) startOverMatrixEncryption(providerID, generation s
 	s.matrixE2EE.evict(providerID)
 	return nil
 }
+
+// checkMatrixAccessToken refuses a token with spaces, which no homeserver issues. A recovery key has them.
+func checkMatrixAccessToken(settings map[string]any) error {
+	if !strings.ContainsFunc(settingText(settings, "access_token"), unicode.IsSpace) {
+		return nil
+	}
+	return encryptionError(settingFieldPrefix+"access_token",
+		"An access token has no spaces. If this is the recovery key, enter it under Set up encryption instead.")
+}
