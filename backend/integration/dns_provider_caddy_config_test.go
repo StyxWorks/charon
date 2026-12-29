@@ -958,8 +958,14 @@ type caddyRun struct {
 
 // runCaddyScript runs Caddy until it has finished with $1 names, then prints its log and the paths of the stored
 // certificates below $2. Caddy tries a failed name again after a minute, so each name counts once.
+//
+// On start, Caddy cleans its storage in the background and deletes empty certificate folders, including one it has just
+// made for a new certificate. That name then fails until the retry. A current last_clean.json makes Caddy skip the
+// cleaning.
 const runCaddyScript = `
 cat > /tmp/config.json
+mkdir -p "$2"
+printf '{"tls":{"timestamp":"%s"}}' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$2/last_clean.json"
 /usr/bin/caddy run --config /tmp/config.json > /tmp/caddy.log 2>&1 &
 for _ in $(seq 40); do
 	[ "$(grep -cE '"msg":"(certificate obtained successfully|will retry)"' /tmp/caddy.log)" -ge "$1" ] && break
