@@ -630,6 +630,24 @@
         "default": ""
       },
       {
+        "key": "headers",
+        "type": "multiline",
+        "offered": true,
+        "secret": true,
+        "required": false,
+        "destination": true,
+        "role": "address",
+        "default": ""
+      },
+      {
+        "key": "method",
+        "type": "select",
+        "offered": true,
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
         "key": "template",
         "type": "select",
         "offered": false,
