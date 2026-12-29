@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-5a844b511df326c1
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:5dfa1428cfa1b4d2b677d8df4c7a663d75b4b98a2d39462f3521f5b6ba9a0bf1
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-665c79f342500d47
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:a07eacfacbd537ab0a539dd5ac1b8d6f24e22cf0b309c9cd43a87d5e21ff87de
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -99,8 +99,10 @@ ARG KLAUSPOST_COMPRESS_VERSION=1.21.0
 # crowdsec-builder stages so the two never drift (GHSA-6g7g-w4f8-9c9x).
 # renovate: datasource=go depName=github.com/buger/jsonparser
 ARG JSONPARSER_VERSION=1.8.0
+# Must not be below the version the Caddy plugins require: an explicit `go get` of a lower
+# version silently downgrades every module that needs the higher one (see caddy-inline).
 # renovate: datasource=go depName=google.golang.org/grpc
-ARG GRPC_VERSION=1.83.2
+ARG GRPC_VERSION=1.86.0
 # renovate: datasource=npm depName=npm
 ARG NPM_VERSION=12.2.3
 
@@ -118,10 +120,10 @@ ARG CADDY_PATCH_SCENARIO=B
 ARG CADDY_SECURITY_VERSION=1.8.1
 # renovate: datasource=go depName=github.com/corazawaf/coraza-caddy/v2
 ARG CORAZA_CADDY_VERSION=2.7.1
-# coraza WAF override: coraza-caddy v2.6.1 requires coraza v3.7.0, which carries a CVE
-# fixed in v3.8.1. Pinned in the Stage 2 patch block; drop once coraza-caddy requires >=3.8.1.
+# coraza WAF pin. Must not be below the version CORAZA_CADDY_VERSION requires, or the Stage 2
+# `go get` downgrades coraza-caddy.
 # renovate: datasource=go depName=github.com/corazawaf/coraza/v3
-ARG CORAZA_VERSION=3.8.1
+ARG CORAZA_VERSION=3.8.2
 # xcaddy plugins that previously resolved "latest" at build time (B4). Pinned so
 # a toolchain-key.sh input moves when the plugin does. All values are bare
 # (no leading `v`); the `--with` lines add the `v`. Renovate tracks each via
@@ -535,6 +537,8 @@ ARG LIBDNS_VERCEL_VERSION
 ARG CADDY_DNS_DNSIMPLE_GO_VERSION
 # renovate: datasource=go depName=github.com/caddyserver/xcaddy
 ARG XCADDY_VERSION=0.4.7
+# renovate: datasource=go depName=github.com/smallstep/certificates
+ARG SMALLSTEP_CERTIFICATES_VERSION=0.31.0
 ARG EXPR_LANG_VERSION
 ARG XNET_VERSION
 ARG XCRYPTO_VERSION
@@ -668,9 +672,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # coraza WAF CVE (fixed in v3.8.1). Transitive via coraza-caddy, which requires
         # v3.7.0. Affects /usr/bin/caddy.
         _retry go get github.com/corazawaf/coraza/v3@v${CORAZA_VERSION}; \
-        # CVE-2026-34986: go-jose JOSE/JWT validation bypass
-        # renovate: datasource=go depName=github.com/go-jose/go-jose/v3
-        _retry go get github.com/go-jose/go-jose/v3@v3.0.5; \
+        # CVE-2026-34986: go-jose JOSE/JWT validation bypass. Only v4 is pinned: v3 has no fix for
+        # later advisories and must not be in the binary (asserted after the build).
         # renovate: datasource=go depName=github.com/go-jose/go-jose/v4
         _retry go get github.com/go-jose/go-jose/v4@v4.1.9; \
         # renovate: datasource=go depName=go.opentelemetry.io/otel/sdk
@@ -695,8 +698,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         _retry go get github.com/russellhaering/goxmldsig@v1.6.2; \
         # CVE-2026-32952: go-ntlmssp DoS via malicious NTLM challenge response
         # Affects /usr/bin/caddy (transitive dependency). Fix available at v0.1.1.
-        # renovate: datasource=go depName=github.com/smallstep/certificates
-        _retry go get github.com/smallstep/certificates@v0.31.0; \
+        _retry go get github.com/smallstep/certificates@v${SMALLSTEP_CERTIFICATES_VERSION}; \
         # renovate: datasource=go depName=github.com/Azure/go-ntlmssp
         _retry go get github.com/Azure/go-ntlmssp@v0.1.1; \
         _retry go get github.com/buger/jsonparser@v${JSONPARSER_VERSION}; \
@@ -735,13 +737,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # Final re-pin: enforce requested Caddy core version after plugin/security updates.
         _retry go get github.com/caddyserver/caddy/v2@v${CADDY_VERSION}; \
         # Final re-pin: grpc-go (CVE-2026-84304). MUST come after the OpenTelemetry
-        # go.get block above: `go get .../otlp*http@v0.19.0 / v1.43.0` is a *downgrade*,
-        # and go gets downgrade cascade drags google.golang.org/grpc back down to the
-        # v1.83.0-dev that otel v1.43.0 requires (v1.83.1 => v1.83.0-dev => v1.83.0 in
-        # the build log), silently undoing the earlier pin. Re-pinning here — with grpc
-        # named on the command line so it is held fixed — and letting `go mod tidy`
-        # settle MVS keeps the shipped /usr/bin/caddy on the fixed v1.83.1. Same
-        # "final re-pin after plugin updates" pattern as the Caddy-core line above.
+        # go.get block above, whose downgrades can drag grpc back below the pin. The pin must also be
+        # at least what the plugins require, or this line downgrades the plugins instead; the embed
+        # assertions after the build catch that.
         _retry go get google.golang.org/grpc@v${GRPC_VERSION}; \
         # Final re-pin: coraza WAF CVE (fixed in v3.8.1). Transitive via coraza-caddy, which requires
         # v3.7.0. Affects /usr/bin/caddy.
@@ -749,6 +747,10 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # Final re-pin: x/crypto + x/net (CVE floor). Later downgrading `go get`s (OpenTelemetry,
         # x/mod) cascade through x/ modules; re-asserting last, then tidy, keeps them fixed.
         _retry go get golang.org/x/crypto@v${XCRYPTO_VERSION} golang.org/x/net@v${XNET_VERSION}; \
+        # coraza is the only package here that imports kaptinlin/jsonschema, and it does not compile
+        # against the v0.7.x that the crowdsec module lists. Hold it at the version coraza requires
+        # (see the go.mod of CORAZA_VERSION); a mismatch fails the build at compile time.
+        go mod edit -replace "github.com/kaptinlin/jsonschema=github.com/kaptinlin/jsonschema@v0.4.6"; \
         # Clean up go.mod and ensure all dependencies are resolved
         _retry go mod tidy; \
         # Patch DecisionsListOpts API: crowdsec v1.7.8 changed fields (IPEquals, ScopeEquals,
@@ -818,10 +820,15 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # Assert the shipped binary embeds the fixed coraza (>= v3.8.1 CVE fix).
         go version -m /usr/bin/caddy | grep -E "github\.com/corazawaf/coraza/v3[[:space:]]+v${CORAZA_VERSION}[[:space:]]" || { echo "ERROR: /usr/bin/caddy did not embed coraza v${CORAZA_VERSION}"; go version -m /usr/bin/caddy | grep "corazawaf/coraza" || true; exit 1; }; \
         echo "Verified /usr/bin/caddy embeds coraza v${CORAZA_VERSION}"; \
-        # Assert the shipped binary embeds golang.org/x/net and x/crypto at or above the pinned
-        # versions. A downgrading `go get` earlier in this recipe once silently dragged x/net back
-        # below the CVE fix; fail the build loudly instead of shipping it.
-        for pin in "golang.org/x/net:${XNET_VERSION}" "golang.org/x/crypto:${XCRYPTO_VERSION}"; do \
+        # Assert the shipped binary embeds these modules at or above the pinned versions. A `go get`
+        # of a version lower than another module requires downgrades that module without an error:
+        # it once dragged x/net below a CVE fix, and later caddy-security back to an old release.
+        # Fail the build loudly instead of shipping it.
+        for pin in "golang.org/x/net:${XNET_VERSION}" "golang.org/x/crypto:${XCRYPTO_VERSION}" \
+            "github.com/greenpau/caddy-security:${CADDY_SECURITY_VERSION}" \
+            "github.com/corazawaf/coraza-caddy/v2:${CORAZA_CADDY_VERSION}" \
+            "github.com/crowdsecurity/crowdsec:${CROWDSEC_VERSION}" \
+            "github.com/smallstep/certificates:${SMALLSTEP_CERTIFICATES_VERSION}"; do \
             mod="${pin%%:*}"; want="v${pin#*:}"; \
             got="$(go version -m /usr/bin/caddy | grep -E "^[[:space:]]+dep[[:space:]]+${mod}[[:space:]]" | awk "{print \$3}")"; \
             if [ -z "$got" ] || [ "$(printf "%s\\n%s\\n" "$want" "$got" | sort -V | head -n1)" != "$want" ]; then \
@@ -830,6 +837,12 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
             fi; \
             echo "Verified /usr/bin/caddy embeds ${mod} ${got} (>= ${want})"; \
         done; \
+        # go-jose v3 has open advisories with no v3 fix. Nothing in the recipe needs it.
+        if go version -m /usr/bin/caddy | grep -F "github.com/go-jose/go-jose/v3"; then \
+            echo "ERROR: /usr/bin/caddy embeds go-jose v3, which has no fixed release"; \
+            exit 1; \
+        fi; \
+        echo "Verified /usr/bin/caddy does not embed go-jose v3"; \
         # Clean up temporary build directories
         rm -rf /tmp/buildenv_* /tmp/caddy-initial'
 

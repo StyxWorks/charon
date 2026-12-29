@@ -1,8 +1,3 @@
-# CVE-2026-116587: Go JOSE: DoS when parsing JWKs that contain RSA keys
-# Severity: HIGH
-# Package: github.com/go-jose/go-jose/v3 v3.0.5 (embedded in /usr/bin/caddy)
-# No upstream fix or v3 patch available (fixed only in go-jose v4 >= 4.1.6).
-# Re-verified 2026-12-29: still present in the shipped image.
-# Review by: 2027-03-29
-# exp: 2027-03-29
-CVE-2026-116587
+# Trivy suppressions. No entries at present.
+# Each entry needs a comment with the package, the reason and an `exp: YYYY-MM-DD` line, plus
+# matching entries in .grype.yaml and SECURITY.md. The PR gate reads this file from the base branch.

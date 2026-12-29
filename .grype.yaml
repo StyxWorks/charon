@@ -5,31 +5,6 @@
 
 ignore:
 
-  # GHSA-mgcc-cww5-fp2q / CVE-2026-116587: Go JOSE: DoS when parsing JWKs that contain RSA keys
-  # Severity: HIGH
-  # Package: github.com/go-jose/go-jose/v3 v3.0.5 (embedded in /usr/bin/caddy)
-  # Status: No v3 patch — fixed only in go-jose/v4 v4.1.6
-  # Note: Grype reports this finding under the GHSA ID (CVE is only a related ID), so the
-  #       rule must match the GHSA; Trivy reports the CVE, so .trivyignore keeps the CVE.
-  # Review by: 2027-03-29 (re-verified still present 2026-12-29)
-  #
-  # Removal criteria: rebuild the image and confirm GHSA-mgcc-cww5-fp2q no longer appears in
-  # the current scan output, then remove this entry and the corresponding .trivyignore entry.
-  - vulnerability: GHSA-mgcc-cww5-fp2q
-    package:
-      name: github.com/go-jose/go-jose/v3
-      type: go-module
-    reason: |
-      Go JOSE provides an implementation of the Javascript Object Signing and Encryption
-      set of standards in Go, including support for JSON Web Encryption (JWE), JSON Web
-      Signature (JWS), and JSON Web Token (JWT) standards. Prior to 4.1.6, go-jose parses
-      attacker-controlled RSA modulus and prime values from JWKs without enforcing size
-      and consistency bounds before passing them to crypto/rsa.PrivateKey.Validate.
-      On Go 1.24 and later, crafted large or degenerate RSA parameters can make that
-      validation consume cubic CPU time, allowing remote denial of service in applications
-      that parse JWKs from untrusted sources.
-    expiry: "2027-03-29"
-
   # CVE-2026-154739 / CVE-2026-154740: SQLite FTS5 heap buffer overflows
   # Severity: HIGH — Packages: sqlite and sqlite-libs 3.54.1-r1 (Alpine v3.25)
   # Status: No fixed Alpine package; upstream lists every release up to 3.55.0 as affected.

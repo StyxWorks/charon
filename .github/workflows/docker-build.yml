@@ -1619,6 +1619,8 @@ jobs:
           scanners: 'vuln'
           trivyignores: ${{ github.event_name == 'pull_request' && steps.base-policy.outputs.trivyignores || '.trivyignore' }}
           severity: 'CRITICAL,HIGH'
+          # Without this the action ignores `severity` for SARIF output, so a MEDIUM finding blocks.
+          limit-severities-for-sarif: 'true'
           # Keep scanning strict for CRITICAL/HIGH; fail is enforced explicitly
           # at the end so SARIF upload and summaries still run.
           exit-code: '1'
