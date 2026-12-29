@@ -39,8 +39,8 @@ func (c *testClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// newFailingEnv is an encrypted provider that was never set up, so no alert can be encrypted. confirmed marks
-// its setup as confirmed all the same.
+// newFailingEnv is an encrypted provider that cannot encrypt any alert: it was never set up or, when confirmed,
+// its encryption data is damaged.
 func newFailingEnv(t *testing.T, mode string, confirmed bool) (*matrixEnv, *testClock) {
 	t.Helper()
 	e := newMatrixEnv(t)
@@ -50,6 +50,8 @@ func newFailingEnv(t *testing.T, mode string, confirmed bool) (*matrixEnv, *test
 	e.setState(t, "on_failure", mode)
 	if confirmed {
 		e.setState(t, "setup_at", time.Now())
+		e.setState(t, "state", []byte("damaged"))
+		e.setState(t, "revision", 1)
 	}
 	return e, clock
 }
@@ -113,7 +115,11 @@ func TestMatrixE2EEFailure_Modes(t *testing.T) {
 				assert.Contains(t, string(posts[0].Body), matrixAlertBody)
 			}
 			record := onlyRecord(t, e.db)
-			assert.Contains(t, record.Message, "Encryption is not set up")
+			reason := "Encryption is not set up"
+			if tc.confirmed {
+				reason = "The stored encryption data cannot be opened."
+			}
+			assert.Contains(t, record.Message, reason)
 			assert.Contains(t, record.Message, tc.sent)
 			assert.False(t, record.AdminOnly)
 			assert.False(t, record.Read)
@@ -141,12 +147,12 @@ func TestMatrixE2EEFailure_NoticeHoldsNothingOfTheAlert(t *testing.T) {
 
 func TestMatrixE2EEFailure_ModeReadFailureSkips(t *testing.T) {
 	e, _ := newFailingEnv(t, matrixOnFailurePlain, true)
-	assert.Equal(t, matrixOnFailurePlain, e.svc.matrixFailureMode(t.Context(), e.id))
-	assert.Equal(t, matrixOnFailureSkip, e.svc.matrixFailureMode(t.Context(), "no-such-provider"))
+	assert.Equal(t, matrixOnFailurePlain, e.svc.matrixFailureMode(t.Context(), e.id, e2ee.ErrRoomNotEncrypted))
+	assert.Equal(t, matrixOnFailureSkip, e.svc.matrixFailureMode(t.Context(), "no-such-provider", e2ee.ErrRoomNotEncrypted))
 	require.NoError(t, e.db.Callback().Query().Before("gorm:query").Register("fail_reads", func(tx *gorm.DB) {
 		_ = tx.AddError(errors.New("read failed"))
 	}))
-	assert.Equal(t, matrixOnFailureSkip, e.svc.matrixFailureMode(t.Context(), e.id))
+	assert.Equal(t, matrixOnFailureSkip, e.svc.matrixFailureMode(t.Context(), e.id, e2ee.ErrRoomNotEncrypted))
 }
 
 func TestMatrixE2EEFailure_UnusableEncryptionData(t *testing.T) {
@@ -357,22 +363,30 @@ func recordFor(svc *NotificationService, providerID string) {
 }
 
 func TestMatrixE2EEFailure_HourlyLimitAndSummary(t *testing.T) {
+	const summary = "The limit of 60 records an hour was reached. More alerts that were not encrypted, and are not listed: "
 	svc, clock := newRecordingService(t)
-	for range 63 {
+	// Two alerts a minute, so a limit that refills would let more than 60 through.
+	for range 118 {
 		recordFor(svc, "one")
+		clock.advance(30 * time.Second)
 	}
-	assert.Len(t, records(t, svc.DB), 60)
+	rows := records(t, svc.DB)
+	require.Len(t, rows, 61, "60 alerts and one summary")
+	assert.Equal(t, "Alert not encrypted: one", rows[60].Title)
+	assert.Equal(t, summary+"58.", rows[60].Message)
+
 	recordFor(svc, "two")
-	assert.Len(t, records(t, svc.DB), 61, "the limit is per provider")
+	assert.Len(t, records(t, svc.DB), 62, "the limit is per provider")
 
 	clock.advance(time.Minute)
-	recordFor(svc, "one")
-
-	rows := records(t, svc.DB)
-	require.Len(t, rows, 63)
-	assert.Equal(t, "3 more alerts could not be encrypted.", rows[61].Message)
-	assert.Equal(t, "Alert not encrypted: one", rows[61].Title)
+	for range 61 {
+		recordFor(svc, "one")
+	}
+	rows = records(t, svc.DB)
+	require.Len(t, rows, 62+61, "a new hour has its own 60 alerts and summary")
+	assert.Equal(t, summary+"58.", rows[60].Message, "the summary of the last hour stays")
 	assert.Contains(t, rows[62].Message, matrixAlertBody)
+	assert.Equal(t, summary+"1.", rows[122].Message)
 }
 
 func TestMatrixE2EEFailure_KeepsTheNewest200Records(t *testing.T) {
@@ -413,7 +427,7 @@ func TestMatrixE2EEFailure_TestSend(t *testing.T) {
 			for range 2 { // the notice limit does not apply
 				posts := e.newPosts(func() {
 					err := e.svc.TestProvider(e.row(t))
-					require.ErrorIs(t, err, e2ee.ErrNotSetUp)
+					require.ErrorIs(t, err, ErrMatrixE2EEStateUnreadable)
 					var fallback *MatrixFallbackError
 					if tc.note == "" {
 						assert.False(t, errors.As(err, &fallback))
@@ -434,7 +448,7 @@ func TestMatrixE2EEFailure_TestSend(t *testing.T) {
 			fakeReply(w, http.StatusBadRequest, jsonObject{"errcode": "M_UNKNOWN", "error": "no"})
 		}
 		err := e.svc.TestProvider(e.row(t))
-		require.ErrorIs(t, err, e2ee.ErrNotSetUp)
+		require.ErrorIs(t, err, ErrMatrixE2EEStateUnreadable)
 		var fallback *MatrixFallbackError
 		assert.False(t, errors.As(err, &fallback))
 	})

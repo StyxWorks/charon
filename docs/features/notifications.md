@@ -700,7 +700,7 @@ Choose one of three options for each provider. The default is the second one.
 
 A few things to know:
 
-- Until setup is confirmed with **Ready**, the full unencrypted choice sends the short notice instead. This stops a half-finished setup from leaking alert details.
+- Until setup is confirmed with **Ready**, the full unencrypted choice sends the short notice instead. This stops a half-finished setup from leaking alert details. The same happens when the bot's security keys change later, until you click **"Set up"** again.
 - If your Matrix server is down, the fallback fails too. Charon tries once and records that nothing reached the room.
 - The notice is sent at most once every 5 minutes for each provider.
 

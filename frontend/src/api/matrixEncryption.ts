@@ -20,6 +20,8 @@ export interface SkippedRecipient {
   user_id: string;
   device_id: string;
   reason: string;
+  /** Whether the admin may trust this person again. */
+  can_reset: boolean;
 }
 
 export interface MatrixEncryptionView {

@@ -258,7 +258,9 @@ func TestMatrixE2EE_QueuedSend(t *testing.T) {
 			require.NoError(t, e.svc.UpdateProvider(update))
 		},
 		"provider deleted": func(t *testing.T, e *matrixEnv) { require.NoError(t, e.svc.DeleteProvider(e.id)) },
-		"started over":     func(t *testing.T, e *matrixEnv) { require.NoError(t, e.svc.StartOverMatrixEncryption(e.id)) },
+		"started over": func(t *testing.T, e *matrixEnv) {
+			require.NoError(t, e.svc.startOverMatrixEncryption(e.id, e.state(t).Generation))
+		},
 		"restored": func(t *testing.T, e *matrixEnv) {
 			require.NoError(t, e.svc.ResetMatrixEncryption(t.Context(), e.db))
 		},

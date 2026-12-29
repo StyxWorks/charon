@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/styxworks/hermes/providers/matrix/e2ee"
 	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/models"
@@ -39,7 +40,7 @@ var errMatrixE2EEStateMissing = errors.New("matrix encryption data is missing")
 func noEncryptionKeyError() error {
 	return &ProviderValidationError{
 		Field:   matrixEncryptionField,
-		Message: "Set Charon's encryption key before turning this on.",
+		Message: noEncryptionKeyMessage,
 		Err:     ErrMatrixE2EENoEncryptionKey,
 	}
 }
@@ -176,7 +177,7 @@ func (s *NotificationService) planMatrixE2EEWrite(provider, existing *models.Not
 
 	write := &matrixE2EEWrite{}
 	if row != nil && (encrypted != was || rebound) {
-		write.columns = []string{"Generation", "SetupAt", "UpdatedAt"}
+		write.columns = []string{"Generation", "SetupAt", "BotUserID", "UpdatedAt"}
 		write.values.Generation = uuid.NewString()
 	}
 	if req := provider.Encryption; encrypted && req != nil {
@@ -275,21 +276,23 @@ func (s *NotificationService) newMatrixPickleKey() (sealed string, version int, 
 	return sealed, version, nil
 }
 
-// StartOverMatrixEncryption empties the device state of a provider under a new pickle key, which drops every
-// pinned identity. The provider must be set up again.
-func (s *NotificationService) StartOverMatrixEncryption(providerID string) error {
+// startOverMatrixEncryption empties the device state of a provider under a new pickle key, which drops every
+// pinned identity. The provider must be set up again. It is refused when the encryption data is no longer of
+// generation, or when its setup is confirmed: the homeserver then holds the keys of the device.
+func (s *NotificationService) startOverMatrixEncryption(providerID, generation string) error {
 	sealed, version, err := s.newMatrixPickleKey()
 	if err != nil {
 		return err
 	}
-	result := s.DB.Model(&models.MatrixE2EEState{}).Where("id = ?", providerID).
-		Select("Generation", "PickleKeyEnc", "PickleKeyVersion", "State", "Revision", "SetupAt", "UpdatedAt").
+	result := s.DB.Model(&models.MatrixE2EEState{}).
+		Where("id = ? AND generation = ? AND setup_at IS NULL", providerID, generation).
+		Select("Generation", "PickleKeyEnc", "PickleKeyVersion", "State", "Revision", "BotUserID", "UpdatedAt").
 		Updates(models.MatrixE2EEState{Generation: uuid.NewString(), PickleKeyEnc: sealed, PickleKeyVersion: version})
 	if result.Error != nil {
 		return fmt.Errorf("start matrix encryption over: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return errMatrixE2EEStateMissing
+		return &MatrixEncryptionError{Err: e2ee.ErrConflict}
 	}
 	s.matrixE2EE.evict(providerID)
 	return nil

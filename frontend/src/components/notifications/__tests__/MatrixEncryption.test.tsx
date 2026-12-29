@@ -196,6 +196,59 @@ describe('setup panel', () => {
     expect(setUp()).toBeDisabled()
   })
 
+  it('waits until a new access token or server address is saved', async () => {
+    const user = userEvent.setup()
+    renderForm(saved)
+    const token = await screen.findByTestId('provider-setting-access_token')
+    const address = screen.getByTestId('provider-setting-base_url')
+    const hint = 'Save your changes before setting up.'
+
+    await user.type(token, 'new-token')
+    expect(setUp()).toBeDisabled()
+    expect(setUp()).toHaveAccessibleDescription(hint)
+    await user.type(keyField(), '{Enter}')
+    expect(encryptionApi.setUpMatrixEncryption).not.toHaveBeenCalled()
+
+    await user.clear(token)
+    expect(setUp()).toBeEnabled()
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
+
+    await user.type(screen.getByTestId('provider-setting-room_id'), 'x')
+    await user.type(screen.getByTestId('provider-name'), 'x')
+    expect(setUp()).toBeEnabled()
+
+    await user.type(address, '/matrix')
+    expect(setUp()).toBeDisabled()
+    await user.clear(address)
+    expect(setUp()).toBeDisabled()
+    await user.type(address, 'https://example.com')
+    expect(setUp()).toBeEnabled()
+  })
+
+  it('also holds back Start over and Trust again while the access token is not saved', async () => {
+    const user = userEvent.setup()
+    vi.mocked(encryptionApi.getMatrixEncryption).mockResolvedValue({
+      ...notSetUp,
+      status: 'needs_attention',
+      last_error: { code: 'E2EE_DEVICE_MISMATCH', message: 'A different device.', at: '' },
+      skipped: [{ user_id: '@carol:example.org', device_id: 'C', reason: 'identity changed', can_reset: true }],
+      skipped_total: 1,
+    })
+    renderForm(saved)
+    const actions = [
+      await screen.findByRole('button', { name: 'Start over' }),
+      screen.getByRole('button', { name: /trust again/i }),
+    ]
+    actions.forEach((action) => expect(action).toBeEnabled())
+
+    await user.type(screen.getByTestId('provider-setting-access_token'), 'new-token')
+
+    actions.forEach((action) => {
+      expect(action).toBeDisabled()
+      expect(action).toHaveAccessibleDescription(/save your changes before setting up/i)
+    })
+  })
+
   it('sends the key once and keeps it neither in the field nor in the cache', async () => {
     const user = userEvent.setup()
     vi.mocked(encryptionApi.setUpMatrixEncryption).mockResolvedValue(ready)
@@ -293,11 +346,12 @@ describe('setup panel', () => {
       ...ready,
       status: 'needs_attention',
       skipped: [
-        { user_id: '@bob:example.org', device_id: 'B', reason: 'unverified' },
-        { user_id: '@carol:example.org', device_id: 'C', reason: 'identity changed' },
-        { user_id: '@dan:example.org', device_id: 'D', reason: 'something new' },
+        { user_id: '@bob:example.org', device_id: 'B', reason: 'unverified', can_reset: false },
+        { user_id: '@carol:example.org', device_id: 'C', reason: 'identity changed', can_reset: true },
+        { user_id: '@dan:example.org', device_id: 'D', reason: 'something new', can_reset: false },
+        { user_id: '@bot:example.org', device_id: 'E', reason: 'device key changed', can_reset: false },
       ],
-      skipped_total: 5,
+      skipped_total: 6,
     })
     vi.mocked(encryptionApi.resetMatrixEncryptionUser)
       .mockRejectedValueOnce(refusal(409, 'E2EE_CONFLICT', 'Try again.'))
@@ -305,12 +359,14 @@ describe('setup panel', () => {
     renderForm(saved)
 
     const list = await screen.findByRole('list', { name: /people who did not get the last message/i })
-    const [bob, carol, dan] = within(list).getAllByRole('listitem')
+    const [bob, carol, dan, bot] = within(list).getAllByRole('listitem')
     expect(bob).toHaveTextContent('@bob:example.org - device not verified')
     expect(carol).toHaveTextContent('identity changed')
     expect(dan).toHaveTextContent('could not get the key')
     expect(screen.getByText('And 2 more.')).toBeInTheDocument()
     expect(within(bob).queryByRole('button')).not.toBeInTheDocument()
+    // The server decides who can be trusted again, whatever the reason.
+    expect(within(bot).queryByRole('button')).not.toBeInTheDocument()
 
     const trust = async () => {
       await user.click(within(carol).getByRole('button', { name: /trust again/i }))

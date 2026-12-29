@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,6 +49,7 @@ type MatrixSkippedRecipient struct {
 	UserID   string `json:"user_id"`
 	DeviceID string `json:"device_id"`
 	Reason   string `json:"reason"`
+	CanReset bool   `json:"can_reset"` // whether ResetMatrixEncryptionUser may help
 }
 
 // AttachEncryption sets the encryption view of each Matrix provider. Other types are left alone. On an error
@@ -131,7 +133,8 @@ func (s *NotificationService) MatrixEncryption(providerID string) (MatrixEncrypt
 	}
 	for _, skipped := range health.Skipped {
 		status.Skipped = append(status.Skipped, MatrixSkippedRecipient{
-			UserID: string(skipped.UserID), DeviceID: string(skipped.DeviceID), Reason: string(skipped.Reason),
+			UserID: skipped.UserID, DeviceID: skipped.DeviceID, Reason: string(skipped.Reason),
+			CanReset: canResetMatrixUser(row, skipped),
 		})
 	}
 	status.SkippedTotal = health.SkippedTotal
@@ -197,6 +200,22 @@ func (s *NotificationService) matrixRequestContext(ctx context.Context) (bounded
 	}
 }
 
+// withMatrixSetupLock runs work on a Matrix provider while no other setup, start over or reset of it runs. The
+// context of work covers the wait too.
+func (s *NotificationService) withMatrixSetupLock(ctx context.Context, providerID string, work func(ctx context.Context) error) error {
+	if _, err := s.matrixProvider(providerID); err != nil {
+		return err
+	}
+	bounded, done := s.matrixRequestContext(ctx)
+	defer done()
+	release, err := s.matrixE2EE.lockSetup(bounded, ctx, providerID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return work(bounded)
+}
+
 // SetUpMatrixEncryption sets up the device of an encrypted provider, or without a recovery key checks that an
 // earlier setup still holds. startOver first empties the device state, which drops every pinned identity. The
 // recovery key is used here and nowhere kept.
@@ -207,6 +226,13 @@ func (s *NotificationService) SetUpMatrixEncryption(ctx context.Context, provide
 	case startOver && strings.TrimSpace(recoveryKey) == "":
 		return encryptionError("recovery_key", "Enter the recovery key to start over")
 	}
+	return s.withMatrixSetupLock(ctx, providerID, func(ctx context.Context) error {
+		return s.setUpMatrixEncryption(ctx, providerID, recoveryKey, startOver)
+	})
+}
+
+// setUpMatrixEncryption is SetUpMatrixEncryption under the setup lock.
+func (s *NotificationService) setUpMatrixEncryption(ctx context.Context, providerID, recoveryKey string, startOver bool) error {
 	target, err := s.matrixRequestTarget(providerID)
 	if err != nil {
 		return err
@@ -218,10 +244,13 @@ func (s *NotificationService) SetUpMatrixEncryption(ctx context.Context, provide
 		if rowErr != nil {
 			return rowErr
 		}
-		if row != nil && row.SetupAt != nil {
+		switch {
+		case row == nil:
+			return errMatrixE2EEStateMissing
+		case row.SetupAt != nil:
 			return &MatrixEncryptionError{Err: e2ee.ErrDeviceMismatch}
 		}
-		if startErr := s.StartOverMatrixEncryption(providerID); startErr != nil {
+		if startErr := s.startOverMatrixEncryption(providerID, target.generation); startErr != nil {
 			return startErr
 		}
 		if target, err = s.matrixRequestTarget(providerID); err != nil {
@@ -242,24 +271,31 @@ func (s *NotificationService) SetUpMatrixEncryption(ctx context.Context, provide
 		return &MatrixEncryptionError{Err: e2ee.ErrConflict}
 	}
 
-	setupCtx, done := s.matrixRequestContext(ctx)
-	defer done()
-	err = encryptor.Setup(setupCtx, e2ee.SetupRequest{
+	err = encryptor.Setup(ctx, e2ee.SetupRequest{
 		HomeserverURL: settingText(target.provider.OpenedSettings, "base_url"),
 		AccessToken:   settingText(target.provider.OpenedSettings, "access_token"),
 		RecoveryKey:   recoveryKey,
 	})
 	if err != nil {
+		if row.SetupAt != nil && matrixSetupUndone(err) {
+			s.matrixE2EE.markSetupInvalid(providerID)
+		}
 		return &MatrixEncryptionError{Err: markMatrixStateUnreadable(err)}
 	}
-	return s.confirmMatrixSetup(providerID, target.generation)
+	return s.confirmMatrixSetup(providerID, target.generation, s.matrixBotUserID(ctx, target.provider))
 }
 
-// confirmMatrixSetup stamps setup_at, unless the settings the setup was made with are gone.
-func (s *NotificationService) confirmMatrixSetup(providerID, generation string) error {
+// matrixSetupUndone reports whether a failed setup or check shows that the setup before it no longer holds.
+func matrixSetupUndone(err error) bool {
+	return errors.Is(err, e2ee.ErrRecoveryKeyRequired) || errors.Is(err, e2ee.ErrCrossSigningMissing) || errors.Is(err, e2ee.ErrNotSetUp)
+}
+
+// confirmMatrixSetup stamps setup_at, unless the settings the setup was made with are gone. An empty botUserID
+// keeps the one stored for the same settings.
+func (s *NotificationService) confirmMatrixSetup(providerID, generation, botUserID string) error {
 	now := time.Now()
 	result := s.DB.Model(&models.MatrixE2EEState{}).Where("id = ? AND generation = ?", providerID, generation).
-		Updates(models.MatrixE2EEState{SetupAt: &now})
+		Updates(models.MatrixE2EEState{SetupAt: &now, BotUserID: botUserID})
 	if result.Error != nil {
 		return fmt.Errorf("confirm matrix encryption setup: %w", result.Error)
 	}
@@ -270,8 +306,29 @@ func (s *NotificationService) confirmMatrixSetup(providerID, generation string) 
 	return nil
 }
 
-// ResetMatrixEncryptionUser forgets the pinned identity of an allowed user, so the next one seen is trusted.
+// unconfirmMatrixSetup clears setup_at, unless the encryption data is no longer of generation.
+func (s *NotificationService) unconfirmMatrixSetup(providerID, generation string) error {
+	result := s.DB.Model(&models.MatrixE2EEState{}).Where("id = ? AND generation = ?", providerID, generation).
+		Select("SetupAt", "UpdatedAt").Updates(models.MatrixE2EEState{})
+	if result.Error != nil {
+		return fmt.Errorf("unconfirm matrix encryption setup: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return &MatrixEncryptionError{Err: e2ee.ErrConflict}
+	}
+	return nil
+}
+
+// ResetMatrixEncryptionUser forgets the pinned identity of an allowed user, so the next one seen is trusted. The
+// bot itself is refused, because that would undo its setup.
 func (s *NotificationService) ResetMatrixEncryptionUser(ctx context.Context, providerID, userID string) error {
+	return s.withMatrixSetupLock(ctx, providerID, func(ctx context.Context) error {
+		return s.resetMatrixEncryptionUser(ctx, providerID, userID)
+	})
+}
+
+// resetMatrixEncryptionUser is ResetMatrixEncryptionUser under the setup lock.
+func (s *NotificationService) resetMatrixEncryptionUser(ctx context.Context, providerID, userID string) error {
 	target, err := s.matrixRequestTarget(providerID)
 	if err != nil {
 		return err
@@ -280,18 +337,28 @@ func (s *NotificationService) ResetMatrixEncryptionUser(ctx context.Context, pro
 	if err != nil {
 		return err
 	}
-	if row != nil && !slices.Contains(row.AllowedUsers, userID) {
+	switch {
+	case row == nil:
+		return errMatrixE2EEStateMissing
+	case !slices.Contains(row.AllowedUsers, userID):
 		return encryptionError("user_id", "Choose one of the users who may read the alerts")
+	case userID == row.BotUserID:
+		return encryptionError("user_id", "This is the bot's own account. Run setup again instead.")
 	}
 	encryptor, err := s.matrixE2EE.encryptorFor(target.provider)
 	if err != nil {
 		return &MatrixEncryptionError{Err: err}
 	}
-	resetCtx, done := s.matrixRequestContext(ctx)
-	defer done()
-	if err := encryptor.ResetUser(resetCtx, userID); err != nil {
+	if row.BotUserID == "" && row.SetupAt != nil {
+		// This may be the bot, whose reset undoes the setup.
+		if err := s.unconfirmMatrixSetup(providerID, row.Generation); err != nil {
+			return err
+		}
+	}
+	if err := encryptor.ResetUser(ctx, userID); err != nil {
 		return &MatrixEncryptionError{Err: markMatrixStateUnreadable(err)}
 	}
+	s.matrixE2EE.dropSkipped(providerID, userID)
 	return nil
 }
 

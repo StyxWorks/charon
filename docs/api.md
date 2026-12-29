@@ -2027,16 +2027,17 @@ The two `POST` endpoints need a signed-in session. All three answer with the sam
   "status": "needs_attention",
   "setup_at": "2026-01-01T00:00:00Z",
   "last_error": { "code": "E2EE_NO_RECIPIENTS", "message": "...", "at": "2026-01-02T00:00:00Z" },
-  "skipped": [{ "user_id": "@bob:example.org", "device_id": "ABC", "reason": "unverified" }],
+  "skipped": [{ "user_id": "@bob:example.org", "device_id": "ABC", "reason": "identity changed", "can_reset": true }],
   "skipped_total": 1
 }
 ```
 
 - `status` is `off`, `not_set_up`, `ready` or `needs_attention`.
-- `skipped` lists the first 50 recipients who got no key for the last message. It is kept in memory, so a restart empties it.
+- `skipped` lists the first 50 recipients who got no key for the last message. It is kept in memory, so a restart empties it. `can_reset` is `true` only when **Reset user** can help: the `reason` is `identity changed` or `device key changed`, the user is one of the allowed users, and it is not the bot itself. It is `false` for everyone while Charon does not know the bot's own user ID; a successful setup reads it.
 - **Setup** takes `{"recovery_key": "...", "start_over": false}`. Without a recovery key it only checks an earlier setup. The key is used once and is never stored, logged or returned.
-- **`start_over: true`** needs the recovery key and drops every remembered identity. It is refused with `E2EE_DEVICE_MISMATCH` while the current token's setup is confirmed.
-- **Reset user** takes `{"user_id": "@bob:example.org"}`, one of the allowed users. Charon then trusts the identity that user shows next.
+- **`start_over: true`** needs the recovery key and drops every remembered identity. It is refused with `E2EE_DEVICE_MISMATCH` while the current token's setup is confirmed, and with `E2EE_CONFLICT` when that setup is confirmed at the same moment.
+- **Reset user** takes `{"user_id": "@bob:example.org"}`, one of the allowed users. Charon then trusts the identity that user shows next, and that user leaves `skipped` at once. The bot's own account is refused with `400` on the field `user_id`. If Charon does not know the bot's user ID, a reset also clears `setup_at`, so run setup again afterwards.
+- Setup, start over and reset user run one at a time for each provider. A request waits for the one before it, and answers `E2EE_TIMEOUT` when that takes too long.
 
 A test of a saved provider uses its stored settings. It answers `E2EE_NOT_SET_UP` without sending anything when the request turns encryption on and the saved provider is not encrypted.
 

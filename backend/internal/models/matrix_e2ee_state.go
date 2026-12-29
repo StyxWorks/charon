@@ -18,6 +18,7 @@ type MatrixE2EEState struct {
 	AllowedUsers []string   `gorm:"type:text;serializer:json" json:"-"` // Matrix user IDs that may read
 	OnFailure    string     `gorm:"type:text" json:"-"`                 // skip, notice or plain
 	SetupAt      *time.Time `json:"-"`                                  // nil until setup succeeded
+	BotUserID    string     `gorm:"type:text" json:"-"`                 // the bot's own Matrix ID as of setup; empty when not known
 
 	CreatedAt time.Time `json:"-"`
 	UpdatedAt time.Time `json:"-"`

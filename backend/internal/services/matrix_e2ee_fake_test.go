@@ -61,7 +61,9 @@ type fakeHomeserver struct {
 	requests []string
 	posts    []fakePost
 	// onSend, when set, answers a room send in place of the homeserver. The post is recorded either way.
-	onSend      func(w http.ResponseWriter, r *http.Request)
+	onSend func(w http.ResponseWriter, r *http.Request)
+	// intercept, when set, sees every request first and reports whether it answered it.
+	intercept   func(w http.ResponseWriter, r *http.Request) bool
 	tokens      map[string]fakeDeviceID
 	encryption  jsonObject // content of m.room.encryption, nil if unset
 	members     map[id.UserID]string
@@ -114,9 +116,13 @@ func (hs *fakeHomeserver) serve(t *testing.T) *httptest.Server {
 		hs.mu.Lock()
 		hs.requests = append(hs.requests, r.Method+" "+r.URL.Path)
 		count := len(hs.requests)
+		intercept := hs.intercept
 		hs.mu.Unlock()
 		if count > 2000 {
 			fakeReply(w, http.StatusInternalServerError, jsonObject{"errcode": "M_UNKNOWN", "error": "too many requests"})
+			return
+		}
+		if intercept != nil && intercept(w, r) {
 			return
 		}
 		hs.mux.ServeHTTP(w, r)

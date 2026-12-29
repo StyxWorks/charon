@@ -38,7 +38,7 @@ import { MatrixEncryptionFields } from './MatrixEncryptionFields';
 import { MatrixEncryptionPanel } from './MatrixEncryptionPanel';
 import {
   buildEncryptionRequest,
-  hasUnsavedEncryptionChanges,
+  hasUnsavedSetupChanges,
   initialEncryptionValues,
   type SetupPrompt,
 } from './matrixEncryptionSettings';
@@ -244,6 +244,8 @@ const ProviderFormFields: FC<ProviderFormProps & {
   const isApprise = type === 'apprise';
   const isNew = !watchedId;
   const encryptionForm = useWatch({ control, name: 'encryption_form' });
+  const settings = useWatch({ control, name: 'settings' });
+  const clearedSettings = useWatch({ control, name: 'cleared_settings' });
   const storedEncryption = initialData?.encryption;
   const offersEncryption = type === 'matrix' && isAdmin;
   // A preview never uses a saved secret, so it cannot match a send exactly.
@@ -380,7 +382,10 @@ const ProviderFormFields: FC<ProviderFormProps & {
       {offersEncryption && initialData?.id && storedEncryption?.enabled && encryptionForm && (
         <MatrixEncryptionPanel
           providerId={initialData.id}
-          hasUnsavedChanges={hasUnsavedEncryptionChanges(encryptionForm, storedEncryption)}
+          hasUnsavedChanges={hasUnsavedSetupChanges(
+            { settings, cleared_settings: clearedSettings, encryption_form: encryptionForm },
+            initialData,
+          )}
           setupPrompt={setupPrompt}
         />
       )}

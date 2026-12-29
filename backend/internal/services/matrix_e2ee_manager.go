@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,9 @@ type matrixE2EEHealth struct {
 	LastErrorAt  time.Time
 	Skipped      []e2ee.Skipped // recipients that got no key, the first 50
 	SkippedTotal int
+	// SetupInvalid means a confirmed setup was found to no longer hold. It lasts until a message gets past that
+	// check or a setup succeeds.
+	SetupInvalid bool
 }
 
 // matrixE2EEEntry is the one Encryptor of a provider, with what it was built from.
@@ -47,7 +51,8 @@ type matrixE2EEManager struct {
 
 	mu      sync.Mutex
 	entries map[string]*matrixE2EEEntry
-	epoch   uint64 // raised by reset
+	epoch   uint64   // raised by reset
+	setups  sync.Map // provider ID -> chan struct{}, held by the setup, start over or reset that runs
 	// queued, when set by a test, is called as a send starts to wait its turn.
 	queued func()
 }
@@ -183,6 +188,13 @@ func (m *matrixE2EEManager) record(providerID string, entry *matrixE2EEEntry, en
 	if encryptErr != nil {
 		health.LastErrorAt = time.Now()
 	}
+	switch {
+	case errors.Is(encryptErr, e2ee.ErrNotSetUp):
+		health.SetupInvalid = true
+	case encryptErr != nil && !errors.Is(encryptErr, e2ee.ErrNoRecipients):
+		// It may have failed before the setup was checked.
+		health.SetupInvalid = entry.health.SetupInvalid
+	}
 	entry.health = health
 	m.mu.Unlock()
 
@@ -202,6 +214,50 @@ func (m *matrixE2EEManager) clearError(providerID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if entry := m.entries[providerID]; entry != nil {
-		entry.health.LastError, entry.health.LastErrorAt = nil, time.Time{}
+		entry.health.LastError, entry.health.LastErrorAt, entry.health.SetupInvalid = nil, time.Time{}, false
 	}
+}
+
+// markSetupInvalid keeps that the confirmed setup of a provider no longer holds.
+func (m *matrixE2EEManager) markSetupInvalid(providerID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if entry := m.entries[providerID]; entry != nil {
+		entry.health.LastError, entry.health.LastErrorAt, entry.health.SetupInvalid = e2ee.ErrNotSetUp, time.Now(), true
+	}
+}
+
+// dropSkipped takes a user out of the skipped recipients of the last message, after a reset of that user.
+func (m *matrixE2EEManager) dropSkipped(providerID, userID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.entries[providerID]
+	if entry == nil {
+		return
+	}
+	kept := slices.DeleteFunc(slices.Clone(entry.health.Skipped), func(s e2ee.Skipped) bool { return s.UserID == userID })
+	entry.health.SkippedTotal -= len(entry.health.Skipped) - len(kept)
+	entry.health.Skipped = kept
+}
+
+// lockSetup waits until no other setup, start over or reset of a provider runs. The wait ends with ctx, or with
+// request when the one who asked is gone. Sends do not take this lock.
+func (m *matrixE2EEManager) lockSetup(ctx, request context.Context, providerID string) (release func(), err error) {
+	stored, _ := m.setups.LoadOrStore(providerID, make(chan struct{}, 1))
+	turn := stored.(chan struct{})
+	release = func() { <-turn }
+	select {
+	case turn <- struct{}{}:
+		return release, nil
+	default:
+	}
+	select {
+	case turn <- struct{}{}:
+		return release, nil
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-request.Done():
+		err = request.Err()
+	}
+	return nil, &MatrixEncryptionError{Err: fmt.Errorf("wait for another setup: %w", err)}
 }

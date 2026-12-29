@@ -171,6 +171,19 @@ describe('saving an existing Matrix provider', () => {
 
     expect(await within(row).findByText(CHECK_AGAIN)).toBeInTheDocument()
     expect(screen.getByTestId('provider-setting-base_url')).toHaveValue('https://other.example.com')
+    expect(within(row).getByRole('button', { name: 'Set up' })).toBeEnabled()
+  })
+
+  it.each(['/matrix', '/'])('lets setup run again once "%s" added to the homeserver address is saved', async (suffix) => {
+    const address = `https://example.com${suffix}`
+    const { user, row } = await openEdit(created, { ...created, settings: { ...created.settings, base_url: address } })
+    await user.type(screen.getByTestId('provider-setting-base_url'), suffix)
+    expect(within(row).getByRole('button', { name: 'Set up' })).toBeDisabled()
+    await save(user)
+
+    expect(await within(row).findByText(CHECK_AGAIN)).toBeInTheDocument()
+    expect(vi.mocked(notificationsApi.updateProvider).mock.calls[0][1].settings).toMatchObject({ base_url: address })
+    expect(within(row).getByRole('button', { name: 'Set up' })).toBeEnabled()
   })
 
   it('closes on the second save straight after one that kept it open', async () => {

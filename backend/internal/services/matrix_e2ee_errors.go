@@ -15,6 +15,7 @@ const (
 	PrivateDestinationMessage = `This server is on a private network. An admin can turn on "Allow notification servers on my private network" on the Notifications page.`
 	// CredentialUnreadableMessage answers a saved credential that the configured keys cannot open.
 	CredentialUnreadableMessage = "The stored provider credential cannot be opened with the configured encryption keys"
+	noEncryptionKeyMessage      = "Set Charon's encryption key before turning this on."
 
 	matrixE2EEFailedCode = "E2EE_FAILED"
 )
@@ -40,7 +41,7 @@ var matrixEncryptionFaults = []struct {
 }{
 	{ErrPrivateDestinationDisabled, MatrixEncryptionFault{"PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED", http.StatusBadRequest, PrivateDestinationMessage}},
 	{ErrProviderCredentialUnreadable, MatrixEncryptionFault{"PROVIDER_CREDENTIAL_UNREADABLE", http.StatusBadRequest, CredentialUnreadableMessage}},
-	{ErrMatrixE2EENoEncryptionKey, MatrixEncryptionFault{"E2EE_NO_ENCRYPTION_KEY", http.StatusConflict, "Set Charon's encryption key before turning this on."}},
+	{ErrMatrixE2EENoEncryptionKey, MatrixEncryptionFault{"E2EE_NO_ENCRYPTION_KEY", http.StatusConflict, noEncryptionKeyMessage}},
 	{e2ee.ErrNotSetUp, MatrixEncryptionFault{"E2EE_NOT_SET_UP", http.StatusBadRequest, "Encryption is not set up yet, or the bot account's security keys changed. Run setup with the recovery key."}},
 	{e2ee.ErrCrossSigningMissing, MatrixEncryptionFault{"E2EE_CROSS_SIGNING_MISSING", http.StatusBadRequest, "The bot account has no recovery key yet. Sign in as the bot in Element and create one."}},
 	{e2ee.ErrRecoveryKeyRequired, MatrixEncryptionFault{"E2EE_RECOVERY_KEY_REQUIRED", http.StatusBadRequest, "Enter the recovery key."}},

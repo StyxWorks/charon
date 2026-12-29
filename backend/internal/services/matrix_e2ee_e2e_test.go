@@ -273,7 +273,7 @@ func TestMatrixE2EE_DeviceMismatchThenStartOver(t *testing.T) {
 
 	stale := NewMatrixE2EEStore(e.db, e.id, e.state(t).Generation)
 	oldEncryptor := e.encryptor(t)
-	require.NoError(t, e.svc.StartOverMatrixEncryption(e.id))
+	require.NoError(t, e.svc.startOverMatrixEncryption(e.id, e.state(t).Generation))
 
 	after := e.state(t)
 	assert.NotEqual(t, before.Generation, after.Generation)
@@ -293,7 +293,7 @@ func TestMatrixE2EE_DeviceMismatchThenStartOver(t *testing.T) {
 	require.NoError(t, e.setUpWith(t, newToken, e.recoveryKey))
 	e.requireNextSendEncrypted(t)
 
-	require.ErrorIs(t, e.svc.StartOverMatrixEncryption("no-such-provider"), errMatrixE2EEStateMissing)
+	require.ErrorIs(t, e.svc.startOverMatrixEncryption("no-such-provider", "x"), e2ee.ErrConflict)
 }
 
 func TestMatrixE2EE_ResetUser(t *testing.T) {

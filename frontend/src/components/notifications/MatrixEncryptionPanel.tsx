@@ -15,7 +15,6 @@ const PROMPT_KEYS: Readonly<Record<SetupPrompt, string>> = {
 };
 
 const START_OVER_CODES = ['E2EE_DEVICE_MISMATCH', 'E2EE_STATE_UNREADABLE'];
-const TRUSTABLE_REASONS = ['identity changed', 'device key changed'];
 
 const STATUS_KEYS: Readonly<Record<EncryptionStatus, string>> = {
   off: 'notificationProviders.encryption.statusOff',
@@ -37,7 +36,7 @@ type PendingConfirmation = { action: 'startOver' } | { action: 'trust'; userId: 
 
 interface MatrixEncryptionPanelProps {
   providerId: string;
-  /** Setup works on the saved settings, so it waits until the encryption fields are saved. */
+  /** Every action works on the saved settings, so all wait until the settings that setup uses are saved. */
   hasUnsavedChanges: boolean;
   /** Set right after a save that leaves setup unconfirmed, to ask the admin to set up now. */
   setupPrompt?: SetupPrompt;
@@ -62,6 +61,8 @@ export const MatrixEncryptionPanel: FC<MatrixEncryptionPanelProps> = ({ provider
   const skipped = data?.skipped ?? [];
   const hiddenSkipped = (data?.skipped_total ?? 0) - skipped.length;
   const busy = setUp.isPending || resetUser.isPending;
+  const blocked = busy || hasUnsavedChanges;
+  const unsavedHintId = hasUnsavedChanges ? `${id}-unsaved` : undefined;
   const canStartOver = [failure?.code, data?.last_error?.code, encryptionErrorCode(view.error)].some(
     (code) => code !== undefined && START_OVER_CODES.includes(code),
   );
@@ -146,7 +147,7 @@ export const MatrixEncryptionPanel: FC<MatrixEncryptionPanelProps> = ({ provider
             // Enter must not save the provider form around this field.
             if (event.key !== 'Enter') return;
             event.preventDefault();
-            if (!busy && !hasUnsavedChanges) void runSetUp(false);
+            if (!blocked) void runSetUp(false);
           }}
           aria-describedby={`${id}-key-help`}
         />
@@ -155,7 +156,7 @@ export const MatrixEncryptionPanel: FC<MatrixEncryptionPanelProps> = ({ provider
 
       {errorText && <p role="alert" className="text-sm text-red-600">{errorText}</p>}
       {hasUnsavedChanges && (
-        <p id={`${id}-unsaved`} className="text-xs text-amber-600 dark:text-amber-400">
+        <p id={unsavedHintId} className="text-xs text-amber-600 dark:text-amber-400">
           {t('notificationProviders.encryption.saveFirst')}
         </p>
       )}
@@ -166,14 +167,21 @@ export const MatrixEncryptionPanel: FC<MatrixEncryptionPanelProps> = ({ provider
           size="sm"
           onClick={() => void runSetUp(false)}
           isLoading={setUp.isPending}
-          disabled={busy || hasUnsavedChanges}
+          disabled={blocked}
           aria-label={t('notificationProviders.encryption.setUp')}
-          aria-describedby={hasUnsavedChanges ? `${id}-unsaved` : undefined}
+          aria-describedby={unsavedHintId}
         >
           {t('notificationProviders.encryption.setUp')}
         </Button>
         {canStartOver && (
-          <Button type="button" size="sm" variant="danger" onClick={askToStartOver} disabled={busy || hasUnsavedChanges}>
+          <Button
+            type="button"
+            size="sm"
+            variant="danger"
+            onClick={askToStartOver}
+            disabled={blocked}
+            aria-describedby={unsavedHintId}
+          >
             {t('notificationProviders.encryption.startOver')}
           </Button>
         )}
@@ -192,13 +200,13 @@ export const MatrixEncryptionPanel: FC<MatrixEncryptionPanelProps> = ({ provider
                   <span id={rowId} className="break-all">
                     {recipient.user_id} - {t(REASON_KEYS[recipient.reason] ?? 'notificationProviders.encryption.reasonNoKey')}
                   </span>
-                  {TRUSTABLE_REASONS.includes(recipient.reason) && (
+                  {recipient.can_reset && (
                     <Button
                       type="button"
                       size="sm"
                       variant="secondary"
-                      disabled={busy}
-                      aria-describedby={rowId}
+                      disabled={blocked}
+                      aria-describedby={unsavedHintId ? `${rowId} ${unsavedHintId}` : rowId}
                       onClick={() => setConfirmation({ action: 'trust', userId: recipient.user_id })}
                     >
                       {t('notificationProviders.encryption.trustAgain')}

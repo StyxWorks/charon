@@ -1,5 +1,7 @@
+import { isBlankSetting, type ProviderFormValues } from './generatedSettings';
+
 import type { EncryptionFailureMode, ProviderEncryption } from '../../api/matrixEncryption';
-import type { NotificationProvider } from '../../api/notifications';
+import type { NotificationProvider, ProviderSettingValue } from '../../api/notifications';
 
 export const MAX_ALLOWED_USERS = 100;
 const MAX_USER_ID_BYTES = 255;
@@ -62,6 +64,23 @@ export const hasUnsavedEncryptionChanges = (values: EncryptionFormValues, stored
     parseAllowedUsers(values.allowed_users).join('\n') !== parseAllowedUsers(saved.allowed_users).join('\n')
   );
 };
+
+/** A text setting as a save stores it: only the spaces around it are dropped. */
+const storedText = (value: ProviderSettingValue | undefined): string => String(value ?? '').trim();
+
+/**
+ * True while a setting that setup uses differs from the saved one. Setup runs on the saved settings, so it would
+ * silently ignore what was typed.
+ */
+export const hasUnsavedSetupChanges = (
+  form: Pick<ProviderFormValues, 'settings' | 'cleared_settings' | 'encryption_form'>,
+  provider: Partial<NotificationProvider>,
+): boolean =>
+  // A saved token is never returned, so any typed one is new.
+  !isBlankSetting(form.settings?.access_token) ||
+  form.cleared_settings?.access_token === true ||
+  storedText(form.settings?.base_url) !== storedText(provider.settings?.base_url) ||
+  (form.encryption_form !== undefined && hasUnsavedEncryptionChanges(form.encryption_form, provider.encryption));
 
 /** Why the admin is asked to set up after a save: encryption was turned on, or an earlier setup no longer counts. */
 export type SetupPrompt = 'enabled' | 'recheck';

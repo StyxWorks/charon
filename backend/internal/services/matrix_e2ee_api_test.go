@@ -148,14 +148,15 @@ func TestMatrixE2EEAPI_SetupOvertakenByAChange(t *testing.T) {
 			require.NoError(t, e.svc.UpdateProvider(update))
 		},
 		"started over": func(t *testing.T, e *matrixEnv) {
-			require.NoError(t, e.svc.StartOverMatrixEncryption(e.id))
+			require.NoError(t, e.svc.startOverMatrixEncryption(e.id, e.state(t).Generation))
 		},
 	}
 	points := map[string]func(t *testing.T, e *matrixEnv, change func()){
 		"between the two reads": func(t *testing.T, e *matrixEnv, change func()) {
-			done := false
+			done, stateRead := false, false
 			require.NoError(t, e.db.Callback().Query().Before("gorm:query").Register("test:overtake", func(tx *gorm.DB) {
-				if done || tx.Statement.Table != "notification_providers" {
+				stateRead = stateRead || tx.Statement.Table == "matrix_e2ee_states"
+				if done || !stateRead || tx.Statement.Table != "notification_providers" {
 					return
 				}
 				done = true
@@ -451,7 +452,8 @@ func TestMatrixE2EEAPI_RecoveringUnreadableData(t *testing.T) {
 
 		t.Run(name+": state already emptied under the old token", func(t *testing.T) {
 			e := prepare(t)
-			require.NoError(t, e.svc.StartOverMatrixEncryption(e.id))
+			e.setState(t, "setup_at", nil) // a confirmed setup is not started over
+			require.NoError(t, e.svc.startOverMatrixEncryption(e.id, e.state(t).Generation))
 			requireFault(t, e.setUpByService(e.recoveryKey, false), "E2EE_DEVICE_MISMATCH")
 			requireFault(t, e.setUpByService(e.recoveryKey, true), "E2EE_DEVICE_MISMATCH")
 			saveNewToken(t, e)
