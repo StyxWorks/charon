@@ -31,9 +31,9 @@ func previewProviderFor(p models.NotificationProvider) models.NotificationProvid
 	if !ok {
 		spec, _ = lookupGeneratedEntry(previewWebhookType)
 	}
+	p = unencryptedCopy(p)
 	p.Type = spec.Type
 	p.URL, p.Token, p.TokenEnc, p.LegacyToken = "", "", "", ""
-	p.SettingsVersion = columnSettingsVersion
 	p.OpenedSettings = exampleSettings(spec)
 	return p
 }

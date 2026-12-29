@@ -591,6 +591,8 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 	// Notification Service (needed for multiple handlers)
 	notificationService := services.NewNotificationService(db, mailService, services.WithSecretCipher(secrets), services.WithLifetime(ctx))
+	// A restore replaces the encryption data, so what is held in memory is dropped.
+	backupService.AddRestoreFixup("matrix_e2ee_cache", notificationService.ResetMatrixEncryption)
 	// Security event notices for refused requests go through the same delivery path as other notifications.
 	securityEventNotifier := services.NewSecurityEventNotifier(notificationService, notificationService.SecurityEventSubscriptions)
 	cerb.SetSecurityEventNotifier(securityEventNotifier)

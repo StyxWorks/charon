@@ -74,6 +74,8 @@ type NotificationService struct {
 	// dispatchSwitchWarnings holds one WarnBudget per provider type, keyed by normalized type. It rate-limits
 	// the warning logged when an enabled provider is skipped because its type's switch is off.
 	dispatchSwitchWarnings sync.Map
+	// matrixE2EE holds the encryptors of the encrypted Matrix providers.
+	matrixE2EE *matrixE2EEManager
 }
 
 // NotificationServiceOption configures a NotificationService at construction time.
@@ -117,6 +119,7 @@ func NewNotificationService(db *gorm.DB, mailService MailServiceInterface, opts 
 	for _, opt := range opts {
 		opt(s)
 	}
+	s.matrixE2EE = &matrixE2EEManager{svc: s}
 	return s
 }
 
@@ -422,7 +425,7 @@ func (s *NotificationService) dispatchViaNotify(ctx context.Context, p models.No
 		return
 	}
 	p = s.providerForSend(p)
-	sender, err := buildNotifySender(p, s.wrapperFor(p.Type))
+	sender, encryption, err := s.senderFor(p)
 	if err != nil {
 		logger.Log().WithError(err).WithField("provider", util.SanitizeForLog(p.Name)).Error("Failed to build notify sender")
 		return
@@ -437,7 +440,7 @@ func (s *NotificationService) dispatchViaNotify(ctx context.Context, p models.No
 
 	sendCtx, cancel := sendContext(ctx)
 	defer cancel()
-	if err := sender.Send(sendCtx, msg); err != nil {
+	if err := encryption.send(sendCtx, sender, msg); err != nil {
 		logNotifySendFailure(p, msg, err)
 	}
 }
@@ -553,12 +556,19 @@ func (s *NotificationService) testProviderViaNotify(provider models.Notification
 	if diagErr := s.diagnosePrivateTestDestination(provider); diagErr != nil {
 		return diagErr
 	}
-	sender, err := buildNotifySender(provider, s.wrapperFor(provider.Type))
+	sender, encryption, err := s.senderFor(provider)
 	if err != nil {
 		return fmt.Errorf("build notify sender: %w", err)
 	}
 
-	return sender.Send(context.Background(), sendTestMessage(provider.Type))
+	// The test is bounded like any send, and stops when Charon shuts down.
+	base := s.lifetime
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := sendContext(base)
+	defer cancel()
+	return encryption.send(ctx, sender, sendTestMessage(provider.Type))
 }
 
 // TestEmailProvider sends a test email to the recipients configured in
@@ -937,15 +947,25 @@ func (s *NotificationService) CreateProviderContext(ctx context.Context, provide
 	if err := s.CheckProviderTypeSwitch(provider.Type); err != nil {
 		return err
 	}
+	if err := checkEncryptionRequest(provider.Type, provider.Encryption); err != nil {
+		return err
+	}
 	if spec, generated := lookupGeneratedEntry(provider.Type); generated {
-		if _, err := s.prepareGeneratedSave(ctx, spec, provider, nil); err != nil {
+		if _, _, err := s.prepareGeneratedSave(ctx, spec, provider, nil); err != nil {
 			return err
 		}
 	} else if err := s.prepareDedicatedCreate(ctx, provider); err != nil {
 		return err
 	}
+	state, err := s.planMatrixE2EEWrite(provider, nil, false)
+	if err != nil {
+		return err
+	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
-		return CreateKeepingSent(tx, provider, sentColumns)
+		if err := CreateKeepingSent(tx, provider, sentColumns); err != nil {
+			return err
+		}
+		return state.apply(tx, provider.ID)
 	})
 }
 
@@ -1009,12 +1029,18 @@ func (s *NotificationService) UpdateProviderContext(ctx context.Context, provide
 		return fmt.Errorf("unsupported provider type")
 	}
 
+	if err := checkEncryptionRequest(provider.Type, provider.Encryption); err != nil {
+		return err
+	}
+
 	updates := map[string]any{}
+	rebound := false
 	if spec, generated := lookupGeneratedEntry(provider.Type); generated {
-		changed, err := s.prepareGeneratedSave(ctx, spec, provider, &existing)
+		changed, moved, err := s.prepareGeneratedSave(ctx, spec, provider, &existing)
 		if err != nil {
 			return err
 		}
+		rebound = moved
 		if changed {
 			setCredentialUpdates(updates, provider)
 			updates["url"] = provider.URL
@@ -1042,7 +1068,20 @@ func (s *NotificationService) UpdateProviderContext(ctx context.Context, provide
 		"notify_security_rate_limit_hits":    provider.NotifySecurityRateLimitHits,
 		"notify_security_crowdsec_decisions": provider.NotifySecurityCrowdSecDecisions,
 	})
-	return s.writeProviderUpdate(provider.ID, existing, updates)
+	state, err := s.planMatrixE2EEWrite(provider, &existing, rebound)
+	if err != nil {
+		return err
+	}
+	if state == nil {
+		return writeProviderUpdate(s.DB, provider.ID, existing, updates)
+	}
+	// The provider and its encryption data change together. A refused provider write leaves both as they were.
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := writeProviderUpdate(tx, provider.ID, existing, updates); err != nil {
+			return err
+		}
+		return state.apply(tx, provider.ID)
+	})
 }
 
 // setCredentialUpdates adds the credential columns of provider to updates.
@@ -1116,8 +1155,8 @@ var ErrProviderChanged = errors.New("notification provider changed while it was 
 // writeProviderUpdate applies updates only while the columns that validation read are unchanged: the server
 // address, the stored credential columns, the service config and the form they are stored in. A row changed by another request
 // makes the write match nothing, which is reported as ErrProviderChanged.
-func (s *NotificationService) writeProviderUpdate(id string, existing models.NotificationProvider, updates map[string]any) error {
-	result := s.DB.Model(&models.NotificationProvider{}).
+func writeProviderUpdate(tx *gorm.DB, id string, existing models.NotificationProvider, updates map[string]any) error {
+	result := tx.Model(&models.NotificationProvider{}).
 		Where("id = ?", id).
 		Where("COALESCE(url, '') = ? AND COALESCE(token, '') = ? AND COALESCE(token_enc, '') = ?",
 			existing.URL, existing.LegacyToken, existing.TokenEnc).
@@ -1489,8 +1528,25 @@ func (s *NotificationService) providerForSend(p models.NotificationProvider) mod
 	return p
 }
 
+// DeleteProvider removes a provider, and with it the encryption data of a Matrix provider.
 func (s *NotificationService) DeleteProvider(id string) error {
-	return s.DB.Delete(&models.NotificationProvider{}, "id = ?", id).Error
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		var types []string
+		if err := tx.Model(&models.NotificationProvider{}).Where("id = ?", id).Pluck("type", &types).Error; err != nil {
+			return fmt.Errorf("read notification provider type: %w", err)
+		}
+		if len(types) == 1 && normalizeProviderType(types[0]) == matrixProviderType {
+			if err := tx.Where("id = ?", id).Delete(&models.MatrixE2EEState{}).Error; err != nil {
+				return fmt.Errorf("delete matrix encryption state: %w", err)
+			}
+		}
+		return tx.Delete(&models.NotificationProvider{}, "id = ?", id).Error
+	})
+	if err != nil {
+		return err
+	}
+	s.matrixE2EE.evict(id)
+	return nil
 }
 
 // EnsureNotifyOnlyProviderMigration runs the provider state reconciliation at start-up.

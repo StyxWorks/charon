@@ -47,6 +47,9 @@ type NotificationProvider struct {
 	StoredSecrets []string `gorm:"-" json:"stored_secrets,omitempty"`
 	// ClearSettings lists, on an update request, the keys of the stored secret settings to remove.
 	ClearSettings []string `gorm:"-" json:"-"`
+	// Encryption is what a create or update asks for on a Matrix provider. Nil keeps the stored choice.
+	// Never stored in this table.
+	Encryption *EncryptionRequest `gorm:"-" json:"-"`
 
 	// Notification Preferences
 	NotifyProxyHosts    bool `json:"notify_proxy_hosts" gorm:"default:true"`
@@ -133,4 +136,12 @@ func (n *NotificationProvider) BeforeSave(_ *gorm.DB) error {
 		return ErrSecretNotSealed
 	}
 	return nil
+}
+
+// EncryptionRequest is the end-to-end encryption part of a create or update of a Matrix provider.
+type EncryptionRequest struct {
+	Enabled              *bool    `json:"enabled"`       // required; nil is refused, never read as off
+	AllowedUsers         []string `json:"allowed_users"` // nil keeps the stored list
+	OnFailure            *string  `json:"on_failure"`    // nil keeps the stored mode
+	AcknowledgePlaintext bool     `json:"acknowledge_plaintext"`
 }

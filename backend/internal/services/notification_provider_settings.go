@@ -60,6 +60,9 @@ const (
 	columnSettingsVersion = 0
 	// sealedSettingsVersion keeps non-secret settings in service_config and secret ones in the credential column.
 	sealedSettingsVersion = 1
+	// encryptedSettingsVersion is the sealed form of a provider whose messages are end-to-end encrypted.
+	// Releases that do not know it send nothing for such a row.
+	encryptedSettingsVersion = 2
 	// sealedSettingsMarker is the "v" of the sealed JSON object. It tells the object apart from a plain
 	// credential that an older version of Charon stored.
 	sealedSettingsMarker = 1
@@ -110,7 +113,7 @@ func readProviderSettings(p models.NotificationProvider, credential string) (map
 	switch p.SettingsVersion {
 	case columnSettingsVersion:
 		return readColumnSettings(p, entry, credential), nil
-	case sealedSettingsVersion:
+	case sealedSettingsVersion, encryptedSettingsVersion:
 		return readSealedSettings(p, entry, credential)
 	default:
 		return nil, fmt.Errorf("notification provider settings have unknown version %d", p.SettingsVersion)
@@ -181,15 +184,14 @@ func providerSettings(p models.NotificationProvider) (map[string]any, error) {
 	return readProviderSettings(p, p.Token)
 }
 
-// storeProviderSettings puts the settings of a generated type into the stored columns of p, sealing the secret ones.
-func (s *NotificationService) storeProviderSettings(p *models.NotificationProvider, values map[string]any) error {
-	return sealSettingsIntoColumns(s.secrets, p, values)
-}
-
 // sealSettingsIntoColumns writes values into p in the sealed form and empties every column that held them
-// before. Only the current description decides which settings are secret. Values the type does not offer, and
-// empty ones, are left out.
-func sealSettingsIntoColumns(cipher crypto.VersionedCipher, p *models.NotificationProvider, values map[string]any) error {
+// before, and marks p with version. Only the current description decides which settings are secret. Values the
+// type does not offer, and empty ones, are left out.
+func sealSettingsIntoColumns(cipher crypto.VersionedCipher, p *models.NotificationProvider, values map[string]any, version int) error {
+	// The secrets of an encrypted provider are never written in clear.
+	if version == encryptedSettingsVersion && cipher == nil {
+		return noEncryptionKeyError()
+	}
 	entry, ok := lookupGeneratedEntry(p.Type)
 	if !ok {
 		return fmt.Errorf("provider type %q has no generated settings", normalizeProviderType(p.Type))
@@ -227,7 +229,7 @@ func sealSettingsIntoColumns(cipher crypto.VersionedCipher, p *models.Notificati
 
 	p.ServiceConfig = string(serviceConfig)
 	p.TokenEnc, p.TokenKeyVersion, p.LegacyToken = credential.Cipher, credential.Version, credential.Legacy
-	p.SettingsVersion = sealedSettingsVersion
+	p.SettingsVersion = version
 	p.URL, p.LegacyURL, p.Token = "", "", ""
 	return nil
 }
