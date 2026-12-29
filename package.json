@@ -21,7 +21,7 @@
     "js-yaml": "^4.3.0",
     "markdown-it": "^15.2.2",
     "braces": "^3.0.3",
-    "katex": "^0.19.4"
+    "katex": "^0.19.5"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
