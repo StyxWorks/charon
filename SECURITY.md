@@ -64,33 +64,6 @@ Last reviewed: 2026-12-29
 
 ---
 
-### [HIGH] GHSA-mgcc-cww5-fp2q / CVE-2026-116587 · go-jose/v3 DoS (bundled Caddy)
-
-| Field | Value |
-| --- | --- |
-| **ID** | GHSA-mgcc-cww5-fp2q / CVE-2026-116587 |
-| **Severity** | High |
-| **Status** | Awaiting upstream (suppressed in `.trivyignore` and `.grype.yaml`) |
-
-**What**
-`github.com/go-jose/go-jose/v3` v3.0.5 can panic on crafted JWE/JSON input and consume excessive
-CPU when parsing JWKs with oversized RSA parameters (denial of service).
-
-**Where**
-
-- Component: `/usr/bin/caddy` (transitive dependency); no v3 patch exists — fixed only in go-jose v4
-- Target fix: when Caddy or its plugins move to go-jose v4 ≥ 4.1.6
-
-**How**
-Charon does not feed untrusted JWE/JWK input to the bundled Caddy's go-jose code in a standard
-deployment. Review 2027-03-29; remove the suppressions once a rebuild scans clean.
-
-**Related, not suppressed:** GHSA-4w3g-jfj2-cw2q (CVE-2026-116585) and GHSA-vvm8-gf78-28g4
-(CVE-2026-116586) are also present in the same go-jose v3.0.5 code, but Grype and Trivy now rate
-both Medium, below the High gate. They fail the gate again if a scanner re-rates them High.
-
----
-
 ### [HIGH] CVE-2026-154739 / CVE-2026-154740 · SQLite FTS5 memory corruption
 
 | Field | Value |

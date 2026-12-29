@@ -196,6 +196,19 @@
     },
     {
       "customType": "regex",
+      "description": "Track smallstep/certificates version ARG in Dockerfile (caddy-inline)",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG SMALLSTEP_CERTIFICATES_VERSION=(?<currentValue>[^\\s]+)"
+      ],
+      "depNameTemplate": "github.com/smallstep/certificates",
+      "datasourceTemplate": "go",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
       "description": "Track gotestsum version in codecov workflow",
       "managerFilePatterns": [
         "/^\\.github/workflows/codecov-upload\\.yml$/"
@@ -1263,17 +1276,6 @@
         "jackc/pgx"
       ],
       "allowedVersions": ">=4.0.0 <5.0.0"
-    },
-    {
-      "description": "Go: keep go-jose/v3 within v3 (v4 is a different Go module path)",
-      "matchDatasources": [
-        "go"
-      ],
-      "matchPackageNames": [
-        "github.com/go-jose/go-jose/v3"
-      ],
-      "allowedVersions": "<4.0.0",
-      "sourceUrl": "https://github.com/go-jose/go-jose"
     },
     {
       "description": "Go: keep go-jose/v4 within v4 (v5 would be a different Go module path)",
