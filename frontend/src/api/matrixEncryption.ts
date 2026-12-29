@@ -16,7 +16,7 @@ export interface ProviderEncryption {
 
 export type EncryptionStatus = 'off' | 'not_set_up' | 'ready' | 'needs_attention';
 
-export interface SkippedRecipient {
+interface SkippedRecipient {
   user_id: string;
   device_id: string;
   reason: string;
