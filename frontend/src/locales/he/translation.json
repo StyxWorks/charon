@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "אסימוני ספקי התראות",
       "webPushSubscriptionAuth": "סודות של מנויי Web Push",
+      "matrixEncryptionKeys": "מפתחות הצפנה של Matrix",
       "mailServerPassword": "סיסמת שרת הדואר"
     }
   },

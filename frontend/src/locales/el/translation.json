@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Διακριτικά παρόχων ειδοποιήσεων",
       "webPushSubscriptionAuth": "Μυστικά συνδρομών Web Push",
+      "matrixEncryptionKeys": "Κλειδιά κρυπτογράφησης Matrix",
       "mailServerPassword": "Κωδικός διακομιστή αλληλογραφίας"
     }
   },

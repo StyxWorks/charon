@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Tokeny dostawców powiadomień",
       "webPushSubscriptionAuth": "Sekrety subskrypcji Web Push",
+      "matrixEncryptionKeys": "Klucze szyfrowania Matrix",
       "mailServerPassword": "Hasło serwera poczty"
     }
   },

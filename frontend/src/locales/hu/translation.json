@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Értesítésszolgáltató-tokenek",
       "webPushSubscriptionAuth": "Web Push-feliratkozások titkai",
+      "matrixEncryptionKeys": "Matrix titkosítási kulcsok",
       "mailServerPassword": "Levelezőszerver jelszava"
     }
   },

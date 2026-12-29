@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "رموز مزوّد الإشعارات",
       "webPushSubscriptionAuth": "أسرار اشتراكات Web Push",
+      "matrixEncryptionKeys": "مفاتيح تشفير Matrix",
       "mailServerPassword": "كلمة مرور خادم البريد"
     }
   },

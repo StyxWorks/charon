@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Mã truy cập của nhà cung cấp thông báo",
       "webPushSubscriptionAuth": "Bí mật đăng ký Web Push",
+      "matrixEncryptionKeys": "Khóa mã hóa Matrix",
       "mailServerPassword": "Mật khẩu máy chủ thư"
     }
   },

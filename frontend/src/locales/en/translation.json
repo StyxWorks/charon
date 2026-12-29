@@ -2780,6 +2780,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Notification provider tokens",
       "webPushSubscriptionAuth": "Web Push subscription secrets",
+      "matrixEncryptionKeys": "Matrix encryption keys",
       "mailServerPassword": "Mail server password"
     }
   },

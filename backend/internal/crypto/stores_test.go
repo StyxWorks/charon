@@ -66,6 +66,11 @@ func dryRunDB(t *testing.T) *gorm.DB {
 }
 
 func TestEncryptedStores_CredentialStoresAreRegistered(t *testing.T) {
+	matrix := storeByNameForStoreTest(t, "matrix_e2ee_keys")
+	assert.Equal(t, "matrix_e2ee_states", matrix.Table)
+	assert.Equal(t, "pickle_key_enc", matrix.CipherColumn)
+	assert.Equal(t, "pickle_key_version", matrix.VersionColumn)
+
 	tokens := storeByNameForStoreTest(t, "notification_provider_tokens")
 	assert.Equal(t, "notification_providers", tokens.Table)
 	assert.Equal(t, "token_enc", tokens.CipherColumn)

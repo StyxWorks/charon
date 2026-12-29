@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Ilmoituspalveluiden tunnisteet",
       "webPushSubscriptionAuth": "Web Push -tilausten salaisuudet",
+      "matrixEncryptionKeys": "Matrix-salausavaimet",
       "mailServerPassword": "Postipalvelimen salasana"
     }
   },

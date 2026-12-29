@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Token-uri ale furnizorilor de notificări",
       "webPushSubscriptionAuth": "Secrete ale abonamentelor Web Push",
+      "matrixEncryptionKeys": "Chei de criptare Matrix",
       "mailServerPassword": "Parola serverului de e-mail"
     }
   },

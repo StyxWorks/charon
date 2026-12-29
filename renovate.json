@@ -1063,6 +1063,32 @@
       "semanticCommitScope": "deps"
     },
     {
+      "description": "Hermes and its Matrix encryption module are released together and must move in one PR.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/styxworks/hermes",
+        "github.com/styxworks/hermes/providers/matrix/e2ee"
+      ],
+      "groupName": "hermes",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "mautrix and go.mau.fi/util move only when the Hermes Matrix encryption module does: a newer version is untested upstream. Vulnerability alerts still apply.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "maunium.net/go/mautrix",
+        "go.mau.fi/util"
+      ],
+      "enabled": false,
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
+    },
+    {
       "description": "Dockerfile ARG trackers that do NOT feed the toolchain image (npm, gosu, delve, Alpine apk floors) group here; toolchain-key pins are pulled out by the toolchain rules below — placed after the datasource group rules so it wins",
       "matchManagers": [
         "custom.regex"

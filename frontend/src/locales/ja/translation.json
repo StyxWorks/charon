@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "通知プロバイダーのトークン",
       "webPushSubscriptionAuth": "Web Push サブスクリプションの秘密情報",
+      "matrixEncryptionKeys": "Matrix 暗号化キー",
       "mailServerPassword": "メールサーバーのパスワード"
     }
   },

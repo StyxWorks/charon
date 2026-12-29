@@ -43,6 +43,7 @@ const STORE_LABEL_KEYS: Record<string, string> = {
   'setting:backup.encryption_passphrase_enc': 'encryption.stores.backupPassphrase',
   notification_provider_tokens: 'encryption.stores.notificationProviderTokens',
   webpush_subscription_auth: 'encryption.stores.webPushSubscriptionAuth',
+  matrix_e2ee_keys: 'encryption.stores.matrixEncryptionKeys',
   'setting:smtp_password_enc': 'encryption.stores.mailServerPassword',
 }
 

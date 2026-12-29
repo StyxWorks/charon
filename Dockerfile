@@ -1259,6 +1259,9 @@ COPY .docker/cscli-hub-mirror.sh /usr/local/lib/charon/cscli-hub-mirror.sh
 COPY --chown=charon:charon scripts/ /app/scripts/
 RUN chmod +x /app/scripts/db-recovery.sh
 
+# License notices for bundled third-party software
+COPY --chown=charon:charon THIRD_PARTY_NOTICES.md /app/THIRD_PARTY_NOTICES.md
+
 # Set default environment variables
 ENV CHARON_ENV=production \
     CHARON_DB_PATH=/app/data/charon.db \

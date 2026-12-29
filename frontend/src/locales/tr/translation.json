@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Bildirim sağlayıcı belirteçleri",
       "webPushSubscriptionAuth": "Web Push abonelik gizli verileri",
+      "matrixEncryptionKeys": "Matrix şifreleme anahtarları",
       "mailServerPassword": "Posta sunucusu parolası"
     }
   },

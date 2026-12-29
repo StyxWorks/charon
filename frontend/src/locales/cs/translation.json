@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Tokeny poskytovatelů oznámení",
       "webPushSubscriptionAuth": "Tajemství odběrů Web Push",
+      "matrixEncryptionKeys": "Šifrovací klíče Matrix",
       "mailServerPassword": "Heslo poštovního serveru"
     }
   },

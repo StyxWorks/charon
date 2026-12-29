@@ -353,7 +353,8 @@ No premium tiers. No feature paywalls. No usage limits. Everything you see is yo
 
 ### ❤️ Free & Open Source
 
-Charon is 100% free and open source under the MIT License.
+Charon is 100% free and open source under the MIT License. Some bundled components have their own
+licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 No premium tiers. No locked features. No usage limits.
 

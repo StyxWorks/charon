@@ -71,6 +71,7 @@ func schemaModels() []any {
 		&models.ImportSession{},
 		&models.Notification{},
 		&models.NotificationProvider{},
+		&models.MatrixE2EEState{},     // Encryption data of an encrypted Matrix provider
 		&models.WebPushSubscription{}, // Web Push subscriptions — FK to NotificationProvider (Type="webpush")
 		&models.NotificationTemplate{},
 		&models.NotificationConfig{},

@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Tokens for varselleverandører",
       "webPushSubscriptionAuth": "Hemmeligheter for Web Push-abonnementer",
+      "matrixEncryptionKeys": "Krypteringsnøkler for Matrix",
       "mailServerPassword": "Passord for e-postserveren"
     }
   },

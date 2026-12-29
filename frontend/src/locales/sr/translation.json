@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Токени провајдера обавештења",
       "webPushSubscriptionAuth": "Тајне Web Push претплата",
+      "matrixEncryptionKeys": "Кључеви за шифровање Matrix",
       "mailServerPassword": "Лозинка поштовог сервера"
     }
   },

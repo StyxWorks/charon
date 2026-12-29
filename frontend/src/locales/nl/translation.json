@@ -2565,6 +2565,7 @@
       "backupPassphrase": "Backup passphrase",
       "notificationProviderTokens": "Tokens van notificatieproviders",
       "webPushSubscriptionAuth": "Geheimen van Web Push-abonnementen",
+      "matrixEncryptionKeys": "Matrix-versleutelingssleutels",
       "mailServerPassword": "Wachtwoord van de mailserver"
     }
   },
