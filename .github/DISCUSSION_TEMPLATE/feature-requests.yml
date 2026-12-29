@@ -1,0 +1,55 @@
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a feature for Charon! Please search existing Discussions first and upvote matching ideas instead of creating a duplicate.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component / Area
+      description: Which part of Charon does this feature relate to?
+      options:
+        - Reverse Proxy / Routing
+        - SSL / TLS / Certificates
+        - Authentication / Access Control
+        - Web UI / Dashboard
+        - API / Webhooks / Automation
+        - Docker / Deployment
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What limitation or workflow problem are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working in Charon (UI options, config behavior, etc.).
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or Workarounds (Optional)
+      description: Are you currently handling this with custom Caddy directives, headers, or external tools?
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: I searched existing Discussions to verify this feature hasn't already been requested.
+          required: true
