@@ -648,6 +648,14 @@
         "destination": false
       },
       {
+        "key": "body_format",
+        "type": "select",
+        "offered": true,
+        "secret": false,
+        "required": false,
+        "destination": false
+      },
+      {
         "key": "template",
         "type": "select",
         "offered": false,
