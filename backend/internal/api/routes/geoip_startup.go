@@ -29,7 +29,7 @@ func loadGeoIPAtStartup(svc *services.GeoIPService, geoipPath string) {
 // unreadable file that is not the data-folder copy is logged and leaves svc unloaded, so country lists are refused
 // until a database is provided and reloaded.
 func loadGeoIPWithFallback(svc *services.GeoIPService, path, dataPath, bundledPath string) {
-	if _, err := os.Stat(path); err != nil { //nolint:gosec // G703: resolved database path, read-only stat
+	if _, err := os.Stat(path); err != nil {
 		logger.Log().WithField("path", path).Info("GeoIP database not found - geo-blocking features will be unavailable")
 		return
 	}

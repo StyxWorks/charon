@@ -80,7 +80,7 @@ func (m *TunnelManager) RegisterProvider(uuid string, p TunnelProvider) {
 		return
 	}
 
-	watchCtx, cancelFn := context.WithCancel(m.ctx) //nolint:gosec // G118: cancelFn stored in tunnelState.cancel and called during cleanup
+	watchCtx, cancelFn := context.WithCancel(m.ctx) // cancelFn stored in tunnelState.cancel and called during cleanup
 	m.state[uuid] = &tunnelState{
 		uuid:     uuid,
 		name:     p.Name(),

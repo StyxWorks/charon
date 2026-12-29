@@ -112,7 +112,7 @@ func TestLogsWSHandler_ConnectionListOmitsToken(t *testing.T) {
 
 	waitFor(t, func() bool { return tracker.GetCount() == 1 })
 
-	statusResp, err := http.Get(srv.URL + "/websocket/connections") //nolint:noctx // test-only request against httptest server
+	statusResp, err := http.Get(srv.URL + "/websocket/connections")
 	require.NoError(t, err)
 	defer func() { _ = statusResp.Body.Close() }()
 	body, err := io.ReadAll(statusResp.Body)

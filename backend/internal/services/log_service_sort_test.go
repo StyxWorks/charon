@@ -38,7 +38,7 @@ func sortFixtureService(t *testing.T) *LogService {
 		`{"level":"info","ts":600,"msg":"e6","request":{"method":"get","uri":"/f"},"status":502}`,
 	}
 	content := strings.Join(lines, "\n") + "\n"
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "sort.log"), []byte(content), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "sort.log"), []byte(content), 0o600))
 
 	return NewLogService(&config.Config{DatabasePath: filepath.Join(dataDir, "charon.db")})
 }
@@ -97,7 +97,7 @@ func TestQueryLogs_EqualTsIsStable(t *testing.T) {
 	require.NoError(t, os.MkdirAll(logsDir, 0o750))
 	content := `{"level":"info","ts":100,"msg":"first"}` + "\n" +
 		`{"level":"info","ts":100,"msg":"second"}` + "\n"
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "equal.log"), []byte(content), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "equal.log"), []byte(content), 0o600))
 
 	service := NewLogService(&config.Config{DatabasePath: filepath.Join(dataDir, "charon.db")})
 	for _, dir := range []string{"asc", "desc"} {
@@ -163,7 +163,7 @@ func TestQueryLogs_CorruptedLines(t *testing.T) {
 	content.WriteString(oversized + "\n")               // over per-line cap -> skipped, loop continues
 	content.WriteString(`{"level":"info","ts":2,"msg":"json after"}` + "\n")
 
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "mixed.log"), []byte(content.String()), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "mixed.log"), []byte(content.String()), 0o600))
 
 	service := NewLogService(&config.Config{DatabasePath: filepath.Join(dataDir, "charon.db")})
 
@@ -185,7 +185,7 @@ func TestQueryLogs_ValidJSONWithEscapedNulIsKept(t *testing.T) {
 	logsDir := filepath.Join(dataDir, "logs")
 	require.NoError(t, os.MkdirAll(logsDir, 0o750))
 	line := "{\"level\":\"info\",\"ts\":1,\"msg\":\"escaped \\u0000 nul\"}"
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "esc.log"), []byte(line+"\n"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(logsDir, "esc.log"), []byte(line+"\n"), 0o600))
 
 	service := NewLogService(&config.Config{DatabasePath: filepath.Join(dataDir, "charon.db")})
 	results, total, skipped, err := service.QueryLogs("esc.log", models.LogFilter{Limit: 10})

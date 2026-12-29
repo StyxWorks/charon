@@ -120,14 +120,14 @@ type urlConnectivityOptions struct {
 
 type urlConnectivityOption func(*urlConnectivityOptions)
 
-//nolint:unused // Used in test files
+// Used in test files
 func withTransportForTesting(rt http.RoundTripper) urlConnectivityOption {
 	return func(o *urlConnectivityOptions) {
 		o.transport = rt
 	}
 }
 
-//nolint:unused // Used in test files
+// Used in test files
 func withAllowLocalhostForTesting() urlConnectivityOption {
 	return func(o *urlConnectivityOptions) {
 		o.allowLocalhost = true
@@ -385,7 +385,7 @@ func testURLConnectivity(rawURL string, opts ...urlConnectivityOption) (reachabl
 	// 3. validateRedirectTarget() validates all redirect URLs in production
 	// 4. safeURL is constructed from parsed/validated components (breaks taint chain)
 	// See: internal/security/url_validator.go, internal/network/safeclient.go
-	resp, err := client.Do(req)                  //nolint:bodyclose // Body closed via defer below
+	resp, err := client.Do(req)                  // Body closed via defer below
 	latency = time.Since(start).Seconds() * 1000 // Convert to milliseconds
 
 	// ENHANCEMENT: Record test duration metric (only in production to avoid test noise)

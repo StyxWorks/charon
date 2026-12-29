@@ -75,7 +75,7 @@ type whitelistSeenByEngine struct {
 }
 
 func (e *whitelistSeenByEngine) Start(ctx context.Context, bin, dir string) (int, error) {
-	content, err := os.ReadFile(e.path) //nolint:gosec // G304: test fixture path
+	content, err := os.ReadFile(e.path)
 	e.mu.Lock()
 	if err != nil {
 		e.seen = append(e.seen, "missing")

@@ -63,5 +63,5 @@ func deviceOf(path string) (uint64, error) {
 	if !ok {
 		return 0, fmt.Errorf("stat %s: unsupported platform", path)
 	}
-	return uint64(st.Dev), nil //nolint:gosec // Dev is an opaque identifier, never used arithmetically
+	return uint64(st.Dev), nil // Dev is an opaque identifier, never used arithmetically
 }

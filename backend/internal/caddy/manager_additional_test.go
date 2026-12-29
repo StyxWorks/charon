@@ -299,7 +299,7 @@ func TestManager_ApplyConfig_SaveSnapshotFails(t *testing.T) {
 	// Create a file where configDir should be to cause saveSnapshot to fail
 	tmp := t.TempDir()
 	filePath := filepath.Join(tmp, "file-not-dir")
-	_ = os.WriteFile(filePath, []byte("data"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(filePath, []byte("data"), 0o600)
 
 	client := newTestClient(t, caddyServer.URL)
 	manager := NewManager(client, db, filePath, "", false, config.SecurityConfig{})
@@ -366,7 +366,7 @@ func TestManager_RotateSnapshots_DeleteError(t *testing.T) {
 	// Create three files to remove one
 	for i := 1; i <= 3; i++ {
 		p := filepath.Join(tmp, fmt.Sprintf("config-%d.json", i))
-		_ = os.WriteFile(p, []byte("{}"), 0o600) // #nosec G306 -- test fixture
+		_ = os.WriteFile(p, []byte("{}"), 0o600)
 		_ = os.Chtimes(p, time.Now().Add(time.Duration(i)*time.Second), time.Now().Add(time.Duration(i)*time.Second))
 	}
 
@@ -489,7 +489,7 @@ func TestManager_Rollback_ReadFileError(t *testing.T) {
 	manager := NewManager(nil, nil, tmp, "", false, config.SecurityConfig{})
 	// Create snapshot entries via write
 	p := filepath.Join(tmp, "config-123.json")
-	_ = os.WriteFile(p, []byte(`{"apps":{"http":{}}}`), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(p, []byte(`{"apps":{"http":{}}}`), 0o600)
 	// Stub readFileFunc to return error
 	origRead := readFileFunc
 	readFileFunc = func(p string) ([]byte, error) { return nil, fmt.Errorf("read error") }
@@ -788,7 +788,7 @@ func TestManager_ApplyConfig_RulesetDirMkdirFailure(t *testing.T) {
 	tmp := t.TempDir()
 	// Create a file at tmp/coraza to cause MkdirAll on tmp/coraza/rulesets to fail
 	corazaFile := filepath.Join(tmp, "coraza")
-	_ = os.WriteFile(corazaFile, []byte("not a dir"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(corazaFile, []byte("not a dir"), 0o600)
 
 	db := testutil.OpenMemoryDB(t)
 	assert.NoError(t, db.AutoMigrate(&models.ProxyHost{}, &models.Location{}, &models.Setting{}, &models.CaddyConfig{}, &models.SSLCertificate{}, &models.SecurityConfig{}, &models.SecurityRuleSet{}))
@@ -1249,7 +1249,7 @@ func TestManager_ApplyConfig_RulesetFileCleanup(t *testing.T) {
 	// #nosec G301 -- Test coraza rulesets directory needs standard Unix permissions
 	_ = os.MkdirAll(corazaDir, 0o755)
 	staleFile := filepath.Join(corazaDir, "stale-ruleset.conf")
-	_ = os.WriteFile(staleFile, []byte("old content"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(staleFile, []byte("old content"), 0o600)
 
 	// Create a subdirectory that should be skipped during cleanup (not deleted)
 	subDir := filepath.Join(corazaDir, "subdir")
@@ -1356,7 +1356,7 @@ func TestManager_ApplyConfig_RulesetCleanupRemoveError(t *testing.T) {
 	// #nosec G301 -- Test coraza rulesets directory needs standard Unix permissions
 	_ = os.MkdirAll(corazaDir, 0o755)
 	staleFile := filepath.Join(corazaDir, "stale.conf")
-	_ = os.WriteFile(staleFile, []byte("old"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(staleFile, []byte("old"), 0o600)
 
 	caddyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/load" && r.Method == http.MethodPost {

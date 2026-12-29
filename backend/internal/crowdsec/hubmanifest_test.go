@@ -223,7 +223,7 @@ func TestExportManifestFailureModes(t *testing.T) {
 		skipIfRoot(t)
 		dir := realLayoutTree(t)
 		bad := filepath.Join(dir, "config", "scenarios")
-		require.NoError(t, os.Chmod(bad, 0o000))       //nolint:gosec // G302: test makes a directory unreadable
+		require.NoError(t, os.Chmod(bad, 0o000))       // test makes a directory unreadable
 		t.Cleanup(func() { _ = os.Chmod(bad, 0o700) }) //nolint:gosec // G302: restore so TempDir cleanup works
 		_, raw := exportToFile(t, dir)
 		require.NotContains(t, exportNames(t, raw), ManifestEntryName)

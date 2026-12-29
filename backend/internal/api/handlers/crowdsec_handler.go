@@ -1209,7 +1209,7 @@ func (h *CrowdsecHandler) extractArchive(archivePath, destDir string, keep func(
 			// Validate mode is safe before conversion
 			fileMode := os.FileMode(0o640) // Default safe mode
 			if header.Mode > 0 && header.Mode <= 0o777 {
-				// #nosec G115 -- Mode validated to be within valid range (0-0o777)
+				// Mode validated to be within valid range (0-0o777)
 				fileMode = os.FileMode(header.Mode)
 			}
 
@@ -1218,7 +1218,7 @@ func (h *CrowdsecHandler) extractArchive(archivePath, destDir string, keep func(
 				return fmt.Errorf("failed to create file: %w", err)
 			}
 
-			// #nosec G110 -- copy is bounded by the archive reader's limits. CopyN to the declared size is a second,
+			// Copy is bounded by the archive reader's limits. CopyN to the declared size is a second,
 			// per-file line: the reader already stops at the content and entry ceilings.
 			if _, err := io.CopyN(outFile, ar, header.Size); err != nil {
 				if closeErr := outFile.Close(); closeErr != nil {
@@ -2658,7 +2658,7 @@ func (h *CrowdsecHandler) DiagnosticsConfig(c *gin.Context) {
 		validation["config_exists"] = true
 
 		// Read config and check LAPI port
-		// #nosec G304 -- Path validated against DataDir above
+		// Path validated against DataDir above
 		content, err := os.ReadFile(cleanConfigPath)
 		if err == nil {
 			configStr := string(content)
@@ -2713,7 +2713,7 @@ func (h *CrowdsecHandler) DiagnosticsConfig(c *gin.Context) {
 		validation["acquis_exists"] = true
 
 		// Check if it has datasources
-		// #nosec G304 -- Path validated against DataDir above
+		// Path validated against DataDir above
 		content, err := os.ReadFile(cleanAcquisPath)
 		if err == nil {
 			acquisStr := string(content)

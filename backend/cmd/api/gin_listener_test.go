@@ -24,7 +24,7 @@ func TestGin_RunListenerServesOnABoundListener(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- engine.RunListener(ln) }()
 
-	resp, err := http.Get("http://" + ln.Addr().String() + "/ping") //nolint:gosec,noctx // loopback test server
+	resp, err := http.Get("http://" + ln.Addr().String() + "/ping")
 	require.NoError(t, err)
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

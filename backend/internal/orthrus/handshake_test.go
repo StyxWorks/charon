@@ -25,10 +25,10 @@ const (
 	hsUUIDB       = "22222222-2222-4222-8222-222222222222"
 	hsUUIDMissing = "33333333-3333-4333-8333-333333333333"
 	hsClientIP    = "192.0.2.10"
-	hsKeyA        = "ch_orthrus_hs_key_a" //nolint:gosec // G101: test credential
-	hsKeyB        = "ch_orthrus_hs_key_b" //nolint:gosec // G101: test credential
-	hsKeyC        = "ch_orthrus_hs_key_c" //nolint:gosec // G101: test credential
-	hsWrongKey    = "ch_orthrus_hs_wrong" //nolint:gosec // G101: test credential
+	hsKeyA        = "ch_orthrus_hs_key_a"
+	hsKeyB        = "ch_orthrus_hs_key_b"
+	hsKeyC        = "ch_orthrus_hs_key_c"
+	hsWrongKey    = "ch_orthrus_hs_wrong"
 )
 
 // fakeHandshakeClock is a settable clock so budget refills are deterministic.

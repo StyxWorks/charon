@@ -40,7 +40,7 @@ const (
 	ForwardedPlaceholder = "{http.request.header.X-Forwarded-For}"
 	// SnapshotPlaceholder stands in for the hop secret in saved config snapshots. Forward hosts containing it are
 	// refused at save time; a snapshot holding it anywhere else is not restored.
-	SnapshotPlaceholder = "CHARON_SELF_HOP_SECRET_REDACTED" //nolint:gosec // marker text, not a credential
+	SnapshotPlaceholder = "CHARON_SELF_HOP_SECRET_REDACTED"
 
 	secretBytes     = 32
 	minSecretLength = 32

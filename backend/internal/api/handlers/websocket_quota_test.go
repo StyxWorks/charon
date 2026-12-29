@@ -46,7 +46,7 @@ func dialStream(t *testing.T, srv *httptest.Server) (*websocket.Conn, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
-	conn, resp, err := websocket.Dial(ctx, toWebSocketURL(srv.URL)+"/stream", nil) //nolint:bodyclose // coder/websocket manages the handshake response body
+	conn, resp, err := websocket.Dial(ctx, toWebSocketURL(srv.URL)+"/stream", nil) // coder/websocket manages the handshake response body
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}

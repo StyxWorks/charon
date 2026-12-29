@@ -91,7 +91,7 @@ func CombinedOutputLimited(cmd *exec.Cmd) ([]byte, error) {
 	cmd.Cancel = func() error { killProcessTree(cmd); return nil }
 	setProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
-		return nil, err //nolint:wrapcheck // same error cmd.Run reports; callers match on *exec.Error
+		return nil, err // same error cmd.Run reports; callers match on *exec.Error
 	}
 	waitErr := cmd.Wait()
 	data, exceeded := out.snapshot()

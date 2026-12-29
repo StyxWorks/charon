@@ -72,7 +72,7 @@ func TestProcessAgeReadsProcFiles(t *testing.T) {
 	t.Parallel()
 	procDir := t.TempDir()
 	writeFakeStat(t, procDir, 77, string(statLine("crowdsec", 500)))
-	require.NoError(t, os.WriteFile(filepath.Join(procDir, "uptime"), []byte("900.00 1.00\n"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "uptime"), []byte("900.00 1.00\n"), 0o600))
 
 	age, ok := processAge(procDir, 77)
 	require.True(t, ok)
@@ -105,7 +105,7 @@ func TestEngineAgeFallsBackToProcForAdoptedEngines(t *testing.T) {
 	t.Parallel()
 	e, procDir, _ := newProcExecutor(t)
 	writeFakeStat(t, procDir, 55, string(statLine("crowdsec", 100)))
-	require.NoError(t, os.WriteFile(filepath.Join(procDir, "uptime"), []byte("20.00 0.00\n"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "uptime"), []byte("20.00 0.00\n"), 0o600))
 
 	age, known := e.EngineAge(55)
 	require.True(t, known)

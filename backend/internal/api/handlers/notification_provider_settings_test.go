@@ -44,7 +44,6 @@ func setupProviderSettingsRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 }
 
 // providerSettingsCases are settings for every generated type of this build, with "fake" in each secret value.
-// #nosec G101 -- test fixtures, not credentials
 var providerSettingsCases = map[string]map[string]any{
 	"discord":   {"webhook_url": "https://discord.com/api/webhooks/123456/fake-discord"},
 	"slack":     {"webhook_url": "https://hooks.slack.com/services/T00000000/B00000000/FAKESLACK"},

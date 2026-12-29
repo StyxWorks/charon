@@ -238,7 +238,7 @@ func (e *DefaultCrowdsecExecutor) isAlive(pid int) bool {
 	if syscall.Kill(pid, syscall.Signal(0)) != nil {
 		return false
 	}
-	// #nosec G304 -- path constructed from trusted procPath and pid
+	// Path constructed from trusted procPath and pid
 	stat, err := os.ReadFile(filepath.Join(e.procPath, strconv.Itoa(pid), "stat"))
 	if err != nil {
 		// The process may have been reaped between the signal check and this read. Ask the kernel again so a
@@ -266,7 +266,7 @@ func (e *DefaultCrowdsecExecutor) writePidFile(configDir string, pid int) error 
 // removePidFileIfOwnedBy removes the pid file only while it still records pid,
 // so a process that exits late cannot erase the record of a newer engine.
 func (e *DefaultCrowdsecExecutor) removePidFileIfOwnedBy(configDir string, pid int) {
-	// #nosec G304 -- path controlled by configDir parameter
+	// Path controlled by configDir parameter
 	b, err := os.ReadFile(e.pidFile(configDir))
 	if err != nil || strings.TrimSpace(string(b)) != strconv.Itoa(pid) {
 		return
@@ -280,7 +280,7 @@ func (e *DefaultCrowdsecExecutor) removePidFileIfOwnedBy(configDir string, pid i
 // even read-only callers such as Status can modify the pid file.
 func (e *DefaultCrowdsecExecutor) trackedPid(configDir string) (pid int, running bool) {
 	cfgFile := configFile(configDir)
-	// #nosec G304 -- Reading PID file for CrowdSec process, path controlled by configDir parameter
+	// Reading PID file for CrowdSec process, path controlled by configDir parameter
 	if b, err := os.ReadFile(e.pidFile(configDir)); err == nil {
 		if filePid, convErr := strconv.Atoi(strings.TrimSpace(string(b))); convErr == nil && signalable(filePid) && e.isAlive(filePid) {
 			if e.isCrowdSecProcess(filePid, cfgFile) {
@@ -450,7 +450,7 @@ func (e *DefaultCrowdsecExecutor) Status(ctx context.Context, configDir string) 
 	if pid, running = e.trackedPid(configDir); running {
 		return true, pid, nil
 	}
-	// #nosec G304 -- Reading PID file for CrowdSec process, path controlled by configDir parameter
+	// Reading PID file for CrowdSec process, path controlled by configDir parameter
 	if b, readErr := os.ReadFile(e.pidFile(configDir)); readErr == nil {
 		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 	}

@@ -49,7 +49,7 @@ func wantWhitelistYAML(ips, cidrs []string) string {
 
 func readWhitelistFile(t *testing.T, dataDir string) string {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join(whitelistDir(dataDir), "charon-whitelist.yaml")) //nolint:gosec // G304: path built from t.TempDir
+	content, err := os.ReadFile(filepath.Join(whitelistDir(dataDir), "charon-whitelist.yaml"))
 	require.NoError(t, err)
 	return string(content)
 }

@@ -69,7 +69,7 @@ func limitsManifest(entries []limitsTestEntry) *BackupManifest {
 // limitsDatabaseBytes returns the bytes of the live test database.
 func limitsDatabaseBytes(t *testing.T, svc *BackupService) []byte {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(svc.DataDir, svc.DatabaseName)) // #nosec G304 -- test-controlled path
+	data, err := os.ReadFile(filepath.Join(svc.DataDir, svc.DatabaseName))
 	require.NoError(t, err)
 	return data
 }

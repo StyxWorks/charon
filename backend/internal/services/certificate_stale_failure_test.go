@@ -24,8 +24,8 @@ func staleCertSetup(t *testing.T) (*CertificateService, *gorm.DB) {
 	domain := "stale-failure.example.com"
 	certDir := filepath.Join(tmpDir, "certificates", "acme-v02.api.letsencrypt.org-directory", domain)
 	certPath := filepath.Join(certDir, domain+".crt")
-	require.NoError(t, os.MkdirAll(certDir, 0o750))                                                              // #nosec G301 -- test directory
-	require.NoError(t, os.WriteFile(certPath, generateTestCert(t, domain, time.Now().Add(24*time.Hour)), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.MkdirAll(certDir, 0o750))
+	require.NoError(t, os.WriteFile(certPath, generateTestCert(t, domain, time.Now().Add(24*time.Hour)), 0o600))
 	require.NoError(t, cs.SyncFromDisk())
 	require.NoError(t, os.Remove(certPath))
 	return cs, db

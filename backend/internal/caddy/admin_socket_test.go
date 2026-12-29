@@ -263,7 +263,7 @@ func TestPrepareAdminSocketReportsUnreadableDirectory(t *testing.T) {
 	dir := t.TempDir()
 	socketDir := filepath.Join(dir, "run")
 	require.NoError(t, os.Mkdir(socketDir, 0o700))
-	require.NoError(t, os.Chmod(socketDir, 0o000))       //nolint:gosec // G302: test-only mode on a directory or socket to simulate an access failure
+	require.NoError(t, os.Chmod(socketDir, 0o000))       // test-only mode on a directory or socket to simulate an access failure
 	t.Cleanup(func() { _ = os.Chmod(socketDir, 0o700) }) //nolint:gosec // G302: test-only mode on a directory or socket to simulate an access failure
 
 	err := PrepareAdminSocket(filepath.Join(socketDir, "admin.sock"))
@@ -287,7 +287,7 @@ func TestPrepareAdminSocketReportsUncheckableSocket(t *testing.T) {
 	leaveStaleSocket(t, socketPath)
 	// Without write permission on the socket file, connecting fails with a
 	// permission error rather than "connection refused", so the file is kept.
-	require.NoError(t, os.Chmod(socketPath, 0o000)) //nolint:gosec // G302: test-only mode on a directory or socket to simulate an access failure
+	require.NoError(t, os.Chmod(socketPath, 0o000)) // test-only mode on a directory or socket to simulate an access failure
 
 	err := PrepareAdminSocket(socketPath)
 	require.Error(t, err)

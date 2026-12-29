@@ -150,7 +150,7 @@ func TestStartExternalProxy_RedactsInspectEnvEndToEnd(t *testing.T) {
 	req.Header.Set("Accept-Encoding", "gzip")
 	resp, err := client.Do(req)
 	require.NoError(t, err)
-	defer resp.Body.Close() //nolint:errcheck
+	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -176,7 +176,7 @@ func TestStartExternalProxy_InspectFailsClosedWithoutBodyLeak(t *testing.T) {
 	client := &http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/containers/abc/json", port))
 	require.NoError(t, err)
-	defer resp.Body.Close() //nolint:errcheck
+	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -226,7 +226,7 @@ func TestStartExternalProxy_DaemonNeverAskedForCompression(t *testing.T) {
 	client := &http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/containers/abc/json", port))
 	require.NoError(t, err)
-	defer resp.Body.Close() //nolint:errcheck
+	defer resp.Body.Close()
 	_, _ = io.ReadAll(resp.Body)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 

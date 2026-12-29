@@ -31,7 +31,7 @@ func TestExtendEmergencyReplyDeadline_ReplyOutlivesServerWriteTimeout(t *testing
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Get(srv.URL + "/reset") //nolint:noctx // test-only request against httptest server
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Get(srv.URL + "/reset")
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	assert.Equal(t, http.StatusOK, resp.StatusCode)

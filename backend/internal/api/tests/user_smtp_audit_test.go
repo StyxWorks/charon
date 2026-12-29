@@ -288,7 +288,7 @@ func TestUserEndpoints_RequireAdmin(t *testing.T) {
 	db := setupAuditTestDB(t)
 
 	// Create regular user
-	user := models.User{ //nolint:gosec // G101: dummy credentials fixture
+	user := models.User{
 		UUID:         "user-uuid-1234",
 		Email:        "user@test.com",
 		Name:         "Regular User",
@@ -299,7 +299,7 @@ func TestUserEndpoints_RequireAdmin(t *testing.T) {
 	require.NoError(t, db.Create(&user).Error)
 
 	// Create a second user to test admin-only operations against a non-self target
-	otherUser := models.User{ //nolint:gosec // G101: dummy credentials fixture
+	otherUser := models.User{
 		UUID:         "other-uuid-5678",
 		Email:        "other@test.com",
 		Name:         "Other User",

@@ -78,7 +78,7 @@ func BuildRedirectRoutes(redirectHosts []models.RedirectionHost, processedDomain
 	ipSubjects = make([]string, 0)
 
 	for i := len(redirectHosts) - 1; i >= 0; i-- { // newest-first, same as GenerateConfig
-		rh := redirectHosts[i] // #nosec G602 -- bounds checked by loop condition
+		rh := redirectHosts[i]
 		if !rh.Enabled || rh.DomainNames == "" || rh.TargetURL == "" {
 			continue
 		}

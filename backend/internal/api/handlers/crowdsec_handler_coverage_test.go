@@ -302,8 +302,8 @@ func TestCrowdsec_ReadFile_NestedPath(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create a nested file in the data dir
-	_ = os.MkdirAll(filepath.Join(tmpDir, "subdir"), 0o750)                                         // #nosec G301 -- test fixture
-	_ = os.WriteFile(filepath.Join(tmpDir, "subdir", "test.conf"), []byte("nested content"), 0o600) // #nosec G306 -- test fixture
+	_ = os.MkdirAll(filepath.Join(tmpDir, "subdir"), 0o750)
+	_ = os.WriteFile(filepath.Join(tmpDir, "subdir", "test.conf"), []byte("nested content"), 0o600)
 
 	h := newTestCrowdsecHandler(t, db, &fakeExec{}, "/bin/false", tmpDir)
 

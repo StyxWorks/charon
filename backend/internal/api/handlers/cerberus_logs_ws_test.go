@@ -511,7 +511,6 @@ func TestCerberusLogsHandler_ConnectionListOmitsToken(t *testing.T) {
 	t.Parallel()
 
 	logPath := filepath.Join(t.TempDir(), "access.log")
-	// #nosec G304 -- Test fixture uses controlled path from t.TempDir()
 	require.NoError(t, os.WriteFile(logPath, nil, 0o600))
 
 	watcher := services.NewLogWatcher(logPath)
@@ -534,7 +533,7 @@ func TestCerberusLogsHandler_ConnectionListOmitsToken(t *testing.T) {
 
 	waitFor(t, func() bool { return tracker.GetCount() == 1 })
 
-	statusResp, err := http.Get(server.URL + "/websocket/connections") //nolint:noctx // test-only request against httptest server
+	statusResp, err := http.Get(server.URL + "/websocket/connections")
 	require.NoError(t, err)
 	defer func() { _ = statusResp.Body.Close() }()
 	body, err := io.ReadAll(statusResp.Body)

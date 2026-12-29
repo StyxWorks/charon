@@ -105,7 +105,7 @@ type UptimeWorkerPool struct {
 	seeded     atomic.Bool
 
 	runMu  sync.Mutex
-	runCtx context.Context //nolint:containedctx // stored only to derive bounded notification-dispatch contexts
+	runCtx context.Context // stored only to derive bounded notification-dispatch contexts
 
 	// test seams
 	now           func() time.Time

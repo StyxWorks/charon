@@ -551,7 +551,7 @@ func TestBackupFileMkdirFailure(t *testing.T) {
 // lockDir sets mode on dir and restores owner access on cleanup so TempDir can be removed.
 func lockDir(t *testing.T, dir string, mode os.FileMode) {
 	t.Helper()
-	require.NoError(t, os.Chmod(dir, mode))        //nolint:gosec // G302: test needs a restricted dir
+	require.NoError(t, os.Chmod(dir, mode))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: restore owner access so cleanup can remove it
 }
 
@@ -845,8 +845,8 @@ func TestBackupFileFailurePaths(t *testing.T) {
 		t.Parallel()
 		dir := seedPersistentTree(t)
 		src := filepath.Join(dir, "config", "config.yaml")
-		require.NoError(t, os.Chmod(src, 0o000))       //nolint:gosec // G302: test needs an unreadable file
-		t.Cleanup(func() { _ = os.Chmod(src, 0o600) }) //nolint:gosec // G302: restore owner access
+		require.NoError(t, os.Chmod(src, 0o000))       // test needs an unreadable file
+		t.Cleanup(func() { _ = os.Chmod(src, 0o600) }) // restore owner access
 
 		_, err := BackupFile(dir, filepath.Join("config", "config.yaml"))
 		require.ErrorContains(t, err, "copy file backup")

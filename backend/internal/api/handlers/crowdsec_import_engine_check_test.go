@@ -169,7 +169,6 @@ func TestImportConfigSkipsEngineCheckWhenItCannotRun(t *testing.T) {
 		"killed by a signal": {
 			binPath: engineCheckBinPath,
 			cmd: func(t *testing.T) CommandExecutor {
-				//nolint:gosec // G204: fixed test script
 				out, err := exec.Command("sh", "-c", "kill -KILL $$").CombinedOutput()
 				return answer(out, err)
 			},

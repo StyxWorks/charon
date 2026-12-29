@@ -32,7 +32,7 @@ const maxRecordsChecked = 64
 // check catches a file whose metadata says Country but whose records do not carry the field the proxy's geoip2 handler
 // reads.
 func ValidateCountryDatabase(path string) (DatabaseInfo, error) {
-	reader, err := maxminddb.Open(filepath.Clean(path)) //nolint:gosec // G703: uploaded database in the data folder, read-only open
+	reader, err := maxminddb.Open(filepath.Clean(path)) // uploaded database in the data folder, read-only open
 	if err != nil {
 		return DatabaseInfo{}, fmt.Errorf("%w: %w", ErrNotMMDB, err)
 	}

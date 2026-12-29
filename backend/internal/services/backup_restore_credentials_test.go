@@ -64,8 +64,8 @@ func TestRestoreBackupSafe_LiveRestore_RotatedAPIKeyKeepsOnlyTheNewKey(t *testin
 // stays closed after a restore, and the account keeps the password it set, so it can still sign in.
 func TestRestoreBackupSafe_LiveRestore_AcceptedInviteStaysClosedAndSignsIn(t *testing.T) {
 	svc := newLiveDBHardeningTestService(t)
-	const inviteToken = "invite-token-for-restore-test" // #nosec G101 -- test fixture
-	const newPassword = "a-new-password-1"              // #nosec G101 -- test fixture
+	const inviteToken = "invite-token-for-restore-test"
+	const newPassword = "a-new-password-1"
 	expires := time.Now().Add(time.Hour)
 	invitee := &models.User{
 		UUID: "invitee-uuid", Email: "invitee@example.com", Role: models.RoleUser,

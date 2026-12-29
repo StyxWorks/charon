@@ -20,7 +20,7 @@ func CreateFileNoSymlink(root, dest string, parentMode, fileMode os.FileMode) (*
 	if err != nil {
 		return nil, err
 	}
-	if err = os.MkdirAll(filepath.Dir(dest), parentMode); err != nil { //nolint:gosec // G703: dest verified contained under root and symlink-free above
+	if err = os.MkdirAll(filepath.Dir(dest), parentMode); err != nil { // dest verified contained under root and symlink-free above
 		return nil, fmt.Errorf("mkdir parent: %w", withoutPath(err))
 	}
 	f, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fileMode) //nolint:gosec // G304,G703: dest verified contained under root and symlink-free above

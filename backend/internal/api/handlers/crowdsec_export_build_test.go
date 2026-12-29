@@ -91,7 +91,7 @@ func TestExportConfigUnreadableFileReturnsJSONError(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a.yaml": "a", "restricted.conf": "x"})
 	p := filepath.Join(dir, "restricted.conf")
-	require.NoError(t, os.Chmod(p, 0o000)) // #nosec G302 -- intentional test permission
+	require.NoError(t, os.Chmod(p, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
 	_, r := newImportRouter(t, dir)
 

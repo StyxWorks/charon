@@ -115,12 +115,12 @@ func setupCrowdsecTestFixtures(t *testing.T) (binPath, dataDir string, cleanup f
 
 	// Create data directory (passed as dataDir to the function)
 	dataDir = filepath.Join(tempDir, "data")
-	err = os.MkdirAll(dataDir, 0o750) // #nosec G301 -- test directory
+	err = os.MkdirAll(dataDir, 0o750)
 	require.NoError(t, err)
 
 	// Create config directory inside data dir (validation checks dataDir/config)
 	configDir := filepath.Join(dataDir, "config")
-	err = os.MkdirAll(configDir, 0o750) // #nosec G301 -- test directory
+	err = os.MkdirAll(configDir, 0o750)
 	require.NoError(t, err)
 
 	cleanup = func() {

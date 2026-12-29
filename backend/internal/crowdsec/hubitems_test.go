@@ -168,7 +168,7 @@ func TestInstalledHubItemsUnreadableDirectories(t *testing.T) {
 	link(t, dir, "config/collections/ok.yaml", "/hub/collections/o/ok.yaml")
 	sub := filepath.Join(dir, "config", "parsers", "s01-parse")
 	require.NoError(t, os.MkdirAll(sub, 0o750))
-	require.NoError(t, os.Chmod(sub, 0o000))       //nolint:gosec // G302: test makes a directory unreadable
+	require.NoError(t, os.Chmod(sub, 0o000))       // test makes a directory unreadable
 	t.Cleanup(func() { _ = os.Chmod(sub, 0o700) }) //nolint:gosec // G302: restore so TempDir cleanup works
 
 	items, err := InstalledHubItems(dir)
@@ -177,7 +177,7 @@ func TestInstalledHubItemsUnreadableDirectories(t *testing.T) {
 
 	root := filepath.Join(dir, "config", "scenarios")
 	require.NoError(t, os.MkdirAll(root, 0o750))
-	require.NoError(t, os.Chmod(root, 0o000))       //nolint:gosec // G302: test makes a directory unreadable
+	require.NoError(t, os.Chmod(root, 0o000))       // test makes a directory unreadable
 	t.Cleanup(func() { _ = os.Chmod(root, 0o700) }) //nolint:gosec // G302: restore so TempDir cleanup works
 	_, err = InstalledHubItems(dir)
 	require.Error(t, err, "an unreadable type directory fails the scan")

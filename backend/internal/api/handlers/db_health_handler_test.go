@@ -66,7 +66,7 @@ func TestDBHealthHandler_Check_WithBackupService(t *testing.T) {
 	// Setup temp dirs for backup service
 	tmpDir := t.TempDir()
 	dataDir := filepath.Join(tmpDir, "data")
-	err := os.MkdirAll(dataDir, 0o750) // #nosec G301 -- test directory
+	err := os.MkdirAll(dataDir, 0o750)
 	require.NoError(t, err)
 
 	// Create a valid SQLite database file for backup operations
@@ -187,7 +187,7 @@ func TestNewDBHealthHandler(t *testing.T) {
 	// With backup service
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "charon.db")
-	_ = os.WriteFile(dbPath, []byte("test"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(dbPath, []byte("test"), 0o600)
 
 	cfg := &config.Config{DatabasePath: dbPath}
 	backupSvc := services.NewBackupService(cfg, nil, nil)
@@ -321,7 +321,7 @@ func TestDBHealthHandler_Check_BackupServiceError(t *testing.T) {
 	// Create backup service with unreadable directory
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "charon.db")
-	_ = os.WriteFile(dbPath, []byte("test"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(dbPath, []byte("test"), 0o600)
 
 	cfg := &config.Config{DatabasePath: dbPath}
 	backupService := services.NewBackupService(cfg, nil, nil)
@@ -363,7 +363,7 @@ func TestDBHealthHandler_Check_BackupTimeZero(t *testing.T) {
 	// Create backup service with empty backup directory (no backups yet)
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "charon.db")
-	_ = os.WriteFile(dbPath, []byte("test"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(dbPath, []byte("test"), 0o600)
 
 	cfg := &config.Config{DatabasePath: dbPath}
 	backupService := services.NewBackupService(cfg, nil, nil)

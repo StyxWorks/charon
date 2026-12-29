@@ -142,7 +142,7 @@ func TestTunnelManager_StartTunnel_AlreadyConnected_ReturnsNil(t *testing.T) {
 	p.mu.Unlock()
 
 	mgr.mu.Lock()
-	watchCtx, cancelFn := context.WithCancel(mgr.ctx) //nolint:gosec // G118: cancelFn stored in tunnelState.cancel and called during cleanup
+	watchCtx, cancelFn := context.WithCancel(mgr.ctx) // cancelFn stored in tunnelState.cancel and called during cleanup
 	mgr.state[cfg.UUID] = &tunnelState{
 		uuid:     cfg.UUID,
 		instance: p,
@@ -178,7 +178,7 @@ func TestTunnelManager_StartTunnel_AlreadyConnecting_ReturnsNil(t *testing.T) {
 	p.mu.Unlock()
 
 	mgr.mu.Lock()
-	watchCtx, cancelFn := context.WithCancel(mgr.ctx) //nolint:gosec // G118: cancelFn stored in tunnelState.cancel and called during cleanup
+	watchCtx, cancelFn := context.WithCancel(mgr.ctx) // cancelFn stored in tunnelState.cancel and called during cleanup
 	mgr.state[cfg.UUID] = &tunnelState{
 		uuid:     cfg.UUID,
 		instance: p,

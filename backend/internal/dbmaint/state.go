@@ -113,7 +113,7 @@ func FileID(dbPath string) (string, error) {
 	if !ok {
 		return "", errors.New("database file identity is not available on this platform")
 	}
-	return strconv.FormatUint(uint64(st.Ino), 10), nil //nolint:gosec // G115: st.Ino is unsigned on linux; conversion is lossless
+	return strconv.FormatUint(uint64(st.Ino), 10), nil // st.Ino is unsigned on linux; conversion is lossless
 }
 
 // inodeOf returns the inode part of a stored file id, which is either "ino" or

@@ -17,7 +17,7 @@ type dirSyncer interface {
 // SyncDir flushes the directory entries of dir to disk, so a rename into dir survives a crash. A filesystem
 // that cannot sync a directory (EINVAL, ENOTSUP) counts as synced, because the rename itself already happened.
 func SyncDir(dir string) error {
-	d, err := os.Open(filepath.Clean(dir)) //nolint:gosec // G304: the caller wrote into dir itself; it is a directory, not user input
+	d, err := os.Open(filepath.Clean(dir)) // the caller wrote into dir itself; it is a directory, not user input
 	if err != nil {
 		return fmt.Errorf("open directory: %w", err)
 	}

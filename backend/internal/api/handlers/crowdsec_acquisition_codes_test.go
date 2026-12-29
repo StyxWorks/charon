@@ -98,8 +98,8 @@ func TestAcquisitionPutUnreadableOldFileIsCoded500(t *testing.T) {
 	requireNotRoot(t)
 	dir := t.TempDir()
 	acquis := filepath.Join(dir, "acquis.yaml")
-	require.NoError(t, os.WriteFile(acquis, []byte("secret\n"), 0o000)) //nolint:gosec // G306: deliberately unreadable file under test
-	t.Cleanup(func() { _ = os.Chmod(acquis, 0o600) })                   //nolint:gosec // G302: restore file so TempDir cleanup works
+	require.NoError(t, os.WriteFile(acquis, []byte("secret\n"), 0o000)) // deliberately unreadable file under test
+	t.Cleanup(func() { _ = os.Chmod(acquis, 0o600) })                   // restore file so TempDir cleanup works
 	r := newAcquisitionCharacterisationRouter(t, acquis)
 
 	requireCodedAcquisitionError(t, putAcquisition(r, "new\n"), codeAcquisitionUnreadable, msgAcquisitionUnreadable)
@@ -113,7 +113,7 @@ func TestAcquisitionPutFolderWithoutSearchIsCoded500(t *testing.T) {
 	dir := t.TempDir()
 	acquis := filepath.Join(dir, "acquis.yaml")
 	require.NoError(t, os.WriteFile(acquis, []byte("original\n"), 0o600))
-	require.NoError(t, os.Chmod(dir, 0o600))       //nolint:gosec // G302: a folder without search permission is the failure under test
+	require.NoError(t, os.Chmod(dir, 0o600))       // a folder without search permission is the failure under test
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: restore directory so TempDir cleanup works
 	r := newAcquisitionCharacterisationRouter(t, acquis)
 

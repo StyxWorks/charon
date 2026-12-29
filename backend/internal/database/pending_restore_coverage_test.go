@@ -174,7 +174,7 @@ func TestMarkPendingRestoreOutcome_OpenFailure_NeverPanics(t *testing.T) {
 // chmodDir changes a directory's mode. Directories need the owner execute bit
 // to be searchable, so the file-mode ceiling gosec applies (0600) cannot apply.
 func chmodDir(dir string, mode os.FileMode) error {
-	return os.Chmod(dir, mode) //nolint:gosec // G302: directory permission bits, execute (search) bit is required
+	return os.Chmod(dir, mode) // directory permission bits, execute (search) bit is required
 }
 
 // makeDirReadOnly applies mode to dir and restores owner rwx on test cleanup so

@@ -747,7 +747,7 @@ func TestBackupService_addToZip_FileOpenError(t *testing.T) {
 	unreadablePath := filepath.Join(srcPath, "unreadable.txt")
 	err = os.WriteFile(unreadablePath, []byte("test"), 0o000)
 	require.NoError(t, err)
-	defer func() { _ = os.Chmod(unreadablePath, 0o600) }() // #nosec G302 -- Test restores permissions / Restore for cleanup
+	defer func() { _ = os.Chmod(unreadablePath, 0o600) }() // Test restores permissions / Restore for cleanup
 
 	service := &BackupService{}
 
@@ -895,7 +895,7 @@ func TestListBackups_EntryInfoError(t *testing.T) {
 
 	// Create a directory that should be ignored
 	dirPath := filepath.Join(service.BackupDir, "subdir.zip")
-	_ = os.MkdirAll(dirPath, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(dirPath, 0o750)
 
 	backups, err := service.ListBackups()
 	require.NoError(t, err)
@@ -910,7 +910,7 @@ func TestRestoreBackup_PathTraversal_FirstCheck(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	// Test path traversal with filename containing path separator
 	_, err := service.RestoreBackupSafe("../../../etc/passwd", "")
@@ -924,7 +924,7 @@ func TestRestoreBackup_PathTraversal_SecondCheck(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	// Test with a filename that passes the first check but could still
 	// be problematic (this tests the second prefix check)
@@ -939,7 +939,7 @@ func TestDeleteBackup_PathTraversal_SecondCheck(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	// Test first check - filename with path separator
 	err := service.DeleteBackup("sub/file.zip")
@@ -953,7 +953,7 @@ func TestGetBackupPath_PathTraversal_SecondCheck(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	// Test first check - filename with path separator
 	_, err := service.GetBackupPath("sub/file.zip")
@@ -1013,8 +1013,8 @@ func TestUnzip_OpenFileError(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
-	_ = os.MkdirAll(service.DataDir, 0o750)   // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
+	_ = os.MkdirAll(service.DataDir, 0o750)
 
 	// Create a valid zip
 	zipPath := filepath.Join(service.BackupDir, "test.zip")
@@ -1030,7 +1030,7 @@ func TestUnzip_OpenFileError(t *testing.T) {
 	_ = zipFile.Close()
 
 	// Make data dir read-only to cause OpenFile error
-	_ = os.Chmod(service.DataDir, 0o400)                    // #nosec G302 -- Test intentionally sets restrictive permissions
+	_ = os.Chmod(service.DataDir, 0o400)
 	defer func() { _ = os.Chmod(service.DataDir, 0o755) }() // #nosec G302 -- Restoring permissions for cleanup
 
 	_, err = service.RestoreBackupSafe("test.zip", "")
@@ -1046,8 +1046,8 @@ func TestUnzip_FileOpenInZipError(t *testing.T) {
 		BackupDir:    filepath.Join(tmpDir, "backups"),
 		DatabaseName: "charon.db",
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
-	_ = os.MkdirAll(service.DataDir, 0o750)   // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
+	_ = os.MkdirAll(service.DataDir, 0o750)
 
 	// Create a valid zip with a file
 	zipPath := filepath.Join(service.BackupDir, "valid.zip")
@@ -1098,9 +1098,9 @@ func TestAddDirToZip_SkipsDirectories(t *testing.T) {
 
 	// Create directory structure
 	srcDir := filepath.Join(tmpDir, "src")
-	_ = os.MkdirAll(filepath.Join(srcDir, "subdir"), 0o750)                                   // #nosec G301 -- test fixture
-	_ = os.WriteFile(filepath.Join(srcDir, "file1.txt"), []byte("content1"), 0o600)           // #nosec G306 -- test fixture
-	_ = os.WriteFile(filepath.Join(srcDir, "subdir", "file2.txt"), []byte("content2"), 0o600) // #nosec G306 -- test fixture
+	_ = os.MkdirAll(filepath.Join(srcDir, "subdir"), 0o750)
+	_ = os.WriteFile(filepath.Join(srcDir, "file1.txt"), []byte("content1"), 0o600)
+	_ = os.WriteFile(filepath.Join(srcDir, "subdir", "file2.txt"), []byte("content2"), 0o600)
 
 	zipPath := filepath.Join(tmpDir, "test.zip")
 	zipFile, err := os.Create(zipPath) // #nosec G304 -- test fixture path
@@ -1162,8 +1162,8 @@ func TestUnzip_CopyError(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test directory
-	_ = os.MkdirAll(service.DataDir, 0o750)   // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
+	_ = os.MkdirAll(service.DataDir, 0o750)
 
 	// Create a valid zip
 	zipPath := filepath.Join(service.BackupDir, "test.zip")
@@ -1180,7 +1180,7 @@ func TestUnzip_CopyError(t *testing.T) {
 
 	// Create the subdir as read-only to cause copy error
 	subDir := filepath.Join(service.DataDir, "subdir")
-	_ = os.MkdirAll(subDir, 0o750) // #nosec G301 -- test directory
+	_ = os.MkdirAll(subDir, 0o750)
 	_ = os.Chmod(subDir, 0o400)
 	defer func() { _ = os.Chmod(subDir, 0o755) }() // #nosec G302 -- Restoring permissions for cleanup
 
@@ -1194,7 +1194,7 @@ func TestCreateBackup_ZipWriterCloseError(t *testing.T) {
 	// by creating a valid backup and ensuring proper cleanup
 	tmpDir := t.TempDir()
 	dataDir := filepath.Join(tmpDir, "data")
-	_ = os.MkdirAll(dataDir, 0o750) // #nosec G301 -- test directory
+	_ = os.MkdirAll(dataDir, 0o750)
 
 	dbPath := filepath.Join(dataDir, "charon.db")
 	createSQLiteTestDB(t, dbPath)
@@ -1235,7 +1235,7 @@ func TestAddToZip_CreateError(t *testing.T) {
 
 	// Create a source file
 	srcPath := filepath.Join(tmpDir, "source.txt")
-	_ = os.WriteFile(srcPath, []byte("test content"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(srcPath, []byte("test content"), 0o600)
 
 	service := &BackupService{}
 
@@ -1258,13 +1258,13 @@ func TestListBackups_IgnoresNonZipFiles(t *testing.T) {
 	service := &BackupService{
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	// Create various files
-	_ = os.WriteFile(filepath.Join(service.BackupDir, "backup.zip"), []byte(""), 0o600)    // #nosec G306 -- test fixture
-	_ = os.WriteFile(filepath.Join(service.BackupDir, "backup.tar.gz"), []byte(""), 0o600) // #nosec G306 -- test fixture
-	_ = os.WriteFile(filepath.Join(service.BackupDir, "readme.txt"), []byte(""), 0o600)    // #nosec G306 -- test fixture
-	_ = os.WriteFile(filepath.Join(service.BackupDir, ".hidden.zip"), []byte(""), 0o600)   // #nosec G306 -- test fixture
+	_ = os.WriteFile(filepath.Join(service.BackupDir, "backup.zip"), []byte(""), 0o600)
+	_ = os.WriteFile(filepath.Join(service.BackupDir, "backup.tar.gz"), []byte(""), 0o600)
+	_ = os.WriteFile(filepath.Join(service.BackupDir, "readme.txt"), []byte(""), 0o600)
+	_ = os.WriteFile(filepath.Join(service.BackupDir, ".hidden.zip"), []byte(""), 0o600)
 
 	backups, err := service.ListBackups()
 	require.NoError(t, err)
@@ -1287,7 +1287,7 @@ func TestRestoreBackup_CreatesNestedDirectories(t *testing.T) {
 		BackupDir:    filepath.Join(tmpDir, "backups"),
 		DatabaseName: "charon.db",
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	// Create a zip with deeply nested structure
 	zipPath := filepath.Join(service.BackupDir, "nested.zip")
@@ -1320,15 +1320,15 @@ func TestBackupService_FullCycle(t *testing.T) {
 	// Full integration test: create, list, restore, delete
 	tmpDir := t.TempDir()
 	dataDir := filepath.Join(tmpDir, "data")
-	_ = os.MkdirAll(dataDir, 0o750) // #nosec G301 -- test directory
+	_ = os.MkdirAll(dataDir, 0o750)
 
 	// Create database and caddy config
 	dbPath := filepath.Join(dataDir, "charon.db")
 	createSQLiteTestDB(t, dbPath)
 
 	caddyDir := filepath.Join(dataDir, "caddy")
-	_ = os.MkdirAll(caddyDir, 0o750)                                                              // #nosec G301 -- test directory
-	_ = os.WriteFile(filepath.Join(caddyDir, "config.json"), []byte(`{"original": true}`), 0o600) // #nosec G306 -- test fixture
+	_ = os.MkdirAll(caddyDir, 0o750)
+	_ = os.WriteFile(filepath.Join(caddyDir, "config.json"), []byte(`{"original": true}`), 0o600)
 
 	cfg := &config.Config{DatabasePath: dbPath}
 	service := NewBackupService(cfg, nil, nil)
@@ -1338,7 +1338,7 @@ func TestBackupService_FullCycle(t *testing.T) {
 	filename := createManualBackupForTest(t, service)
 
 	// Modify files
-	_ = os.WriteFile(filepath.Join(caddyDir, "config.json"), []byte(`{"modified": true}`), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(filepath.Join(caddyDir, "config.json"), []byte(`{"modified": true}`), 0o600)
 
 	// Restore backup
 	err := applyBackupArchive(service, filename)
@@ -1374,7 +1374,7 @@ func TestBackupService_AddToZip_Errors(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	t.Run("handle non-existent file gracefully", func(t *testing.T) {
 		zipPath := filepath.Join(service.BackupDir, "test.zip")
@@ -1393,7 +1393,7 @@ func TestBackupService_AddToZip_Errors(t *testing.T) {
 	t.Run("add valid file to zip", func(t *testing.T) {
 		// Create test file
 		testFile := filepath.Join(tmpDir, "test.txt")
-		err := os.WriteFile(testFile, []byte("test content"), 0o600) // #nosec G306 -- test fixture
+		err := os.WriteFile(testFile, []byte("test content"), 0o600)
 		require.NoError(t, err)
 
 		zipPath := filepath.Join(service.BackupDir, "valid.zip")
@@ -1424,12 +1424,12 @@ func TestBackupService_Unzip_ErrorPaths(t *testing.T) {
 		BackupDir:    filepath.Join(tmpDir, "backups"),
 		DatabaseName: "charon.db",
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test directory
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	t.Run("unzip with invalid zip file", func(t *testing.T) {
 		// Create invalid (corrupted) zip file
 		invalidZip := filepath.Join(service.BackupDir, "invalid.zip")
-		err := os.WriteFile(invalidZip, []byte("not a valid zip"), 0o600) // #nosec G306 -- test fixture
+		err := os.WriteFile(invalidZip, []byte("not a valid zip"), 0o600)
 		require.NoError(t, err)
 
 		_, err = service.RestoreBackupSafe("invalid.zip", "")
@@ -1484,7 +1484,7 @@ func TestBackupService_GetAvailableSpace_EdgeCases(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.DataDir, 0o750) // #nosec G301 -- test directory
+	_ = os.MkdirAll(service.DataDir, 0o750)
 
 	t.Run("get available space for existing directory", func(t *testing.T) {
 		availableBytes, err := service.GetAvailableSpace()
@@ -1517,7 +1517,7 @@ func TestBackupService_AddDirToZip_EdgeCases(t *testing.T) {
 		DataDir:   filepath.Join(tmpDir, "data"),
 		BackupDir: filepath.Join(tmpDir, "backups"),
 	}
-	_ = os.MkdirAll(service.BackupDir, 0o750) // #nosec G301 -- test fixture
+	_ = os.MkdirAll(service.BackupDir, 0o750)
 
 	t.Run("add non-existent directory returns error", func(t *testing.T) {
 		zipPath := filepath.Join(service.BackupDir, "test.zip")
@@ -1534,7 +1534,7 @@ func TestBackupService_AddDirToZip_EdgeCases(t *testing.T) {
 
 	t.Run("add empty directory to zip", func(t *testing.T) {
 		emptyDir := filepath.Join(tmpDir, "empty")
-		err := os.MkdirAll(emptyDir, 0o750) // #nosec G301 -- test fixture
+		err := os.MkdirAll(emptyDir, 0o750)
 		require.NoError(t, err)
 
 		zipPath := filepath.Join(service.BackupDir, "empty.zip")
@@ -1556,9 +1556,9 @@ func TestBackupService_AddDirToZip_EdgeCases(t *testing.T) {
 
 	t.Run("add directory with nested files", func(t *testing.T) {
 		testDir := filepath.Join(tmpDir, "nested")
-		_ = os.MkdirAll(filepath.Join(testDir, "subdir"), 0o750)                                   // #nosec G301 -- test directory
-		_ = os.WriteFile(filepath.Join(testDir, "file1.txt"), []byte("content1"), 0o600)           // #nosec G306 -- test fixture
-		_ = os.WriteFile(filepath.Join(testDir, "subdir", "file2.txt"), []byte("content2"), 0o600) // #nosec G306 -- test fixture
+		_ = os.MkdirAll(filepath.Join(testDir, "subdir"), 0o750)
+		_ = os.WriteFile(filepath.Join(testDir, "file1.txt"), []byte("content1"), 0o600)
+		_ = os.WriteFile(filepath.Join(testDir, "subdir", "file2.txt"), []byte("content2"), 0o600)
 
 		zipPath := filepath.Join(service.BackupDir, "nested.zip")
 		zipFile, err := os.Create(zipPath) // #nosec G304 -- test fixture path

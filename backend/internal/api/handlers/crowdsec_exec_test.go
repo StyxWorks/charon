@@ -74,7 +74,7 @@ func TestDefaultCrowdsecExecutor_Status_InvalidPid(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Write invalid pid
-	_ = os.WriteFile(filepath.Join(tmpDir, "crowdsec.pid"), []byte("invalid"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(filepath.Join(tmpDir, "crowdsec.pid"), []byte("invalid"), 0o600)
 
 	running, pid, err := exec.Status(context.Background(), tmpDir)
 
@@ -89,7 +89,7 @@ func TestDefaultCrowdsecExecutor_Status_NonExistentProcess(t *testing.T) {
 
 	// Write a pid that doesn't exist
 	// Use a very high PID that's unlikely to exist
-	_ = os.WriteFile(filepath.Join(tmpDir, "crowdsec.pid"), []byte("999999999"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(filepath.Join(tmpDir, "crowdsec.pid"), []byte("999999999"), 0o600)
 
 	running, pid, err := exec.Status(context.Background(), tmpDir)
 
@@ -113,7 +113,7 @@ func TestDefaultCrowdsecExecutor_Stop_InvalidPid(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Write invalid pid
-	_ = os.WriteFile(filepath.Join(tmpDir, "crowdsec.pid"), []byte("invalid"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(filepath.Join(tmpDir, "crowdsec.pid"), []byte("invalid"), 0o600)
 
 	err := exec.Stop(context.Background(), tmpDir)
 
@@ -130,7 +130,7 @@ func TestDefaultCrowdsecExecutor_Stop_NonExistentProcess(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Write a pid that doesn't exist
-	_ = os.WriteFile(filepath.Join(tmpDir, "crowdsec.pid"), []byte("999999999"), 0o600) // #nosec G306 -- test fixture
+	_ = os.WriteFile(filepath.Join(tmpDir, "crowdsec.pid"), []byte("999999999"), 0o600)
 
 	err := exec.Stop(context.Background(), tmpDir)
 
@@ -199,7 +199,7 @@ func TestDefaultCrowdsecExecutor_isCrowdSecProcess_UnreadableProcess(t *testing.
 
 	dir := filepath.Join(proc, "12345")
 	require.NoError(t, os.MkdirAll(dir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "cmdline"), nil, 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "cmdline"), nil, 0o600))
 	assert.False(t, e.isCrowdSecProcess(12345, "cfg"), "empty cmdline")
 }
 
@@ -612,7 +612,7 @@ func TestDefaultCrowdsecExecutor_Stop_SignalsPidInSpawnWindow(t *testing.T) {
 
 func TestDefaultCrowdsecExecutor_Start_MissingBinaryFailsAtOnce(t *testing.T) {
 	notExecutable := filepath.Join(t.TempDir(), "not-executable")
-	require.NoError(t, os.WriteFile(notExecutable, []byte("x"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(notExecutable, []byte("x"), 0o600))
 	cases := map[string]string{
 		"missing":        filepath.Join(t.TempDir(), "missing"),
 		"not executable": notExecutable,
@@ -696,7 +696,7 @@ func writeFakeProc(t *testing.T, procDir string, pid int, args ...string) {
 	t.Helper()
 	dir := filepath.Join(procDir, strconv.Itoa(pid))
 	require.NoError(t, os.MkdirAll(dir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "cmdline"), []byte(strings.Join(args, "\x00")+"\x00"), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "cmdline"), []byte(strings.Join(args, "\x00")+"\x00"), 0o600))
 }
 
 // writeFakeStat registers a fake /proc/<pid>/stat entry.
@@ -704,7 +704,7 @@ func writeFakeStat(t *testing.T, procDir string, pid int, content string) {
 	t.Helper()
 	dir := filepath.Join(procDir, strconv.Itoa(pid))
 	require.NoError(t, os.MkdirAll(dir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stat"), []byte(content), 0o600)) // #nosec G306 -- test fixture
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stat"), []byte(content), 0o600))
 }
 
 // waitForFile blocks until path exists.

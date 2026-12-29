@@ -1174,7 +1174,7 @@ func TestHecateWSHandler_StreamLogs_UpgradeError(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	// Plain HTTP GET — no WebSocket upgrade headers — causes websocket.Accept to fail.
-	resp, err := http.Get(srv.URL + "/ws/tunnels/" + tunnelUUID + "/logs") //nolint:noctx
+	resp, err := http.Get(srv.URL + "/ws/tunnels/" + tunnelUUID + "/logs")
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	// The handler returns after logging the upgrade error; HTTP status is irrelevant here.

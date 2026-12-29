@@ -229,7 +229,6 @@ func (h *CrowdsecHandler) PullPreset(c *gin.Context) {
 		status := mapCrowdsecStatus(err, http.StatusBadGateway)
 		// Safe: User input sanitized via util.SanitizeForLog() which removes
 		// control characters (0x00-0x1F, 0x7F) including CRLF
-		// codeql[go/log-injection]
 		logger.Log().WithField("error", util.SanitizeForLog(err.Error())).WithField("slug", util.SanitizeForLog(slug)).Warn("crowdsec preset pull failed")
 		c.JSON(status, gin.H{"error": crowdsec.RedactPaths(err.Error()), "hub_endpoints": h.hubEndpoints()})
 		return
@@ -372,7 +371,6 @@ func (h *CrowdsecHandler) ApplyPreset(c *gin.Context) {
 	res, err := h.Hub.ApplyWith(c.Request.Context(), crowdsec.ApplyRequest{Slug: slug, Type: itemType, CacheKey: cacheKey, ItemSHA256: strings.TrimSpace(payload.ItemSHA256)})
 	if err != nil {
 		// Safe: slug is validated against the hub item name pattern; backup_path and cache_key are system-generated values
-		// codeql[go/log-injection]
 		logger.Log().WithField("error", util.SanitizeForLog(err.Error())).WithField("slug", util.SanitizeForLog(slug)).WithField("backup_path", util.SanitizeForLog(res.BackupPath)).WithField("cache_key", util.SanitizeForLog(res.CacheKey)).Warn("crowdsec preset apply failed")
 		h.recordPresetEvent(slug, res, err)
 		h.respondApplyError(c, err, res)

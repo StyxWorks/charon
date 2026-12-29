@@ -98,7 +98,7 @@ func CheckPathPermissions(path, required string) PermissionCheck {
 			return result
 		}
 
-		file, openErr := os.OpenFile(cleanPath, os.O_WRONLY, 0) // #nosec G304 -- cleanPath is normalized, existence-checked, non-symlink, and regular-file validated above.
+		file, openErr := os.OpenFile(cleanPath, os.O_WRONLY, 0) // cleanPath is normalized, existence-checked, non-symlink, and regular-file validated above.
 		if openErr != nil {
 			result.Writable = false
 			result.Error = openErr.Error()

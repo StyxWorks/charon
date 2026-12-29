@@ -23,7 +23,7 @@ type DatabaseInfo struct {
 // Inspect reads the metadata of the MaxMind database at path. Opening the file reads its metadata section; the reader
 // is closed again straight away, so no lookup state is kept.
 func Inspect(path string) (DatabaseInfo, error) {
-	reader, err := maxminddb.Open(filepath.Clean(path)) //nolint:gosec // G703: database path, read-only open
+	reader, err := maxminddb.Open(filepath.Clean(path))
 	if err != nil {
 		return DatabaseInfo{}, fmt.Errorf("open geoip database %s: %w", path, err)
 	}
@@ -48,5 +48,5 @@ func BuildTime(epoch uint) time.Time {
 	if epoch > maxBuildEpoch {
 		epoch = maxBuildEpoch
 	}
-	return time.Unix(int64(epoch), 0) //nolint:gosec // G115: bounded by maxBuildEpoch above
+	return time.Unix(int64(epoch), 0) // bounded by maxBuildEpoch above
 }

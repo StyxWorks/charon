@@ -46,7 +46,7 @@ type shellLine struct {
 // It returns an error when the file cannot be read, so an empty result means the script was scanned and is clean.
 func ShellOffenders(path string) ([]string, error) {
 	path = filepath.Clean(path)
-	src, err := os.ReadFile(path) //nolint:gosec // G304: a shell script chosen by a test
+	src, err := os.ReadFile(path) // a shell script chosen by a test
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}

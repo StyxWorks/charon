@@ -46,7 +46,7 @@ type ArchiveInfo struct {
 // the destination or names the destination itself.
 func ArchiveEntryRel(name string) (string, bool) {
 	root := string(os.PathSeparator) + "root"
-	target := filepath.Join(root, name) // #nosec G305 -- containment is checked on the next line
+	target := filepath.Join(root, name) // containment is checked on the next line
 	prefix := root + string(os.PathSeparator)
 	if !strings.HasPrefix(target, prefix) {
 		return "", false

@@ -122,7 +122,7 @@ func listHubTrees(dataDir string) ([]hubManifestEntry, error) {
 	err := walkHubTrees(dataDir, func(rel string, d fs.DirEntry) error {
 		info, err := d.Info()
 		if err != nil {
-			return err //nolint:wrapcheck // wrapped by walkHubTrees
+			return err // wrapped by walkHubTrees
 		}
 		manifest = append(manifest, hubManifestEntry{Path: rel, Size: info.Size(), Dir: d.IsDir()})
 		return nil
@@ -143,7 +143,7 @@ func walkHubTrees(dataDir string, visit func(rel string, d fs.DirEntry) error) e
 			}
 			rel, relErr := filepath.Rel(dataDir, path)
 			if relErr != nil {
-				return relErr //nolint:wrapcheck // wrapped below
+				return relErr // wrapped below
 			}
 			return visit(rel, d)
 		})
@@ -185,7 +185,7 @@ func pruneHubToManifest(dataDir string, manifest []hubManifestEntry) error {
 		entry, ok := listed[rel]
 		if !ok {
 			if err := os.RemoveAll(filepath.Join(dataDir, rel)); err != nil {
-				return err //nolint:wrapcheck // wrapped by walkHubTrees
+				return err // wrapped by walkHubTrees
 			}
 			if d.IsDir() {
 				return fs.SkipDir

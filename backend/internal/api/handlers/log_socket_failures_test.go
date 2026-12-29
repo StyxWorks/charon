@@ -111,7 +111,6 @@ func TestCerberusLogsHandler_UnansweredPingEndsStream(t *testing.T) {
 	withLogSocketTimings(t, 50*time.Millisecond, time.Second, 10*time.Millisecond)
 
 	logPath := filepath.Join(t.TempDir(), "access.log")
-	// #nosec G304 -- Test fixture uses controlled path from t.TempDir()
 	require.NoError(t, os.WriteFile(logPath, nil, 0o600))
 
 	watcher := services.NewLogWatcher(logPath)

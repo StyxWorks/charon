@@ -403,7 +403,7 @@ func TestBackupHandler_Upload_AgeKind_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, record.Filename, ".zip.age")
 
-	content, err := os.ReadFile(filepath.Join(svc.BackupDir, record.Filename)) // #nosec G304 -- test-controlled path
+	content, err := os.ReadFile(filepath.Join(svc.BackupDir, record.Filename))
 	require.NoError(t, err)
 
 	body, contentType := buildMultipartUpload(t, "whatever.zip.age", content, map[string]string{"passphrase": "upload-test-passphrase"})
