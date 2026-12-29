@@ -1,102 +1,103 @@
-# QA Report: certificate authority settings (`fix/certificate-authority-settings`)
+# QA Report: Matrix end-to-end encryption (`feature/matrix-e2ee`)
 
-- **Date:** 2026-12-28
-- **Branch:** `fix/certificate-authority-settings`, `ce5b50fad`, compared with `origin/development`
-- **Issues:** GitHub #2500, #2503, #2504, #2530, #2532
-- **Spec:** `docs/plans/archive/2026-12-27_dns-followups_spec.md`, section 4.3
-- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol"), backend, frontend and documentation
+- **Date:** 2026-12-29
+- **Branch:** `feature/matrix-e2ee`, `2a26c28ae` plus the tests added during QA, compared with `origin/development`
+- **Spec:** `docs/plans/current_spec.md`
+- **Scope:** Definition of Done (CLAUDE.md "Task Completion Protocol") and a security audit against `SECURITY.md`
 - **Tested by:** The automated QA agent (Claude Code)
 
 ## Verdict: PASS
 
-Every required gate that was run passed. No code or test was changed during QA.
+No new critical, high or medium finding. No application code was changed during QA. Four tests were added.
 
 ## 1. Definition of Done
 
 | Step | Result | Numbers / notes |
 | --- | --- | --- |
-| Image built from this tree (`make build-offline`) | PASS | |
-| Contract test against that image | PASS | 182 passing tests and subtests, 0 failed, 0 skipped |
-| Playwright, Firefox, certificates, settings and import | PASS | 139 tests. First run 134 passed, 2 failed, 2 skipped, 1 did not run. The two affected files then passed with one worker, 62 of 62 (finding 1) |
-| Playwright, Firefox, proxy and redirection hosts, import, onboarding, accessibility, users | PASS | 160 passed, 1 skipped, 0 failed |
-| Playwright, `security-tests`, 3 spec files | PASS | 164 passed, 1 skipped, 0 failed |
+| Backend tests with `-race` and coverage | PASS | 95.1% statements, 94.1% lines. `internal/services` 94.3%, `internal/api/handlers` 94.4% statements |
+| Frontend tests and coverage | PASS | 463 files, 5920 passed, 2 todo. 94.42% lines, 88.94% branches |
+| Patch coverage | PASS | 92.1% (1233 of 1339 changed lines). Backend 90.8% (1040 of 1145), frontend 99.5% (193 of 194). Measured before the added tests |
 | GORM security scan | PASS | 0 critical, high or medium. 3 suggestions, 1 existing suppression |
-| Backend tests with `-race` and coverage | PASS | 95.1% statements, 94.2% lines. `internal/caddy` 98.6%, `internal/api/handlers` 94.4% statements |
-| Frontend tests and coverage | PASS | 458 files, 5862 passed, 2 todo. 94.32% lines, 88.82% branches |
-| Patch coverage | PASS | 100% (219 of 219 changed lines: backend 169, frontend 50) |
-| Frontend type check and build | PASS | |
-| `go build ./...`, `go vet -tags=integration ./integration/`, `go mod tidy -diff` | PASS | |
-| `lefthook run pre-commit --all-files` | PASS | No files modified |
-| `make lint-backend` | PASS | 0 issues |
-| Lint of new code in `backend/integration` (`integration` build tag) | PASS | 0 new issues |
-| CodeQL Go and JavaScript (`lefthook run codeql`) | PASS | 0 blocking. Go has 1 result, covered by an existing suppression in a file this branch does not change. JavaScript has 0 |
-| Trivy image scan, critical and high | PASS | 0 vulnerabilities |
-| Trivy filesystem scan, critical and high | PASS | 0 dependency vulnerabilities. See section 3 for the other hits |
-| Documentation sync and strict site build | PASS | `zensical` 0.1.8, the pinned version. No issues found |
+| CodeQL Go and JavaScript (`lefthook run codeql --all-files`, CLI 2.27.6) | PASS | JavaScript 0 results. Go 1 result, existing and suppressed, in `auth_handler.go`, which this branch does not change |
+| Trivy filesystem scan, critical and high | PASS | 0 vulnerabilities, 0 secrets. 1 existing misconfiguration (section 3) |
+| Trivy image scan (`charon:local`), medium and up | PASS | 0 vulnerabilities, 0 secrets |
+| Grype image scan, suppressions off | PASS | No finding in a Go module. 2 existing high CVEs in the Alpine SQLite packages, documented in `SECURITY.md` |
+| `govulncheck` (`scripts/security-scan.sh`, v1.11.0) | PASS | 0 known vulnerabilities in all three modules |
+| Image content and user | PASS | `/app/THIRD_PARTY_NOTICES.md` matches the repository. All processes run as `charon` (uid 1000) |
+| Frontend type check, lint, build | PASS | |
+| `go build ./...`, `go mod tidy -diff`, `go mod verify` | PASS | No difference |
+| `lefthook run pre-commit --all-files` | PASS | 23 hooks, no files modified. Ran before the added tests |
+| Documentation sync and strict site build | PASS | No issues found |
+| `make lint-backend`, after the last edit | PASS | 0 issues. The 4 earlier findings are gone |
 
-Firefox specs, certificates, settings and import: `settings/certificate-settings`, `core/certificates`,
-`certificate-delete`, `certificate-export`, `certificate-bulk-delete`,
-`integration/import-save-route-regression`, `integration/import-to-production`,
-`integration/proxy-certificate`, `integration/proxy-dns-integration` and
-`integration/wildcard-dns01-certificate-save-regression`.
+Run earlier on the same application code, not repeated: the Firefox specs for this feature (16 tests, twice),
+63 related notification specs, and the Supervisor review.
 
-Firefox specs, hosts and the rest: `core/proxy-hosts`, `core/proxy-host-save-path`,
-`core/proxy-host-duplicate`, `redirection-hosts`, `core/caddy-import`, `core/admin-onboarding`,
-`a11y/settings.a11y` and `settings/user-management`.
+## 2. Security audit
 
-`security-tests` specs: `zzz-security-ui/system-security-settings`, `authorization-rbac` and
-`system-settings-feature-toggles`.
+Real requests against the E2E container, with a stand-in homeserver on the E2E network that answered with
+errors, redirects, an endless body or nothing.
 
-### Test environment
+| Area | Result |
+| --- | --- |
+| No session, an invalid token, a token in the query string | 401 on all three endpoints |
+| Normal user | 403 on all three endpoints, and on save, delete and test. The provider list leaves `encryption` out |
+| Administrator's API key | Status answers 200. Setup, reset user and save answer 403 `session_required` |
+| Session cookie from another origin | 403 `cross_origin_refused` |
+| Bad input: broken JSON, wrong types, oversized body or key, unknown IDs, injection strings | 400, 404 or 413. No 500 and no panic |
+| Recovery key and access token | Not in the logs, the data folder, an answer or the audit log. The token is stored encrypted |
+| Text supplied by the homeserver | Not in an answer or the logs |
+| Redirect to another server, or to the metadata address | Not followed. No request reached the other server |
+| Endless answer | Reading stops at the size limit |
+| Private network switch turned off after saving | Setup, reset user and test are refused, and no request is made |
+| Fallback choices | `skip` posts nothing. `notice` posts only the fixed text. `plain` without confirmed setup posts only the notice. `plain` needs the acknowledgment |
+| Test request that claims encryption is off | Still treated as encrypted |
+| Security alert records | Visible to the administrator only. A normal user can neither see nor mark them read, directly or with "read all" |
+| Deleting a provider | The encryption data is deleted with it |
 
-- The E2E stack used its own Compose project on ports 8180, 28080 and 22020, with the image built by
-  `make build-offline`. It was removed afterwards.
-- The E2E environment (`CHARON_ENV=e2e`) issues from Caddy's local authority only. The Playwright runs
-  cover the settings page, the API and regressions, not issuance. The contract test and the unit tests
-  cover the issuer configuration.
-- The host names of Let's Encrypt and ZeroSSL pointed at the loopback address inside the E2E container,
-  and its log holds no request to them.
-- The machine restarted during QA. Steps without a complete result were run again.
+The request for the bot's user ID (`services/matrix_e2ee_bot.go`) uses the guarded transport: address policy
+at each request, one origin, capped answer. It only runs after a successful setup, which the stand-in server
+cannot provide, so a new test covers its redirect handling.
 
-## 2. Security review
+Tests added for uncovered lines with security meaning:
 
-- A saved ACME email that is not one plain address, or that contains braces, is left out of the Caddy
-  configuration. The settings API refuses such an address, and the warnings do not log it.
-- A refused apply restores the earlier values of the settings that change the proxy configuration.
-- Public IP addresses get a certificate from Caddy's local authority, so no address is sent to a public
-  certificate authority.
-- No Gotify or token handling changed. No dependency or suppression file changed.
+- A repeated "plain" save does not overwrite a newer, stricter choice (`matrix_e2ee_save_test.go`).
+- No plain text fallback when the settings change while an alert is being encrypted (`matrix_e2ee_manager_test.go`).
+- The request for the bot's user ID keeps the token on its server, for 302 and 307 (`matrix_e2ee_setup_test.go`).
+- "Start over" on a confirmed setup answers 409 and changes nothing (`notification_provider_encryption_handler_test.go`).
+
+The first two were confirmed to fail when the check they cover is removed.
 
 ## 3. Findings
 
-No finding that blocks this change.
-
 | # | Finding | Severity | Status |
 | --- | --- | --- | --- |
-| 1 | E2E specs interfere through backups when run with parallel workers | Low | Not caused by this change. No open issue found; file one |
-| 2 | Trivy DS-0002: `agent/Dockerfile` has no non-root user | High (scanner rating) | Existing, file not changed. GitHub #1775 is closed |
-| 3 | Trivy reports a Google service account secret in two pages under `docs-site/site/` | False positive | Local, git-ignored build output of documentation text |
+| 1 | A homeserver that accepts the connection but never answers gives `E2EE_FAILED` ("Could not talk to the server. Check the address and try again.") after about 45 seconds, not `E2EE_TIMEOUT` | Low | New |
+| 2 | `scripts/pre-commit-hooks/codeql-js-scan.sh:28` deletes `frontend/coverage` and `test-results`, so the patch report fails when CodeQL runs after coverage | Low | Existing |
+| 3 | Trivy DS-0002: `agent/Dockerfile` has no non-root user | High (scanner rating) | Existing, file not changed. The agent drops root at startup (`SECURITY.md`) |
+| 4 | CVE-2026-154739 and CVE-2026-154740 in Alpine `sqlite` and `sqlite-libs` | High | Existing, no fixed package. Review 2027-01-23 |
 
-Finding 1 detail: the cleanup in `tests/core/certificates.spec.ts` (line 902) deletes every backup made
-since its group started, including one another spec is still creating. That failed
-`import-save-route-regression`. A certificate delete also answers 409 while another test's backup runs,
-which failed `should create backup before deletion`. CI uses one worker. Suggested fix: each spec deletes
-only the backups it created.
+Finding 1 detail: each request has a 15 second limit (`matrix_e2ee_send.go:23`) and is tried three times. The
+encryption module reports "no usable answer" without wrapping the timeout, so
+`ClassifyMatrixEncryptionError` (`matrix_e2ee_errors.go:69`) cannot recognize it. Only the 60 second limit on
+the whole setup gives `E2EE_TIMEOUT`. Suggested fix: say in `docs/api.md` that `E2EE_FAILED` also covers a
+server that does not answer, or have the module report timeouts.
 
-## 4. Not run
+Finding 2 workaround: run CodeQL before the coverage scripts. Suggested fix: scan a staged copy, as the Go
+script does.
+
+The remaining uncovered changed lines are mostly database and random source error returns.
+
+## 4. Not verified
 
 - Chromium, WebKit and the full Playwright suite. CI runs them.
-- `govulncheck`. No dependency changed.
-- `make lint-agent` and `make lint-plugins`. Neither folder changed.
-- Suppression audit. No suppression file changed.
-- Issuance against a real certificate authority. Live issuance is unverified.
-- ZeroSSL's free plan limits stated in the interface and documentation were not checked against ZeroSSL's
-  site.
+- A real homeserver. Setup and encryption with real keys are covered only by the Go tests with a fake
+  homeserver. A successful setup through the HTTP endpoint is not covered by any test.
+- GitHub's own CodeQL check. The local results contain no new alert.
+- The full backend suite and coverage were not run again after the tests were added. The new tests and the
+  Matrix and notification tests passed with `-race`.
 
 ## 5. Before merge
 
-- `origin/development` has 3 commits that this branch does not (ESLint plugin tooling). The gates ran on
-  the branch head, not on the merged result.
-- Behaviour change for the release notes: an install with staging selected (or `CHARON_ACME_STAGING=true`
-  and no choice saved) and no ACME email now gets staging certificates, which browsers do not trust.
-- CI must pass, including CodeQL, Trivy and the cross-browser Playwright runs.
+- `origin/development` has 2 commits that this branch does not (one workflow action update).
+- Archive the spec, then CI must pass.

@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -306,6 +307,30 @@ func TestEncryptionAPI_ViewSetupAndResetUser(t *testing.T) {
 	code, answer = fx.do(t, http.MethodGet, base, "")
 	assert.Equal(t, http.StatusInternalServerError, code)
 	assert.Equal(t, "E2EE_REQUEST_FAILED", answer["code"])
+}
+
+// Starting over while the setup is confirmed is a conflict: it keeps the remembered identities and asks no server.
+func TestEncryptionAPI_StartOverOfAConfirmedSetupIsAConflict(t *testing.T) {
+	fx := newEncryptionFixture(t)
+	id := fx.createEncrypted(t)
+	state := func() (row models.MatrixE2EEState) {
+		require.NoError(t, fx.db.Where("id = ?", id).Take(&row).Error)
+		return row
+	}
+	require.NoError(t, fx.db.Model(&models.MatrixE2EEState{}).Where("id = ?", id).UpdateColumn("setup_at", time.Now()).Error)
+	before := state()
+
+	code, answer := fx.do(t, http.MethodPost, providersURL+"/"+id+"/encryption/setup",
+		map[string]any{"recovery_key": testRecoveryKey, "start_over": true})
+
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Equal(t, "E2EE_DEVICE_MISMATCH", answer["code"])
+	assert.Equal(t, "conflict", answer["category"])
+	assert.Empty(t, fx.requests)
+	assert.Equal(t, before, state())
+	audits := fx.audits(t, "notifications_matrix_encryption_setup")
+	require.Len(t, audits, 1)
+	assert.JSONEq(t, `{"provider_id":"`+id+`","start_over":true,"result":"E2EE_DEVICE_MISMATCH"}`, audits[0])
 }
 
 func TestEncryptionAPI_Test(t *testing.T) {

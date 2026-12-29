@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,6 +126,38 @@ func TestMatrixE2EESetup_BotLookupFailureKeepsTheSetup(t *testing.T) {
 			})
 			require.NoError(t, e.setUpByService(e.recoveryKey, false))
 			assert.NotNil(t, e.state(t).SetupAt)
+			assert.Empty(t, e.botUserID(t))
+		})
+	}
+}
+
+// Charon's own request for the bot's ID does not take the access token to another server.
+func TestMatrixE2EESetup_BotLookupKeepsTheTokenOnItsServer(t *testing.T) {
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		elsewhere.Add(1)
+		fakeReply(w, http.StatusOK, jsonObject{"user_id": string(fakeAlice)})
+	}))
+	t.Cleanup(other.Close)
+	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			e := newMatrixEnv(t)
+			e.create(t, encryptionSkipping())
+			var redirected atomic.Bool
+			e.hs.setIntercept(func(w http.ResponseWriter, r *http.Request) bool {
+				if !strings.HasSuffix(r.URL.Path, "/whoami") || r.UserAgent() == "hermes-matrix-e2ee" {
+					return false
+				}
+				redirected.Store(true)
+				w.Header().Set("Location", other.URL+"/_matrix/client/v3/account/whoami")
+				w.WriteHeader(status)
+				return true
+			})
+
+			require.NoError(t, e.setUpByService(e.recoveryKey, false))
+
+			assert.True(t, redirected.Load())
+			assert.Zero(t, elsewhere.Load(), "the other server gets no request")
 			assert.Empty(t, e.botUserID(t))
 		})
 	}

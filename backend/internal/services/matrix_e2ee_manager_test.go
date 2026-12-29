@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -320,6 +322,28 @@ func TestMatrixE2EE_QueuedSend(t *testing.T) {
 		require.ErrorIs(t, e.svc.TestProvider(e.row(t)), context.DeadlineExceeded)
 		assert.Len(t, e.hs.posted(), before)
 	})
+}
+
+// The settings change while an alert is being encrypted, and encrypting it then fails. The "send the whole alert"
+// choice that the send began with no longer counts.
+func TestMatrixE2EE_NoFallbackWhenSettingsChangeWhileEncrypting(t *testing.T) {
+	e, _ := newConfirmedEnv(t)
+	update := e.edit(t)
+	update.Encryption = &models.EncryptionRequest{Enabled: matrixBool(true), AllowedUsers: []string{string(fakeBob)}}
+	var change sync.Once
+	e.hs.setIntercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if strings.Contains(r.URL.Path, "/send/") {
+			return false
+		}
+		change.Do(func() { assert.NoError(t, e.svc.UpdateProvider(update)) })
+		fakeReply(w, http.StatusForbidden, jsonObject{"errcode": "M_FORBIDDEN"})
+		return true
+	})
+
+	e.requireNothingPosted(t, func() { e.dispatch(t) })
+
+	assert.Equal(t, []string{string(fakeBob)}, e.state(t).AllowedUsers)
+	assert.Contains(t, onlyRecord(t, e.db).Message, "Settings changed while this alert was waiting.")
 }
 
 func TestMatrixE2EE_TestSendStopsWithTheService(t *testing.T) {

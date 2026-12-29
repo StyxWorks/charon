@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/crypto"
 	"github.com/styxworks/charon/backend/internal/crypto/cryptotest"
@@ -297,6 +298,33 @@ func TestMatrixE2EESave_SwitchingToPlainNeedsAcknowledgement(t *testing.T) {
 	on := e.edit(t)
 	on.Encryption = &models.EncryptionRequest{Enabled: matrixBool(true)}
 	requireEncryptionRefused(t, e.svc.UpdateProvider(on), "encryption.acknowledge_plaintext")
+}
+
+// A save that repeats "plain" without acknowledging it is refused when another admin chose something else after
+// the save read the stored mode. Nothing of the save is kept.
+func TestMatrixE2EESave_RepeatedPlainDoesNotUndoANewerChoice(t *testing.T) {
+	e := newMatrixEnv(t)
+	e.create(t, &models.EncryptionRequest{
+		Enabled: matrixBool(true), AllowedUsers: []string{string(fakeAlice)},
+		OnFailure: matrixText(matrixOnFailurePlain), AcknowledgePlaintext: true,
+	})
+	update := e.edit(t)
+	update.Name = "renamed"
+	update.Encryption = &models.EncryptionRequest{Enabled: matrixBool(true), OnFailure: matrixText(matrixOnFailurePlain)}
+	overtaken := false
+	require.NoError(t, e.db.Callback().Query().After("gorm:after_query").Register("test:newer_choice", func(tx *gorm.DB) {
+		if overtaken || tx.Statement.Table != "matrix_e2ee_states" {
+			return
+		}
+		overtaken = true
+		e.setState(t, "on_failure", matrixOnFailureSkip)
+	}))
+
+	require.ErrorIs(t, e.svc.UpdateProvider(update), ErrProviderChanged)
+
+	assert.True(t, overtaken)
+	assert.Equal(t, matrixOnFailureSkip, e.state(t).OnFailure)
+	assert.Equal(t, "matrix", e.row(t).Name)
 }
 
 func TestMatrixE2EESave_NoEncryptionKey(t *testing.T) {

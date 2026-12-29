@@ -2057,7 +2057,7 @@ Errors have a fixed `error` message and a `code`, and some name a `field`:
 | `E2EE_NO_ENCRYPTION_KEY` | `409` | Charon has no encryption key |
 | `E2EE_TOKEN_REJECTED` | `400` | The server rejected the access token |
 | `E2EE_TIMEOUT` | `400` | The server took too long |
-| `E2EE_FAILED` | `400` | Any other failure to set up or encrypt |
+| `E2EE_FAILED` | `400` | Any other failure to set up or encrypt, including a server that accepts the connection but never answers |
 | `E2EE_REQUEST_FAILED` | `500` | Charon could not handle the request |
 | `PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED` | `400` | The server is on a private network and that is not allowed |
 | `PROVIDER_CREDENTIAL_UNREADABLE` | `400` | The saved access token cannot be opened |
