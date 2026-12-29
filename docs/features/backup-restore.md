@@ -151,7 +151,7 @@ This Beta release does not yet have an in-app "restore straight from a remote ta
 If you use [Encrypted Matrix Messages](notifications.md#encrypted-matrix-messages), a restore brings back the setup as it was when the backup was made:
 
 - Anything Charon learned about people after the backup is forgotten. It trusts the identity that someone it first saw after the backup shows next, and you may need to repeat a **"Trust again"** you did since then.
-- If the bot's device no longer exists, create a new access token and click **"Start over"**.
+- If the bot's device no longer exists, create a new access token, save it and click **"Set up"**. If the panel says the token belongs to a different device, click **"Start over"**.
 - The backup needs the same encryption key that was set when it was made.
 - An older version of Charon cannot send for an encrypted Matrix provider. It can only delete one.
 

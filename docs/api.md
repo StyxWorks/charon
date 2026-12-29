@@ -1982,10 +1982,88 @@ Notification provider tokens, the mail server password and Web Push subscription
 For a generated-type provider (every type except `email`, `webpush`, `apprise` and `pinglet`), settings are carried in `settings` (non-secret values) and `stored_secrets` (secret key names only, never values) instead of `url`/`token`. **`url` and `legacy_url` are always empty in a response for these types**, even for a provider created before this change — a client that reads one of these fields for its address should read `settings` instead.
 
 - **Creating or updating a generated-type provider** accepts `settings` (an object of setting keys to values) and `clear_settings` (an array of secret keys to remove). The older `url`/`token`/`clear_token` shape is still accepted when `settings` is absent, for the seven provider types that predate this change (`discord`, `slack`, `gotify`, `webhook`, `telegram`, `pushover`, `ntfy`) — but sending both shapes in the same request is refused with `400`. A blank or absent secret key means "keep the stored value"; to remove an optional secret, list its key in `clear_settings` instead.
-- **`POST /notifications/providers`** answers `400` with `error_code` `PROVIDER_TYPE_DISABLED` if the provider's type has been switched off by an admin (see Provider Types below).
-- **`POST /notifications/providers/test`** answers `400` with `error_code` `PROVIDER_CREDENTIAL_UNREADABLE` when a saved credential cannot be opened with the keys Charon is set up with. Enter the credential again on the provider, then test again.
+- **`POST /notifications/providers`** answers `400` with `code` `PROVIDER_TYPE_DISABLED` if the provider's type has been switched off by an admin (see Provider Types below).
+- **`POST /notifications/providers/test`** answers `400` with `code` `PROVIDER_CREDENTIAL_UNREADABLE` when a saved credential cannot be opened with the keys Charon is set up with. Enter the credential again on the provider, then test again.
 - **The mail server password** is changed only through `/settings/smtp`. The general settings endpoints (`POST /settings` and `PATCH /config`) answer `400` with `error_code` `use_typed_smtp_settings_endpoint` when asked to change `smtp_password` or `smtp_password_enc`.
 - **`GET /crowdsec/console/status`** does not include a key field. The Console enrollment key is used once, to enroll, and is not kept.
+
+#### Matrix Encryption (Experimental)
+
+A Matrix provider can post its alerts end-to-end encrypted. Everything here is for admins only.
+
+On create and update, a Matrix provider accepts an `encryption` object. Other provider types refuse it.
+
+```json
+{
+  "encryption": {
+    "enabled": true,
+    "allowed_users": ["@alice:example.org"],
+    "on_failure": "plain",
+    "acknowledge_plaintext": true
+  }
+}
+```
+
+- Leave the whole object out to keep what is stored. A new provider without it is not encrypted.
+- `enabled` is required in the object.
+- `allowed_users` lists 1 to 100 different user IDs that may read the alerts. Left out on update, the stored list is kept. With `enabled: false` it is ignored.
+- `on_failure` is what happens when an alert cannot be encrypted: `skip` (send nothing), `notice` (send a short notice without details, the default) or `plain` (send the whole alert without encryption).
+- `acknowledge_plaintext: true` is required by a save that newly leaves the provider encrypted with `plain`.
+- Turning encryption on needs an encryption key set up in Charon.
+
+The create and update answers, and the provider list, include `encryption` (`enabled`, `allowed_users`, `on_failure`) for Matrix providers. A provider that was never encrypted has no `allowed_users`. The list leaves the field out for users who are not admins.
+
+```http
+GET /notifications/providers/:id/encryption
+POST /notifications/providers/:id/encryption/setup
+POST /notifications/providers/:id/encryption/reset-user
+```
+
+The two `POST` endpoints need a signed-in session. All three answer with the same body:
+
+```json
+{
+  "enabled": true,
+  "status": "needs_attention",
+  "setup_at": "2026-01-01T00:00:00Z",
+  "last_error": { "code": "E2EE_NO_RECIPIENTS", "message": "...", "at": "2026-01-02T00:00:00Z" },
+  "skipped": [{ "user_id": "@bob:example.org", "device_id": "ABC", "reason": "unverified" }],
+  "skipped_total": 1
+}
+```
+
+- `status` is `off`, `not_set_up`, `ready` or `needs_attention`.
+- `skipped` lists the first 50 recipients who got no key for the last message. It is kept in memory, so a restart empties it.
+- **Setup** takes `{"recovery_key": "...", "start_over": false}`. Without a recovery key it only checks an earlier setup. The key is used once and is never stored, logged or returned.
+- **`start_over: true`** needs the recovery key and drops every remembered identity. It is refused with `E2EE_DEVICE_MISMATCH` while the current token's setup is confirmed.
+- **Reset user** takes `{"user_id": "@bob:example.org"}`, one of the allowed users. Charon then trusts the identity that user shows next.
+
+A test of a saved provider uses its stored settings. It answers `E2EE_NOT_SET_UP` without sending anything when the request turns encryption on and the saved provider is not encrypted.
+
+Errors have a fixed `error` message and a `code`, and some name a `field`:
+
+| `code` | HTTP | Meaning |
+| --- | --- | --- |
+| `E2EE_NOT_SET_UP` | `400` | Setup is missing or no longer valid |
+| `E2EE_CROSS_SIGNING_MISSING` | `400` | The bot account has no recovery key yet |
+| `E2EE_RECOVERY_KEY_REQUIRED` | `400` | A recovery key is needed |
+| `E2EE_RECOVERY_KEY_MISMATCH` | `400` | The recovery key belongs to another account |
+| `E2EE_ROOM_NOT_ENCRYPTED` | `400` | Encryption is off in the room |
+| `E2EE_NO_RECIPIENTS` | `400` | Nobody could read the message |
+| `E2EE_DEVICE_MISMATCH` | `409` | The access token belongs to another device than the one set up |
+| `E2EE_CONFLICT` | `409` | The encryption data changed meanwhile; try again |
+| `E2EE_STATE_UNREADABLE` | `409` | The stored encryption data cannot be opened |
+| `E2EE_NO_ENCRYPTION_KEY` | `409` | Charon has no encryption key |
+| `E2EE_TOKEN_REJECTED` | `400` | The server rejected the access token |
+| `E2EE_TIMEOUT` | `400` | The server took too long |
+| `E2EE_FAILED` | `400` | Any other failure to set up or encrypt |
+| `E2EE_REQUEST_FAILED` | `500` | Charon could not handle the request |
+| `PROVIDER_TEST_PRIVATE_DESTINATION_DISABLED` | `400` | The server is on a private network and that is not allowed |
+| `PROVIDER_CREDENTIAL_UNREADABLE` | `400` | The saved access token cannot be opened |
+| `PROVIDER_VALIDATION_FAILED` | `400` | A value was refused; see `field` |
+| `PROVIDER_TYPE_DISABLED` | `400` | Matrix providers are switched off |
+| `PROVIDER_NOT_FOUND` | `404` | No such provider |
+| `INVALID_REQUEST` | `400` | The body is not valid JSON |
 
 #### Provider Types
 
@@ -2028,8 +2106,8 @@ Admin only. Body: `{"enabled": true}`.
 | Case | Response |
 | --- | --- |
 | Saved, or already that value | `200`, `{"type", "enabled"}` |
-| `enabled` missing or not a boolean | `400`, `error_code` `INVALID_REQUEST` |
-| Unknown type | `404`, `error_code` `UNSUPPORTED_PROVIDER_TYPE` |
+| `enabled` missing or not a boolean | `400`, `code` `INVALID_REQUEST` |
+| Unknown type | `404`, `code` `UNSUPPORTED_PROVIDER_TYPE` |
 
 Switching a type off keeps its saved providers and stops them from sending; it does not delete anything, and switching it back on resumes sending. A change writes one audit entry; saving the same value again does not.
 

@@ -681,6 +681,13 @@ Each person on your list must **verify** their Matrix device in Element. Charon 
 
 **Start over.** If the panel reports a problem with the saved setup that a normal setup cannot fix, a **"Start over"** button appears. It drops every identity Charon has remembered, so Charon trusts whatever identity each person shows next. It needs the recovery key. Only use it when you understand that trade-off, and confirm the dialog.
 
+Start over needs a bot device that has not been set up before, so get a new token first:
+
+- **"The stored encryption data cannot be opened":** first check that Charon still has the same encryption key. If the key is right, create a new token (Step 3), save it, click **"Set up"**, then click **"Start over"**.
+- **"This access token belongs to a different device":** create a new token (Step 3), save it and click **"Set up"**. If the same message appears again, click **"Start over"**.
+
+If you click **"Start over"** with the token that is already set up, Charon refuses and keeps what it has remembered.
+
 **If a message cannot be encrypted**
 
 Choose one of three options for each provider. The default is the second one.
@@ -723,7 +730,7 @@ Encryption hides the contents of an alert, not everything about it. Your server 
 
 **Backups, restores and going back to an older Charon**
 
-- **Restoring an older backup** brings back the older setup. Anything Charon learned about people after the backup is forgotten: it trusts the identity that someone it first saw after the backup shows next, and you may need to repeat a **"Trust again"** you did since then. If the bot's device no longer exists, create a new token (Step 3), then click **"Start over"**.
+- **Restoring an older backup** brings back the older setup. Anything Charon learned about people after the backup is forgotten: it trusts the identity that someone it first saw after the backup shows next, and you may need to repeat a **"Trust again"** you did since then. If the bot's device no longer exists, create a new token (Step 3), save it and click **"Set up"**. If the panel says the token belongs to a different device, click **"Start over"**.
 - A backup only works with the same encryption key that was set when it was made. See [Backup & Restore](backup-restore.md).
 - **Going back to an older Charon:** an older version cannot edit or turn off an encrypted Matrix provider, and it **sends nothing** for it. You can only delete it. Also, an older version ignores the admin-only setting for alert records, so **records of security alerts become visible to everyone who can sign in**. Charon has no button to delete these records, so keep this in mind before you go back.
 
