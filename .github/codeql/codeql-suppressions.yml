@@ -11,122 +11,30 @@
 #   AND result.locations[0].physicalLocation.region.startLine is within
 #       [line] or [line_range.start, line_range.end]
 #
-# Expiry: entries past review_by are treated as EXPIRED and stop
-# suppressing (the finding reverts to blocking, printed distinctly from a
-# brand-new/never-triaged finding so it's obvious a renewal decision is
-# needed). Bump review_by (with a dated "Extended ..." note in the reason,
-# mirroring .trivyignore's convention) or fix the underlying issue.
-#
-# This mechanism intentionally goes one step further than the existing
-# .trivyignore/.grype.yaml pattern: it is the *first* ignore-list in this
-# repo whose expiry is actually machine-enforced (see
-# scripts/security/codeql-findings-gate.sh). See PR #1218
-# (2026-08-04) for why — not retrofitted onto Trivy/Grype in the
-# same change.
+# Expiry: the findings gate (scripts/security/codeql-findings-gate.sh) treats
+# entries past review_by as EXPIRED and stops suppressing them. The same
+# review_by dates are enforced by scripts/ci/check-suppression-expiry.sh, which
+# also covers .grype.yaml, .trivyignore and SECURITY.md (CLAUDE.md
+# "Vulnerability Suppression Hygiene"). To renew an entry, re-verify it, add a
+# dated re-review note to its reason, and bump review_by; or fix the finding.
 suppressions:
   - rule_id: go/cookie-secure-not-set
     path: backend/internal/api/handlers/auth_handler.go
     line_range:
-      start: 167
-      end: 220
+      start: 184
+      end: 219
     reason: >
       Secure is false only when isLocalRequest(c) AND scheme != "https"
-      (loopback/RFC1918/IPv6-ULA/Tailscale-CGNAT origin over plain HTTP) —
-      every other path (HTTPS, or plain HTTP from a public host) still gets
-      secure=true, by design, for Charon's documented self-hosted LAN/VPN-
-      mesh deployment mode without TLS termination. See setSecureCookie's
-      doc comment (backend/internal/api/handlers/auth_handler.go) for the
-      full truth table. The in-source `codeql[go/cookie-secure-not-set]`
-      comment is correctly placed (standalone line, exactly startLine-1,
-      no code preceding it) per CodeQL's documented codeql[rule-id] syntax,
-      but a fresh local SARIF scan still shows no `suppressions` key on any
-      result in the file (not just this one) — a local CLI/query-pack
-      limitation for this call shape, not a placement error. This entry is
-      the documented fallback for that case. See
-      docs/issues/codeql-cookie-suppression-not-honored.md for the full
-      investigation history.
-      Extended 2026-10-03: the request-origin/auth handler changes in the
-      security hardening PRs shift the SetCookie sink between lines 187 and
-      ~202 depending on merge state, so the entry is widened to a
-      line_range; this is the only SetCookie call in the file.
-      Extended 2026-11-05: re-reviewed; behavior unchanged and still
-      intentional, in-source annotation still not honored by the CLI.
-      Extended 2026-11-15: the forwarded host and scheme helper moved that
-      logic out of auth_handler.go, so the sink moved up to ~181; the range
-      follows it. Behavior unchanged.
-      Extended 2026-12-01: a setter added above the cookie helper moved the
-      sink to ~187; the range end follows it. Behavior unchanged.
-      Extended 2026-12-06: the setCookie refactor moved the sink to line 211
-      (setCookie spans 185-220); the range end now covers the whole function.
-      Behavior unchanged.
+      (loopback/RFC1918/IPv6-ULA/Tailscale-CGNAT origin over plain HTTP).
+      Every other path still sets secure=true, by design, for Charon's
+      documented self-hosted LAN/VPN deployment without TLS termination.
+      See the setSecureCookie doc comment for the truth table. The in-source
+      codeql[go/cookie-secure-not-set] comment is not honored by the local
+      CLI for this call shape, so this entry is the suppression of record.
+      Investigation: docs/issues/codeql-cookie-suppression-not-honored.md.
+      Re-reviewed 2026-12-29: behavior unchanged and still intentional.
     added: "2026-08-04"
-    review_by: "2027-01-01"
-
-  - rule_id: go/log-injection
-    path: backend/internal/api/handlers/remote_server_handler.go
-    line_range:
-      start: 148
-      end: 153
-    reason: >
-      False positive. The logged value is the goroutine's `id uint`
-      parameter (bound from `server.ID`, a GORM-assigned numeric primary
-      key) written as the structured field `remote_server_id` — a Go
-      `uint` cannot carry newline/CR/control-char payloads, so no log
-      forgery is possible. CodeQL's taint tracker flags it only because
-      the enclosing `RemoteServerHandler.Update` also calls
-      `c.ShouldBindJSON`, marking the whole `server` struct request-
-      derived; two taint paths reach this one sink line, hence the
-      finding appears twice for the same location. The identical
-      `.WithField("host_id", host.ID)` uint logging in
-      proxy_host_handler.go is not flagged. Introduced by the per-monitor
-      uptime scheduler work — see PR #1290. The
-      in-source `// codeql[go/log-injection]` comment (standalone line,
-      exactly startLine-1, no preceding code) is the primary annotation;
-      this entry is the documented fallback for when a local SARIF scan
-      does not populate `result.suppressions` (see the
-      go/cookie-secure-not-set entry above for the same limitation).
-      Extended 2026-09-09: the management-API authorization hardening
-      (fix(security): apply deny-by-default authorization on management
-      API subroutes) changed RemoteServerHandler.RegisterRoutes to a
-      (read, admin *gin.RouterGroup) split, adding lines above Update and
-      shifting the sink from line 142 to ~148; widened to a line_range so
-      the multi-line `logger.Log().WithError(...).WithField(...).Warn(...)`
-      chain stays covered regardless of which line CodeQL anchors
-      startLine to. Moved 2026-11-15: the connection test changes added
-      imports and a helper to this file, shifting the sink to ~151; the
-      range follows it. Behavior unchanged.
-    added: "2026-08-27"
-    review_by: "2027-01-01"
-
-  - rule_id: go/log-injection
-    path: backend/internal/services/uptime_service.go
-    line_range:
-      start: 1551
-      end: 1557
-    reason: >
-      False positive. `UptimeService.SyncAndCheckForRemoteServer` logs its
-      `remoteServerID uint` argument as the structured field
-      `remote_server_id`; the value originates from `server.ID` at the
-      `go h.uptimeService.SyncAndCheckForRemoteServer(server.ID)` call
-      site in RemoteServerHandler.Create. A Go `uint` (GORM numeric
-      primary key) cannot carry newline/CR/control-char payloads, so no
-      log forgery is possible. CodeQL flags it only because
-      `RemoteServerHandler.Create` calls `c.ShouldBindJSON`, marking the
-      `server` struct request-derived. Introduced by the per-monitor
-      uptime scheduler work — see PR #1290. The
-      in-source `// codeql[go/log-injection]` comment (standalone line,
-      exactly startLine-1, no preceding code) is the primary annotation;
-      this entry is the documented fallback for when a local SARIF scan
-      does not populate `result.suppressions`. Extended 2026-08-31: the
-      uptime create/delete race fix (fix(uptime): coordinate monitor
-      teardown ...) added helper methods above this function, shifting the
-      sink from line 1475; widened to a line_range so the multi-line
-      `logger.Log().WithField(...).Debug(...)` chain stays covered
-      regardless of which line CodeQL anchors startLine to. Moved
-      2026-11-15: the monitor creation changes above this function shifted
-      the sink to ~1556; the range follows it. Behavior unchanged.
-    added: "2026-08-27"
-    review_by: "2027-01-01"
+    review_by: "2027-03-29"
 
   # Example entry (uncomment/copy when a new exception is needed):
   # - rule_id: go/example-rule-id

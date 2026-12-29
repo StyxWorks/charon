@@ -10,7 +10,7 @@ setup() {
   SCRIPT_UNDER_TEST="$REPO_ROOT/scripts/ci/check-suppression-expiry.sh"
 
   TREE="$BATS_TEST_TMPDIR/tree"
-  mkdir -p "$TREE/frontend"
+  mkdir -p "$TREE/frontend" "$TREE/.github/codeql"
   write_passing_tree "$TREE"
 
   export TODAY=2026-12-05
@@ -57,6 +57,16 @@ Unrelated section.
 EOF
   printf '{\n  "high": true,\n  "allowlist": []\n}\n' >"$root/audit-ci.json"
   printf '{\n  "high": true,\n  "allowlist": []\n}\n' >"$root/frontend/audit-ci.json"
+  cat >"$root/.github/codeql/codeql-suppressions.yml" <<'EOF'
+suppressions:
+  - rule_id: go/example-rule
+    path: backend/example.go
+    line: 1
+    reason: >
+      Example reason.
+    added: "2026-08-04"
+    review_by: "2027-01-01"
+EOF
 }
 
 teardown() {
@@ -272,16 +282,60 @@ EOF
 }
 
 @test "20 live tree: real repository files report their current state" {
-  # Documents reality rather than asserting a clean tree. At 2026-12-05 every
-  # suppression is current. At 2027-01-24 all 12 dated suppressions (7 grype,
-  # 3 trivy, 2 SECURITY.md) have passed their review date and fail the guard.
-  run env TODAY=2026-12-05 bash "$SCRIPT_UNDER_TEST"
+  # Documents reality rather than asserting a clean tree. The nine dated
+  # suppressions are: 5 grype, 1 trivy, 2 SECURITY.md, 1 CodeQL. At 2026-12-29
+  # all are current. At 2027-01-24 the four grype SQLite entries and the
+  # SQLite SECURITY.md entry (2027-01-23) have passed. The go-jose and CodeQL
+  # entries are due 2027-03-29.
+  run env TODAY=2026-12-29 bash "$SCRIPT_UNDER_TEST"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"12 dated entries checked, 0 failing."* ]]
+  [[ "$output" == *"9 dated entries checked, 0 failing."* ]]
 
   run env TODAY=2027-01-24 bash "$SCRIPT_UNDER_TEST"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"12 dated entries checked, 12 failing."* ]]
-  [[ "$output" == *".trivyignore:9: CVE-2026-116587"* ]]
+  [[ "$output" == *"9 dated entries checked, 5 failing."* ]]
   [[ "$output" == *"SECURITY.md: [HIGH] CVE-2026-154739"* ]]
+  [[ "$output" != *"CVE-2026-116587"* ]]
+
+  run env TODAY=2027-03-30 bash "$SCRIPT_UNDER_TEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".trivyignore:8: CVE-2026-116587"* ]]
+  [[ "$output" == *".github/codeql/codeql-suppressions.yml: go/cookie-secure-not-set"* ]]
+}
+
+@test "21 codeql review_by past due: exit 1 names rule and path" {
+  sed -i 's/2027-01-01/2026-11-01/' "$TREE/.github/codeql/codeql-suppressions.yml"
+  run_guard
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".github/codeql/codeql-suppressions.yml: go/example-rule [backend/example.go]"* ]]
+  [[ "$output" == *"review date 2026-11-01 has passed"* ]]
+}
+
+@test "22 codeql entry without review_by: exit 1 undated" {
+  sed -i '/review_by:/d' "$TREE/.github/codeql/codeql-suppressions.yml"
+  run_guard
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"undated"* ]]
+  [[ "$output" == *".github/codeql/codeql-suppressions.yml: go/example-rule [backend/example.go]"* ]]
+}
+
+@test "23 codeql malformed review_by: exit 2 names the entry" {
+  sed -i 's/2027-01-01/2027-1-1/' "$TREE/.github/codeql/codeql-suppressions.yml"
+  run_guard
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"malformed review date '2027-1-1'"* ]]
+  [[ "$output" == *"go/example-rule"* ]]
+}
+
+@test "24 codeql file missing: exit 2 required file" {
+  rm "$TREE/.github/codeql/codeql-suppressions.yml"
+  run_guard
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"required file missing"*"codeql-suppressions.yml"* ]]
+}
+
+@test "25 codeql list with no entries: exit 0" {
+  printf 'suppressions: []\n' >"$TREE/.github/codeql/codeql-suppressions.yml"
+  run_guard
+  [ "$status" -eq 0 ]
 }

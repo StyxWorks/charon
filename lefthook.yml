@@ -65,7 +65,7 @@ pre-commit:
 
     # Fails when a vulnerability suppression's review date has passed (CLAUDE.md "Vulnerability Suppression Hygiene").
     suppression-expiry:
-      glob: "{.grype.yaml,.trivyignore,SECURITY.md}"
+      glob: "{.grype.yaml,.trivyignore,SECURITY.md,.github/codeql/codeql-suppressions.yml}"
       run: bash scripts/ci/check-suppression-expiry.sh
 
     # Rejects citations of the per-feature plan file (see CLAUDE.md, "Citing Plans and Specs").

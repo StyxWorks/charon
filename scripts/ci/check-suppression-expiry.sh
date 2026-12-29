@@ -4,6 +4,7 @@
 #   - .grype.yaml          structured `expiry` field per ignore entry
 #   - .trivyignore         `exp:` / `Review by:` labels in each comment block
 #   - SECURITY.md          `review <date>` in each "## Known Vulnerabilities" entry
+#   - .github/codeql/codeql-suppressions.yml  `review_by` per suppression entry
 # and checks that audit-ci.json allowlists (root and frontend/) are readable.
 # audit-ci.json carries no date, so it is reported as a notice only.
 #
@@ -131,6 +132,21 @@ check_grype() {
   while IFS=$'\t' read -r vuln pkg expiry; do
     [[ -n $vuln ]] || continue
     check_due ".grype.yaml: $vuln [$pkg]" "$expiry"
+  done <<<"$rows"
+}
+
+# check_codeql: review_by of every CodeQL suppression. The findings gate treats
+# an expired entry as blocking, so an entry must not lapse unnoticed here either.
+CODEQL_SUPPRESSIONS=".github/codeql/codeql-suppressions.yml"
+check_codeql() {
+  local file="$ROOT/$CODEQL_SUPPRESSIONS" json rows rule path review_by
+  require_file "$file"
+  json="$(yaml_to_json "$file" '.')" || die_usage "could not parse $file as YAML"
+  rows="$(jq -r '(.suppressions // []) | .[] | [(.rule_id // "(no rule_id)"), (.path // "any"), ((.review_by // "") | tostring)] | @tsv' <<<"$json")" \
+    || die_usage "$file: suppressions must be a list of mappings"
+  while IFS=$'\t' read -r rule path review_by; do
+    [[ -n $rule ]] || continue
+    check_due "$CODEQL_SUPPRESSIONS: $rule [$path]" "$review_by"
   done <<<"$rows"
 }
 
@@ -276,6 +292,7 @@ check_audit_ci() {
 check_grype
 check_trivyignore
 check_security_md
+check_codeql
 check_audit_ci "$ROOT/audit-ci.json"
 check_audit_ci "$ROOT/frontend/audit-ci.json"
 
