@@ -18,3 +18,6 @@ export const LOGIN_PROTECTION_DOCS_URL = `${DOCS_SITE_URL}/features/login-protec
 
 /** How to provide the GeoIP country database when it is missing. */
 export const GEOIP_TROUBLESHOOTING_DOCS_URL = `${DOCS_SITE_URL}/troubleshooting/geoip-database/`
+
+/** How to prepare a bot account before turning on Matrix encryption. */
+export const MATRIX_ENCRYPTION_DOCS_URL = `${DOCS_SITE_URL}/features/notifications/#encrypted-matrix-messages`

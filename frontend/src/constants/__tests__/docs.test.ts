@@ -7,6 +7,7 @@ import {
   DOCS_SITE_URL,
   GEOIP_TROUBLESHOOTING_DOCS_URL,
   LOGIN_PROTECTION_DOCS_URL,
+  MATRIX_ENCRYPTION_DOCS_URL,
   SECURITY_DOCS_URL,
   TRUSTED_PROXIES_DOCS_URL,
 } from '../docs'
@@ -26,6 +27,10 @@ describe('docs constants', () => {
 
   it('points the GeoIP alert at the database troubleshooting page', () => {
     expect(GEOIP_TROUBLESHOOTING_DOCS_URL).toBe(`${DOCS_SITE_URL}/troubleshooting/geoip-database/`)
+  })
+
+  it('points the Matrix setup help at the encryption section of the notifications page', () => {
+    expect(MATRIX_ENCRYPTION_DOCS_URL).toBe(`${DOCS_SITE_URL}/features/notifications/#encrypted-matrix-messages`)
   })
 
   it('never contains a legacy /docs/ segment, the old owner name, or an uppercase project name', () => {

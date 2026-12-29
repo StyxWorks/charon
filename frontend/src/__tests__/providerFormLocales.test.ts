@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 
 import generatedFieldsSource from '../components/notifications/GeneratedProviderFields.tsx?raw'
 import generatedSettingsSource from '../components/notifications/generatedSettings.ts?raw'
+import encryptionFieldsSource from '../components/notifications/MatrixEncryptionFields.tsx?raw'
+import encryptionPanelSource from '../components/notifications/MatrixEncryptionPanel.tsx?raw'
 import providerFormSource from '../components/notifications/ProviderForm.tsx?raw'
 import typesPageSource from '../pages/NotificationProviderTypes.tsx?raw'
 import pageSource from '../pages/Notifications.tsx?raw'
@@ -10,7 +12,15 @@ import { localeTrees, missingLocaleKeys, readLocaleKey } from './utils/localeKey
 /** Every text key the notification provider screens name, also those chosen by a condition or a map. */
 const USED_KEYS = [
   ...new Set(
-    [generatedFieldsSource, generatedSettingsSource, providerFormSource, pageSource, typesPageSource].flatMap((source) =>
+    [
+      generatedFieldsSource,
+      generatedSettingsSource,
+      providerFormSource,
+      encryptionFieldsSource,
+      encryptionPanelSource,
+      pageSource,
+      typesPageSource,
+    ].flatMap((source) =>
       [...source.matchAll(/'(notificationProviders\.[A-Za-z0-9_.]+)'/g)].map((match) => match[1]),
     ),
   ),
@@ -28,6 +38,7 @@ describe('notification provider texts in every locale', () => {
     expect(USED_KEYS).toContain('notificationProviders.settingStored')
     expect(USED_KEYS).toContain('notificationProviders.telegramChatId')
     expect(USED_KEYS).toContain('notificationProviders.providerTypes.search')
+    expect(USED_KEYS).toContain('notificationProviders.encryption.reasonNoKey')
   })
 
   it('has a non-blank value for each key in every locale', () => {

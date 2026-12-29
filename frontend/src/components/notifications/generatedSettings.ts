@@ -3,9 +3,12 @@ import { effectiveOrigin } from './providerUrl';
 import type { NotificationProviderType, ProviderSetting } from '../../api/notificationProviderTypes';
 import type { NotificationProvider, ProviderSettingValue } from '../../api/notifications';
 import type { AppriseProviderFormValues } from './AppriseProviderFields';
+import type { EncryptionFormValues } from './matrixEncryptionSettings';
 
 /** Form values of the provider form. The extra keys are form-only and never sent as they are. */
 export type ProviderFormValues = AppriseProviderFormValues & {
+  /** The Matrix encryption fields, turned into `encryption` on save. */
+  encryption_form?: EncryptionFormValues;
   /** Setting key to true when its saved value is to be removed. */
   cleared_settings?: Record<string, boolean>;
   /** Group name (see `groupName`) to the key of the setting chosen in that group of alternatives. */
