@@ -543,6 +543,24 @@ Add / edit Matrix provider
   `aria-describedby`, status in a `role="status"` region, errors in `role="alert"`, status never by color
   alone, existing `Dialog` component for confirmations, full keyboard use.
 
+**Settled interface details** (backend, frontend and browser tests follow the same text):
+
+- After a new encrypted provider is created, the form stays open and switches to editing the saved provider, with
+  the panel and "Now set up encryption below." visible.
+- Status labels, always as text: "Not set up yet", "Ready", "Needs attention".
+- Unticking "Encrypt messages" on a saved encrypted provider opens the confirmation at once, with "Cancel" and
+  "Turn off encryption". Cancel leaves the box ticked. Nothing changes on the server until the form is saved.
+- Start over and Trust again dialogs confirm with "Start over" and "Trust again", each beside "Cancel".
+- "Start over" is offered for `E2EE_DEVICE_MISMATCH` and `E2EE_STATE_UNREADABLE`.
+- Saving `plain` without "I understand" sends nothing and shows a `role="alert"` that asks the admin to confirm.
+- The skipped list is a list named "People who did not get the last message". The API passes the module's
+  `reason` text through; the interface maps each to a plain label, and an unknown one to "could not get the key".
+- A non-admin response leaves `encryption` out; it is not null.
+- A missing acknowledgement is a 400 with `field: "encryption.acknowledge_plaintext"`. Create still answers 201.
+- The test endpoint accepts and ignores `encryption`: it uses the stored settings of a saved provider. A test of an
+  unsaved provider with encryption on is refused with `E2EE_NOT_SET_UP`; it never sends plain text.
+- A test send creates only the existing "test failed" record, not an "Alert not encrypted" one.
+
 ### 4.13 User documentation
 
 `docs/features/notifications.md`, Matrix section (replace the "plain text only" warning and the table cell):
