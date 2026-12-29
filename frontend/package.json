@@ -87,7 +87,7 @@
     "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-istanbul": "^5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
-    "@vitest/eslint-plugin": "^1.6.29",
+    "@vitest/eslint-plugin": "^1.6.30",
     "@vitest/ui": "^5.1.2",
     "audit-ci": "^8.1.1",
     "eslint": "^10.17.0",
