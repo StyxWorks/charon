@@ -21,6 +21,7 @@ import { waitForLoadingComplete } from '../utils/wait-helpers';
 
 const PROVIDERS_ENDPOINT = '/api/v1/notifications/providers';
 const PROVIDER_TYPES_ENDPOINT = '/api/v1/notifications/provider-types';
+const DOMAINS_ENDPOINT = '/api/v1/domains';
 
 /** A documentation address (RFC 5737): saving needs no DNS lookup, and nothing real is ever contacted. */
 const HOMESERVER = 'https://203.0.113.10';
@@ -38,7 +39,7 @@ interface EncryptionView {
   status: 'off' | 'not_set_up' | 'ready' | 'needs_attention';
   setup_at: string | null;
   last_error: { code: string; message: string; at: string } | null;
-  skipped: { user_id: string; device_id: string; reason: string }[];
+  skipped: { user_id: string; device_id: string; reason: string; can_reset: boolean }[];
   skipped_total: number;
 }
 
@@ -86,6 +87,7 @@ async function createMatrixProvider(
       name,
       type: 'matrix',
       enabled: true,
+      notify_domains: true,
       settings: { base_url: HOMESERVER, room_id: ROOM_ID, access_token: ACCESS_TOKEN },
       ...(onFailure && {
         encryption: {
@@ -272,6 +274,20 @@ test.describe('Matrix notification encryption', () => {
       });
     });
 
+    test('disables setup while a new access token is not saved', async ({ page, adminUser }) => {
+      const id = await createMatrixProvider(page, adminUser.token, providerName);
+      const accessToken = page.getByTestId('provider-setting-access_token');
+      await openNotificationsPage(page);
+      await openEditForm(page, id);
+      await expect(setUpButton(page)).toBeEnabled();
+
+      await accessToken.fill(`${ACCESS_TOKEN}-2`);
+      await expect(setUpButton(page)).toBeDisabled();
+
+      await saveProvider(page, id);
+      await expect(setUpButton(page)).toBeEnabled();
+    });
+
     test('turning encryption on for a saved provider keeps the form open for setup', async ({ page, adminUser }) => {
       const id = await createMatrixProvider(page, adminUser.token, providerName, null);
 
@@ -345,6 +361,31 @@ test.describe('Matrix notification encryption', () => {
         await waitForLoadingComplete(page);
         await page.getByRole('button', { name: /^notifications, \d+ new$/i }).click();
         await expect(page.getByText(`Provider ${providerName} test failed`)).toBeVisible();
+      });
+    });
+
+    test('an alert that cannot be encrypted is kept in the bell', async ({ page, adminUser }) => {
+      await createMatrixProvider(page, adminUser.token, providerName, 'skip');
+      const headers = authHeaders(adminUser.token);
+
+      await test.step('Adding a domain raises an alert', async () => {
+        const response = await page.request.post(DOMAINS_ENDPOINT, {
+          headers,
+          data: { name: `${providerName}.example.com` },
+        });
+        expect(response.status()).toBe(201);
+        const { uuid } = (await response.json()) as { uuid: string };
+        await page.request.delete(`${DOMAINS_ENDPOINT}/${uuid}`, { headers });
+      });
+
+      await test.step('The bell shows the alert under the name of the provider', async () => {
+        await expect(async () => {
+          await page.reload();
+          await waitForLoadingComplete(page);
+          await page.getByRole('button', { name: /^notifications, \d+ new$/i }).click();
+          await expect(page.getByText(`Alert not encrypted: ${providerName}`).first()).toBeVisible({ timeout: 2000 });
+          await expect(page.getByText(/a new domain was successfully added/i).first()).toBeVisible({ timeout: 2000 });
+        }).toPass({ timeout: 30000 });
       });
     });
   });
@@ -577,8 +618,8 @@ test.describe('Matrix notification encryption', () => {
         ...READY_VIEW,
         status: 'needs_attention',
         skipped: [
-          { user_id: BOB, device_id: 'BOBDEVICE', reason: 'unverified' },
-          { user_id: CAROL, device_id: 'CAROLDEVICE', reason: 'identity changed' },
+          { user_id: BOB, device_id: 'BOBDEVICE', reason: 'unverified', can_reset: false },
+          { user_id: CAROL, device_id: 'CAROLDEVICE', reason: 'identity changed', can_reset: true },
         ],
         skipped_total: 2,
       };
