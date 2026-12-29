@@ -196,3 +196,12 @@ func (m *matrixE2EEManager) record(providerID string, entry *matrixE2EEEntry, en
 	logger.Log().WithField("provider_id", providerID).WithField("skipped", total).WithField("reasons", reasons).
 		Warn("Matrix encryption: some recipients did not get the last message")
 }
+
+// clearError forgets why the last message of a provider could not be encrypted, after a setup that succeeded.
+func (m *matrixE2EEManager) clearError(providerID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if entry := m.entries[providerID]; entry != nil {
+		entry.health.LastError, entry.health.LastErrorAt = nil, time.Time{}
+	}
+}

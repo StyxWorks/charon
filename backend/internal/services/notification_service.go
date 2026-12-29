@@ -609,12 +609,14 @@ func (s *NotificationService) testProviderViaNotify(provider models.Notification
 	}
 	// The admin is always told why the test could not be encrypted, also when a fallback was delivered.
 	if cause := encryption.failure(ctx); cause != nil {
+		failed := &MatrixEncryptionError{Err: cause}
 		switch s.matrixFallback(ctx, provider, msg, cause, false) {
 		case matrixSentNotice:
-			return &MatrixFallbackError{Note: "A short notice was sent instead", Err: err}
+			return &MatrixFallbackError{Note: "A short notice was sent instead", Err: failed}
 		case matrixSentPlain:
-			return &MatrixFallbackError{Note: "The test message was sent without encryption", Err: err}
+			return &MatrixFallbackError{Note: "The test message was sent without encryption", Err: failed}
 		}
+		return failed
 	}
 	return err
 }

@@ -119,6 +119,8 @@ func TestCredentialRouteInventory_SessionOnlyDecisions(t *testing.T) {
 		"PUT /api/v1/dns-providers/:id/credentials/:cred_id",
 		"POST /api/v1/notifications/providers",
 		"PUT /api/v1/notifications/providers/:id",
+		"POST /api/v1/notifications/providers/:id/encryption/setup",
+		"POST /api/v1/notifications/providers/:id/encryption/reset-user",
 		"POST /api/v1/notifications/providers/webpush/provision",
 		"POST /api/v1/orthrus/agents",
 		"POST /api/v1/orthrus/agents/:uuid/rotate-key",

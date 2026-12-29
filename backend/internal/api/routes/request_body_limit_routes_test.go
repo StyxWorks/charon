@@ -15,8 +15,11 @@ import (
 )
 
 // bodyLimitedRoutes lists every route that reads a request body and must carry the body limit: the proxy and
-// redirection host writes, the two settings URL checks and the import upload, commit and cancel routes.
+// redirection host writes, the two settings URL checks, the import upload, commit and cancel routes, and the
+// notification encryption writes.
 var bodyLimitedRoutes = []string{
+	"POST /api/v1/notifications/providers/:id/encryption/setup",
+	"POST /api/v1/notifications/providers/:id/encryption/reset-user",
 	"POST /api/v1/proxy-hosts",
 	"PUT /api/v1/proxy-hosts/:uuid",
 	"POST /api/v1/proxy-hosts/test",

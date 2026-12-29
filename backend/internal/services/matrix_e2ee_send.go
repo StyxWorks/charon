@@ -127,7 +127,7 @@ func (o *matrixEncryption) encrypt(ctx context.Context, req matrix.EncryptReques
 		if changed := o.stillCurrent(context.WithoutCancel(ctx)); changed != nil {
 			return nil, changed
 		}
-		return nil, fmt.Errorf("encrypt: %w", err)
+		return nil, fmt.Errorf("encrypt: %w", markMatrixStateUnreadable(err))
 	}
 	return content, nil
 }

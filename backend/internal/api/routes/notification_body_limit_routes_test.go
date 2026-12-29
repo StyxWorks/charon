@@ -31,6 +31,8 @@ func TestNotificationWriteRoutes_OversizedBodyIsRefused413(t *testing.T) {
 		{http.MethodPut, "/api/v1/notifications/provider-types/gotify"},
 		{http.MethodPost, "/api/v1/notifications/providers"},
 		{http.MethodPut, "/api/v1/notifications/providers/1"},
+		{http.MethodPost, "/api/v1/notifications/providers/1/encryption/setup"},
+		{http.MethodPost, "/api/v1/notifications/providers/1/encryption/reset-user"},
 		{http.MethodPost, "/api/v1/notifications/providers/test"},
 		{http.MethodPost, "/api/v1/notifications/providers/preview"},
 		{http.MethodPost, "/api/v1/notifications/providers/webpush/provision"},

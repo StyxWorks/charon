@@ -50,6 +50,8 @@ type NotificationProvider struct {
 	// Encryption is what a create or update asks for on a Matrix provider. Nil keeps the stored choice.
 	// Never stored in this table.
 	Encryption *EncryptionRequest `gorm:"-" json:"-"`
+	// EncryptionView is what responses show of it. Set for Matrix providers only.
+	EncryptionView *EncryptionView `gorm:"-" json:"encryption,omitempty"`
 
 	// Notification Preferences
 	NotifyProxyHosts    bool `json:"notify_proxy_hosts" gorm:"default:true"`
@@ -144,4 +146,11 @@ type EncryptionRequest struct {
 	AllowedUsers         []string `json:"allowed_users"` // nil keeps the stored list
 	OnFailure            *string  `json:"on_failure"`    // nil keeps the stored mode
 	AcknowledgePlaintext bool     `json:"acknowledge_plaintext"`
+}
+
+// EncryptionView is the end-to-end encryption choice of a Matrix provider, as API responses show it.
+type EncryptionView struct {
+	Enabled      bool     `json:"enabled"`
+	AllowedUsers []string `json:"allowed_users,omitempty"`
+	OnFailure    string   `json:"on_failure,omitempty"`
 }
