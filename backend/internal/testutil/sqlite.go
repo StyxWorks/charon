@@ -17,6 +17,9 @@ import (
 // busyTimeoutMS matches the busy_timeout that database.Connect applies.
 const busyTimeoutMS = 5000
 
+// unlimitedIdleConns is above any connection count a test reaches, so a released connection always stays in the pool.
+const unlimitedIdleConns = 1 << 20
+
 var (
 	dsnCounter   atomic.Uint64
 	dsnUnsafeRun = regexp.MustCompile(`[^A-Za-z0-9_]+`)
@@ -175,7 +178,9 @@ func openDB(t testing.TB, dsn string, o dbOptions, walFile bool) *gorm.DB {
 		sqlDB.SetMaxOpenConns(1)
 		sqlDB.SetMaxIdleConns(1)
 	} else {
-		sqlDB.SetMaxIdleConns(2)
+		// Closing a surplus connection right after its query is cancelled races inside the driver: its cancellation
+		// goroutine reads the connection handle without the lock that Close holds (GitHub #2376).
+		sqlDB.SetMaxIdleConns(unlimitedIdleConns)
 	}
 
 	if err := checkPragmas(db, o.foreignKeys); err != nil {
