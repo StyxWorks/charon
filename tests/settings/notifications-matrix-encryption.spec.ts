@@ -11,8 +11,6 @@
  * (setup success and errors, skipped recipients, start over, trust again) are
  * stubbed with `page.route`, since a real setup needs cross-signing and key
  * claiming (covered by the Go fake homeserver test).
- *
- * The tests are `test.fixme` until the feature is implemented.
  */
 
 import type { Locator, Page, Route } from '@playwright/test';
@@ -24,7 +22,8 @@ import { waitForLoadingComplete } from '../utils/wait-helpers';
 const PROVIDERS_ENDPOINT = '/api/v1/notifications/providers';
 const PROVIDER_TYPES_ENDPOINT = '/api/v1/notifications/provider-types';
 
-const HOMESERVER = 'https://example.com';
+/** A documentation address (RFC 5737): saving needs no DNS lookup, and nothing real is ever contacted. */
+const HOMESERVER = 'https://203.0.113.10';
 const ROOM_ID = '!room:example.com';
 const ACCESS_TOKEN = 'not-a-real-access-token';
 const RECOVERY_KEY = 'EsTc not a real recovery key';
@@ -193,7 +192,7 @@ test.describe('Matrix notification encryption', () => {
   });
 
   test.describe('Turning encryption on', () => {
-    test.fixme('shows the encryption fields only once Encrypt messages is ticked', async ({ page }) => {
+    test('shows the encryption fields only once Encrypt messages is ticked', async ({ page }) => {
       await test.step('Open Add Provider and select Matrix', async () => {
         await openNotificationsPage(page);
         await openAddProviderFormWithMatrix(page);
@@ -224,7 +223,7 @@ test.describe('Matrix notification encryption', () => {
       });
     });
 
-    test.fixme('saves an encrypted provider and shows "not set up" in the panel', async ({ page }) => {
+    test('saves an encrypted provider and shows "not set up" in the panel', async ({ page }) => {
       await test.step('Fill a Matrix provider with encryption on', async () => {
         await openNotificationsPage(page);
         await openAddProviderFormWithMatrix(page);
@@ -258,7 +257,7 @@ test.describe('Matrix notification encryption', () => {
       });
     });
 
-    test.fixme('disables setup while encryption fields have unsaved changes', async ({ page, adminUser }) => {
+    test('disables setup while encryption fields have unsaved changes', async ({ page, adminUser }) => {
       const id = await createMatrixProvider(page, adminUser.token, providerName);
 
       await test.step('Open the saved encrypted provider', async () => {
@@ -273,7 +272,7 @@ test.describe('Matrix notification encryption', () => {
       });
     });
 
-    test.fixme('turning encryption on for a saved provider keeps the form open for setup', async ({ page, adminUser }) => {
+    test('turning encryption on for a saved provider keeps the form open for setup', async ({ page, adminUser }) => {
       const id = await createMatrixProvider(page, adminUser.token, providerName, null);
 
       await test.step('Edit the unencrypted provider and turn encryption on', async () => {
@@ -293,7 +292,7 @@ test.describe('Matrix notification encryption', () => {
       });
     });
 
-    test.fixme('a new access token keeps the form open to check setup again', async ({ page, adminUser }) => {
+    test('a new access token keeps the form open to check setup again', async ({ page, adminUser }) => {
       const id = await createMatrixProvider(page, adminUser.token, providerName);
       const accessToken = page.getByTestId('provider-setting-access_token');
       const recheckMessage = page.getByText(/setup must be checked again/i);
@@ -322,7 +321,7 @@ test.describe('Matrix notification encryption', () => {
   });
 
   test.describe('A message that cannot be encrypted', () => {
-    test.fixme('a test send reports an encryption error and the failure appears in the bell', async ({ page, adminUser }) => {
+    test('a test send reports an encryption error and the failure appears in the bell', async ({ page, adminUser }) => {
       const id = await createMatrixProvider(page, adminUser.token, providerName, 'skip');
       await openNotificationsPage(page);
 
@@ -351,7 +350,7 @@ test.describe('Matrix notification encryption', () => {
   });
 
   test.describe('Confirmations', () => {
-    test.fixme('sending without encryption needs the "I understand" confirmation', async ({ page }) => {
+    test('sending without encryption needs the "I understand" confirmation', async ({ page }) => {
       await test.step('Fill an encrypted provider and choose the plain failure mode', async () => {
         await openNotificationsPage(page);
         await openAddProviderFormWithMatrix(page);
@@ -393,7 +392,7 @@ test.describe('Matrix notification encryption', () => {
       });
     });
 
-    test.fixme('the API refuses the plain failure mode without the acknowledgement', async ({ page, adminUser }) => {
+    test('the API refuses the plain failure mode without the acknowledgement', async ({ page, adminUser }) => {
       const response = await page.request.post(PROVIDERS_ENDPOINT, {
         headers: authHeaders(adminUser.token),
         data: {
@@ -408,7 +407,7 @@ test.describe('Matrix notification encryption', () => {
       expect(await response.json()).toMatchObject({ field: 'encryption.acknowledge_plaintext' });
     });
 
-    test.fixme('turning encryption off asks for confirmation', async ({ page, adminUser }) => {
+    test('turning encryption off asks for confirmation', async ({ page, adminUser }) => {
       const id = await createMatrixProvider(page, adminUser.token, providerName);
       await openNotificationsPage(page);
       await openEditForm(page, id);
@@ -440,7 +439,7 @@ test.describe('Matrix notification encryption', () => {
   });
 
   test.describe('Non-admin', () => {
-    test.fixme('sees no encryption controls and is refused by the encryption endpoints', async ({ page, adminUser, regularUser }) => {
+    test('sees no encryption controls and is refused by the encryption endpoints', async ({ page, adminUser, regularUser }) => {
       const id = await createMatrixProvider(page, adminUser.token, providerName);
 
       await test.step('Log in as a non-admin and open the Notifications page', async () => {
@@ -488,7 +487,7 @@ test.describe('Matrix notification encryption', () => {
       await openEditForm(page, providerId);
     }
 
-    test.fixme('a successful setup shows ready and clears the recovery key', async ({ page }) => {
+    test('a successful setup shows ready and clears the recovery key', async ({ page }) => {
       let view = NOT_SET_UP_VIEW;
       let body: unknown = null;
       await stubEncryptionView(page, providerId, () => view);
@@ -513,7 +512,7 @@ test.describe('Matrix notification encryption', () => {
       });
     });
 
-    test.fixme('a setup error is announced and the recovery key is cleared', async ({ page }) => {
+    test('a setup error is announced and the recovery key is cleared', async ({ page }) => {
       const message = 'That recovery key does not belong to this account.';
       await stubEncryptionView(page, providerId, () => NOT_SET_UP_VIEW);
       await page.route(`**${PROVIDERS_ENDPOINT}/${providerId}/encryption/setup`, (route) =>
@@ -529,9 +528,9 @@ test.describe('Matrix notification encryption', () => {
       await expect(encryptionStatus(page, /not set up yet/i)).toBeVisible();
     });
 
-    test.fixme('a device mismatch offers Start over, which is confirmed first', async ({ page }) => {
+    test('a device mismatch offers Start over, which is confirmed first', async ({ page }) => {
       const message =
-        'This access token belongs to a different device than the one set up. Get a new token for the bot (one per encrypted provider), save it, then choose Start over.';
+        'This access token belongs to a different device than the one set up. Get a new token for the bot (one per encrypted provider), save it, then choose Set up. If this message appears again, choose Start over.';
       const bodies: unknown[] = [];
       let view = NOT_SET_UP_VIEW;
       await stubEncryptionView(page, providerId, () => view);
@@ -573,7 +572,7 @@ test.describe('Matrix notification encryption', () => {
       });
     });
 
-    test.fixme('lists the people who did not get the last message and can trust one again', async ({ page }) => {
+    test('lists the people who did not get the last message and can trust one again', async ({ page }) => {
       let view: EncryptionView = {
         ...READY_VIEW,
         status: 'needs_attention',
