@@ -27,10 +27,11 @@ Notifications can be triggered by various events:
 | **Web Push** | ✅ Yes | ✅ Browser Push | ✅ Native OS/Browser Notifications |
 | **Email** | ❌ No | ✅ SMTP | ✅ HTML Branded Templates |
 | **Matrix** | ✅ Yes | ✅ Your Matrix server | ⚠️ Plain text, or optional end-to-end encryption (Experimental) |
+| **MQTT** | ✅ Yes | ✅ Your MQTT broker | ✅ Template-Controlled (Experimental) |
 | **Notifiarr** | ✅ Yes | ✅ Notifiarr API | ✅ Template-Controlled |
 | **Trigv** | ✅ Yes | ✅ Trigv API | ✅ Template-Controlled |
 
-Matrix, Notifiarr and Trigv are switched **off** until an administrator turns them on. See [Matrix](#matrix), [Notifiarr](#notifiarr) and [Trigv](#trigv) for setup notes.
+Matrix, MQTT, Notifiarr and Trigv are switched **off** until an administrator turns them on. See [Matrix](#matrix), [MQTT](#mqtt), [Notifiarr](#notifiarr) and [Trigv](#trigv) for setup notes.
 
 Additional providers are planned for later staged releases.
 
@@ -131,7 +132,7 @@ Changing a room, chat or channel ID does not ask again, because your secret stil
 Charon can only read the newer protected settings with a version that knows about them. **Take a backup before you update, and keep it until you are sure you will not roll back** — if you do need to go back to an older version, restoring that backup is the quickest way to get every provider sending again, rather than re-entering each one by hand. If you update Charon and later roll back to an older version without a backup to restore, expect this:
 
 - **Seven older provider types may stop sending.** Discord, Slack, Gotify, Custom Webhook, Telegram, Pushover and ntfy use the new protected form. The older version cannot read it, so those providers stop sending. They are not deleted. Upgrading again, or entering their details again on the older version, starts them sending.
-- **Matrix and Notifiarr providers stop sending** on the older version, because it does not know those types.
+- **Matrix, MQTT and Notifiarr providers stop sending** on the older version, because it does not know those types.
 - **Encrypted Matrix providers** send nothing on the older version and can only be deleted. See [Encrypted Matrix Messages](#encrypted-matrix-messages).
 - **Web Push:** have each device subscribe again after going back.
 - **Mail server password:** enter it again.
@@ -193,7 +194,7 @@ One exception: when an address also has a raw space or a non-ASCII character, a 
 
 ### Notification Servers on Your Own Network
 
-By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, a self-hosted Matrix server, a self-hosted Pinglet server, or a self-hosted Apprise server, you can allow it.
+By default, Charon will not send notifications to addresses on your home network (such as `192.168.1.20`) or to services running in the same Docker setup as Charon. This keeps Charon from being tricked into reaching private services on your network. If you run your own notification server at home, such as Gotify, ntfy, a custom webhook receiver, a self-hosted Matrix server, an MQTT broker, a self-hosted Pinglet server, or a self-hosted Apprise server, you can allow it.
 
 **Turn it on (admins only)**
 
@@ -205,7 +206,7 @@ Only admins can change this switch. Other users can see it but cannot change it.
 
 **What the switch allows**
 
-- **Plain `http://` to your own network.** Once the switch is on, a server on your home network can use `http://`. This works only for addresses on your own network. Anything on the internet still needs `https://`.
+- **Plain `http://`, `mqtt://` and `ws://` to your own network.** Once the switch is on, a server on your home network can use `http://`. This works only for addresses on your own network. Anything on the internet still needs `https://`, `mqtts://` or `wss://`.
 - **Your home network ranges.** These include the `192.168.x.x`, `10.x.x.x` and `172.16.x.x` to `172.31.x.x` addresses that home routers hand out, plus Tailscale addresses (`100.64.x.x` to `100.127.x.x`).
 
 **What stays blocked, even with the switch on**
@@ -734,6 +735,45 @@ Encryption hides the contents of an alert, not everything about it. Your server 
 - A backup only works with the same encryption key that was set when it was made. See [Backup & Restore](backup-restore.md).
 - **Going back to an older Charon:** an older version cannot edit or turn off an encrypted Matrix provider, and it **sends nothing** for it. You can only delete it. Also, an older version ignores the admin-only setting for alert records, so **records of security alerts become visible to everyone who can sign in**. Charon has no button to delete these records, so keep this in mind before you go back.
 
+### MQTT
+
+> **Experimental.** This feature is new and has only been tried against **Mosquitto**, a common broker. Click **Send Test Notification** and check that the message arrives before you rely on it.
+
+MQTT is how many smart home tools, such as Home Assistant, pass messages to each other. A program called a **broker** (Mosquitto is a common one) sits in the middle: Charon posts each alert to a **topic** on the broker, and anything listening to that topic gets it. MQTT is **off by default**. An administrator turns it on under [Provider types](#turning-a-provider-type-on-or-off).
+
+If your broker runs on your home network, an admin must first turn on the **Private network servers** switch. See [Notification Servers on Your Own Network](#notification-servers-on-your-own-network).
+
+**Connect MQTT in Charon**
+
+1. Go to **Settings** → **Notifications** and click **"Add Provider"**
+2. Select **MQTT** as the service type
+3. Enter the **Broker URL** (see below) and a **Topic**, such as `home/charon`. The topic cannot contain `+` or `#`.
+4. Enter the user name and password, if your broker needs them
+5. Tick the events you want sent, then click **Save**
+6. Click **Send Test Notification** and check that the message arrives
+
+**The broker URL**
+
+| Starts with | What it is | Port when you leave it out | Where it works |
+| --- | --- | --- | --- |
+| `mqtts://` | Secure MQTT | 8883 | Anywhere |
+| `wss://` | Secure MQTT over WebSocket | 443 | Anywhere |
+| `mqtt://` | MQTT without protection | 1883 | Your private network only |
+| `ws://` | WebSocket without protection | 80 | Your private network only |
+
+For example, `mqtt://192.168.1.20` reaches a broker in your home. A WebSocket address often needs a path at the end, such as `ws://192.168.1.20:9001/mqtt`. With `mqtt://` and `ws://`, anyone on your network who can watch the traffic can read the password and the alerts, so use `mqtts://` if your broker offers it.
+
+**Advanced options**
+
+- **Quality of service:** `1` (the default) waits until the broker confirms the alert. `0` sends it without waiting.
+- **Retain:** the broker keeps the last alert and gives it to anything that starts listening later.
+- **Client ID:** leave this empty unless your broker asks for one. With a fixed one, two alerts sent at the same moment can disconnect each other.
+- **CA certificate:** paste your broker's CA certificate here if it uses one you made yourself. Charon then trusts only that one for this provider.
+
+If you change the broker or its CA certificate, Charon asks for the saved password again. Changing only the topic does not.
+
+If a test succeeds but nothing arrives, check that the user may publish to that topic. Some brokers, Mosquitto included, confirm a message they are not allowed to pass on. Others close the connection, and the test then says the broker did not confirm the message.
+
 ### Notifiarr
 
 Notifiarr is a third-party notification service with its own account. Charon can send alerts to it.
@@ -1007,7 +1047,7 @@ A **provider type** is a kind of service you can send alerts to, such as Discord
 3. Use the search box to find a type by its name, its type, or its category, such as **Chat** or **DevOps**. The list may grow over time, so search is the quickest way to find one.
 4. Click the switch next to a type to turn it on or off
 
-The screen also shows how many saved providers use each type. A new type that arrives with an update always starts **off**, so nothing starts sending without you choosing it. Matrix and Notifiarr start off for this reason.
+The screen also shows how many saved providers use each type. A new type that arrives with an update always starts **off**, so nothing starts sending without you choosing it. Matrix, MQTT and Notifiarr start off for this reason.
 
 ### What Happens When You Switch a Type Off
 
