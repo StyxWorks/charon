@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-0c51eaa288b544ec
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:a9018bbc8e15b647f430c4652fef64a2ad82c600133464ffd9e0a4db9ca29e87
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-c9fc69980f322065
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:e173ed8c0aae18a5d5ffb76695ef45d7d2c1e6262870417884c25355cb38ab37
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
@@ -62,7 +62,7 @@ ARG ZLIB_VERSION=1.4-r0
 # branch. The `alpine_3_25` repo in depName must follow the ALPINE_IMAGE branch.
 # MUSL_VERSION feeds scripts/toolchain-key.sh, so a bump rebuilds the prebuilt toolchain image.
 # renovate: datasource=repology depName=alpine_3_25/musl versioning=loose
-ARG MUSL_VERSION=1.2.6-r7
+ARG MUSL_VERSION=1.2.6-r9
 
 # ---- Shared BusyBox Floor ----
 # busybox (and its busybox-binsh / busybox-extras / ssl_client siblings) ship in the Alpine base
