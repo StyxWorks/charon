@@ -26,7 +26,6 @@ permissions:
   contents: read
   packages: read
   security-events: write
-  pull-requests: write   # Comment on PRs
 
 jobs:
   verify-sbom:
@@ -311,14 +310,13 @@ jobs:
           output-file: ${{ env.VULN_REPORT }}
 
       # A report that is missing, not JSON or lacks matches is an error inside the
-      # script, never a zero count. Counts go to GITHUB_ENV for the PR comment.
+      # script, never a zero count.
       - name: Process Vulnerability Results
         if: steps.scan.outcome == 'success'
         run: |
           set -euo pipefail
           scripts/ci/vuln-report.sh summarize --input "${VULN_REPORT}" > vuln-counts.env
           cat vuln-counts.env
-          cat vuln-counts.env >> "$GITHUB_ENV"
 
           CRITICAL=$(sed -n 's/^CRITICAL_VULNS=//p' vuln-counts.env)
           if [[ ${CRITICAL} -gt 0 ]]; then
@@ -329,7 +327,7 @@ jobs:
         if: steps.scan.outcome == 'success'
         run: |
           set -euo pipefail
-          # Up to 20 rows per severity keep the PR comment readable.
+          # Up to 20 rows per severity keep each uploaded file readable.
           for severity in Critical High Medium Low; do
             scripts/ci/vuln-report.sh details --input "${VULN_REPORT}" --severity "${severity}" --limit 20 \
               > "${severity,,}-vulns.txt"
@@ -378,288 +376,6 @@ jobs:
               echo "✅ Workflow completed successfully (scan skipped)"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Determine PR Number
-        id: pr-number
-        if: |
-          github.event_name == 'pull_request' ||
-          (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
-        with:
-          result-encoding: string
-          script: |
-            // Determine PR number from context
-            let prNumber;
-            if (context.eventName === 'pull_request') {
-              prNumber = context.issue.number;
-            } else if (context.eventName === 'workflow_run') {
-              const pullRequests = context.payload.workflow_run.pull_requests;
-              if (pullRequests && pullRequests.length > 0) {
-                prNumber = pullRequests[0].number;
-              }
-            }
-
-            if (!prNumber) {
-              console.log('No PR number found');
-              return '';
-            }
-
-            console.log(`Found PR number: ${prNumber}`);
-            return prNumber;
-
-      - name: Build PR Comment Body
-        id: comment-body
-        if: always() && steps.pr-number.outputs.result != ''
-        env:
-          IMAGE_EXISTS_OUTPUT: ${{ steps.image-check.outputs.exists }}
-          SBOM_VALID_OUTPUT: ${{ steps.validate-sbom.outputs.valid }}
-          SCAN_OUTCOME: ${{ steps.scan.outcome }}
-          RUN_NUMBER: ${{ github.run_number }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          TIMESTAMP=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
-          IMAGE_EXISTS="${IMAGE_EXISTS_OUTPUT}"
-          SBOM_VALID="${SBOM_VALID_OUTPUT}"
-          CRITICAL="${CRITICAL_VULNS:-0}"
-          HIGH="${HIGH_VULNS:-0}"
-          MEDIUM="${MEDIUM_VULNS:-0}"
-          LOW="${LOW_VULNS:-0}"
-          TOTAL=$((CRITICAL + HIGH + MEDIUM + LOW))
-
-          # Build comment body
-          COMMENT_BODY="## 🔒 Supply Chain Security Scan
-
-          **Last Updated**: ${TIMESTAMP}
-          **Workflow Run**: [#${RUN_NUMBER}](${RUN_URL})
-
-          ---
-
-          "
-
-          if [[ "${IMAGE_EXISTS}" != "true" ]]; then
-            COMMENT_BODY+="### ⏳ Status: Waiting for Image
-
-          The Docker image has not been built yet. This scan will run automatically once the docker-build workflow completes.
-
-          _This is normal for PR workflows._
-          "
-          elif [[ "${SBOM_VALID}" != "true" ]]; then
-            COMMENT_BODY+="### ⚠️ Status: SBOM Validation Failed
-
-          The Software Bill of Materials (SBOM) could not be validated. Please check the [workflow logs](${RUN_URL}) for details.
-
-          **Action Required**: Review and resolve SBOM generation issues.
-          "
-          elif [[ "${SCAN_OUTCOME}" != "success" ]]; then
-            # Never fall through to the counts: without a report they are unknown, not zero.
-            COMMENT_BODY+="### ❌ Status: Vulnerability Scan Failed
-
-          The vulnerability scan did not produce a usable report, so no result is shown. Please check the [workflow logs](${RUN_URL}) for details.
-          "
-          else
-            # Scan completed successfully
-            if [[ ${TOTAL} -eq 0 ]]; then
-              COMMENT_BODY+="### ✅ Status: No Vulnerabilities Detected
-
-          🎉 Great news! No security vulnerabilities were found in this image.
-
-          | Severity | Count |
-          |----------|-------|
-          | 🔴 Critical | 0 |
-          | 🟠 High | 0 |
-          | 🟡 Medium | 0 |
-          | 🔵 Low | 0 |
-          "
-            else
-              # Vulnerabilities found
-              if [[ ${CRITICAL} -gt 0 ]]; then
-                COMMENT_BODY+="### 🚨 Status: Critical Vulnerabilities Detected
-
-          ⚠️ **Action Required**: ${CRITICAL} critical vulnerabilities require immediate attention!
-          "
-              elif [[ ${HIGH} -gt 0 ]]; then
-                COMMENT_BODY+="### ⚠️ Status: High-Severity Vulnerabilities Detected
-
-          ${HIGH} high-severity vulnerabilities found. Please review and address.
-          "
-              else
-                COMMENT_BODY+="### 📊 Status: Vulnerabilities Detected
-
-          Security scan found ${TOTAL} vulnerabilities.
-          "
-              fi
-
-              COMMENT_BODY+="
-          | Severity | Count |
-          |----------|-------|
-          | 🔴 Critical | ${CRITICAL} |
-          | 🟠 High | ${HIGH} |
-          | 🟡 Medium | ${MEDIUM} |
-          | 🔵 Low | ${LOW} |
-          | **Total** | **${TOTAL}** |
-
-          ## 🔍 Detailed Findings
-
-          "
-
-              # Add detailed vulnerability tables by severity
-              # Critical Vulnerabilities
-              if [[ ${CRITICAL} -gt 0 ]]; then
-                COMMENT_BODY+="<details>
-          <summary>🔴 <b>Critical Vulnerabilities (${CRITICAL})</b></summary>
-
-          | CVE | Package | Current Version | Fixed Version | Description |
-          |-----|---------|----------------|---------------|-------------|
-          "
-
-                if [[ -f critical-vulns.txt && -s critical-vulns.txt ]]; then
-                  COMMENT_BODY+="$(cat critical-vulns.txt)"
-
-                  # If more than 20, add truncation message
-                  if [[ ${CRITICAL} -gt 20 ]]; then
-                    REMAINING=$((CRITICAL - 20))
-                    COMMENT_BODY+="
-
-          _...and ${REMAINING} more. View the [full scan results](${RUN_URL}) for complete details._
-          "
-                  fi
-                else
-                  COMMENT_BODY+="| N/A | N/A | N/A | N/A | Details unavailable |
-          "
-                fi
-
-                COMMENT_BODY+="
-          </details>
-
-          "
-              fi
-
-              # High Severity Vulnerabilities
-              if [[ ${HIGH} -gt 0 ]]; then
-                COMMENT_BODY+="<details>
-          <summary>🟠 <b>High Severity Vulnerabilities (${HIGH})</b></summary>
-
-          | CVE | Package | Current Version | Fixed Version | Description |
-          |-----|---------|----------------|---------------|-------------|
-          "
-
-                if [[ -f high-vulns.txt && -s high-vulns.txt ]]; then
-                  COMMENT_BODY+="$(cat high-vulns.txt)"
-
-                  if [[ ${HIGH} -gt 20 ]]; then
-                    REMAINING=$((HIGH - 20))
-                    COMMENT_BODY+="
-
-          _...and ${REMAINING} more. View the [full scan results](${RUN_URL}) for complete details._
-          "
-                  fi
-                else
-                  COMMENT_BODY+="| N/A | N/A | N/A | N/A | Details unavailable |
-          "
-                fi
-
-                COMMENT_BODY+="
-          </details>
-
-          "
-              fi
-
-              # Medium Severity Vulnerabilities
-              if [[ ${MEDIUM} -gt 0 ]]; then
-                COMMENT_BODY+="<details>
-          <summary>🟡 <b>Medium Severity Vulnerabilities (${MEDIUM})</b></summary>
-
-          | CVE | Package | Current Version | Fixed Version | Description |
-          |-----|---------|----------------|---------------|-------------|
-          "
-
-                if [[ -f medium-vulns.txt && -s medium-vulns.txt ]]; then
-                  COMMENT_BODY+="$(cat medium-vulns.txt)"
-
-                  if [[ ${MEDIUM} -gt 20 ]]; then
-                    REMAINING=$((MEDIUM - 20))
-                    COMMENT_BODY+="
-
-          _...and ${REMAINING} more. View the [full scan results](${RUN_URL}) for complete details._
-          "
-                  fi
-                else
-                  COMMENT_BODY+="| N/A | N/A | N/A | N/A | Details unavailable |
-          "
-                fi
-
-                COMMENT_BODY+="
-          </details>
-
-          "
-              fi
-
-              # Low Severity Vulnerabilities
-              if [[ ${LOW} -gt 0 ]]; then
-                COMMENT_BODY+="<details>
-          <summary>🔵 <b>Low Severity Vulnerabilities (${LOW})</b></summary>
-
-          | CVE | Package | Current Version | Fixed Version | Description |
-          |-----|---------|----------------|---------------|-------------|
-          "
-
-                if [[ -f low-vulns.txt && -s low-vulns.txt ]]; then
-                  COMMENT_BODY+="$(cat low-vulns.txt)"
-
-                  if [[ ${LOW} -gt 20 ]]; then
-                    REMAINING=$((LOW - 20))
-                    COMMENT_BODY+="
-
-          _...and ${REMAINING} more. View the [full scan results](${RUN_URL}) for complete details._
-          "
-                  fi
-                else
-                  COMMENT_BODY+="| N/A | N/A | N/A | N/A | Details unavailable |
-          "
-                fi
-
-                COMMENT_BODY+="
-          </details>
-
-          "
-              fi
-
-              COMMENT_BODY+="
-          📋 [View detailed vulnerability report](${RUN_URL})
-          "
-            fi
-          fi
-
-          COMMENT_BODY+="
-          ---
-
-          <sub><!-- supply-chain-security-comment --></sub>
-          "
-
-          # Save to file for the next step (handles multi-line)
-          echo "$COMMENT_BODY" > /tmp/comment-body.txt
-
-          # Also output for debugging
-          echo "Generated comment body:"
-          cat /tmp/comment-body.txt
-
-      - name: Find Existing PR Comment
-        id: find-comment
-        if: always() && steps.pr-number.outputs.result != ''
-        uses: peter-evans/find-comment@7bb51b3866e660a7eb06e08a0cf7d91463c82b67 # v4.0.1
-        with:
-          issue-number: ${{ steps.pr-number.outputs.result }}
-          comment-author: 'github-actions[bot]'
-          body-includes: '<!-- supply-chain-security-comment -->'
-
-      - name: Update or Create PR Comment
-        if: always() && steps.comment-body.outcome == 'success' && steps.pr-number.outputs.result != ''
-        uses: peter-evans/create-or-update-comment@e9ce7558a3004160b6faead2e02f5b034f67f4ce # v5.0.2
-        with:
-          issue-number: ${{ steps.pr-number.outputs.result }}
-          body-path: /tmp/comment-body.txt
-          edit-mode: replace
-          comment-id: ${{ steps.find-comment.outputs.comment-id }}
 
   # Checks what the build claims: the signature and the SBOM attestation must verify
   # against the identity the tag is signed under, on both registries, for the same digest.
