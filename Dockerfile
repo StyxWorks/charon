@@ -62,7 +62,7 @@ ARG ZLIB_VERSION=1.4-r0
 # branch. The `alpine_3_25` repo in depName must follow the ALPINE_IMAGE branch.
 # MUSL_VERSION feeds scripts/toolchain-key.sh, so a bump rebuilds the prebuilt toolchain image.
 # renovate: datasource=repology depName=alpine_3_25/musl versioning=loose
-ARG MUSL_VERSION=1.2.6-r7
+ARG MUSL_VERSION=1.2.6-r9
 
 # ---- Shared BusyBox Floor ----
 # busybox (and its busybox-binsh / busybox-extras / ssl_client siblings) ship in the Alpine base
