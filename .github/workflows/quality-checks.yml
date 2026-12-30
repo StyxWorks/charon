@@ -182,6 +182,12 @@ jobs:
       - name: bats (apt install helper)
         run: bats scripts/tests/apt-install.bats
 
+      - name: shellcheck (supply-chain findings helper)
+        run: shellcheck --severity=error scripts/ci/supply-chain-findings.sh
+
+      - name: bats (supply-chain findings helper)
+        run: bats scripts/tests/supply-chain-findings.bats
+
       - name: shellcheck (Playwright container helpers)
         run: shellcheck --severity=error scripts/ci/check-playwright-image-version.sh scripts/ci/run-playwright-container.sh
 
