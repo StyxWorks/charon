@@ -65,7 +65,7 @@ ARG ZLIB_VERSION=1.4-r0
 ARG MUSL_VERSION=1.2.6-r9
 
 # ---- Shared BusyBox Floor ----
-# busybox (and its busybox-binsh / busybox-extras / ssl_client siblings) ship in the Alpine base
+# busybox (and its busybox-binsh / ssl_client siblings) ship in the Alpine base
 # layer, which can lag behind the repo's fixed build (CVE-2026-140044 fixed in 1.37.0-r32). Like
 # musl, a minimum-version floor: the build always pulls the newest package Alpine publishes.
 # Consumed by the toolchain-runtime stage and the final runtime stage.
@@ -1055,7 +1055,7 @@ ARG ZLIB_VERSION
 # musl: minimum-version floor is declared globally (MUSL_VERSION, top of file). Alpine 3.25 runtime
 # branch only; the GOLANG_IMAGE builder stages do not apply it (see "Shared musl Floor").
 ARG MUSL_VERSION
-# busybox (busybox, busybox-binsh, busybox-extras): minimum-version floor for the final runtime
+# busybox (busybox, busybox-binsh): minimum-version floor for the final runtime
 # stage. A separate ARG from BUSYBOX_VERSION (top of file) on purpose: that ARG feeds
 # scripts/toolchain-key.sh, and raising it would force a toolchain image rebuild and pin bump.
 # Fixed build for CVE-2026-38753 is 1.38.0-r10; the base image layer can ship r9.
@@ -1073,15 +1073,17 @@ ARG CA_CERTIFICATES_VERSION=20261020-r0
 
 ARG SQLITE_VERSION
 
-# sqlite-libs / sqlite and busybox / busybox-extras are installed in the --upgrade step below, so a
+# sqlite-libs / sqlite and busybox are installed in the --upgrade step below, so a
 # stale cached base layer cannot satisfy them (the --upgrade step always runs in this layer).
 # The floors on busybox and sqlite apply to every architecture. They also cover CVE-2026-119586
 # (SQLite, fixed in 3.54.1-r1) and CVE-2026-38753 (BusyBox, fixed in 1.38.0-r10).
+# busybox-extras is not installed: Charon uses none of its applets (httpd, telnetd, tftpd, ...), and
+# CVE-2026-157324 (BusyBox httpd) has no fixed Alpine package.
 RUN apk add --no-cache --no-logfile \
     bash "ca-certificates-bundle>=${CA_CERTIFICATES_VERSION}" tzdata gettext libcap libcap-utils \
     c-ares "libxml2>=${LIBXML2_VERSION}" "zlib=${ZLIB_VERSION}" \
     && apk add --no-cache --no-logfile --upgrade "musl>=${MUSL_VERSION}" "musl-utils>=${MUSL_VERSION}" \
-    "busybox>=${BUSYBOX_RUNTIME_VERSION}" "busybox-extras>=${BUSYBOX_RUNTIME_VERSION}" \
+    "busybox>=${BUSYBOX_RUNTIME_VERSION}" \
     "sqlite-libs>=${SQLITE_VERSION}" "sqlite>=${SQLITE_VERSION}" \
     # CVE-2026-34743: xz-libs DoS via buffer overflow in index decoding (fixed in 5.8.3-r0)
     xz-libs

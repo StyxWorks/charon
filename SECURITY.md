@@ -60,7 +60,7 @@ weaker, just slower and unpinned. See `docs/ci/toolchain-image.md`.
 
 ## Known Vulnerabilities
 
-Last reviewed: 2026-12-29
+Last reviewed: 2026-12-30
 
 ---
 
@@ -86,6 +86,29 @@ publishes no fixed `sqlite` / `sqlite-libs` package yet (3.54.1-r1 is the newest
 Charon does not run these packages itself. Its database engine is a separate pure-Go build of SQLite
 3.54.1, made from the same upstream source, and Charon creates and queries no FTS5 tables. Do not run
 `sqlite3` against a database file you do not trust. Review 2027-01-23.
+
+---
+
+### [HIGH] CVE-2026-157324 · BusyBox httpd
+
+| Field | Value |
+| --- | --- |
+| **ID** | CVE-2026-157324 |
+| **Severity** | High |
+| **Status** | Awaiting Upstream (suppressed for `busybox` and `busybox-binsh` in `.grype.yaml`; `busybox-extras` is removed from the image) |
+
+**What**
+A flaw in BusyBox's `httpd` applet. Alpine publishes no fixed build yet (`busybox` 1.38.0-r13 is the newest in v3.25).
+
+**Where**
+
+- Component: the `httpd` applet, which ships only in the `busybox-extras` package. The runtime stage removes that package.
+- Target fix: an Alpine `busybox` build that includes the upstream fix.
+
+**How**
+The vulnerable code is not present in the runtime image once `busybox-extras` is removed. Charon does not run
+`httpd`, `telnetd`, `tftpd` or the other extras applets, and its health check uses the core `wget` applet.
+Review 2027-01-23.
 
 ---
 

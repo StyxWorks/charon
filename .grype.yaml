@@ -41,6 +41,28 @@ ignore:
       No fixed package. No Charon binary links this library.
     expiry: "2027-01-23"
 
+  # CVE-2026-157324: BusyBox httpd flaw. No fixed Alpine package (v3.25 busybox is 1.38.0-r13).
+  # Severity: HIGH — Packages: busybox and busybox-binsh 1.38.0-r13 (Alpine v3.25)
+  # Status: The vulnerable httpd applet lives only in busybox-extras, which the runtime stage removes.
+  # Grype matches on the busybox package version, so these entries cover the scanner match only.
+  # busybox-extras is deliberately NOT suppressed: the Dockerfile removes it instead.
+  #
+  # Review: Revisit once Alpine publishes a fixed busybox; then remove these entries and the SECURITY.md entry.
+  - vulnerability: CVE-2026-157324
+    package:
+      name: busybox
+      type: apk
+    reason: |
+      No fixed package. The httpd applet is only in busybox-extras, which the runtime image does not carry.
+    expiry: "2027-01-23"
+  - vulnerability: CVE-2026-157324
+    package:
+      name: busybox-binsh
+      type: apk
+    reason: |
+      No fixed package. Same BusyBox build as busybox; the httpd code is not reachable from it.
+    expiry: "2027-01-23"
+
 # Output configuration (optional)
 # These settings can be overridden via CLI flags
 output: json
