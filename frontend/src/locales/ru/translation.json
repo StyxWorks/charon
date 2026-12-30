@@ -1221,6 +1221,7 @@
     "settingClear": "Удалить сохранённое значение",
     "settingDefault": "По умолчанию: {{value}}",
     "settingReenterHint": "Адрес сервера изменился. Введите это значение снова.",
+    "settingAddressSchemes": "Введите адрес, который начинается с одного из следующих: {{value}}",
     "settingWholeNumber": "Введите целое число.",
     "settingListHelp": "По одной записи в строке.",
     "settingChooseOne": "Заполните одно из этих полей",

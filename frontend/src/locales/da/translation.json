@@ -1221,6 +1221,7 @@
     "settingClear": "Fjern den gemte værdi",
     "settingDefault": "Standard: {{value}}",
     "settingReenterHint": "Serveradressen er ændret. Indtast denne værdi igen.",
+    "settingAddressSchemes": "Indtast en adresse, der starter med en af disse: {{value}}",
     "settingWholeNumber": "Indtast et helt tal.",
     "settingListHelp": "Én post pr. linje.",
     "settingChooseOne": "Udfyld én af disse",

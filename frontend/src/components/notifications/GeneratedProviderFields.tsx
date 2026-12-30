@@ -6,7 +6,7 @@ import { Input } from '../ui/Input';
 import {
   groupName,
   isBlankSetting,
-  isHttpAddress,
+  isAddressWithScheme,
   isWholeNumber,
   serverChanged,
   settingLabel,
@@ -75,7 +75,11 @@ const SettingField: FC<SettingFieldProps> = ({
       if (!needed || stored) return true;
       return t(setting.type === 'url' ? 'notificationProviders.urlRequired' : 'errors.required');
     }
-    if (setting.type === 'url' && !isHttpAddress(text)) return t('notificationProviders.invalidUrl');
+    if (setting.type === 'url' && !isAddressWithScheme(text, setting.schemes)) {
+      return setting.schemes
+        ? t('notificationProviders.settingAddressSchemes', { value: setting.schemes.map((scheme) => `${scheme}://`).join(', ') })
+        : t('notificationProviders.invalidUrl');
+    }
     if (setting.type === 'number' && !isWholeNumber(text)) return t('notificationProviders.settingWholeNumber');
     return true;
   };

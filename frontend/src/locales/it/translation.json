@@ -1221,6 +1221,7 @@
     "settingClear": "Rimuovi il valore salvato",
     "settingDefault": "Predefinito: {{value}}",
     "settingReenterHint": "L'indirizzo del server è cambiato. Inserisci di nuovo questo valore.",
+    "settingAddressSchemes": "Inserisci un indirizzo che inizi con uno di questi: {{value}}",
     "settingWholeNumber": "Inserisci un numero intero.",
     "settingListHelp": "Una voce per riga.",
     "settingChooseOne": "Compila uno di questi campi",

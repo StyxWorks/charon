@@ -1221,6 +1221,7 @@
     "settingClear": "Fjern den lagrede verdien",
     "settingDefault": "Standard: {{value}}",
     "settingReenterHint": "Serveradressen er endret. Skriv inn denne verdien på nytt.",
+    "settingAddressSchemes": "Skriv inn en adresse som starter med en av disse: {{value}}",
     "settingWholeNumber": "Skriv inn et heltall.",
     "settingListHelp": "Én oppføring per linje.",
     "settingChooseOne": "Fyll ut én av disse",

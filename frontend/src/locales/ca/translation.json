@@ -1221,6 +1221,7 @@
     "settingClear": "Elimina el valor desat",
     "settingDefault": "Per defecte: {{value}}",
     "settingReenterHint": "L'adreça del servidor ha canviat. Introduïu aquest valor de nou.",
+    "settingAddressSchemes": "Introduïu una adreça que comenci per un d'aquests: {{value}}",
     "settingWholeNumber": "Introduïu un nombre enter.",
     "settingListHelp": "Una entrada per línia.",
     "settingChooseOne": "Ompliu un d'aquests camps",

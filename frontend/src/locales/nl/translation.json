@@ -1221,6 +1221,7 @@
     "settingClear": "Opgeslagen waarde verwijderen",
     "settingDefault": "Standaard: {{value}}",
     "settingReenterHint": "Het serveradres is gewijzigd. Voer deze waarde opnieuw in.",
+    "settingAddressSchemes": "Voer een adres in dat begint met een van deze: {{value}}",
     "settingWholeNumber": "Voer een geheel getal in.",
     "settingListHelp": "Eén item per regel.",
     "settingChooseOne": "Vul een van deze in",

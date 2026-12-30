@@ -1221,6 +1221,7 @@
     "settingClear": "Ta bort det sparade värdet",
     "settingDefault": "Standard: {{value}}",
     "settingReenterHint": "Serveradressen har ändrats. Ange det här värdet igen.",
+    "settingAddressSchemes": "Ange en adress som börjar med något av dessa: {{value}}",
     "settingWholeNumber": "Ange ett heltal.",
     "settingListHelp": "En post per rad.",
     "settingChooseOne": "Fyll i en av dessa",

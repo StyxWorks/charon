@@ -54,9 +54,9 @@ describe('notification provider texts in every locale', () => {
     expect(missingLocaleKeys(keys)).toEqual([])
   })
 
-  it('keeps the {{value}} placeholder of the default text in every locale', () => {
+  it.each(['settingDefault', 'settingAddressSchemes'])('keeps the {{value}} placeholder of %s in every locale', (key) => {
     const missing = Object.entries(localeTrees)
-      .filter(([, tree]) => !String(readLocaleKey(tree, 'notificationProviders.settingDefault')).includes('{{value}}'))
+      .filter(([, tree]) => !String(readLocaleKey(tree, `notificationProviders.${key}`)).includes('{{value}}'))
       .map(([path]) => path)
     expect(missing).toEqual([])
   })

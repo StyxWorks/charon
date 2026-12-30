@@ -1221,6 +1221,7 @@
     "settingClear": "Odebrat uloženou hodnotu",
     "settingDefault": "Výchozí: {{value}}",
     "settingReenterHint": "Adresa serveru se změnila. Zadejte tuto hodnotu znovu.",
+    "settingAddressSchemes": "Zadejte adresu, která začíná jedním z těchto: {{value}}",
     "settingWholeNumber": "Zadejte celé číslo.",
     "settingListHelp": "Jedna položka na řádek.",
     "settingChooseOne": "Vyplňte jednu z těchto možností",

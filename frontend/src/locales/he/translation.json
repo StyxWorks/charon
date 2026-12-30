@@ -1221,6 +1221,7 @@
     "settingClear": "הסרת הערך השמור",
     "settingDefault": "ברירת מחדל: {{value}}",
     "settingReenterHint": "כתובת השרת השתנתה. הזינו ערך זה שוב.",
+    "settingAddressSchemes": "הזינו כתובת שמתחילה באחד מאלה: {{value}}",
     "settingWholeNumber": "הזינו מספר שלם.",
     "settingListHelp": "רשומה אחת בכל שורה.",
     "settingChooseOne": "מלאו אחד מאלה",

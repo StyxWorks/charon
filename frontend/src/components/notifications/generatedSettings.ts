@@ -46,12 +46,26 @@ export const settingLabel = (t: (key: string) => string, providerType: string, s
 export const isBlankSetting = (value: ProviderSettingValue | undefined): boolean =>
   value === undefined || (typeof value === 'string' && value.trim() === '') || (Array.isArray(value) && value.length === 0);
 
-export const isHttpAddress = (value: string): boolean => {
+/** True when an address parses and starts with one of the schemes, by default http and https. */
+export const isAddressWithScheme = (value: string, schemes: readonly string[] = ['http', 'https']): boolean => {
   try {
-    return ['http:', 'https:'].includes(new URL(value.trim()).protocol);
+    const { protocol, hostname } = new URL(value.trim());
+    return schemes.includes(protocol.slice(0, -1)) && hostname !== '';
   } catch {
     return false;
   }
+};
+
+/** Default ports of the schemes for which a browser reports no origin. */
+const BROKER_PORTS: Readonly<Record<string, string>> = { 'mqtt:': '1883', 'mqtts:': '8883' };
+
+/** `effectiveOrigin` that also covers the broker schemes. */
+const addressOrigin = (address: string): string => {
+  const origin = effectiveOrigin(address);
+  if (origin !== '' || !URL.canParse(address)) return origin;
+  const { protocol, hostname, port } = new URL(address);
+  const defaultPort = BROKER_PORTS[protocol];
+  return defaultPort ? `${protocol}//${hostname.toLowerCase()}:${port || defaultPort}` : '';
 };
 
 export const isWholeNumber = (value: string): boolean =>
@@ -163,7 +177,7 @@ export const serverChanged = (
   type.settings.some((setting) => {
     if (!isAddressSetting(setting) || setting.secret) return false;
     const originOf = (value: ProviderSettingValue | undefined) =>
-      effectiveOrigin(isBlankSetting(value) ? setting.default : String(value).trim());
+      addressOrigin(isBlankSetting(value) ? setting.default : String(value).trim());
     const before = originOf(provider?.settings?.[setting.key]);
     const after = originOf(values?.[setting.key]);
     return before !== '' && after !== '' && before !== after;

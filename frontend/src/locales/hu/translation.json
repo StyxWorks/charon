@@ -1221,6 +1221,7 @@
     "settingClear": "Mentett érték eltávolítása",
     "settingDefault": "Alapértelmezett: {{value}}",
     "settingReenterHint": "A kiszolgáló címe megváltozott. Add meg újra ezt az értéket.",
+    "settingAddressSchemes": "Adj meg egy címet, amely ezek egyikével kezdődik: {{value}}",
     "settingWholeNumber": "Adj meg egy egész számot.",
     "settingListHelp": "Soronként egy bejegyzés.",
     "settingChooseOne": "Töltsd ki ezek egyikét",

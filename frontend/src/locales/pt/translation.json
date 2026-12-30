@@ -1221,6 +1221,7 @@
     "settingClear": "Remover o valor salvo",
     "settingDefault": "Padrão: {{value}}",
     "settingReenterHint": "O endereço do servidor mudou. Digite este valor novamente.",
+    "settingAddressSchemes": "Digite um endereço que comece com um destes: {{value}}",
     "settingWholeNumber": "Digite um número inteiro.",
     "settingListHelp": "Uma entrada por linha.",
     "settingChooseOne": "Preencha um destes",

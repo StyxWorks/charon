@@ -1221,6 +1221,7 @@
     "settingClear": "Уклони сачувану вредност",
     "settingDefault": "Подразумевано: {{value}}",
     "settingReenterHint": "Адреса сервера је промењена. Унесите ову вредност поново.",
+    "settingAddressSchemes": "Унесите адресу која почиње једним од следећих: {{value}}",
     "settingWholeNumber": "Унесите цео број.",
     "settingListHelp": "Један унос по реду.",
     "settingChooseOne": "Попуните једно од ових поља",

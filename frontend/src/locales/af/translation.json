@@ -1221,6 +1221,7 @@
     "settingClear": "Verwyder die gestoorde waarde",
     "settingDefault": "Verstek: {{value}}",
     "settingReenterHint": "Die bedieneradres het verander. Voer hierdie waarde weer in.",
+    "settingAddressSchemes": "Voer 'n adres in wat met een van hierdie begin: {{value}}",
     "settingWholeNumber": "Voer 'n heelgetal in.",
     "settingListHelp": "Een inskrywing per reël.",
     "settingChooseOne": "Vul een van hierdie in",

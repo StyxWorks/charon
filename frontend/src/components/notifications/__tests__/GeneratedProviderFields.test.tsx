@@ -132,6 +132,22 @@ describe('GeneratedProviderFields', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it('takes the schemes the server names for an address, and no others', async () => {
+    renderSettings([makeSetting({ key: 'broker', type: 'url', required: true, schemes: ['mqtts', 'mqtt'] })])
+
+    await user.type(field('broker'), 'https://broker.example.com')
+    await save()
+    expect(await screen.findByTestId('provider-setting-broker-error')).toHaveTextContent(
+      'notificationProviders.settingAddressSchemes:mqtts://, mqtt://',
+    )
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    await user.clear(field('broker'))
+    await user.type(field('broker'), 'mqtts://broker.example.com')
+    await save()
+    expect(onSubmit).toHaveBeenCalledWith({ settings: { broker: 'mqtts://broker.example.com' }, clear_settings: [] })
+  })
+
   describe('secrets', () => {
     it('masks a new secret, can show it, and does not mention a saved value', async () => {
       renderSettings([makeSetting({ key: 'token', secret: true, required: true, example: 'fake' })])

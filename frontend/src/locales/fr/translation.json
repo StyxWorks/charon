@@ -1362,6 +1362,7 @@
     "settingClear": "Supprimer la valeur enregistrée",
     "settingDefault": "Par défaut : {{value}}",
     "settingReenterHint": "L'adresse du serveur a changé. Saisissez à nouveau cette valeur.",
+    "settingAddressSchemes": "Saisissez une adresse qui commence par l'un de ces préfixes : {{value}}",
     "settingWholeNumber": "Saisissez un nombre entier.",
     "settingListHelp": "Une entrée par ligne.",
     "settingChooseOne": "Renseignez l'un de ces champs",

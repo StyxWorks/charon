@@ -1221,6 +1221,7 @@
     "settingClear": "保存した値を削除",
     "settingDefault": "既定値: {{value}}",
     "settingReenterHint": "サーバーのアドレスが変わりました。この値をもう一度入力してください。",
+    "settingAddressSchemes": "次のいずれかで始まるアドレスを入力してください: {{value}}",
     "settingWholeNumber": "整数を入力してください。",
     "settingListHelp": "1 行に 1 件ずつ入力してください。",
     "settingChooseOne": "次のいずれか 1 つを入力",

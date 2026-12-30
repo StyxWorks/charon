@@ -25,6 +25,8 @@ export interface ProviderSetting {
   /** The value used when the setting is unset, as text. */
   default: string;
   choices: ProviderSettingChoice[];
+  /** The URL schemes an address takes. Absent when they are http and https. */
+  schemes?: string[];
 }
 
 /** A provider type Charon can offer, with what the client needs to list it and draw its form. */

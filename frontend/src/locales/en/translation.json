@@ -1362,6 +1362,7 @@
     "settingClear": "Remove the saved value",
     "settingDefault": "Default: {{value}}",
     "settingReenterHint": "The server address changed. Enter this value again.",
+    "settingAddressSchemes": "Enter an address that starts with one of these: {{value}}",
     "settingWholeNumber": "Enter a whole number.",
     "settingListHelp": "One entry per line.",
     "settingChooseOne": "Fill in one of these",
