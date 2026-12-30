@@ -1221,6 +1221,7 @@
     "settingClear": "إزالة القيمة المحفوظة",
     "settingDefault": "الافتراضي: {{value}}",
     "settingReenterHint": "تغيّر عنوان الخادم. أدخل هذه القيمة مرة أخرى.",
+    "settingAddressSchemes": "أدخل عنوانًا يبدأ بأحد ما يلي: {{value}}",
     "settingWholeNumber": "أدخل عددًا صحيحًا.",
     "settingListHelp": "إدخال واحد في كل سطر.",
     "settingChooseOne": "املأ واحدًا من هذه",

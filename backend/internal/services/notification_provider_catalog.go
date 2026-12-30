@@ -120,6 +120,8 @@ var reviewedRecipientSettings = map[string]bool{
 	"pushover.user_key":    true,
 	"matrix.room_id":       true,
 	"notifiarr.channel_id": true,
+	// The broker is broker_url.
+	"mqtt.topic": true,
 }
 
 // offerableInputTypes are the input types a generated form can draw.
@@ -228,26 +230,32 @@ func classifyProviderType(providerType string, description notify.Description, d
 
 // exclusionReason says why a described type cannot be generated, or returns "" if it can.
 func exclusionReason(description *notify.Description, entry *providerTypeSpec) string {
-	if description.Connection != notify.ConnectionHTTP {
+	// What Charon supplies to make the connection: the guarded transport, or the guarded dialer of a reviewed
+	// direct type, which its description lists as host code.
+	guard := transportSettingKey
+	_, reviewedDirect := directProviders[entry.Type]
+	switch {
+	case description.Connection == notify.ConnectionDirect && reviewedDirect:
+		guard = dialerSettingKey
+	case description.Connection != notify.ConnectionHTTP:
 		return fmt.Sprintf("unsupported connection %q", description.Connection)
-	}
-	if description.HostCode != "" {
+	case description.HostCode != "":
 		return "needs host code"
 	}
 
-	usesTransport := false
+	usesGuard := false
 	for i := range description.Settings {
 		setting := &description.Settings[i]
 		if !setting.Required || !setting.HostProvided {
 			continue
 		}
-		if setting.Key != transportSettingKey {
+		if setting.Key != guard {
 			return fmt.Sprintf("requires host-provided setting %q", setting.Key)
 		}
-		usesTransport = true
+		usesGuard = true
 	}
-	if !usesTransport {
-		return "does not require the guarded transport"
+	if !usesGuard {
+		return "does not require the guarded " + guard
 	}
 
 	for i := range entry.Settings {

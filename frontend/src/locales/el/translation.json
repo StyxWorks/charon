@@ -1221,6 +1221,7 @@
     "settingClear": "Κατάργηση της αποθηκευμένης τιμής",
     "settingDefault": "Προεπιλογή: {{value}}",
     "settingReenterHint": "Η διεύθυνση του διακομιστή άλλαξε. Εισαγάγετε ξανά αυτήν την τιμή.",
+    "settingAddressSchemes": "Εισαγάγετε μια διεύθυνση που ξεκινά με ένα από τα εξής: {{value}}",
     "settingWholeNumber": "Εισαγάγετε έναν ακέραιο αριθμό.",
     "settingListHelp": "Μία καταχώριση ανά γραμμή.",
     "settingChooseOne": "Συμπληρώστε ένα από αυτά",

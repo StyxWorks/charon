@@ -1221,6 +1221,7 @@
     "settingClear": "Kaydedilen değeri kaldır",
     "settingDefault": "Varsayılan: {{value}}",
     "settingReenterHint": "Sunucu adresi değişti. Bu değeri yeniden girin.",
+    "settingAddressSchemes": "Şunlardan biriyle başlayan bir adres girin: {{value}}",
     "settingWholeNumber": "Bir tam sayı girin.",
     "settingListHelp": "Her satıra bir girdi.",
     "settingChooseOne": "Bunlardan birini doldurun",

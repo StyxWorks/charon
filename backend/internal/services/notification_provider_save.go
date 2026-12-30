@@ -316,9 +316,13 @@ func (s *NotificationService) checkAddressSettings(spec providerTypeSpec, values
 		field := settingFieldPrefix + setting.Key
 		address := settingText(values, setting.Key)
 		var err error
-		if spec.SelfHosted {
+		direct, isDirect := directProviderFor(spec.Type)
+		switch {
+		case isDirect:
+			err = validateDirectDestination(direct, address, s.addressPolicyFor(spec.Type), field)
+		case spec.SelfHosted:
 			err = validateProviderDestination(address, s.addressPolicyFor(spec.Type), field)
-		} else {
+		default:
 			_, err = checkDestinationShape(address, field)
 		}
 		if err != nil {

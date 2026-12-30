@@ -134,7 +134,7 @@ func renderPreviewBody(p models.NotificationProvider, msg notify.Message) (strin
 // a plain-text one.
 func renderPreviewPost(p models.NotificationProvider, msg notify.Message) (body, contentType string, err error) {
 	w, capture := newPreviewCaptureWrapper()
-	sender, err := buildNotifySender(p, w)
+	sender, err := newPreviewSender(p, w)
 	if err != nil {
 		return "", "", err
 	}

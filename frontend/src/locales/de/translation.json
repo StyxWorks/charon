@@ -1362,6 +1362,7 @@
     "settingClear": "Gespeicherten Wert entfernen",
     "settingDefault": "Standard: {{value}}",
     "settingReenterHint": "Die Serveradresse hat sich geändert. Gib diesen Wert erneut ein.",
+    "settingAddressSchemes": "Gib eine Adresse ein, die mit einem der folgenden beginnt: {{value}}",
     "settingWholeNumber": "Gib eine ganze Zahl ein.",
     "settingListHelp": "Ein Eintrag pro Zeile.",
     "settingChooseOne": "Fülle eines davon aus",

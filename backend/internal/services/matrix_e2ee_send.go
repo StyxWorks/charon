@@ -64,7 +64,11 @@ func unencryptedCopy(p models.NotificationProvider) models.NotificationProvider 
 func (s *NotificationService) senderFor(p models.NotificationProvider) (sender notify.Sender, encryption *matrixEncryption, err error) {
 	w := s.wrapperFor(p.Type)
 	if p.SettingsVersion != encryptedSettingsVersion {
-		sender, err = buildNotifySender(p, w)
+		opts, connErr := s.directConnectionFor(p)
+		if connErr != nil {
+			return nil, nil, connErr
+		}
+		sender, err = buildNotifySender(p, w, opts...)
 		return sender, nil, err
 	}
 	encryption = s.matrixE2EE.forSend(p)

@@ -1221,6 +1221,7 @@
     "settingClear": "Видалити збережене значення",
     "settingDefault": "За замовчуванням: {{value}}",
     "settingReenterHint": "Адреса сервера змінилася. Введіть це значення ще раз.",
+    "settingAddressSchemes": "Введіть адресу, яка починається з одного з цих: {{value}}",
     "settingWholeNumber": "Введіть ціле число.",
     "settingListHelp": "По одному запису в рядку.",
     "settingChooseOne": "Заповніть одне з цих полів",

@@ -1221,6 +1221,7 @@
     "settingClear": "Eliminați valoarea salvată",
     "settingDefault": "Implicit: {{value}}",
     "settingReenterHint": "Adresa serverului s-a schimbat. Introduceți din nou această valoare.",
+    "settingAddressSchemes": "Introduceți o adresă care începe cu una dintre acestea: {{value}}",
     "settingWholeNumber": "Introduceți un număr întreg.",
     "settingListHelp": "Câte o intrare pe linie.",
     "settingChooseOne": "Completați unul dintre acestea",

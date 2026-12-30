@@ -1063,13 +1063,14 @@
       "semanticCommitScope": "deps"
     },
     {
-      "description": "Hermes and its Matrix encryption module are released together and must move in one PR.",
+      "description": "Hermes and its Matrix encryption and MQTT modules are released together and must move in one PR.",
       "matchManagers": [
         "gomod"
       ],
       "matchPackageNames": [
         "github.com/styxworks/hermes",
-        "github.com/styxworks/hermes/providers/matrix/e2ee"
+        "github.com/styxworks/hermes/providers/matrix/e2ee",
+        "github.com/styxworks/hermes/providers/mqtt"
       ],
       "groupName": "hermes",
       "semanticCommitType": "fix",

@@ -1362,6 +1362,7 @@
     "settingClear": "Eliminar el valor guardado",
     "settingDefault": "Predeterminado: {{value}}",
     "settingReenterHint": "La dirección del servidor ha cambiado. Introduce este valor de nuevo.",
+    "settingAddressSchemes": "Introduce una dirección que empiece por uno de estos: {{value}}",
     "settingWholeNumber": "Introduce un número entero.",
     "settingListHelp": "Una entrada por línea.",
     "settingChooseOne": "Rellena uno de estos",

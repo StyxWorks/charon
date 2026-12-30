@@ -136,6 +136,16 @@ describe('serverChanged', () => {
     expect(serverChanged(everyType, saved, { address })).toBe(expected)
   })
 
+  it.each([
+    ['its default port written out', 'mqtts://A.example.com:8883', false],
+    ['another host', 'mqtts://b.example.com', true],
+    ['another port', 'mqtts://a.example.com:8884', true],
+    ['another scheme', 'mqtt://a.example.com', true],
+    ['text that is not an address yet', 'mqtts', false],
+  ])('compares a broker address with %s', (_label, address, expected) => {
+    expect(serverChanged(everyType, { settings: { address: 'mqtts://a.example.com' } }, { address })).toBe(expected)
+  })
+
   it('uses the default address for a blank value, and never compares a secret one', () => {
     const type = makeProviderType({
       type: 'x',

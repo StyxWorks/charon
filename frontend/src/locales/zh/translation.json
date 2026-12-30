@@ -1362,6 +1362,7 @@
     "settingClear": "移除已保存的值",
     "settingDefault": "默认值：{{value}}",
     "settingReenterHint": "服务器地址已更改。请重新输入此值。",
+    "settingAddressSchemes": "请输入以下列之一开头的地址:{{value}}",
     "settingWholeNumber": "请输入整数。",
     "settingListHelp": "每行一个条目。",
     "settingChooseOne": "填写其中一项",

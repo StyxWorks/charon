@@ -1221,6 +1221,7 @@
     "settingClear": "Xóa giá trị đã lưu",
     "settingDefault": "Mặc định: {{value}}",
     "settingReenterHint": "Địa chỉ máy chủ đã thay đổi. Hãy nhập lại giá trị này.",
+    "settingAddressSchemes": "Nhập địa chỉ bắt đầu bằng một trong các tiền tố sau: {{value}}",
     "settingWholeNumber": "Nhập một số nguyên.",
     "settingListHelp": "Mỗi dòng một mục.",
     "settingChooseOne": "Điền một trong các mục này",

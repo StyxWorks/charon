@@ -144,6 +144,41 @@ test.describe('Generated notification provider form', () => {
     });
   });
 
+  test('MQTT takes a broker address, and refuses a web address before saving', async ({ page, adminUser }) => {
+    const providerName = generateProviderName('mqtt-create');
+    let providerId = '';
+
+    await test.step('Switch MQTT on and select it', async () => {
+      await enableProviderType(page, adminUser.token, 'mqtt');
+      await page.reload();
+      await waitForLoadingComplete(page);
+      await page.getByRole('button', { name: /add.*provider/i }).click();
+      await page.getByTestId('provider-type').selectOption('mqtt');
+    });
+
+    await test.step('A web address is refused in the form', async () => {
+      await page.getByTestId('provider-name').fill(providerName);
+      await page.getByTestId('provider-setting-topic').fill('home/charon');
+      await page.getByTestId('provider-setting-broker_url').fill('https://example.com');
+      await page.getByTestId('provider-save-btn').click();
+      await expect(page.getByTestId('provider-setting-broker_url-error')).toContainText('mqtts://');
+    });
+
+    await test.step('A secure broker address is saved', async () => {
+      await page.getByTestId('provider-setting-broker_url').fill('mqtts://example.com');
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (resp) => resp.url().includes(PROVIDERS_ENDPOINT) && resp.request().method() === 'POST' && resp.status() === 201
+        ),
+        page.getByTestId('provider-save-btn').click(),
+      ]);
+      providerId = ((await response.json()) as { id: string }).id;
+      await expect(page.getByRole('heading', { name: providerName, exact: true })).toBeVisible({ timeout: 10000 });
+    });
+
+    await deleteProvider(page, adminUser.token, providerId);
+  });
+
   test.describe('Stored secret stays hidden on edit', () => {
     let providerId = '';
 

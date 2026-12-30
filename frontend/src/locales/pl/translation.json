@@ -1221,6 +1221,7 @@
     "settingClear": "Usuń zapisaną wartość",
     "settingDefault": "Domyślnie: {{value}}",
     "settingReenterHint": "Adres serwera się zmienił. Wprowadź tę wartość ponownie.",
+    "settingAddressSchemes": "Wprowadź adres zaczynający się od jednego z tych: {{value}}",
     "settingWholeNumber": "Wprowadź liczbę całkowitą.",
     "settingListHelp": "Jeden wpis w wierszu.",
     "settingChooseOne": "Wypełnij jedno z tych pól",

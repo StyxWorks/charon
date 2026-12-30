@@ -1221,6 +1221,7 @@
     "settingClear": "Poista tallennettu arvo",
     "settingDefault": "Oletus: {{value}}",
     "settingReenterHint": "Palvelimen osoite muuttui. Anna tämä arvo uudelleen.",
+    "settingAddressSchemes": "Anna osoite, joka alkaa jollakin näistä: {{value}}",
     "settingWholeNumber": "Anna kokonaisluku.",
     "settingListHelp": "Yksi merkintä riviä kohden.",
     "settingChooseOne": "Täytä yksi näistä",
