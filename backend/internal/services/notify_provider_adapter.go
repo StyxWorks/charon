@@ -151,7 +151,7 @@ func providerConfigMap(provider models.NotificationProvider, w *transport.Wrappe
 }
 
 // providerDestinationURL returns the server URL an opened self-hosted provider row sends to: the address setting
-// of a generated type, the Pinglet server (the default when blank) and the stored Apprise base URL. It
+// of a generated type (as a web address for a direct one), the Pinglet server (the default when blank) and the stored Apprise base URL. It
 // returns false for public service types and for a row whose settings cannot be read.
 func providerDestinationURL(provider models.NotificationProvider) (string, bool) {
 	if !providerUsesSelfHostedServer(provider.Type) {
@@ -175,7 +175,11 @@ func providerDestinationURL(provider models.NotificationProvider) (string, bool)
 	if err != nil {
 		return "", false
 	}
-	return addressSetting(provider.Type, settings), true
+	address := addressSetting(provider.Type, settings)
+	if direct, ok := directProviderFor(provider.Type); ok {
+		return direct.webAddress(address)
+	}
+	return address, true
 }
 
 // registryTypeForProvider resolves a Charon provider.Type discriminator to
@@ -220,6 +224,8 @@ func buildNotifySender(provider models.NotificationProvider, w *transport.Wrappe
 		return nil, fmt.Errorf("notify provider adapter: %w", err)
 	}
 
+	connectDirectly(provider, config, opts)
+
 	sender, err := notify.New(registryTypeForProvider(provider.Type), config)
 	if err != nil {
 		return nil, fmt.Errorf("notify provider adapter: %w", err)
@@ -230,6 +236,10 @@ func buildNotifySender(provider models.NotificationProvider, w *transport.Wrappe
 // notifySenderSettings holds what buildNotifySender takes besides the provider row and the transport.
 type notifySenderSettings struct {
 	encryptor matrix.Encryptor
+
+	// Direct providers only.
+	dialer         directDialer
+	allowPlaintext bool
 }
 
 // notifySenderOption sets one of notifySenderSettings.

@@ -243,7 +243,7 @@ func urlOrigin(raw string) string {
 	return origin
 }
 
-// isSchemeDefaultPort reports whether port is the default for scheme. Only http and https have defaults here.
+// isSchemeDefaultPort reports whether port is the default for scheme: http, https or one of a direct provider's.
 // The port is compared numerically, so "080" matches 80.
 func isSchemeDefaultPort(scheme, port string) bool {
 	number, err := strconv.Atoi(port)
@@ -255,6 +255,13 @@ func isSchemeDefaultPort(scheme, port string) bool {
 		return number == 80
 	case "https":
 		return number == 443
+	}
+	for _, direct := range directProviders {
+		for _, known := range direct.schemes {
+			if known.name == scheme {
+				return strconv.Itoa(number) == known.port
+			}
+		}
 	}
 	return false
 }

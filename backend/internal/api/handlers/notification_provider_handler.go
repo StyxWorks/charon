@@ -205,7 +205,7 @@ var providerSettingMessages = map[string]string{
 }
 
 // urlSettingKeys are the config keys that hold a provider address.
-var urlSettingKeys = map[string]bool{"url": true, "base_url": true, "webhook_url": true}
+var urlSettingKeys = map[string]bool{"url": true, "base_url": true, "webhook_url": true, "broker_url": true}
 
 // classifySettingError answers a *notify.SettingError. The message is fixed and never quotes the setting or its value.
 func classifySettingError(settingErr *notify.SettingError) (code, category, message string) {
@@ -257,6 +257,37 @@ var providerStatusMessages = map[string]map[string]providerStatusRule{
 	},
 }
 
+// brokerFailureRules maps what the MQTT sender reports, after its "mqtt: " prefix, to a fixed answer. The first match
+// counts. The sender's own text never holds a setting or anything the broker sent.
+var brokerFailureRules = []struct{ text, code, category, message string }{
+	{"payload: ", "PROVIDER_TEST_VALIDATION_FAILED", "validation", services.CustomTemplateRefusalMessage},
+	{"address not allowed", "PROVIDER_TEST_URL_INVALID", "validation", providerURLInvalidMessage},
+	{"bad user name or password", "PROVIDER_TEST_AUTH_REJECTED", "dispatch", "The broker rejected the user name or password. Check both, then test again"},
+	{"not authorized", "PROVIDER_TEST_AUTH_REJECTED", "dispatch", "The broker does not allow this user to connect. Check the user name, the password and the broker's access rules"},
+	{"client identifier rejected", "PROVIDER_TEST_REMOTE_REJECTED", "dispatch", "The broker rejected the client ID. Change it, or leave it empty"},
+	{"websocket handshake failed", "PROVIDER_TEST_ENDPOINT_NOT_FOUND", "dispatch", "The server did not answer as a WebSocket broker. Check the port, and the path, which is often /mqtt"},
+	{"delivery unknown", "PROVIDER_TEST_REMOTE_REJECTED", "dispatch", "The broker did not confirm the message, so it may not have arrived. Check that this user may publish to the topic"},
+	{"dns lookup failed", "PROVIDER_TEST_DNS_FAILED", "dispatch", "The broker's name could not be found. Check the host name in the broker URL"},
+	{"connection refused", "PROVIDER_TEST_CONNECTION_REFUSED", "dispatch", "The broker refused the connection. Check the port and that the broker is running"},
+	{"request timed out", "PROVIDER_TEST_TIMEOUT", "dispatch", "The broker did not answer in time. Check the address and the network route"},
+	{"tls handshake failed", "PROVIDER_TEST_TLS_FAILED", "dispatch", "The secure connection failed. Check the port, and add the CA certificate if the broker uses its own"},
+	{"", "PROVIDER_TEST_UNREACHABLE", "dispatch", "Could not connect to the broker. Check the broker URL and that the broker accepts MQTT 3.1.1"},
+}
+
+// classifyBrokerFailure answers a failed MQTT send. errText is the error in lower case.
+func classifyBrokerFailure(errText string) (code, category, message string, ok bool) {
+	reason, isBroker := strings.CutPrefix(errText, "mqtt: ")
+	if !isBroker {
+		return "", "", "", false
+	}
+	for _, rule := range brokerFailureRules {
+		if strings.Contains(reason, rule.text) {
+			return rule.code, rule.category, rule.message, true
+		}
+	}
+	return "", "", "", false
+}
+
 func classifyProviderTestFailure(providerType string, err error) (code, category, message string) {
 	providerType = strings.ToLower(strings.TrimSpace(providerType))
 
@@ -300,6 +331,10 @@ func classifyProviderTestFailure(providerType string, err error) (code, category
 	}
 
 	errText := strings.ToLower(strings.TrimSpace(err.Error()))
+
+	if code, category, message, ok := classifyBrokerFailure(errText); ok {
+		return code, category, message
+	}
 
 	// Gotify's base URL is checked by Hermes before the transport validator runs, so its rejections of a
 	// missing scheme, userinfo or fragment name the Gotify base URL rather than the destination.

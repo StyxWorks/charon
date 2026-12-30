@@ -202,6 +202,11 @@ func TestClassifyProviderType_Exclusions(t *testing.T) {
 			reason: `unsupported connection "carrier-pigeon"`,
 		},
 		{
+			name:   "direct connection of a type that is not reviewed",
+			change: func(d *notify.Description) { d.Connection = notify.ConnectionDirect },
+			reason: `unsupported connection "direct"`,
+		},
+		{
 			name:   "host code",
 			change: func(d *notify.Description) { d.HostCode = "Implement a Mailer." },
 			reason: "needs host code",
@@ -382,6 +387,7 @@ func TestSettingRole(t *testing.T) {
 		{"gotify application token", "gotify", notify.Setting{Key: "token", Secret: true, Destination: true}, roleRecipient},
 		{"pushover user", "pushover", notify.Setting{Key: "user_key", Destination: true}, roleRecipient},
 		{"matrix room", "matrix", notify.Setting{Key: "room_id", Destination: true}, roleRecipient},
+		{"mqtt topic", "mqtt", notify.Setting{Key: "topic", Destination: true}, roleRecipient},
 		{"notifiarr channel", "notifiarr", notify.Setting{Key: "channel_id", Destination: true}, roleRecipient},
 		{"reviewed key on another type", fakeType, notify.Setting{Key: "chat_id", Destination: true}, roleAddress},
 	}

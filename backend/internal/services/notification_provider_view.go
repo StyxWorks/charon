@@ -159,6 +159,8 @@ type ProviderSettingInfo struct {
 	Example     string               `json:"example"`
 	Default     string               `json:"default"`
 	Choices     []ProviderChoiceInfo `json:"choices"`
+	// Schemes are the URL schemes an address takes, when they are not http and https.
+	Schemes []string `json:"schemes,omitempty"`
 }
 
 // ProviderChoiceInfo is one value of a select setting.
@@ -234,7 +236,11 @@ func describeProviderType(spec providerTypeSpec) ProviderTypeInfo {
 		info.Categories = append(info.Categories, categoryOther)
 	}
 	for i := range spec.Settings {
-		info.Settings = append(info.Settings, describeSetting(&spec.Settings[i]))
+		setting := describeSetting(&spec.Settings[i])
+		if direct, ok := directProviderFor(spec.Type); ok && setting.Key == direct.addressKey {
+			setting.Schemes = direct.schemeNames()
+		}
+		info.Settings = append(info.Settings, setting)
 	}
 	info.ExactlyOne = append(info.ExactlyOne, spec.ExactlyOne...)
 	return info
