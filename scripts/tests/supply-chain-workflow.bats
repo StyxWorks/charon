@@ -46,8 +46,13 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
-@test "the PR comment reports a failed scan instead of counts" {
+@test "the step summary reports a failed scan instead of a skipped scan" {
   run grep -n 'SCAN_OUTCOME' "$WORKFLOW"
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -ge 3 ]
+  [ "${#lines[@]}" -ge 2 ]
+}
+
+@test "the workflow does not carry PR comment steps or pull-requests write permission" {
+  run grep -nE 'pull-requests:[[:space:]]*write|create-or-update-comment|find-comment' "$WORKFLOW"
+  [ "$status" -eq 1 ]
 }

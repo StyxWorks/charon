@@ -93,7 +93,7 @@ write_summary() {
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"**FAILED**"* ]]
   [[ "${output}" != *"WARNING"* ]]
-  [[ "${output}" == *"| High | CVE-2026-157324 | busybox | 1.38.0-r13 | none yet |"* ]]
+  [[ "${output}" == *'| High | CVE-2026-157324 | `busybox` | 1.38.0-r13 | none yet |'* ]]
   [[ "${output}" == *"query=pr%3A2590"* ]]
 }
 
