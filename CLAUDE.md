@@ -36,7 +36,10 @@ When policy statements conflict across documentation sources:
 
 - **Single Frontend Source**: All frontend code MUST reside in `frontend/`. NEVER create `backend/frontend/` or any other nested frontend directory.
 - **Single Backend Source**: All backend code MUST reside in `backend/`.
-- **No Python (one documented exception)**: This is a Go (Backend) + React/TypeScript (Frontend) project. Do not introduce Python scripts or requirements. **Exception, docs tooling only:** the public documentation site in `docs-site/` is built with [Zensical](https://zensical.org/), a Python static site generator pinned in `docs-site/requirements.txt`. Python is allowed only for that docs tooling (`docs-site/` and the docs deploy workflow that builds it). It must never be used for application code, backend or frontend tooling, runtime dependencies, or anything shipped in the Charon container.
+- **No Python (one documented exception)**: This is a Go (Backend) + React/TypeScript (Frontend) project. Do not introduce Python scripts or requirements.
+- **Exceptions:**
+      - ***docs-site/***: the public documentation site in `docs-site/` is built with [Zensical](https://zensical.org/), a Python static site generator pinned in `docs-site/requirements.txt`. Python is allowed only for that docs tooling (`docs-site/` and the docs deploy workflow that builds it). It must never be used for application code, backend or frontend tooling, runtime dependencies, or anything shipped in the Charon container.
+      - ***claude/skills/***: Local developer/agent skill scripts under `.claude/skills/` (never shipped in the Charon container or runtime).
 
 ## 🛑 Root Cause Analysis Protocol (MANDATORY)
 
@@ -139,6 +142,7 @@ never affected by this.
 - **State Management**: Use `src/hooks/use*.ts` wrapping React Query.
 - **API Layer**: Create typed API clients in `src/api/*.ts` that wrap `client.ts`.
 - **Forms**: Use local `useState` for form fields, submit via `useMutation`, then `invalidateQueries` on success.
+- **UI/UX Design**: Delegate visual, layout, or styling work to `frontend-dev`, which uses the `ui-ux-pro-max` skill (`.claude/skills/ui-ux-pro-max/`). Preserve existing `shadcn/ui` components and Tailwind theme tokens.
 
 ## Cross-Cutting Notes
 
@@ -325,3 +329,5 @@ Available skills (see `.claude/skills/*.SKILL.md` for full docs):
 | `security-scan-gorm` | Run GORM security scan |
 | `security-scan-go-vuln` | Run Go vulnerability check |
 | `integration-test-all` | Run all integration tests |
+
+*(Agent-specific skills like `ui-ux-pro-max` live under `.claude/skills/<name>/` and are invoked directly by their owning agent rather than through `skill-runner.sh`.)*

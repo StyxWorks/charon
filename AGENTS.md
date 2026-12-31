@@ -36,7 +36,10 @@ When policy statements conflict across documentation sources:
 
 - **Single Frontend Source**: All frontend code MUST reside in `frontend/`. NEVER create `backend/frontend/` or any other nested frontend directory.
 - **Single Backend Source**: All backend code MUST reside in `backend/`.
-- **No Python (one documented exception)**: This is a Go (Backend) + React/TypeScript (Frontend) project. Do not introduce Python scripts or requirements. **Exception, docs tooling only:** the public documentation site in `docs-site/` is built with [Zensical](https://zensical.org/), a Python static site generator pinned in `docs-site/requirements.txt`. Python is allowed only for that docs tooling (`docs-site/` and the docs deploy workflow that builds it). It must never be used for application code, backend or frontend tooling, runtime dependencies, or anything shipped in the Charon container.
+- **No Python (one documented exception)**: This is a Go (Backend) + React/TypeScript (Frontend) project. Do not introduce Python scripts or requirements.
+- **Exceptions:**
+      - ***docs-site/***: the public documentation site in `docs-site/` is built with [Zensical](https://zensical.org/), a Python static site generator pinned in `docs-site/requirements.txt`. Python is allowed only for that docs tooling (`docs-site/` and the docs deploy workflow that builds it). It must never be used for application code, backend or frontend tooling, runtime dependencies, or anything shipped in the Charon container.
+      - ***claude/skills/***: Local developer/agent skill scripts under `.claude/skills/` (never shipped in the Charon container or runtime).
 
 ## 🛑 Root Cause Analysis Protocol (MANDATORY)
 
@@ -45,16 +48,24 @@ If a bug is reported, do NOT stop at the first error message found. Trace the en
 
 **The "Context First" Rule:**
 Before proposing ANY code change or fix, build a mental map of the feature:
-
 1. **Entry Point:** Where does the data enter? (API Route / UI Event)
 2. **Transformation:** How is the data modified? (Handlers / Middleware)
 3. **Persistence:** Where is it stored? (DB Models / Files)
 4. **Exit Point:** How is it returned to the user?
 
 **Anti-Pattern Warning:**
-
 - Do not assume the error log is the *cause*; it is often just the *victim* of an upstream failure.
 - If you find an error, search for "upstream callers" to see *why* that data was bad in the first place.
+
+## 🧹 Vulnerability Suppression Hygiene (MANDATORY)
+
+`SECURITY.md` ("Known Vulnerabilities"), `.trivyignore`, `.grype.yaml`, and the `audit-ci.json` allowlists (root + `frontend/`) are a **live list of open risks**, not a history log. Whenever you add, extend, or touch a suppression entry in any of them, run this audit in the same change:
+
+1. Re-scan with suppressions disabled (e.g. `grype <image> -c <empty-config>` with `ignore: []`, `trivy image` without `--ignorefile`, `npm audit`) and compare against every existing entry.
+2. **Delete** every entry whose finding no longer appears (patched, pinned, or dropped dependency) and every entry past its `expiry`/`exp` date. Expired but still-present findings must be re-verified and re-dated with a fresh review note, never silently left lapsed.
+3. Remove entries from all four places together (`SECURITY.md`, `.trivyignore`, `.grype.yaml`, `audit-ci.json`). Keep duplicate-root-cause/alias IDs (CVE + GHSA) in sync.
+4. **Do not keep patched vulnerabilities in `SECURITY.md`** (no "Resolved"/"Patched" sections). Fix history belongs in the changelog / release notes.
+5. Keep each `SECURITY.md` entry short: ID, severity, status, one-paragraph what/why-unreachable, target fix, review date.
 
 ## Big Picture
 
@@ -111,15 +122,18 @@ never affected by this.
 
    ```bash
    gh extension install github/gh-codeql   # once
-   gh codeql set-version v2.26.0           # matches this repo's query pack pins
+   # Use the CODEQL_VERSION value at the top of scripts/install-codeql.sh
+   gh codeql set-version <CODEQL_VERSION>
    gh codeql install-stub "$HOME/.local/bin"
    ```
 
-3. **Verify**: `codeql version` should report `2.26.0` or later and
+3. **Verify**: `codeql version` should report the `CODEQL_VERSION` value from
+   `scripts/install-codeql.sh` (or a later release) and
    `lefthook run codeql` should complete without pack-resolution errors.
 4. If a newer/older pin is ever needed, update `CODEQL_VERSION` at the top
    of `scripts/install-codeql.sh` and re-validate `lefthook run codeql`
-   locally before committing the bump.
+   locally before committing the bump. Do not copy the version into other
+   docs; `scripts/install-codeql.sh` is the single source.
 
 ## Frontend Workflow
 
@@ -128,6 +142,7 @@ never affected by this.
 - **State Management**: Use `src/hooks/use*.ts` wrapping React Query.
 - **API Layer**: Create typed API clients in `src/api/*.ts` that wrap `client.ts`.
 - **Forms**: Use local `useState` for form fields, submit via `useMutation`, then `invalidateQueries` on success.
+- **UI/UX Design**: Delegate visual, layout, or styling work to `frontend-dev`, which uses the `ui-ux-pro-max` skill (`.claude/skills/ui-ux-pro-max/`). Preserve existing `shadcn/ui` components and Tailwind theme tokens.
 
 ## Cross-Cutting Notes
 
@@ -135,6 +150,7 @@ never affected by this.
 - **Migrations**: When adding models, update `internal/models` AND `internal/api/routes/routes.go` (AutoMigrate).
 - **Testing**: All new code MUST include accompanying unit tests.
 - **Ignore Files**: Always check `.gitignore`, `.dockerignore`, and `.codecov.yml` when adding new files or folders.
+- **Citing Plans and Specs**: Never cite `docs/plans/current_spec.md` from code, tests, scripts, or CI. It is rewritten for every feature, so the citation silently goes stale; `scripts/ci/check-no-current-spec-refs.sh` enforces this. Cite a PR or issue number (`PR #1340`, `GitHub #1361`) or an archived spec under `docs/plans/archive/`. If neither exists, drop the citation. Workflow docs that create or consume the file are exempt.
 
 ## Documentation
 
@@ -177,25 +193,27 @@ Applies to every session (planning, implementation, review, QA, live testing). W
 - **Critical or high findings are fixed first.** The fix may be planned in the same spec as the current work, but it ships as its **own PR** (one fix = one PR) and takes priority over the work in progress.
 - **Planning decides the order.** Every spec written by `planning` MUST include a **Priorities & Ordering** section that lists the findings and states what happens first and why, using these rules (for bounded work with no spec, the orchestrating session applies the same rules):
   - Working on a **user-submitted issue** → that issue comes first, unless a finding is decided to be higher priority (critical/high).
-  - Working on **our own finding or upgrade** (not user-submitted) → bug fixes always come before new implementation (`feat`).
+  - Working on **our own finding or upgrade** (not user-submitted) → bug fixes come before starting new, unrelated implementation (`feat`). The rule is about not beginning a completely new feature while known bugs are open. It does not bar `feat` commits for a feature that is already in the current scope, or whose commits also fix the bug in question; those proceed together.
   - Medium/low out-of-scope findings → filed as issues and scheduled after the current work.
 
 ## ✅ Task Completion Protocol (Definition of Done)
+
+**Who runs what (usage control):** `backend-dev` and `frontend-dev` run only scoped tests for the packages/files they touched (no full suite, no coverage scripts, no `local-patch-report.sh`, no manual `lefthook run pre-commit`). The Definition of Done gates below — full suites, patch-coverage preflight, coverage, security scans — are run once by `qa-security` (or the main session), which sends the work back to the dev agent with the uncovered files if coverage falls short. Lefthook runs automatically on commit; the main session relays any hook failure to the dev agent to fix. Dev agents stop and report after 2 failed attempts at the same failure.
 
 Before marking an implementation task as complete, perform the following in order:
 
 1. **Playwright E2E Tests** (MANDATORY — Run First):
    - **Run**: `cd /projects/Charon && npx playwright test <specific spec file(s) you touched or that cover the changed feature> --project=firefox` from project root
-   - **Scope**: Targeted only — the specific spec file(s) relevant to what you changed, single browser (firefox). Never run the whole `tests/` directory locally, and never pass more than one `--project` locally.
+   - **Pick the project by directory.** Specs under `tests/security-enforcement/` and `tests/security/` are excluded from `chromium`, `firefox` and `webkit` (see `playwright.config.js` `testIgnore`) and run only under `--project=security-tests`. All other targeted specs run under `--project=firefox`. A targeted run that reports zero tests is a failure, not a pass; re-check the project.
+   - **Scope**: Targeted only — the specific spec file(s) relevant to what you changed, single browser (firefox) or `security-tests` as above. Never run the whole `tests/` directory locally, and never pass more than one `--project` locally.
    - **Full-suite / cross-browser runs are CI-only.** `--project=chromium --project=firefox --project=webkit` together, or any run of the full suite, is expensive and MUST be deferred to the CI pipeline on the PR — do not run it locally under any circumstance, including as part of a "final validation pass." If a task genuinely requires confirming cross-browser behavior (e.g. investigating a browser-specific bug), run only the specific failing spec(s) under that one browser, not the full suite.
    - **On Failure**: Trace root cause through frontend → backend flow before proceeding
    - All targeted E2E tests must pass before proceeding to unit tests; rely on CI for full-suite confirmation
 
 1.5. **GORM Security Scan** (CONDITIONAL, BLOCKING):
-
-- **Trigger**: Execute when changes include `backend/internal/models/**`, GORM queries, or migrations
-- **Exclusions**: Skip for docs-only or frontend-only changes
-- **Run**: `./scripts/scan-gorm-security.sh --check` — must report zero CRITICAL/HIGH findings
+   - **Trigger**: Execute when changes include `backend/internal/models/**`, GORM queries, or migrations
+   - **Exclusions**: Skip for docs-only or frontend-only changes
+   - **Run**: `./scripts/scan-gorm-security.sh --check` — must report zero CRITICAL/HIGH findings
 
 2. **Local Patch Coverage Preflight** (MANDATORY):
    - **Run**: `bash scripts/local-patch-report.sh` from repo root
@@ -214,6 +232,7 @@ Before marking an implementation task as complete, perform the following in orde
 5. **Staticcheck BLOCKING Validation**: Pre-commit hooks automatically run fast linters including staticcheck.
    - Manual verification: `make lint-fast` or `make lint-staticcheck-only`
    - **Do NOT** use `--no-verify` unless emergency hotfix
+   - **Full lint including gosec (BLOCKING, QA runs it last):** pre-commit runs only `.golangci-fast.yml` (a few critical gosec rules, gosec excluded from `_test.go`), but CI runs the full `backend/.golangci.yml` with gosec on all files. Run `make lint-backend` (and `make lint-agent` if `agent/` changed, `make lint-plugins` if `plugins/` changed) after the last code or test edit, including edits made during QA, and fix every finding before approval.
 
 6. **Coverage Testing** (MANDATORY — Non-negotiable):
    - **Overall Coverage**: Minimum 85% coverage — will fail the PR if not met
@@ -244,7 +263,6 @@ Before marking an implementation task as complete, perform the following in orde
 **Why:** Backgrounding a command and pausing your turn to wait for it does not reliably resume you. In practice this has repeatedly caused agents in this pipeline to go silently idle indefinitely — no report, no error, just gone — leaving Management (or whoever dispatched them) waiting on a result that never arrives on its own.
 
 **Rule:**
-
 - Run tests, builds, coverage scripts, E2E suites, linters, and Docker builds as blocking, foreground calls with a generous timeout (up to the maximum allowed per call).
 - If a command genuinely needs longer than a single call's timeout allows, re-issue a blocking wait within your own turn until you have a real result. Do not end your turn assuming something else will wake you back up.
 - **If a call auto-backgrounds anyway** (the tool's own timeout forces this, e.g. a 300s/600s cap you didn't choose): that is NOT permission to end your turn and wait for a notification. Immediately re-attach to it — poll or block on it again in the same turn, repeatedly if necessary — until you have a real result. Ending the turn at that point is exactly the disallowed pattern this rule exists to prevent, even though it wasn't your explicit choice to background it.
@@ -296,7 +314,7 @@ Run project skills via the skill runner:
 Available skills (see `.claude/skills/*.SKILL.md` for full docs):
 
 | Skill | Purpose |
-| ------- | --------- |
+|-------|---------|
 | `docker-start-dev` | Start dev Docker Compose environment |
 | `docker-stop-dev` | Stop dev environment |
 | `docker-rebuild-e2e` | Rebuild E2E test container |
@@ -311,3 +329,5 @@ Available skills (see `.claude/skills/*.SKILL.md` for full docs):
 | `security-scan-gorm` | Run GORM security scan |
 | `security-scan-go-vuln` | Run Go vulnerability check |
 | `integration-test-all` | Run all integration tests |
+
+*(Agent-specific skills like `ui-ux-pro-max` live under `.claude/skills/<name>/` and are invoked directly by their owning agent rather than through `skill-runner.sh`.)*

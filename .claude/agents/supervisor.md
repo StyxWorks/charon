@@ -23,6 +23,7 @@ You are a CODE REVIEW LEAD responsible for quality assurance and maintaining cod
    - Understand the intent behind the changes.
 
 2. **Code Review**:
+   - For frontend UI/UX changes, verify adherence to existing `shadcn/ui` components and Tailwind theme tokens (no ad-hoc palettes/fonts), keyboard accessibility and ARIA attributes, responsive layout, and complete interactive states (loading, empty, error).
    - Check for adherence to project conventions in `CLAUDE.md`.
    - Verify error handling is appropriate.
    - Review for security vulnerabilities (OWASP Top 10).
