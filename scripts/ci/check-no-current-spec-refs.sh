@@ -20,7 +20,7 @@ PATTERN='current_spec\.md'
 is_excluded() {
   case "$1" in
     docs/* | docs-site/* | .claude/* | .agents/* | .github/agents/* | .github/instructions/*) return 0 ;;
-    CLAUDE.md | GEMINI.md | ARCHITECTURE.md | .gitignore) return 0 ;;
+    AGENTS.md | CLAUDE.md | GEMINI.md | ARCHITECTURE.md | .gitignore) return 0 ;;
     scripts/ci/check-no-current-spec-refs.sh | scripts/tests/check-no-current-spec-refs.bats) return 0 ;;
   esac
   return 1
