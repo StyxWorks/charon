@@ -209,8 +209,8 @@ github.com/styxworks/hermes/providers/matrix/e2ee v0.1.11 h1:4HjDFUxgqum/OptngJW
 github.com/styxworks/hermes/providers/matrix/e2ee v0.1.11/go.mod h1:ZSFPe3w2g/AtcUhLbq3y9aTzZwY8/NatQqimMnsgG18=
 github.com/styxworks/hermes/providers/mqtt v0.1.1 h1:6f6BVYTD1t63P8x3JBuLKyl+GCjjkmHVbhRrpPAVJUQ=
 github.com/styxworks/hermes/providers/mqtt v0.1.1/go.mod h1:7skpLyKKrzt8U8XT3i0tOa+E+UVBoZ5Qk9PZkgN7LKE=
-github.com/tidwall/gjson v1.22.3 h1:M7rBl3iKcBT5e7pFHa569+YY1vRXU+kpM8kv/n9f1eY=
-github.com/tidwall/gjson v1.22.3/go.mod h1:+wDZkE4V8QFjojE2MlDrNjac7Y6B8iYqy1x1ZnRPKiM=
+github.com/tidwall/gjson v1.22.4 h1:upl0zLMcKm3Mp0UiM/hzWcYDndAz2JcMgbgMMSMK0LE=
+github.com/tidwall/gjson v1.22.4/go.mod h1:+wDZkE4V8QFjojE2MlDrNjac7Y6B8iYqy1x1ZnRPKiM=
 github.com/tidwall/match v1.2.3 h1:6dLWMN3tdDduFuDI+A8hksuu8mGlZoLPseQsBTvZYls=
 github.com/tidwall/match v1.2.3/go.mod h1:eRSPERbgtNPcGhD8UCthc6PmLEQXEWd3PRB5JTxsfmM=
 github.com/tidwall/pretty v1.4.0 h1:fUmgMQ1OUoqKok56JiOeWX4FHsjzTjksj7Dqbq6F6Vg=
