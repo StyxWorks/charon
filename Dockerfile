@@ -693,7 +693,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         _retry go get github.com/jackc/pgx/v5@v5.14.1; \
         # GO-2026-7029
         # renovate: datasource=go depName=github.com/emersion/go-smtp
-        _retry go get github.com/emersion/go-smtp@v0.26.0; \
+        _retry go get github.com/emersion/go-smtp@v0.26.1; \
         # renovate: datasource=go depName=github.com/russellhaering/goxmldsig
         _retry go get github.com/russellhaering/goxmldsig@v1.6.2; \
         # CVE-2026-32952: go-ntlmssp DoS via malicious NTLM challenge response
