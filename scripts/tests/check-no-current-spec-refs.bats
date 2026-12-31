@@ -65,6 +65,7 @@ guard() {
 @test "--all ignores documentation, workflow-definition and excluded files" {
   write_file docs/plans/notes.md 'See docs/plans/current_spec.md'
   write_file CLAUDE.md 'Planning writes docs/plans/current_spec.md.'
+  write_file AGENTS.md 'Planning writes docs/plans/current_spec.md.'
   write_file .claude/agents/planning.md 'Write to docs/plans/current_spec.md.'
   write_file .github/instructions/subagent.instructions.md 'plan_file: "docs/plans/current_spec.md"'
   run guard --all
