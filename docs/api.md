@@ -1213,6 +1213,15 @@ DELETE /certificates/:id
 }
 ```
 
+Or, when the automatic pre-delete backup is incomplete (nothing is deleted):
+
+```json
+{
+  "error": "The backup before deletion was incomplete, so nothing was deleted.",
+  "error_code": "certificate_backup_incomplete"
+}
+```
+
 **Note:** A backup is automatically created before deletion. The certificate files are removed from disk along with the database record.
 
 #### Bulk Delete Certificates
@@ -1246,7 +1255,7 @@ POST /certificates/bulk-delete
 
 **Response 400:** `{"error": "invalid request"}` for a malformed body, or `{"error": "uuids must contain between 1 and 200 entries"}` / `{"error": "uuids must contain valid UUIDs"}`.
 
-**Response 500:** `{"error": "failed to create backup before deletion"}`. Nothing is deleted in this case.
+**Response 500:** `{"error": "failed to create backup before deletion"}`, or `{"error": "The backup before deletion was incomplete, so nothing was deleted.", "error_code": "certificate_backup_incomplete"}` when the pre-delete backup could not read every file. Nothing is deleted in either case.
 
 **Response 507:** `{"error": "insufficient disk space for backup"}`. Nothing is deleted in this case.
 
@@ -1278,6 +1287,45 @@ POST /certificates/:uuid/export
 - Exporting a private key (`include_key: true`) requires an admin account and that admin's own account password.
 - A wrong or missing password is rejected with 403. Each password check counts against the `login` [rate limit](#rate-limiting), and once that limit is reached the endpoint returns 429.
 - Emergency-bypass sessions cannot export private keys, but they can still export certificates without the key.
+
+---
+
+### Backups
+
+All backup routes require sign-in (API keys are rejected with `403 session_required`). Mutating routes and downloads also require the `admin` role. Backups encode type and completeness in their filename:
+
+```text
+backup_<timestamp>-<id>-<type>-<complete|incomplete>.zip[.age]
+uploaded_<timestamp>-<id>-<complete|incomplete>.zip[.age]
+```
+
+Archives created before completeness tracking always report `completeness: "unknown"`.
+
+#### Additive Completeness Fields
+
+| Endpoint | Fields added |
+| --- | --- |
+| `GET /backups` | `completeness` (`"complete"`, `"incomplete"`, or `"unknown"`). When no database record exists, `type` falls back to the filename (or the manifest's `backup_type` for unencrypted legacy `backup_*.zip` files). |
+| `GET /backups/jobs/:job_id` (completed `create` job) | `result.completeness`, `result.missing_count`, and `result.missing` (omitted when empty; up to 100 archive-relative paths). Job `status` stays `"completed"` even when `completeness` is `"incomplete"`. |
+| `POST /backups/upload` | `completeness` (`"complete"`, `"incomplete"`, or `"unknown"`; raw `.db` uploads remain `"unknown"`). |
+| `POST /backups/:filename/validate` | `completeness`, `missing_count` (omitted when `unknown`), and `warnings` entries for incomplete archives or older `unknown` archives containing `caddy/**` on a custom `CHARON_CADDY_CONFIG_DIR`. |
+| `GET /backups/jobs/:job_id` (completed `restore` job) | `result.warnings` entries when the restored archive is incomplete, when the `pre_restore` safety backup is incomplete, or when an older `unknown` archive containing `caddy/**` is restored onto a custom `CHARON_CADDY_CONFIG_DIR`. |
+
+#### `warnings` Messages
+
+- Incomplete archive: `"backup is incomplete: <n> file(s) could not be read and are missing from this archive"`
+- Incomplete `pre_restore` safety backup: `"the pre-restore safety backup (<filename>) is incomplete: <n> file(s) could not be read before the restore"`
+- Older `unknown` archive with `caddy/**` on a custom `CHARON_CADDY_CONFIG_DIR`: `"This older backup has unknown completeness and contains Caddy files; restoring it into a custom Caddy directory may overwrite live files with stale data from the default directory."`
+
+#### Backup & Restore Error Codes
+
+| `error_code` | Where returned | Meaning |
+| --- | --- | --- |
+| `backup_incomplete` | Backup service / job error | A `pre_delete` backup could not read every file and was discarded. |
+| `certificate_backup_incomplete` | `DELETE /certificates/:id`, `POST /certificates/bulk-delete` (HTTP `500`) | The pre-delete backup was incomplete, so nothing was deleted. |
+| `backup_restore_rolled_back` | Failed restore job (`error.error_code`) | Applying restore files failed; all previous files were put back from the `pre_restore` safety backup. |
+| `backup_restore_rolled_back_incomplete` | Failed restore job (`error.error_code`) | Applying restore files failed; previous files were put back except some that could not be read before the restore. The message names the safety backup. |
+| `backup_restore_rollback_failed` | Failed restore job (`error.error_code`) | Applying restore files failed and re-applying the `pre_restore` safety backup also failed. The message names the safety backup to restore by hand. |
 
 ---
 
