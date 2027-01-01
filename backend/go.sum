@@ -205,8 +205,8 @@ github.com/studio-b12/gowebdav v0.13.0 h1:OcwSg6IQHOFNdYHn3bPOHwSE8looG8N56Y5xTT
 github.com/studio-b12/gowebdav v0.13.0/go.mod h1:bHA7t77X/QFExdeAnDzK6vKM34kEZAcE1OX4MfiwjkE=
 github.com/styxworks/hermes v0.18.0 h1:TNTJOLDjf6VKXpTMDXhYi/6a6q8zCszOEGoHanuf7Xg=
 github.com/styxworks/hermes v0.18.0/go.mod h1:wV50sjKl+/oZvXaNMBVEfg50w+oe7XmfkIPFzl/WrGU=
-github.com/styxworks/hermes/providers/matrix/e2ee v0.1.11 h1:4HjDFUxgqum/OptngJWIh6hq89pLxcc1XkP9k290cfw=
-github.com/styxworks/hermes/providers/matrix/e2ee v0.1.11/go.mod h1:ZSFPe3w2g/AtcUhLbq3y9aTzZwY8/NatQqimMnsgG18=
+github.com/styxworks/hermes/providers/matrix/e2ee v0.1.13 h1:5WHQb80Vicjb0tllz2WamTVu0WcXMnow7zVGFlbCKfU=
+github.com/styxworks/hermes/providers/matrix/e2ee v0.1.13/go.mod h1:aF2KlbOeRp0allHx6JCdyzb7BjSl4bhca5dfHTGLupk=
 github.com/styxworks/hermes/providers/mqtt v0.1.1 h1:6f6BVYTD1t63P8x3JBuLKyl+GCjjkmHVbhRrpPAVJUQ=
 github.com/styxworks/hermes/providers/mqtt v0.1.1/go.mod h1:7skpLyKKrzt8U8XT3i0tOa+E+UVBoZ5Qk9PZkgN7LKE=
 github.com/tidwall/gjson v1.22.4 h1:upl0zLMcKm3Mp0UiM/hzWcYDndAz2JcMgbgMMSMK0LE=
