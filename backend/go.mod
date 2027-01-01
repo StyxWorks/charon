@@ -27,7 +27,7 @@ require (
 	github.com/sirupsen/logrus v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/studio-b12/gowebdav v0.13.0
-	github.com/styxworks/hermes v0.17.1
+	github.com/styxworks/hermes v0.18.0
 	github.com/styxworks/hermes/providers/matrix/e2ee v0.1.11
 	github.com/styxworks/hermes/providers/mqtt v0.1.1
 	golang.org/x/crypto v0.62.0
