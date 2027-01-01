@@ -82,6 +82,10 @@ var (
 	// that the equivalent os.Stat inside validateBackupArchive runs inside
 	// the async job for every other purpose (this plan's §3.2.2/§3.3.1).
 	ErrBackupNotFound = errors.New("backup not found")
+	// ErrBackupIncomplete is returned when a pre_delete backup omits one or
+	// more unreadable files, so callers abort the deletion and remove the
+	// archive.
+	ErrBackupIncomplete = errors.New("backup is incomplete because one or more files could not be read")
 )
 
 func quoteSQLiteIdentifier(identifier string) (string, error) {
@@ -220,10 +224,17 @@ type BackupService struct {
 	// CaddyDir is the configured Caddy directory (absolute, symlinks
 	// unresolved) backed up into caddy/** and restored from caddy/**.
 	CaddyDir string
+	// caddyDirConfigured records whether cfg.CaddyConfigDir was explicitly set
+	// so a missing configured directory marks the backup incomplete while an
+	// unconfigured fallback directory continues to be ignored.
+	caddyDirConfigured bool
 
 	// CrowdSecDir is the source/destination directory for crowdsec/** entries
 	// (absolute, symlinks unresolved, or "" when unset).
 	CrowdSecDir string
+
+	// fileOps abstracts filesystem access during backup archiving for tests.
+	fileOps backupFileOps
 
 	// db and secrets are threaded through so Commit 3's manifest
 	// (EncryptionKeyRequired), settings-driven reschedule, and
@@ -486,7 +497,9 @@ func NewBackupService(cfg *config.Config, db *gorm.DB, secrets crypto.VersionedC
 	uploadCtx, uploadCancel := context.WithCancel(context.Background())
 
 	dataDir := filepath.Dir(cfg.DatabasePath) // e.g. /app/data
-	caddyDir := strings.TrimSpace(cfg.CaddyConfigDir)
+	rawCaddyDir := strings.TrimSpace(cfg.CaddyConfigDir)
+	caddyDirConfigured := rawCaddyDir != ""
+	caddyDir := rawCaddyDir
 	if caddyDir == "" {
 		caddyDir = filepath.Join(dataDir, "caddy")
 	}
@@ -497,17 +510,20 @@ func NewBackupService(cfg *config.Config, db *gorm.DB, secrets crypto.VersionedC
 		crowdSecDir = absUnresolved(crowdSecDir)
 	}
 
+	cleanupWorkingFiles(backupDir)
+
 	s := &BackupService{
-		DataDir:      dataDir,
-		BackupDir:    backupDir,
-		DatabaseName: filepath.Base(cfg.DatabasePath),
-		CaddyDir:     caddyDir,
-		CrowdSecDir:  crowdSecDir,
-		Cron:         cron.New(),
-		db:           db,
-		secrets:      secrets,
-		uploadCtx:    uploadCtx,
-		uploadCancel: uploadCancel,
+		DataDir:            dataDir,
+		BackupDir:          backupDir,
+		DatabaseName:       filepath.Base(cfg.DatabasePath),
+		CaddyDir:           caddyDir,
+		caddyDirConfigured: caddyDirConfigured,
+		CrowdSecDir:        crowdSecDir,
+		Cron:               cron.New(),
+		db:                 db,
+		secrets:            secrets,
+		uploadCtx:          uploadCtx,
+		uploadCancel:       uploadCancel,
 	}
 	s.createBackupOpts = s.CreateBackupWithOptions
 	s.cleanupOld = s.CleanupOldBackups
@@ -862,7 +878,8 @@ func (s *BackupService) ListBackups() ([]BackupFile, error) {
 // in DB-health status identically to unencrypted ones (spec §3.2 — this was
 // a real gap in v1, not just a docs correction).
 func isBackupArchiveFilename(name string) bool {
-	return strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".zip.age")
+	_, ok := parseBackupFilename(name)
+	return ok
 }
 
 // randomFilenameSuffix returns a short random hex string appended to backup
@@ -1083,7 +1100,7 @@ func (s *BackupService) runCreateBackupJob(job *models.BackupJob, opts BackupOpt
 	s.markBackupJobRunning(job)
 	progress := s.newBackupJobProgressFunc(job)
 
-	record, err := s.createBackupLockedWithProgress(opts, progress)
+	res, err := s.createBackupLockedWithResult(opts, progress)
 
 	updates := map[string]interface{}{"finished_at": timePtr(time.Now())}
 	if err != nil {
@@ -1098,10 +1115,21 @@ func (s *BackupService) runCreateBackupJob(job *models.BackupJob, opts BackupOpt
 		s.auditBackupJobPermissionFailure("backup_create_failed", err, audit)
 	} else {
 		updates["status"] = "completed"
-		updates["filename"] = record.Filename
-		updates["result_uuid"] = record.UUID
-		s.applyRetentionLocked(record.Filename)
-		s.fireRemoteUploadIfEnabled(opts, record)
+		updates["filename"] = res.record.Filename
+		updates["result_uuid"] = res.record.UUID
+		if resultJSON, marshalErr := json.Marshal(CreateBackupJobResult{
+			Filename:     res.record.Filename,
+			UUID:         res.record.UUID,
+			Completeness: res.completeness,
+			MissingCount: res.missingCount,
+			Missing:      res.missing,
+		}); marshalErr == nil {
+			updates["result_json"] = string(resultJSON)
+		} else {
+			logger.Log().WithError(marshalErr).WithField("job_uuid", job.UUID).Warn("failed to serialize create backup job result")
+		}
+		s.applyRetentionLocked(res.record.Filename)
+		s.fireRemoteUploadIfEnabled(opts, res.record)
 	}
 
 	s.finishBackupJob(job, updates)
@@ -1195,6 +1223,8 @@ func backupErrorCode(err error) string {
 		return "backup_restore_unrecoverable"
 	case errors.Is(err, ErrDatabaseCorrupted):
 		return "backup_database_corrupted"
+	case errors.Is(err, ErrBackupIncomplete):
+		return "backup_incomplete"
 	}
 
 	if code, ok := util.MapSaveErrorCode(err); ok {
@@ -1261,8 +1291,21 @@ func (s *BackupService) createBackupLocked(opts BackupOptions) (*models.BackupRe
 // no-op — every existing test for this pipeline is unaffected). Callers
 // must already hold s.mu.
 func (s *BackupService) createBackupLockedWithProgress(opts BackupOptions, progress func(stage string)) (*models.BackupRecord, error) {
+	res, err := s.createBackupLockedWithResult(opts, progress)
+	if err != nil {
+		return nil, err
+	}
+	return res.record, nil
+}
+
+func (s *BackupService) createBackupLockedWithResult(opts BackupOptions, progress func(stage string)) (*createBackupResult, error) {
 	if opts.Encrypt && strings.TrimSpace(opts.Passphrase) == "" {
 		return nil, fmt.Errorf("passphrase is required to encrypt backup")
+	}
+
+	backupType := opts.Type
+	if backupType == "" {
+		backupType = "manual"
 	}
 
 	dbPath := filepath.Join(s.DataDir, s.DatabaseName)
@@ -1281,19 +1324,25 @@ func (s *BackupService) createBackupLockedWithProgress(opts BackupOptions, progr
 		return nil, fmt.Errorf("ensure backup directory: %w", err)
 	}
 
-	timestamp := time.Now().Format("2006-01-02_15-04-05")
-	suffix, sfxErr := randomFilenameSuffix()
+	cleanupWorkingFiles(s.BackupDir)
+
+	timestamp := time.Now().Format(backupFilenameTimestampLayout)
+	id, sfxErr := randomFilenameSuffix()
 	if sfxErr != nil {
 		return nil, fmt.Errorf("generate unique backup filename: %w", sfxErr)
 	}
-	baseFilename := fmt.Sprintf("backup_%s-%s.zip", timestamp, suffix)
-	zipPath := filepath.Join(s.BackupDir, baseFilename)
+	workZipPath := workingBackupPath(s.BackupDir, id, "")
+	workStagePath := workingBackupPath(s.BackupDir, id, "-stage")
+	workEncPath := workingBackupPath(s.BackupDir, id, "-enc")
+	defer func() {
+		_ = os.Remove(workStagePath)
+	}()
 
 	manifest := &BackupManifest{
 		FormatVersion:         2,
 		CreatedAt:             time.Now().UTC(),
 		AppVersion:            version.Version,
-		BackupType:            opts.Type,
+		BackupType:            backupType,
 		DatabaseName:          s.DatabaseName,
 		EncryptionKeyRequired: s.computeEncryptionKeyRequired(),
 	}
@@ -1314,29 +1363,46 @@ func (s *BackupService) createBackupLockedWithProgress(opts BackupOptions, progr
 	if progress != nil {
 		progress("archiving_files")
 	}
-	if err := s.writeV2Archive(zipPath, dbPath, manifest); err != nil {
-		_ = os.Remove(zipPath)
+	missing, err := s.writeV2Archive(workZipPath, workStagePath, dbPath, manifest)
+	if err != nil {
+		_ = os.Remove(workZipPath)
 		return nil, err
 	}
 
-	finalPath := zipPath
-	finalFilename := baseFilename
+	completeness := missing.completeness()
+	if completeness == BackupCompletenessIncomplete {
+		logIncompleteBackup(backupType, missing)
+		if backupType == "pre_delete" {
+			_ = os.Remove(workZipPath)
+			return nil, fmt.Errorf("%w: %d file(s) could not be read", ErrBackupIncomplete, missing.count)
+		}
+	}
+
+	readyPath := workZipPath
 	encrypted := false
 
 	if opts.Encrypt {
 		if progress != nil {
 			progress("encrypting")
 		}
-		encPath := zipPath + ".age"
-		if err := encryptArchiveWithPassphrase(zipPath, encPath, opts.Passphrase); err != nil {
-			_ = os.Remove(zipPath)
-			_ = os.Remove(encPath)
-			return nil, fmt.Errorf("encrypt backup archive: %w", err)
+		if encErr := encryptArchiveWithPassphrase(workZipPath, workEncPath, opts.Passphrase); encErr != nil {
+			_ = os.Remove(workZipPath)
+			_ = os.Remove(workEncPath)
+			return nil, fmt.Errorf("encrypt backup archive: %w", encErr)
 		}
-		_ = os.Remove(zipPath)
-		finalPath = encPath
-		finalFilename = baseFilename + ".age"
+		_ = os.Remove(workZipPath)
+		readyPath = workEncPath
 		encrypted = true
+	}
+
+	finalFilename := formatBackupFilename(timestamp, id, backupType, completeness, encrypted)
+	finalPath := filepath.Join(s.BackupDir, finalFilename)
+	if renameErr := os.Rename(readyPath, finalPath); renameErr != nil {
+		_ = os.Remove(readyPath)
+		return nil, fmt.Errorf("finalize backup archive: %w", renameErr)
+	}
+	if syncErr := syncDir(s.BackupDir); syncErr != nil {
+		logger.Log().WithError(syncErr).Warn("Failed to sync backup directory after renaming archive")
 	}
 
 	if progress != nil {
@@ -1351,7 +1417,7 @@ func (s *BackupService) createBackupLockedWithProgress(opts BackupOptions, progr
 		Filename:      finalFilename,
 		Size:          size,
 		SHA256:        sum,
-		Type:          opts.Type,
+		Type:          backupType,
 		FormatVersion: 2,
 		Encrypted:     encrypted,
 		AppVersion:    version.Version,
@@ -1368,7 +1434,12 @@ func (s *BackupService) createBackupLockedWithProgress(opts BackupOptions, progr
 		}
 	}
 
-	return record, nil
+	return &createBackupResult{
+		record:       record,
+		completeness: completeness,
+		missingCount: missing.count,
+		missing:      append([]string(nil), missing.paths...),
+	}, nil
 }
 
 // checkSufficientSpaceLocked enforces the disk-full precheck (spec §3.10):
@@ -1394,28 +1465,44 @@ func (s *BackupService) checkSufficientSpaceLocked(currentDBSize int64) error {
 // writeV2Archive builds the format-v2 zip at zipPath: the SQLite snapshot of
 // dbSourcePath, caddy/**, crowdsec/**, and finally manifest.json (spec
 // §3.2 — manifest MUST be written last so every preceding entry's checksum
-// is already known via the single-pass checksumWriter).
-func (s *BackupService) writeV2Archive(zipPath, dbSourcePath string, manifest *BackupManifest) error {
-	outFile, err := os.OpenFile(zipPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- Backup zip path controlled by app
+// is already known via the single-pass checksumWriter). stagePath is reused
+// for every source file inside BackupDir and removed before returning.
+func (s *BackupService) writeV2Archive(zipPath, stagePath, dbSourcePath string, manifest *BackupManifest) (*missingTracker, error) {
+	ops := s.effectiveFileOps()
+	missing := &missingTracker{}
+
+	outFile, err := ops.openArchive(zipPath)
 	if err != nil {
-		return err
+		return missing, err
+	}
+	outClosed := false
+	defer func() {
+		if !outClosed {
+			if closeErr := outFile.Close(); closeErr != nil {
+				logger.Log().WithError(closeErr).Warn("failed to close backup file")
+			}
+		}
+	}()
+
+	stageFile, err := ops.openStage(stagePath)
+	if err != nil {
+		return missing, fmt.Errorf("open staging file: %w", err)
 	}
 	defer func() {
-		if closeErr := outFile.Close(); closeErr != nil {
-			logger.Log().WithError(closeErr).Warn("failed to close backup file")
-		}
+		_ = stageFile.Close()
+		_ = os.Remove(stagePath)
 	}()
 
 	w := zip.NewWriter(outFile)
 
 	backupSourcePath, cleanupBackupSource, err := createSQLiteSnapshot(dbSourcePath)
 	if err != nil {
-		return fmt.Errorf("create sqlite snapshot before backup: %w", err)
+		return missing, fmt.Errorf("create sqlite snapshot before backup: %w", err)
 	}
 	defer cleanupBackupSource()
 
 	if zipErr := s.addToZipTracked(w, backupSourcePath, s.DatabaseName, &manifest.Contents); zipErr != nil {
-		return fmt.Errorf("backup db: %w", zipErr)
+		return missing, fmt.Errorf("backup db: %w", zipErr)
 	}
 
 	caddyDir := s.effectiveCaddyDir()
@@ -1426,13 +1513,8 @@ func (s *BackupService) writeV2Archive(zipPath, dbSourcePath string, manifest *B
 	if crowdSecDir != "" && !sameCaddyAndCrowdSec && isSameOrInside(crowdSecDir, caddyDir) {
 		caddySkipDirs = append(caddySkipDirs, crowdSecDir)
 	}
-	if caddyErr := s.addDirToZipWithSkips(w, caddyDir, "caddy", caddySkipDirs, &manifest.Contents); caddyErr != nil {
-		if errors.Is(caddyErr, errDirInsideBackupDir) {
-			logger.Log().WithError(caddyErr).Error("Configured caddy directory is inside backup directory; nothing archived from it")
-		} else {
-			// It's possible caddy dir doesn't exist yet, which is fine
-			logger.Log().WithError(caddyErr).Warn("Warning: could not backup caddy dir")
-		}
+	if caddyErr := s.archiveDirTolerant(w, caddyDir, "caddy", caddySkipDirs, stageFile, &manifest.Contents, missing); caddyErr != nil {
+		return missing, fmt.Errorf("backup caddy dir: %w", caddyErr)
 	}
 
 	if crowdSecDir != "" && !sameCaddyAndCrowdSec {
@@ -1440,34 +1522,38 @@ func (s *BackupService) writeV2Archive(zipPath, dbSourcePath string, manifest *B
 		if isSameOrInside(caddyDir, crowdSecDir) {
 			crowdSecSkipDirs = append(crowdSecSkipDirs, caddyDir)
 		}
-		if crowdsecErr := s.addDirToZipWithSkips(w, crowdSecDir, "crowdsec", crowdSecSkipDirs, &manifest.Contents); crowdsecErr != nil {
-			if errors.Is(crowdsecErr, errDirInsideBackupDir) {
-				logger.Log().WithError(crowdsecErr).Error("Configured crowdsec directory is inside backup directory; nothing archived from it")
-			} else {
-				// Tolerate absence exactly like the caddy dir above (spec §3.2).
-				logger.Log().WithError(crowdsecErr).Warn("Warning: could not backup crowdsec dir")
-			}
+		if crowdsecErr := s.archiveDirTolerant(w, crowdSecDir, "crowdsec", crowdSecSkipDirs, stageFile, &manifest.Contents, missing); crowdsecErr != nil {
+			return missing, fmt.Errorf("backup crowdsec dir: %w", crowdsecErr)
 		}
 	}
 
+	missing.applyToManifest(manifest)
+
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal backup manifest: %w", err)
+		return missing, fmt.Errorf("marshal backup manifest: %w", err)
 	}
 
 	manifestEntry, err := w.Create("manifest.json")
 	if err != nil {
-		return fmt.Errorf("create manifest entry: %w", err)
+		return missing, fmt.Errorf("create manifest entry: %w", err)
 	}
 	if _, err := manifestEntry.Write(manifestBytes); err != nil {
-		return fmt.Errorf("write manifest entry: %w", err)
+		return missing, fmt.Errorf("write manifest entry: %w", err)
 	}
 
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("failed to finalize backup: %w", err)
+		return missing, fmt.Errorf("failed to finalize backup: %w", err)
+	}
+	if err := outFile.Sync(); err != nil {
+		return missing, fmt.Errorf("sync backup archive: %w", err)
+	}
+	outClosed = true
+	if err := outFile.Close(); err != nil {
+		return missing, fmt.Errorf("close backup archive: %w", err)
 	}
 
-	return nil
+	return missing, nil
 }
 
 // computeEncryptionKeyRequired reports whether any rows exist in tables

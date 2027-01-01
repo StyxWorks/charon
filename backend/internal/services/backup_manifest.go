@@ -28,6 +28,12 @@ type BackupManifest struct {
 	// remote_storage_targets, ...) — it powers a restore-time warning that the
 	// target host needs the same key (spec §3.6).
 	EncryptionKeyRequired bool `json:"encryption_key_required"`
+	// MissingCount counts files or directories that could not be archived. A
+	// nil pointer indicates an older archive created before completeness
+	// tracking (state "unknown"), distinguishing it from 0 ("complete").
+	MissingCount *int `json:"missing_count,omitempty"`
+	// Missing lists up to 100 archive-relative paths omitted due to read errors.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // ManifestEntry describes a single file stored inside a backup archive.

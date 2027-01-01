@@ -52,6 +52,8 @@ type BackupValidation struct {
 	CreatedAt             time.Time `json:"created_at,omitempty"`
 	DatabaseIntegrity     string    `json:"database_integrity"`
 	EncryptionKeyRequired bool      `json:"encryption_key_required"`
+	Completeness          string    `json:"completeness"`
+	MissingCount          *int      `json:"missing_count,omitempty"`
 	Warnings              []string  `json:"warnings,omitempty"`
 }
 
@@ -203,17 +205,32 @@ func (s *BackupService) ValidateBackup(filename, passphrase string) (*BackupVali
 		DatabaseIntegrity: "ok",
 	}
 
+	completeness := manifestCompleteness(validated.manifest)
+	result.Completeness = completeness
+
 	if validated.manifest != nil {
 		result.FormatVersion = validated.manifest.FormatVersion
 		result.AppVersion = validated.manifest.AppVersion
 		result.CreatedAt = validated.manifest.CreatedAt
 		result.EncryptionKeyRequired = validated.manifest.EncryptionKeyRequired
 
+		if validated.manifest.MissingCount != nil {
+			mc := *validated.manifest.MissingCount
+			result.MissingCount = &mc
+			if mc > 0 {
+				result.Warnings = append(result.Warnings, fmt.Sprintf(incompleteArchiveWarningFmt, mc))
+			}
+		}
+
 		if msg := appVersionWarning(validated.manifest.AppVersion, version.Version); msg != "" {
 			result.Warnings = append(result.Warnings, msg)
 		}
 	} else {
 		result.FormatVersion = 1
+	}
+
+	if completeness == BackupCompletenessUnknown && s.isCustomCaddyDir() && archiveContainsCaddyEntries(validated.archivePath) {
+		result.Warnings = append(result.Warnings, staleCaddyFilesWarning)
 	}
 
 	return result, nil
@@ -291,16 +308,27 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 	defer validated.cleanup()
 
 	result := &RestoreResult{LegacyFormat: validated.legacyFormat}
+	restoredCompleteness := manifestCompleteness(validated.manifest)
+	if validated.manifest != nil && validated.manifest.MissingCount != nil && *validated.manifest.MissingCount > 0 {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(incompleteArchiveWarningFmt, *validated.manifest.MissingCount))
+	}
+	if restoredCompleteness == BackupCompletenessUnknown && s.isCustomCaddyDir() && archiveContainsCaddyEntries(validated.archivePath) {
+		result.Warnings = append(result.Warnings, staleCaddyFilesWarning)
+	}
 
 	// S1: safety backup of the CURRENT state before anything is mutated.
 	if progress != nil {
 		progress("creating_safety_backup")
 	}
-	preRestoreRecord, err := s.createBackupLocked(BackupOptions{Type: "pre_restore"})
+	preRestoreRes, err := s.createBackupLockedWithResult(BackupOptions{Type: "pre_restore"}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create pre-restore safety backup: %w", err)
 	}
+	preRestoreRecord := preRestoreRes.record
 	result.PreRestoreBackup = preRestoreRecord.Filename
+	if preRestoreRes.completeness == BackupCompletenessIncomplete {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(incompleteSafetyBackupWarningFmt, preRestoreRecord.Filename, preRestoreRes.missingCount))
+	}
 
 	// A1: apply everything except the DB entries into DataDir.
 	if progress != nil {
