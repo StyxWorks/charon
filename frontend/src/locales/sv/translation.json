@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Säkerhetskopian skapades, men {{count}} fil kunde inte läsas och saknas.",
+    "createIncomplete_other": "Säkerhetskopian skapades, men {{count}} filer kunde inte läsas och saknas.",
+    "completeness": {
+      "incomplete": "Ofullständig",
+      "incompleteTooltip": "Vissa filer kunde inte läsas och saknas i den här säkerhetskopian. Kontrollera filbehörigheterna i Charons datamapp och gör sedan en ny säkerhetskopia."
+    },
+    "restoreErrors": {
+      "rolledBack": "Återställningen misslyckades. Dina tidigare filer lades tillbaka.",
+      "rolledBackIncomplete": "Återställningen misslyckades. Dina tidigare filer lades tillbaka, förutom några som inte kunde läsas före återställningen. Kontrollera dem.",
+      "rollbackFailed": "Återställningen misslyckades och alla dina tidigare filer kunde inte läggas tillbaka. Återställ säkerhetskopian manuellt.",
+      "safetyBackup": "Säkerhetskopia: {{filename}}"
     }
   },
   "logs": {

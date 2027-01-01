@@ -1784,6 +1784,18 @@
       "oauthConnectSuccess": "{{provider}} 连接成功",
       "oauthConnectDenied": "授权被拒绝",
       "oauthConnectError": "授权失败,请重试。"
+    },
+    "createIncomplete_one": "备份已创建，但有 {{count}} 个文件无法读取而缺失。",
+    "createIncomplete_other": "备份已创建，但有 {{count}} 个文件无法读取而缺失。",
+    "completeness": {
+      "incomplete": "不完整",
+      "incompleteTooltip": "部分文件无法读取，未包含在此备份中。请检查 Charon 数据文件夹中的文件权限，然后创建新备份。"
+    },
+    "restoreErrors": {
+      "rolledBack": "恢复失败。您之前的文件已还原。",
+      "rolledBackIncomplete": "恢复失败。您之前的文件已还原，但恢复前无法读取的部分文件除外。请检查它们。",
+      "rollbackFailed": "恢复失败，且无法还原您之前的全部文件。请手动恢复安全备份。",
+      "safetyBackup": "安全备份：{{filename}}"
     }
   },
   "logs": {

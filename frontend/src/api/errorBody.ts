@@ -492,3 +492,32 @@ export function hostIconLinkErrorMessage(err: unknown, t: TFunction): string {
   const code = getApiErrorCode(err, HOST_ICON_LINK_CODED_MESSAGES)
   return t(code ? HOST_ICON_LINK_CODE_MESSAGE_KEYS[code] : 'proxyHosts.icon.linkErrors.generic')
 }
+
+const SAFETY_BACKUP_PATTERN = /safety backup "([^"]+)"/
+
+function withSafetyBackup(translated: string, rawMessage: string, t: TFunction): string {
+  const match = SAFETY_BACKUP_PATTERN.exec(rawMessage)
+  if (match) {
+    return `${translated} ${t('backups.restoreErrors.safetyBackup', { filename: match[1] })}`
+  }
+  return rawMessage ? `${translated} (${rawMessage})` : translated
+}
+
+/**
+ * User-facing text for a failed backup restore job. Maps the three restore-outcome error codes
+ * (`backup_restore_rolled_back`, `backup_restore_rolled_back_incomplete`,
+ * `backup_restore_rollback_failed`) to translated text while preserving the safety backup filename
+ * when present. Every other error keeps the generic `backups.restoreFailed` message.
+ */
+export function backupRestoreErrorMessage(error: Error, errorCode: string | undefined, t: TFunction): string {
+  switch (errorCode) {
+    case 'backup_restore_rolled_back':
+      return t('backups.restoreErrors.rolledBack')
+    case 'backup_restore_rolled_back_incomplete':
+      return withSafetyBackup(t('backups.restoreErrors.rolledBackIncomplete'), error.message, t)
+    case 'backup_restore_rollback_failed':
+      return withSafetyBackup(t('backups.restoreErrors.rollbackFailed'), error.message, t)
+    default:
+      return t('backups.restoreFailed', { error: error.message })
+  }
+}

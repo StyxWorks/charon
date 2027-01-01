@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Rugsteun geskep, maar {{count}} lêer kon nie gelees word nie en ontbreek.",
+    "createIncomplete_other": "Rugsteun geskep, maar {{count}} lêers kon nie gelees word nie en ontbreek.",
+    "completeness": {
+      "incomplete": "Onvolledig",
+      "incompleteTooltip": "Sommige lêers kon nie gelees word nie en ontbreek in hierdie rugsteun. Gaan die lêertoestemmings in Charon se data-gids na en maak dan ’n nuwe rugsteun."
+    },
+    "restoreErrors": {
+      "rolledBack": "Die herstel het misluk. Jou vorige lêers is teruggesit.",
+      "rolledBackIncomplete": "Die herstel het misluk. Jou vorige lêers is teruggesit, behalwe vir sommige wat nie voor die herstel gelees kon word nie. Gaan hulle na.",
+      "rollbackFailed": "Die herstel het misluk en al jou vorige lêers kon nie teruggesit word nie. Herstel die veiligheidsrugsteun met die hand.",
+      "safetyBackup": "Veiligheidsrugsteun: {{filename}}"
     }
   },
   "logs": {

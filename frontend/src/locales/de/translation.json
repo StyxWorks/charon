@@ -1784,6 +1784,18 @@
       "oauthConnectSuccess": "{{provider}} erfolgreich verbunden",
       "oauthConnectDenied": "Autorisierung wurde abgelehnt",
       "oauthConnectError": "Autorisierung fehlgeschlagen. Bitte versuchen Sie es erneut."
+    },
+    "createIncomplete_one": "Sicherung erstellt, aber {{count}} Datei konnte nicht gelesen werden und fehlt.",
+    "createIncomplete_other": "Sicherung erstellt, aber {{count}} Dateien konnten nicht gelesen werden und fehlen.",
+    "completeness": {
+      "incomplete": "Unvollständig",
+      "incompleteTooltip": "Einige Dateien konnten nicht gelesen werden und fehlen in dieser Sicherung. Prüfen Sie die Dateiberechtigungen im Datenordner von Charon und erstellen Sie dann eine neue Sicherung."
+    },
+    "restoreErrors": {
+      "rolledBack": "Die Wiederherstellung ist fehlgeschlagen. Ihre bisherigen Dateien wurden zurückgesetzt.",
+      "rolledBackIncomplete": "Die Wiederherstellung ist fehlgeschlagen. Ihre bisherigen Dateien wurden zurückgesetzt, außer einigen, die vor der Wiederherstellung nicht gelesen werden konnten. Prüfen Sie sie.",
+      "rollbackFailed": "Die Wiederherstellung ist fehlgeschlagen und Ihre bisherigen Dateien konnten nicht alle zurückgesetzt werden. Stellen Sie die Sicherheitskopie von Hand wieder her.",
+      "safetyBackup": "Sicherheitskopie: {{filename}}"
     }
   },
   "logs": {

@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Резервну копію створено, але {{count}} файл не вдалося прочитати і він відсутній.",
+    "createIncomplete_other": "Резервну копію створено, але {{count}} файлів не вдалося прочитати і вони відсутні.",
+    "completeness": {
+      "incomplete": "Неповна",
+      "incompleteTooltip": "Деякі файли не вдалося прочитати, і вони відсутні в цій резервній копії. Перевірте дозволи файлів у теці даних Charon, а потім створіть нову копію."
+    },
+    "restoreErrors": {
+      "rolledBack": "Відновлення не вдалося. Попередні файли було повернуто.",
+      "rolledBackIncomplete": "Відновлення не вдалося. Попередні файли було повернуто, окрім деяких, які не вдалося прочитати до відновлення. Перевірте їх.",
+      "rollbackFailed": "Відновлення не вдалося і не всі попередні файли вдалося повернути. Відновіть резервну копію безпеки вручну.",
+      "safetyBackup": "Резервна копія безпеки: {{filename}}"
     }
   },
   "logs": {

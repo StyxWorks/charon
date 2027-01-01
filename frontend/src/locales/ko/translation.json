@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "백업이 생성되었지만 {{count}}개 파일을 읽을 수 없어 누락되었습니다.",
+    "createIncomplete_other": "백업이 생성되었지만 {{count}}개 파일을 읽을 수 없어 누락되었습니다.",
+    "completeness": {
+      "incomplete": "불완전",
+      "incompleteTooltip": "일부 파일을 읽을 수 없어 이 백업에서 누락되었습니다. Charon의 데이터 폴더에서 파일 권한을 확인한 후 새 백업을 만드세요."
+    },
+    "restoreErrors": {
+      "rolledBack": "복원에 실패했습니다. 이전 파일이 복구되었습니다.",
+      "rolledBackIncomplete": "복원에 실패했습니다. 복원 전에 읽을 수 없었던 일부 파일을 제외하고 이전 파일이 복구되었습니다. 확인해 주세요.",
+      "rollbackFailed": "복원에 실패했으며 모든 이전 파일을 복구하지 못했습니다. 안전 백업을 수동으로 복원하세요.",
+      "safetyBackup": "안전 백업: {{filename}}"
     }
   },
   "logs": {

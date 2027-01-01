@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Резервна копија је направљена, али {{count}} датотека није могла да се прочита и недостаје.",
+    "createIncomplete_other": "Резервна копија је направљена, али {{count}} датотека није могло да се прочита и недостају.",
+    "completeness": {
+      "incomplete": "Непотпуна",
+      "incompleteTooltip": "Неке датотеке нису могле да се прочитају и недостају у овој резервној копији. Проверите дозволе датотека у Charon фасцикли са подацима, па направите нову резервну копију."
+    },
+    "restoreErrors": {
+      "rolledBack": "Враћање није успело. Ваше претходне датотеке су враћене.",
+      "rolledBackIncomplete": "Враћање није успело. Ваше претходне датотеке су враћене, осим неких које нису могле да се прочитају пре враћања. Проверите их.",
+      "rollbackFailed": "Враћање није успело и нису све претходне датотеке могле да се врате. Ручно вратите сигурносну копију.",
+      "safetyBackup": "Сигурносна копија: {{filename}}"
     }
   },
   "logs": {

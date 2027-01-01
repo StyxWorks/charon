@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "تم إنشاء النسخة الاحتياطية، لكن تعذر قراءة {{count}} ملف وهو مفقود.",
+    "createIncomplete_other": "تم إنشاء النسخة الاحتياطية، لكن تعذر قراءة {{count}} ملفات وهي مفقودة.",
+    "completeness": {
+      "incomplete": "غير مكتملة",
+      "incompleteTooltip": "تعذر قراءة بعض الملفات وهي مفقودة من هذه النسخة الاحتياطية. تحقق من أذونات الملفات في مجلد بيانات Charon، ثم أنشئ نسخة احتياطية جديدة."
+    },
+    "restoreErrors": {
+      "rolledBack": "فشلت الاستعادة. تمت إعادة ملفاتك السابقة.",
+      "rolledBackIncomplete": "فشلت الاستعادة. تمت إعادة ملفاتك السابقة باستثناء بعض الملفات التي تعذر قراءتها قبل الاستعادة. يرجى التحقق منها.",
+      "rollbackFailed": "فشلت الاستعادة وتعذر إعادة جميع ملفاتك السابقة. استعد نسخة الأمان الاحتياطية يدويًا.",
+      "safetyBackup": "نسخة الأمان الاحتياطية: {{filename}}"
     }
   },
   "logs": {

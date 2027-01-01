@@ -8,6 +8,9 @@ export interface BackupRemoteCopyEntry {
   uploaded_at?: string
 }
 
+/** Completeness state reported for backups (spec §6.2 Change 4/5). */
+export type BackupCompleteness = 'complete' | 'incomplete' | 'unknown'
+
 /** Represents a backup file stored on the server. */
 export interface BackupFile {
   filename: string
@@ -21,6 +24,7 @@ export interface BackupFile {
   sha256?: string
   status?: string
   app_version?: string
+  completeness?: BackupCompleteness
   remote_copies?: BackupRemoteCopyEntry[]
 }
 
@@ -51,6 +55,9 @@ export interface CreateBackupResponse {
   filename: string
   uuid?: string
   message?: string
+  completeness?: BackupCompleteness
+  missing_count?: number
+  missing?: string[]
 }
 
 /** create → the archive being built; restore → the archive being applied (plan §3.4.1). */
@@ -59,7 +66,7 @@ type BackupJobType = 'create' | 'restore'
 type BackupJobStatus = 'pending' | 'running' | 'completed' | 'failed'
 
 /** `BackupJob.error` shape when `status === "failed"` (plan §3.2.3). */
-interface BackupJobError {
+export interface BackupJobError {
   message: string
   error_code?: string
 }
@@ -159,6 +166,7 @@ export interface UploadBackupResponse {
   uuid?: string
   legacy_format: boolean
   encryption_key_required?: boolean
+  completeness?: BackupCompleteness
   message: string
 }
 
@@ -191,6 +199,8 @@ export interface ValidateBackupResponse {
   created_at?: string
   database_integrity: string
   encryption_key_required: boolean
+  completeness?: BackupCompleteness
+  missing_count?: number
   warnings?: string[]
 }
 

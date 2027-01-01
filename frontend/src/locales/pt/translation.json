@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Backup criado, mas {{count}} arquivo não pôde ser lido e está ausente.",
+    "createIncomplete_other": "Backup criado, mas {{count}} arquivos não puderam ser lidos e estão ausentes.",
+    "completeness": {
+      "incomplete": "Incompleto",
+      "incompleteTooltip": "Alguns arquivos não puderam ser lidos e estão ausentes neste backup. Verifique as permissões dos arquivos na pasta de dados do Charon e faça um novo backup."
+    },
+    "restoreErrors": {
+      "rolledBack": "A restauração falhou. Seus arquivos anteriores foram restaurados.",
+      "rolledBackIncomplete": "A restauração falhou. Seus arquivos anteriores foram restaurados, exceto alguns que não puderam ser lidos antes da restauração. Verifique-os.",
+      "rollbackFailed": "A restauração falhou e nem todos os seus arquivos anteriores puderam ser restaurados. Restaure o backup de segurança manualmente.",
+      "safetyBackup": "Backup de segurança: {{filename}}"
     }
   },
   "logs": {

@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Záloha byla vytvořena, ale {{count}} soubor se nepodařilo přečíst a chybí.",
+    "createIncomplete_other": "Záloha byla vytvořena, ale {{count}} souborů se nepodařilo přečíst a chybí.",
+    "completeness": {
+      "incomplete": "Neúplná",
+      "incompleteTooltip": "Některé soubory se nepodařilo přečíst a v této záloze chybí. Zkontrolujte oprávnění souborů v datové složce Charon a poté vytvořte novou zálohu."
+    },
+    "restoreErrors": {
+      "rolledBack": "Obnovení selhalo. Vaše předchozí soubory byly vráceny zpět.",
+      "rolledBackIncomplete": "Obnovení selhalo. Vaše předchozí soubory byly vráceny zpět kromě těch, které nebylo možné před obnovením přečíst. Zkontrolujte je.",
+      "rollbackFailed": "Obnovení selhalo a nepodařilo se vrátit všechny předchozí soubory. Obnovte bezpečnostní zálohu ručně.",
+      "safetyBackup": "Bezpečnostní záloha: {{filename}}"
     }
   },
   "logs": {

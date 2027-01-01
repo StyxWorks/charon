@@ -12,12 +12,14 @@ import {
   validateBackup,
   getBackupSettings,
   updateBackupSettings,
+  type BackupCompleteness,
   type BackupFile,
   type BackupRemoteCopyEntry,
   type CreateBackupOptions,
   type CreateBackupResponse,
   type RestoreResult,
   type BackupJob,
+  type BackupJobError,
   type BackupJobStartResponse,
   type UploadBackupResponse,
   type ValidateBackupResponse,
@@ -68,7 +70,7 @@ function useBackupJobPolling<TResult>(jobId: string | null) {
 /** Callbacks accepted by a `useBackupJob(...)`-instantiated hook's `mutate()` (plan §3.4.2). */
 export interface UseBackupJobCallbacks<TResult> {
   onSuccess?: (result: TResult) => void
-  onError?: (error: Error) => void
+  onError?: (error: Error, jobError?: BackupJobError) => void
 }
 
 /** Shape shared by `useCreateBackup()`/`useRestoreBackup()` (plan §3.4.2). */
@@ -135,7 +137,11 @@ function useBackupJob<TArg, TResult>(start: (arg: TArg) => Promise<BackupJobStar
       callbacksRef.current.onSuccess?.(job.result as TResult)
     } else if (job.status === 'failed') {
       settledJobIdRef.current = jobId
-      callbacksRef.current.onError?.(new Error(job.error?.message ?? 'Job failed'))
+      if (job.error) {
+        callbacksRef.current.onError?.(new Error(job.error.message), job.error)
+      } else {
+        callbacksRef.current.onError?.(new Error('Job failed'))
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.status, jobId])
@@ -384,12 +390,14 @@ export function useBackupSettingsForm(): UseBackupSettingsFormResult {
 export type { ScheduleFrequency }
 
 export type {
+  BackupCompleteness,
   BackupFile,
   BackupRemoteCopyEntry,
   CreateBackupOptions,
   CreateBackupResponse,
   RestoreResult,
   BackupJob,
+  BackupJobError,
   BackupJobStartResponse,
   UploadBackupResponse,
   ValidateBackupResponse,

@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "הגיבוי נוצר, אך לא ניתן היה לקרוא קובץ {{count}} והוא חסר.",
+    "createIncomplete_other": "הגיבוי נוצר, אך לא ניתן היה לקרוא {{count}} קבצים והם חסרים.",
+    "completeness": {
+      "incomplete": "לא שלם",
+      "incompleteTooltip": "לא ניתן היה לקרוא חלק מהקבצים והם חסרים בגיבוי זה. בדוק את הרשאות הקבצים בתיקיית הנתונים של Charon ולאחר מכן צור גיבוי חדש."
+    },
+    "restoreErrors": {
+      "rolledBack": "השחזור נכשל. הקבצים הקודמים שלך הוחזרו.",
+      "rolledBackIncomplete": "השחזור נכשל. הקבצים הקודמים שלך הוחזרו, למעט כמה שלא ניתן היה לקרוא לפני השחזור. בדוק אותם.",
+      "rollbackFailed": "השחזור נכשל ולא ניתן היה להחזיר את כל הקבצים הקודמים שלך. שחזר את גיבוי הבטיחות באופן ידני.",
+      "safetyBackup": "גיבוי בטיחות: {{filename}}"
     }
   },
   "logs": {

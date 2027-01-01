@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Còpia de seguretat creada, però {{count}} fitxer no s’ha pogut llegir i hi falta.",
+    "createIncomplete_other": "Còpia de seguretat creada, però {{count}} fitxers no s’han pogut llegir i hi falten.",
+    "completeness": {
+      "incomplete": "Incompleta",
+      "incompleteTooltip": "Alguns fitxers no s’han pogut llegir i falten en aquesta còpia de seguretat. Comproveu els permisos dels fitxers a la carpeta de dades de Charon i feu una còpia nova."
+    },
+    "restoreErrors": {
+      "rolledBack": "La restauració ha fallat. S’han tornat a posar els fitxers anteriors.",
+      "rolledBackIncomplete": "La restauració ha fallat. S’han tornat a posar els fitxers anteriors, excepte alguns que no s’han pogut llegir abans de la restauració. Reviseu-los.",
+      "rollbackFailed": "La restauració ha fallat i no s’han pogut tornar a posar tots els fitxers anteriors. Restaureu la còpia de seguretat prèvia manualment.",
+      "safetyBackup": "Còpia de seguretat prèvia: {{filename}}"
     }
   },
   "logs": {

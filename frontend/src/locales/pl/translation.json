@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Utworzono kopię zapasową, ale {{count}} pliku nie udało się odczytać i go brakuje.",
+    "createIncomplete_other": "Utworzono kopię zapasową, ale {{count}} plików nie udało się odczytać i ich brakuje.",
+    "completeness": {
+      "incomplete": "Niekompletna",
+      "incompleteTooltip": "Niektórych plików nie udało się odczytać i brakuje ich w tej kopii zapasowej. Sprawdź uprawnienia plików w folderze danych Charona, a następnie utwórz nową kopię."
+    },
+    "restoreErrors": {
+      "rolledBack": "Przywracanie nie powiodło się. Poprzednie pliki zostały przywrócone.",
+      "rolledBackIncomplete": "Przywracanie nie powiodło się. Poprzednie pliki zostały przywrócone, z wyjątkiem niektórych, których nie można było odczytać przed przywracaniem. Sprawdź je.",
+      "rollbackFailed": "Przywracanie nie powiodło się i nie udało się przywrócić wszystkich poprzednich plików. Przywróć kopię bezpieczeństwa ręcznie.",
+      "safetyBackup": "Kopia bezpieczeństwa: {{filename}}"
     }
   },
   "logs": {

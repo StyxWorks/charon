@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Đã tạo bản sao lưu, nhưng không thể đọc {{count}} tệp và tệp này bị thiếu.",
+    "createIncomplete_other": "Đã tạo bản sao lưu, nhưng không thể đọc {{count}} tệp và các tệp này bị thiếu.",
+    "completeness": {
+      "incomplete": "Chưa đầy đủ",
+      "incompleteTooltip": "Một số tệp không thể đọc và bị thiếu trong bản sao lưu này. Hãy kiểm tra quyền tệp trong thư mục dữ liệu của Charon, sau đó tạo bản sao lưu mới."
+    },
+    "restoreErrors": {
+      "rolledBack": "Khôi phục thất bại. Các tệp trước đó của bạn đã được đưa lại.",
+      "rolledBackIncomplete": "Khôi phục thất bại. Các tệp trước đó của bạn đã được đưa lại, trừ một số tệp không thể đọc trước khi khôi phục. Hãy kiểm tra chúng.",
+      "rollbackFailed": "Khôi phục thất bại và không thể đưa lại tất cả các tệp trước đó. Hãy khôi phục bản sao lưu an toàn theo cách thủ công.",
+      "safetyBackup": "Bản sao lưu an toàn: {{filename}}"
     }
   },
   "logs": {

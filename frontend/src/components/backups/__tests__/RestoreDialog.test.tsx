@@ -269,6 +269,42 @@ describe('RestoreDialog', () => {
 
     expect(screen.queryByTestId('backup-restore-stage')).not.toBeInTheDocument()
   })
+
+  it.each([
+    {
+      errorCode: 'backup_restore_rolled_back',
+      rawMessage: 'The restore failed. Your previous files were put back: permission denied',
+      expected: 'The restore failed. Your previous files were put back.',
+    },
+    {
+      errorCode: 'backup_restore_rolled_back_incomplete',
+      rawMessage:
+        'The restore failed. Your previous files were put back, except for some that could not be read before the restore. Check them (safety backup "backup_2027-01-01-pre_restore-incomplete.zip"): disk error',
+      expected:
+        'The restore failed. Your previous files were put back, except for some that could not be read before the restore. Check them. Safety backup: backup_2027-01-01-pre_restore-incomplete.zip',
+    },
+    {
+      errorCode: 'backup_restore_rollback_failed',
+      rawMessage:
+        'The restore failed and your previous files could not all be put back. Restore the safety backup "backup_2027-01-01-pre_restore-complete.zip" by hand (rollback error: eio): disk error',
+      expected:
+        'The restore failed and your previous files could not all be put back. Restore the safety backup by hand. Safety backup: backup_2027-01-01-pre_restore-complete.zip',
+    },
+  ])('shows translated restore outcome text for $errorCode', async ({ errorCode, rawMessage, expected }) => {
+    const { toast } = await import('../../../utils/toast')
+    const onClose = vi.fn()
+    mockRestoreMutate.mockImplementation((_vars, { onError }) => {
+      onError(new Error(rawMessage), { message: rawMessage, error_code: errorCode })
+    })
+    const user = userEvent.setup()
+
+    render(<RestoreDialog backup={plainBackup} onClose={onClose} />)
+    await user.click(screen.getByRole('button', { name: /^restore$/i }))
+
+    expect(toast.error).toHaveBeenCalledWith(expected)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeVisible()
+  })
 })
 
 describe('RestoreDialog target changes', () => {

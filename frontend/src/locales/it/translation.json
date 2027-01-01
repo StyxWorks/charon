@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Backup creato, ma {{count}} file non è stato letto ed è mancante.",
+    "createIncomplete_other": "Backup creato, ma {{count}} file non sono stati letti e sono mancanti.",
+    "completeness": {
+      "incomplete": "Incompleto",
+      "incompleteTooltip": "Alcuni file non sono stati letti e mancano da questo backup. Controlla i permessi dei file nella cartella dati di Charon, poi crea un nuovo backup."
+    },
+    "restoreErrors": {
+      "rolledBack": "Ripristino non riuscito. I file precedenti sono stati rimessi al loro posto.",
+      "rolledBackIncomplete": "Ripristino non riuscito. I file precedenti sono stati rimessi al loro posto, tranne alcuni che non potevano essere letti prima del ripristino. Controllali.",
+      "rollbackFailed": "Ripristino non riuscito e non è stato possibile rimettere al loro posto tutti i file precedenti. Ripristina manualmente il backup di sicurezza.",
+      "safetyBackup": "Backup di sicurezza: {{filename}}"
     }
   },
   "logs": {

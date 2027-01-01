@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useRestoreBackup, useValidateBackup, type BackupFile } from '../../hooks/useBackups'
+import { backupRestoreErrorMessage } from '../../api/errorBody'
+import { useRestoreBackup, useValidateBackup, type BackupFile, type BackupJobError } from '../../hooks/useBackups'
 import { toast } from '../../utils/toast'
 import { Alert, Button, Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, Input } from '../ui'
 
@@ -55,7 +56,8 @@ function RestoreDialogBody({ backup, onClose }: RestoreDialogProps) {
           result.warnings?.forEach((warning) => toast.warning(warning))
           onClose()
         },
-        onError: (error: Error) => toast.error(t('backups.restoreFailed', { error: error.message })),
+        onError: (error: Error, jobError?: BackupJobError) =>
+          toast.error(backupRestoreErrorMessage(error, jobError?.error_code, t)),
       }
     )
   }

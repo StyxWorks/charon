@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Varmuuskopio luotiin, mutta {{count}} tiedostoa ei voitu lukea ja se puuttuu.",
+    "createIncomplete_other": "Varmuuskopio luotiin, mutta {{count}} tiedostoa ei voitu lukea ja ne puuttuvat.",
+    "completeness": {
+      "incomplete": "Puutteellinen",
+      "incompleteTooltip": "Joitakin tiedostoja ei voitu lukea ja ne puuttuvat tästä varmuuskopiosta. Tarkista tiedostojen käyttöoikeudet Charonin datakansiossa ja tee sitten uusi varmuuskopio."
+    },
+    "restoreErrors": {
+      "rolledBack": "Palautus epäonnistui. Aiemmat tiedostosi palautettiin.",
+      "rolledBackIncomplete": "Palautus epäonnistui. Aiemmat tiedostosi palautettiin lukuun ottamatta joitakin, joita ei voitu lukea ennen palautusta. Tarkista ne.",
+      "rollbackFailed": "Palautus epäonnistui eikä kaikkia aiempia tiedostojasi voitu palauttaa. Palauta turvavarmuuskopio käsin.",
+      "safetyBackup": "Turvavarmuuskopio: {{filename}}"
     }
   },
   "logs": {

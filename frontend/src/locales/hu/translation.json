@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "A biztonsági mentés elkészült, de {{count}} fájlt nem sikerült beolvasni, és hiányzik.",
+    "createIncomplete_other": "A biztonsági mentés elkészült, de {{count}} fájlt nem sikerült beolvasni, és hiányoznak.",
+    "completeness": {
+      "incomplete": "Hiányos",
+      "incompleteTooltip": "Néhány fájlt nem sikerült beolvasni, ezért hiányoznak ebből a mentésből. Ellenőrizze a fájlengedélyeket a Charon adatmappájában, majd készítsen új mentést."
+    },
+    "restoreErrors": {
+      "rolledBack": "A visszaállítás sikertelen volt. A korábbi fájlok visszakerültek.",
+      "rolledBackIncomplete": "A visszaállítás sikertelen volt. A korábbi fájlok visszakerültek, kivéve néhányat, amelyet a visszaállítás előtt nem lehetett beolvasni. Ellenőrizze őket.",
+      "rollbackFailed": "A visszaállítás sikertelen volt, és nem sikerült minden korábbi fájlt visszaállítani. Állítsa vissza kézzel a biztonsági mentést.",
+      "safetyBackup": "Biztonsági mentés: {{filename}}"
     }
   },
   "logs": {

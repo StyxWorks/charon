@@ -7,6 +7,40 @@ import Backups from '../Backups'
 
 import type * as useBackupsModule from '../../hooks/useBackups'
 
+// The shared setup mock ignores i18next _one/_other plural suffixes when `count` is passed.
+vi.mock('react-i18next', async () => {
+  const enTranslations = await import('../../locales/en/translation.json').then((m) => m.default)
+  const lookup = (key: string): string | undefined => {
+    let cur: unknown = enTranslations
+    for (const part of key.split('.')) {
+      if (cur && typeof cur === 'object' && part in (cur as Record<string, unknown>)) {
+        cur = (cur as Record<string, unknown>)[part]
+      } else {
+        return undefined
+      }
+    }
+    return typeof cur === 'string' ? cur : undefined
+  }
+  return {
+    useTranslation: () => ({
+      t: (key: string, options?: Record<string, unknown>) => {
+        const pluralKey =
+          typeof options?.count === 'number' ? `${key}_${options.count === 1 ? 'one' : 'other'}` : undefined
+        let result = (pluralKey ? lookup(pluralKey) : undefined) ?? lookup(key) ?? key
+        if (options) {
+          for (const [k, v] of Object.entries(options)) {
+            result = result.split(`{{${k}}}`).join(String(v))
+          }
+        }
+        return result
+      },
+      i18n: { changeLanguage: vi.fn(), language: 'en' },
+    }),
+    Trans: ({ children }: { children: React.ReactNode }) => children,
+    initReactI18next: { type: '3rdParty', init: () => {} },
+  }
+})
+
 const mockUseAuth = vi.fn()
 vi.mock('../../hooks/useAuth', () => ({
   useAuth: () => mockUseAuth(),
@@ -474,5 +508,117 @@ describe('Backups page', () => {
     await user.click(screen.getAllByRole('button', { name: /create backup/i })[0])
 
     expect(screen.queryByTestId('backup-create-stage')).not.toBeInTheDocument()
+  })
+
+  it('shows an Incomplete badge with an accessible tooltip only for incomplete backups', async () => {
+    const user = userEvent.setup()
+    mockUseBackups.mockReturnValue({
+      data: [
+        {
+          filename: 'backup_2026-07-08_01-00-00-manual-incomplete.zip',
+          size: 1024,
+          time: '2026-07-08T01:00:00Z',
+          type: 'manual' as const,
+          completeness: 'incomplete' as const,
+        },
+        {
+          filename: 'backup_2026-07-08_02-00-00-manual-complete.zip',
+          size: 1024,
+          time: '2026-07-08T02:00:00Z',
+          type: 'manual' as const,
+          completeness: 'complete' as const,
+        },
+        {
+          filename: 'backup_2026-07-08_03-00-00.zip',
+          size: 1024,
+          time: '2026-07-08T03:00:00Z',
+          type: 'manual' as const,
+          completeness: 'unknown' as const,
+        },
+      ],
+      isLoading: false,
+    })
+
+    render(<Backups />)
+
+    const rows = screen.getAllByTestId('backup-row')
+    const incompleteRow = rows.find((row) => within(row).queryByText(/manual-incomplete/) !== null)!
+    const completeRow = rows.find((row) => within(row).queryByText(/manual-complete/) !== null)!
+    const unknownRow = rows.find((row) => within(row).queryByText(/03-00-00\.zip/) !== null)!
+
+    const badgeButton = within(incompleteRow).getByTestId('backup-incomplete-badge')
+    expect(badgeButton).toHaveTextContent('Incomplete')
+    expect(within(completeRow).queryByTestId('backup-incomplete-badge')).not.toBeInTheDocument()
+    expect(within(unknownRow).queryByTestId('backup-incomplete-badge')).not.toBeInTheDocument()
+
+    badgeButton.focus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      "Some files could not be read and are missing from this backup. Check the file permissions in Charon's data folder, then make a new backup."
+    )
+
+    await user.tab()
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+  })
+
+  it('shows a warning toast with the missing count instead of a success toast when a manual backup is incomplete', async () => {
+    const toastSuccessSpy = vi.spyOn(toast, 'success')
+    const toastWarningSpy = vi.spyOn(toast, 'warning')
+    mockCreateMutate.mockImplementation((_options, { onSuccess }) =>
+      onSuccess({
+        filename: 'backup_2026-07-08_01-00-00-manual-incomplete.zip',
+        uuid: 'u-inc',
+        completeness: 'incomplete',
+        missing_count: 3,
+      })
+    )
+    const user = userEvent.setup()
+    render(<Backups />)
+
+    await user.click(screen.getAllByRole('button', { name: /create backup/i })[0])
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^create$/i }))
+
+    expect(toastWarningSpy).toHaveBeenCalledWith('Backup created, but 3 files could not be read and are missing.')
+    expect(toastSuccessSpy).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('uses singular wording when an incomplete manual backup is missing one file', async () => {
+    const toastWarningSpy = vi.spyOn(toast, 'warning')
+    mockCreateMutate.mockImplementation((_options, { onSuccess }) =>
+      onSuccess({
+        filename: 'backup_2026-07-08_01-00-00-manual-incomplete.zip',
+        uuid: 'u-inc-1',
+        completeness: 'incomplete',
+        missing_count: 1,
+      })
+    )
+    const user = userEvent.setup()
+    render(<Backups />)
+
+    await user.click(screen.getAllByRole('button', { name: /create backup/i })[0])
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^create$/i }))
+
+    expect(toastWarningSpy).toHaveBeenCalledWith('Backup created, but 1 file could not be read and is missing.')
+  })
+
+  it('shows the success toast when a manual backup finishes complete', async () => {
+    const toastSuccessSpy = vi.spyOn(toast, 'success')
+    const toastWarningSpy = vi.spyOn(toast, 'warning')
+    mockCreateMutate.mockImplementation((_options, { onSuccess }) =>
+      onSuccess({
+        filename: 'backup_2026-07-08_01-00-00-manual-complete.zip',
+        uuid: 'u-ok',
+        completeness: 'complete',
+        missing_count: 0,
+      })
+    )
+    const user = userEvent.setup()
+    render(<Backups />)
+
+    await user.click(screen.getAllByRole('button', { name: /create backup/i })[0])
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^create$/i }))
+
+    expect(toastSuccessSpy).toHaveBeenCalledWith('Backup created successfully')
+    expect(toastWarningSpy).not.toHaveBeenCalled()
   })
 })
