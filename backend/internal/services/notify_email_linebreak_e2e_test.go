@@ -102,6 +102,7 @@ func sendEmailNotification(t *testing.T, failRender bool, title, message string)
 	t.Helper()
 	host, port, capture := startCapturingSMTP(t)
 	ms := NewMailService(setupMailTestDB(t))
+	allowLoopbackForMailTest(ms)
 	require.NoError(t, ms.SaveSMTPConfig(&SMTPConfig{Host: host, Port: port, FromAddress: "sender@example.com", Encryption: "none"}))
 	var mail MailServiceInterface = ms
 	if failRender {
