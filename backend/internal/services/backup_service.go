@@ -58,6 +58,16 @@ var (
 	// ErrNewerBackupFormat is returned when a manifest declares a
 	// format_version greater than the version this build understands.
 	ErrNewerBackupFormat = errors.New("backup created by a newer Charon version")
+	// ErrRestoreRolledBack is returned when applying a restore fails and the
+	// complete pre-restore safety backup was successfully re-applied.
+	ErrRestoreRolledBack = errors.New("restore failed; previous files were put back")
+	// ErrRestoreRolledBackIncomplete is returned when applying a restore fails
+	// and the pre-restore safety backup was re-applied, except for files that
+	// could not be read before the restore.
+	ErrRestoreRolledBackIncomplete = errors.New("restore failed; previous files were put back, except for some that could not be read before the restore")
+	// ErrRestoreRollbackFailed is returned when applying a restore fails and
+	// re-applying the pre-restore safety backup also fails.
+	ErrRestoreRollbackFailed = errors.New("restore failed and previous files could not all be put back")
 	// ErrRestoreUnrecoverable is returned by RestoreBackupSafe when the live
 	// rehydrate could not be applied (A2) AND the durable pending-restore
 	// fallback (F3) also failed to persist — spec §3.5's guarantee that a
@@ -238,6 +248,9 @@ type BackupService struct {
 
 	// readManifestType overrides ReadArchiveManifestType during cleanup tests.
 	readManifestType func(archivePath string) (backupType string, readable bool)
+
+	// extractZipFn overrides extractZip during restore-failure unit tests.
+	extractZipFn func(src, dest string, skipEntries map[string]struct{}, sizes map[string]int64) error
 
 	// db and secrets are threaded through so Commit 3's manifest
 	// (EncryptionKeyRequired), settings-driven reschedule, and
@@ -1254,6 +1267,12 @@ func backupErrorCode(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, ErrRestoreRolledBack):
+		return "backup_restore_rolled_back"
+	case errors.Is(err, ErrRestoreRolledBackIncomplete):
+		return "backup_restore_rolled_back_incomplete"
+	case errors.Is(err, ErrRestoreRollbackFailed):
+		return "backup_restore_rollback_failed"
 	case errors.Is(err, ErrInsufficientSpace):
 		return "backup_insufficient_space"
 	case errors.Is(err, ErrPassphraseRequired):
@@ -2204,6 +2223,9 @@ func (s *BackupService) extractDatabaseFromBackupWithSizes(zipPath string, sizes
 // unzipWithSkipManifest for the v2, manifest-scaled path; this entry point
 // serves the F2 re-apply of the pre-restore archive.
 func (s *BackupService) unzipWithSkip(src, dest string, skipEntries map[string]struct{}) error {
+	if s.extractZipFn != nil {
+		return s.extractZipFn(src, dest, skipEntries, nil)
+	}
 	return s.extractZip(src, dest, skipEntries, nil)
 }
 
@@ -2212,6 +2234,9 @@ func (s *BackupService) unzipWithSkip(src, dest string, skipEntries map[string]s
 // manifest) get a per-entry cap scaled to that declared size + slack
 // instead of the flat legacy cap (spec §3.5 A1, §3.9).
 func (s *BackupService) unzipWithSkipManifest(src, dest string, skipEntries map[string]struct{}, sizes map[string]int64) error {
+	if s.extractZipFn != nil {
+		return s.extractZipFn(src, dest, skipEntries, sizes)
+	}
 	return s.extractZip(src, dest, skipEntries, sizes)
 }
 

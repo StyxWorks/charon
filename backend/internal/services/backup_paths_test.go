@@ -197,7 +197,8 @@ func TestBackupAndRestore_CustomCaddyDir_Rollback(t *testing.T) {
 
 	_, err = svc.RestoreBackupSafe(archiveName, "")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "restore failed, previous state restored")
+	assert.ErrorIs(t, err, ErrRestoreRolledBack)
+	assert.Contains(t, err.Error(), "The restore failed. Your previous files were put back")
 
 	got, err := os.ReadFile(cfgPath) // #nosec G304 -- test fixture path
 	require.NoError(t, err)

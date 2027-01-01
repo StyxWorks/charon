@@ -336,12 +336,34 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 	}
 	skipEntries := s.databaseSkipEntries()
 	if err := s.unzipWithSkipManifest(validated.archivePath, s.DataDir, skipEntries, validated.sizes); err != nil {
-		// F2: re-apply the known-good pre_restore archive, then fail loudly.
+		// F2: re-apply the known-good pre_restore archive, then report what happened.
 		preRestorePath := filepath.Join(s.BackupDir, preRestoreRecord.Filename)
 		if rerunErr := s.unzipWithSkip(preRestorePath, s.DataDir, skipEntries); rerunErr != nil {
 			logger.Log().WithError(rerunErr).Error("failed to restore previous state after apply failure")
+			return nil, &restoreOutcomeError{
+				sentinel: ErrRestoreRollbackFailed,
+				msg: fmt.Sprintf(
+					"The restore failed and your previous files could not all be put back. Restore the safety backup %q by hand (rollback error: %v): %s",
+					preRestoreRecord.Filename, rerunErr, err,
+				),
+				cause: err,
+			}
 		}
-		return nil, fmt.Errorf("restore failed, previous state restored: %w", err)
+		if preRestoreRes.completeness == BackupCompletenessIncomplete {
+			return nil, &restoreOutcomeError{
+				sentinel: ErrRestoreRolledBackIncomplete,
+				msg: fmt.Sprintf(
+					"The restore failed. Your previous files were put back, except for some that could not be read before the restore. Check them (safety backup %q): %s",
+					preRestoreRecord.Filename, err,
+				),
+				cause: err,
+			}
+		}
+		return nil, &restoreOutcomeError{
+			sentinel: ErrRestoreRolledBack,
+			msg:      fmt.Sprintf("The restore failed. Your previous files were put back: %s", err),
+			cause:    err,
+		}
 	}
 
 	// A2: live rehydrate, mirroring the retry policy the handler used to
@@ -395,9 +417,19 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 			logger.Log().WithError(pendingErr).
 				WithField("pre_restore_backup", util.SanitizeForLog(preRestoreRecord.Filename)).
 				Error("restore could not be completed: live rehydrate failed and the pending-restore fallback also failed")
+			safetyNote := fmt.Sprintf(
+				"a pre-restore safety backup %q was created before this attempt and can be restored manually",
+				preRestoreRecord.Filename,
+			)
+			if preRestoreRes.completeness == BackupCompletenessIncomplete {
+				safetyNote = fmt.Sprintf(
+					"a pre-restore safety backup %q was created before this attempt and can be restored manually, though it is incomplete (%d file(s) could not be read before the restore)",
+					preRestoreRecord.Filename, preRestoreRes.missingCount,
+				)
+			}
 			unrecoverableErr = fmt.Errorf(
-				"%w: live database rehydrate failed (%v) and the durable pending-restore fallback also failed (%v); a pre-restore safety backup %q was created before this attempt and can be restored manually",
-				ErrRestoreUnrecoverable, rehydrateErr, pendingErr, preRestoreRecord.Filename,
+				"%w: live database rehydrate failed (%v) and the durable pending-restore fallback also failed (%v); %s",
+				ErrRestoreUnrecoverable, rehydrateErr, pendingErr, safetyNote,
 			)
 		} else {
 			result.DatabaseSwapPending = true
@@ -778,6 +810,24 @@ func sanityCheckSQLiteFile(dbPath string) error {
 	}
 
 	return nil
+}
+
+// restoreOutcomeError preserves the user-facing rollback message verbatim
+// while exposing both the outcome sentinel and the underlying apply error to
+// errors.Is/errors.As (so backupErrorCode matches the sentinel first and the
+// permission audit still sees the original cause).
+type restoreOutcomeError struct {
+	sentinel error
+	msg      string
+	cause    error
+}
+
+func (e *restoreOutcomeError) Error() string {
+	return e.msg
+}
+
+func (e *restoreOutcomeError) Unwrap() []error {
+	return []error{e.sentinel, e.cause}
 }
 
 // isSQLiteTransientRestoreError mirrors

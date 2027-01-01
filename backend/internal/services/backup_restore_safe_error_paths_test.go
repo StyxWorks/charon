@@ -3,6 +3,7 @@ package services
 import (
 	"archive/zip"
 	"errors"
+	"fmt"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"os"
 	"path/filepath"
@@ -148,6 +149,211 @@ func TestRestoreBackupSafe_RehydrateFails_AndPendingFileWriteFails_ReturnsUnreco
 	}
 	require.NotEmpty(t, preRestoreFilename, "S1 must have created a pre-restore safety backup before the double failure occurred")
 	assert.Contains(t, restoreErr.Error(), preRestoreFilename, "the error must name the pre-restore safety backup for manual recovery")
+}
+
+func newPreRestoreFilenameSince(t *testing.T, svc *BackupService, before map[string]struct{}) string {
+	t.Helper()
+	after, err := svc.ListBackups()
+	require.NoError(t, err)
+	for _, b := range after {
+		if _, existed := before[b.Filename]; !existed {
+			return b.Filename
+		}
+	}
+	t.Fatal("expected S1 pre_restore backup to be created")
+	return ""
+}
+
+func backupNameSet(t *testing.T, svc *BackupService) map[string]struct{} {
+	t.Helper()
+	list, err := svc.ListBackups()
+	require.NoError(t, err)
+	names := make(map[string]struct{}, len(list))
+	for _, b := range list {
+		names[b.Filename] = struct{}{}
+	}
+	return names
+}
+
+func TestRestoreBackupSafe_ApplyFailure_Outcomes(t *testing.T) {
+	t.Run("rolled back with complete safety backup", func(t *testing.T) {
+		svc := newHardeningTestService(t)
+		record, err := svc.CreateBackupWithOptions(BackupOptions{Type: "manual"})
+		require.NoError(t, err)
+
+		origErr := fmt.Errorf("write caddy/config.json: %w", os.ErrPermission)
+		calls := 0
+		svc.extractZipFn = func(src, dest string, skipEntries map[string]struct{}, sizes map[string]int64) error {
+			calls++
+			if calls == 1 {
+				return origErr
+			}
+			return svc.extractZip(src, dest, skipEntries, sizes)
+		}
+
+		result, restoreErr := svc.RestoreBackupSafe(record.Filename, "")
+		require.Error(t, restoreErr)
+		assert.Nil(t, result)
+		assert.Equal(t, 2, calls)
+		assert.ErrorIs(t, restoreErr, ErrRestoreRolledBack)
+		assert.ErrorIs(t, restoreErr, os.ErrPermission)
+		assert.Equal(t, "backup_restore_rolled_back", backupErrorCode(restoreErr))
+		assert.Contains(t, restoreErr.Error(), "The restore failed. Your previous files were put back")
+	})
+
+	t.Run("rolled back with incomplete safety backup", func(t *testing.T) {
+		svc, caddyDir := newCompletenessTestService(t)
+		record, err := svc.CreateBackupWithOptions(BackupOptions{Type: "manual"})
+		require.NoError(t, err)
+
+		bad := filepath.Join(caddyDir, "unreadable.txt")
+		writeFile(t, bad, "secret")
+		svc.fileOps.openNonBlock = func(path string) (backupReadableFile, error) {
+			if path == bad {
+				return nil, os.ErrPermission
+			}
+			return defaultOpenNonBlock(path)
+		}
+
+		origErr := fmt.Errorf("write caddy/config.json: %w", os.ErrPermission)
+		calls := 0
+		var rollbackSrc string
+		svc.extractZipFn = func(src, dest string, skipEntries map[string]struct{}, sizes map[string]int64) error {
+			calls++
+			if calls == 1 {
+				return origErr
+			}
+			rollbackSrc = src
+			return svc.extractZip(src, dest, skipEntries, sizes)
+		}
+
+		before := backupNameSet(t, svc)
+		result, restoreErr := svc.RestoreBackupSafe(record.Filename, "")
+		require.Error(t, restoreErr)
+		assert.Nil(t, result)
+		assert.Equal(t, 2, calls)
+
+		preRestoreFilename := newPreRestoreFilenameSince(t, svc, before)
+		assert.Equal(t, filepath.Join(svc.BackupDir, preRestoreFilename), rollbackSrc)
+		assert.ErrorIs(t, restoreErr, ErrRestoreRolledBackIncomplete)
+		assert.ErrorIs(t, restoreErr, os.ErrPermission)
+		assert.Equal(t, "backup_restore_rolled_back_incomplete", backupErrorCode(restoreErr))
+		assert.Contains(t, restoreErr.Error(), "The restore failed. Your previous files were put back, except for some that could not be read before the restore.")
+		assert.Contains(t, restoreErr.Error(), preRestoreFilename)
+	})
+
+	t.Run("rollback failed", func(t *testing.T) {
+		svc := newHardeningTestService(t)
+		record, err := svc.CreateBackupWithOptions(BackupOptions{Type: "manual"})
+		require.NoError(t, err)
+
+		origErr := fmt.Errorf("write caddy/config.json: %w", os.ErrPermission)
+		rollbackErr := errors.New("rollback disk error")
+		calls := 0
+		var rollbackSrc string
+		svc.extractZipFn = func(src, dest string, skipEntries map[string]struct{}, sizes map[string]int64) error {
+			calls++
+			if calls == 1 {
+				return origErr
+			}
+			rollbackSrc = src
+			return rollbackErr
+		}
+
+		before := backupNameSet(t, svc)
+		result, restoreErr := svc.RestoreBackupSafe(record.Filename, "")
+		require.Error(t, restoreErr)
+		assert.Nil(t, result)
+		assert.Equal(t, 2, calls)
+
+		preRestoreFilename := newPreRestoreFilenameSince(t, svc, before)
+		assert.Equal(t, filepath.Join(svc.BackupDir, preRestoreFilename), rollbackSrc)
+		assert.ErrorIs(t, restoreErr, ErrRestoreRollbackFailed)
+		assert.ErrorIs(t, restoreErr, os.ErrPermission)
+		assert.Equal(t, "backup_restore_rollback_failed", backupErrorCode(restoreErr))
+		assert.Contains(t, restoreErr.Error(), "The restore failed and your previous files could not all be put back.")
+		assert.Contains(t, restoreErr.Error(), preRestoreFilename)
+		assert.Contains(t, restoreErr.Error(), "rollback disk error")
+	})
+}
+
+func TestStartRestoreJob_ApplyFailure_PermissionError_WritesSecurityAudit(t *testing.T) {
+	svc, db := newLiveDBRestoreErrorTestService(t)
+	require.NoError(t, db.AutoMigrate(&models.BackupJob{}, &models.SecurityAudit{}))
+	secSvc := NewSecurityService(db)
+	t.Cleanup(func() { secSvc.Close() })
+	svc.SetSecurityService(secSvc)
+
+	record, err := svc.CreateBackupWithOptions(BackupOptions{Type: "manual"})
+	require.NoError(t, err)
+
+	calls := 0
+	svc.extractZipFn = func(src, dest string, skipEntries map[string]struct{}, sizes map[string]int64) error {
+		calls++
+		if calls == 1 {
+			return fmt.Errorf("write caddy/config.json: %w", os.ErrPermission)
+		}
+		return svc.extractZip(src, dest, skipEntries, sizes)
+	}
+
+	audit := RequestAuditInfo{Actor: "7", IPAddress: "10.0.0.8", UserAgent: "restore-test-agent"}
+	job, err := svc.StartRestoreJob(record.Filename, "", audit)
+	require.NoError(t, err)
+	require.NotNil(t, job)
+
+	svc.WaitForJobs()
+	secSvc.Flush()
+
+	finished, err := svc.GetBackupJob(job.UUID)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", finished.Status)
+	assert.Equal(t, "backup_restore_rolled_back", finished.ErrorCode)
+	assert.Contains(t, finished.ErrorMessage, "The restore failed. Your previous files were put back")
+	assert.Contains(t, finished.ErrorMessage, "permission denied")
+
+	var audits []models.SecurityAudit
+	require.NoError(t, db.Find(&audits).Error)
+	require.NotEmpty(t, audits, "permission-denied apply failure must still write a SecurityAudit row")
+	assert.Equal(t, "7", audits[0].Actor)
+	assert.Equal(t, "backup_restore_failed", audits[0].Action)
+	assert.Equal(t, "permissions", audits[0].EventCategory)
+	assert.Equal(t, "10.0.0.8", audits[0].IPAddress)
+	assert.Equal(t, "restore-test-agent", audits[0].UserAgent)
+	assert.Contains(t, audits[0].Details, "permissions_write_denied")
+}
+
+func TestRestoreBackupSafe_Unrecoverable_WithIncompleteSafetyBackup_NotesIncompleteness(t *testing.T) {
+	svc, db := newLiveDBRestoreErrorTestService(t)
+
+	record, err := svc.CreateBackupWithOptions(BackupOptions{Type: "manual"})
+	require.NoError(t, err)
+
+	bad := filepath.Join(svc.CaddyDir, "unreadable.txt")
+	writeFile(t, bad, "secret")
+	svc.fileOps.openNonBlock = func(path string) (backupReadableFile, error) {
+		if path == bad {
+			return nil, os.ErrPermission
+		}
+		return defaultOpenNonBlock(path)
+	}
+
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	pendingPath := filepath.Join(svc.DataDir, svc.DatabaseName+".pending-restore")
+	require.NoError(t, os.MkdirAll(pendingPath, 0o700))
+
+	before := backupNameSet(t, svc)
+	result, restoreErr := svc.RestoreBackupSafe(record.Filename, "")
+	require.Error(t, restoreErr)
+	assert.Nil(t, result)
+	assert.ErrorIs(t, restoreErr, ErrRestoreUnrecoverable)
+	assert.Equal(t, "backup_restore_unrecoverable", backupErrorCode(restoreErr))
+
+	preRestoreFilename := newPreRestoreFilenameSince(t, svc, before)
+	assert.Contains(t, restoreErr.Error(), preRestoreFilename)
+	assert.Contains(t, restoreErr.Error(), "incomplete")
 }
 
 // --- writePendingRestoreFile: direct unit tests of every error branch,
