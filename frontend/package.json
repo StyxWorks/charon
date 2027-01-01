@@ -89,7 +89,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/eslint-plugin": "^1.6.30",
     "@vitest/ui": "^5.1.2",
-    "audit-ci": "^8.1.1",
+    "audit-ci": "^8.2.1",
     "eslint": "^10.17.0",
     "eslint-import-resolver-typescript": "^4.4.6",
     "eslint-plugin-better-tailwindcss": "^4.12.0",
