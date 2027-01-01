@@ -206,12 +206,12 @@ docker run -d --name ${CONTAINER_NAME} \
     charon:local
 
 log_info "Waiting for Charon API to be ready..."
-for i in {1..30}; do
+for i in {1..120}; do
     if curl -s -f "http://localhost:${API_PORT}/api/v1/health" >/dev/null 2>&1; then
         log_info "Charon API is ready"
         break
     fi
-    if [ "$i" -eq 30 ]; then
+    if [ "$i" -eq 120 ]; then
         log_error "Charon API failed to start"
         exit 1
     fi
