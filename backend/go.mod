@@ -29,7 +29,7 @@ require (
 	github.com/studio-b12/gowebdav v0.13.0
 	github.com/styxworks/hermes v0.18.0
 	github.com/styxworks/hermes/providers/matrix/e2ee v0.1.13
-	github.com/styxworks/hermes/providers/mqtt v0.1.1
+	github.com/styxworks/hermes/providers/mqtt v0.1.2
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
 	golang.org/x/mod v0.44.0
