@@ -19,8 +19,8 @@ ARG CHARON_TOOLCHAIN_IMAGE=ghcr.io/styxworks/charon-toolchain
 # NOT Renovate-tracked (a content-hash tag has no series to follow, N7) — the
 # toolchain-image.yml bot owns these two lines. DIGEST is the arch-independent
 # manifest-list (OCI index) digest, so one pin covers linux/amd64 + linux/arm64.
-ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-fe3e658bd1938ab7
-ARG CHARON_TOOLCHAIN_DIGEST=sha256:cac94b373685c319efa783d48ad55ad7a341a973acd5aec40ea04f0d3e4a6dd6
+ARG CHARON_TOOLCHAIN_TAG=caddy-crowdsec-de065786a9ff0e89
+ARG CHARON_TOOLCHAIN_DIGEST=sha256:daede908866c2835ceb4a017cddc0e310ea7ab1088cdea83d1505a44413072d5
 
 # Stage selector — default consumes the prebuilt toolchain image (no compile).
 # Fork PRs / bootstrap / offline builds pass
