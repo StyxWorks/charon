@@ -676,6 +676,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         # later advisories and must not be in the binary (asserted after the build).
         # renovate: datasource=go depName=github.com/go-jose/go-jose/v4
         _retry go get github.com/go-jose/go-jose/v4@v4.1.9; \
+        # CVE-2026-162186 / CVE-2026-162188 / CVE-2026-162195: OpenTelemetry-Go OTLP exporter fixes
+        # (fixed in v0.24.0 for log exporters and v1.48.0 for stable exporters; require grpc >= v1.85.0).
         # renovate: datasource=go depName=go.opentelemetry.io/otel/sdk
         _retry go get go.opentelemetry.io/otel/sdk@v1.48.0; \
         # renovate: datasource=go depName=go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp
@@ -686,8 +688,12 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         _retry go get go.opentelemetry.io/otel/exporters/stdout/stdoutlog@v1.48.0; \
         # renovate: datasource=go depName=go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp
         _retry go get go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp@v1.48.0; \
+        # renovate: datasource=go depName=go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc
+        _retry go get go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc@v1.48.0; \
         # renovate: datasource=go depName=go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
         _retry go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp@v1.48.0; \
+        # renovate: datasource=go depName=go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc
+        _retry go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@v1.48.0; \
         # CVE-2026-41889: SQL Injection via placeholder confusion with dollar quoted string literals
         # renovate: datasource=go depName=github.com/jackc/pgx/v5
         _retry go get github.com/jackc/pgx/v5@v5.14.1; \
@@ -833,6 +839,28 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
             got="$(go version -m /usr/bin/caddy | grep -E "^[[:space:]]+dep[[:space:]]+${mod}[[:space:]]" | awk "{print \$3}")"; \
             if [ -z "$got" ] || [ "$(printf "%s\\n%s\\n" "$want" "$got" | sort -V | head -n1)" != "$want" ]; then \
                 echo "ERROR: /usr/bin/caddy embeds ${mod} ${got:-<none>}, below pinned ${want}"; \
+                exit 1; \
+            fi; \
+            echo "Verified /usr/bin/caddy embeds ${mod} ${got} (>= ${want})"; \
+        done; \
+        # Assert the shipped binary embeds OpenTelemetry modules at or above the
+        # CVE-2026-162186 / CVE-2026-162188 / CVE-2026-162195 fix floors (0.24.0 for log
+        # exporters, 1.48.0 for stable exporters). An older GRPC_VERSION (< v1.85.0) silently
+        # downgrades otlploggrpc / otlptracehttp / otlpmetricgrpc / otlptracegrpc via MVS;
+        # fail the build loudly instead of shipping a regressed binary.
+        for pin in \
+            "go.opentelemetry.io/otel/sdk:1.48.0" \
+            "go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp:0.24.0" \
+            "go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc:0.24.0" \
+            "go.opentelemetry.io/otel/exporters/stdout/stdoutlog:1.48.0" \
+            "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp:1.48.0" \
+            "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc:1.48.0" \
+            "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp:1.48.0" \
+            "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc:1.48.0"; do \
+            mod="${pin%%:*}"; want="v${pin#*:}"; \
+            got="$(go version -m /usr/bin/caddy | grep -E "^[[:space:]]+dep[[:space:]]+${mod}[[:space:]]" | awk "{print \$3}")"; \
+            if [ -z "$got" ] || [ "$(printf "%s\\n%s\\n" "$want" "$got" | sort -V | head -n1)" != "$want" ]; then \
+                echo "ERROR: /usr/bin/caddy embeds ${mod} ${got:-<none>}, below CVE floor ${want}"; \
                 exit 1; \
             fi; \
             echo "Verified /usr/bin/caddy embeds ${mod} ${got} (>= ${want})"; \
