@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Copia de rezervă a fost creată, dar {{count}} fișier nu a putut fi citit și lipsește.",
+    "createIncomplete_other": "Copia de rezervă a fost creată, dar {{count}} fișiere nu au putut fi citite și lipsesc.",
+    "completeness": {
+      "incomplete": "Incompletă",
+      "incompleteTooltip": "Unele fișiere nu au putut fi citite și lipsesc din această copie de rezervă. Verificați permisiunile fișierelor din folderul de date Charon, apoi creați o copie nouă."
+    },
+    "restoreErrors": {
+      "rolledBack": "Restaurarea a eșuat. Fișierele anterioare au fost puse la loc.",
+      "rolledBackIncomplete": "Restaurarea a eșuat. Fișierele anterioare au fost puse la loc, cu excepția unora care nu au putut fi citite înainte de restaurare. Verificați-le.",
+      "rollbackFailed": "Restaurarea a eșuat și nu toate fișierele anterioare au putut fi puse la loc. Restaurați manual copia de siguranță.",
+      "safetyBackup": "Copie de siguranță: {{filename}}"
     }
   },
   "logs": {

@@ -1785,6 +1785,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Backup created, but {{count}} file could not be read and is missing.",
+    "createIncomplete_other": "Backup created, but {{count}} files could not be read and are missing.",
+    "completeness": {
+      "incomplete": "Incomplete",
+      "incompleteTooltip": "Some files could not be read and are missing from this backup. Check the file permissions in Charon's data folder, then make a new backup."
+    },
+    "restoreErrors": {
+      "rolledBack": "The restore failed. Your previous files were put back.",
+      "rolledBackIncomplete": "The restore failed. Your previous files were put back, except for some that could not be read before the restore. Check them.",
+      "rollbackFailed": "The restore failed and your previous files could not all be put back. Restore the safety backup by hand.",
+      "safetyBackup": "Safety backup: {{filename}}"
     }
   },
   "logs": {

@@ -1784,6 +1784,18 @@
       "oauthConnectSuccess": "{{provider}} connecté avec succès",
       "oauthConnectDenied": "L'autorisation a été refusée",
       "oauthConnectError": "Échec de l'autorisation. Veuillez réessayer."
+    },
+    "createIncomplete_one": "Sauvegarde créée, mais {{count}} fichier n’a pas pu être lu et est manquant.",
+    "createIncomplete_other": "Sauvegarde créée, mais {{count}} fichiers n’ont pas pu être lus et sont manquants.",
+    "completeness": {
+      "incomplete": "Incomplète",
+      "incompleteTooltip": "Certains fichiers n’ont pas pu être lus et manquent dans cette sauvegarde. Vérifiez les permissions des fichiers dans le dossier de données de Charon, puis créez une nouvelle sauvegarde."
+    },
+    "restoreErrors": {
+      "rolledBack": "La restauration a échoué. Vos fichiers précédents ont été remis en place.",
+      "rolledBackIncomplete": "La restauration a échoué. Vos fichiers précédents ont été remis en place, sauf certains qui n’ont pas pu être lus avant la restauration. Vérifiez-les.",
+      "rollbackFailed": "La restauration a échoué et vos fichiers précédents n’ont pas tous pu être remis en place. Restaurez manuellement la sauvegarde de sécurité.",
+      "safetyBackup": "Sauvegarde de sécurité : {{filename}}"
     }
   },
   "logs": {

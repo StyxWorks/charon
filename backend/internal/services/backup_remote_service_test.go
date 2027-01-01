@@ -224,6 +224,69 @@ func TestBackupRemoteService_PruneRemoteRetention_KeyDiffersFromName(t *testing.
 	assert.Equal(t, []string{"opaque-id-1"}, fake.deleted)
 }
 
+func TestBackupRemoteService_PruneRemoteRetention_CompletenessAndSafetyBackups(t *testing.T) {
+	t.Run("incomplete copies never remove newest complete copy", func(t *testing.T) {
+		db := newRemoteServiceTestDB(t)
+		svc := NewBackupRemoteService(db, nil, t.TempDir())
+		now := time.Now()
+		oldComplete := "backup_2027-01-01_00-00-00-aaaa0001-manual-complete.zip"
+		newestComplete := "backup_2027-01-02_00-00-00-aaaa0002-scheduled-complete.zip"
+		olderIncomplete := "backup_2027-01-03_00-00-00-aaaa0003-manual-incomplete.zip"
+		newestIncomplete := "backup_2027-01-04_00-00-00-aaaa0004-scheduled-incomplete.zip"
+
+		fake := &fakeUploader{objects: []remotestorage.RemoteObject{
+			{Key: "id-1", Name: oldComplete, LastModified: now.Add(-4 * time.Hour)},
+			{Key: "id-2", Name: newestComplete, LastModified: now.Add(-3 * time.Hour)},
+			{Key: "id-3", Name: olderIncomplete, LastModified: now.Add(-2 * time.Hour)},
+			{Key: "id-4", Name: newestIncomplete, LastModified: now.Add(-1 * time.Hour)},
+		}}
+
+		svc.pruneRemoteRetention(context.Background(), fake, "", 1)
+
+		assert.ElementsMatch(t, []string{"id-1", "id-3"}, fake.deleted)
+	})
+
+	t.Run("with no complete copy newest unknown stays", func(t *testing.T) {
+		db := newRemoteServiceTestDB(t)
+		svc := NewBackupRemoteService(db, nil, t.TempDir())
+		now := time.Now()
+
+		fake := &fakeUploader{objects: []remotestorage.RemoteObject{
+			{Key: "id-1", Name: "backup_2026-01-01_00-00-00.zip", LastModified: now.Add(-3 * time.Hour)},
+			{Key: "id-2", Name: "backup_2026-01-02_00-00-00.zip.age", LastModified: now.Add(-2 * time.Hour)},
+			{Key: "id-3", Name: "backup_2027-01-03_00-00-00-bbbb0003-manual-incomplete.zip", LastModified: now.Add(-1 * time.Hour)},
+		}}
+
+		svc.pruneRemoteRetention(context.Background(), fake, "", 1)
+
+		assert.ElementsMatch(t, []string{"id-1"}, fake.deleted)
+	})
+
+	t.Run("pre_restore never pruned and pre_delete capped at seven", func(t *testing.T) {
+		db := newRemoteServiceTestDB(t)
+		svc := NewBackupRemoteService(db, nil, t.TempDir())
+		now := time.Now()
+
+		objects := []remotestorage.RemoteObject{
+			{Key: "pre-restore-old", Name: "backup_2027-01-01_00-00-00-cccc0001-pre_restore-incomplete.zip", LastModified: now.Add(-48 * time.Hour)},
+			{Key: "manual-new", Name: "backup_2027-01-10_00-00-00-cccc0002-manual-complete.zip", LastModified: now},
+		}
+		for i := 0; i < maxPreDeleteBackups+2; i++ {
+			name := "backup_2027-01-0" + string(rune('1'+i)) + "_00-00-00-dddd000" + string(rune('0'+i)) + "-pre_delete-complete.zip"
+			objects = append(objects, remotestorage.RemoteObject{
+				Key:          "pre-delete-" + string(rune('0'+i)),
+				Name:         name,
+				LastModified: now.Add(time.Duration(i-20) * time.Hour),
+			})
+		}
+
+		fake := &fakeUploader{objects: objects}
+		svc.pruneRemoteRetention(context.Background(), fake, "", 1)
+
+		assert.ElementsMatch(t, []string{"pre-delete-0", "pre-delete-1"}, fake.deleted)
+	})
+}
+
 // TestBackupRemoteService_TestConnection_RecordsOutcome proves Test()
 // records success/failure and timestamps on the target row.
 func TestBackupRemoteService_TestConnection_RecordsOutcome(t *testing.T) {

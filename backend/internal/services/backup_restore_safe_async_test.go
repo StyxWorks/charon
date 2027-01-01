@@ -184,7 +184,9 @@ func TestStartRestoreJob_SecurityAuditRowWrittenOnPermissionError(t *testing.T) 
 	finished, err := svc.GetBackupJob(job.UUID)
 	require.NoError(t, err)
 	assert.Equal(t, "failed", finished.Status)
-	assert.Equal(t, "permissions_write_denied", finished.ErrorCode)
+	assert.Equal(t, "backup_restore_rollback_failed", finished.ErrorCode)
+	assert.Contains(t, finished.ErrorMessage, "The restore failed and your previous files could not all be put back.")
+	assert.Contains(t, finished.ErrorMessage, "permission denied")
 
 	var audits []models.SecurityAudit
 	require.NoError(t, db.Find(&audits).Error)

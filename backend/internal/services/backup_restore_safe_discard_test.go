@@ -79,7 +79,8 @@ func TestRestoreBackupSafe_ApplyFailure_DiscardsStagedSnapshot(t *testing.T) {
 	require.NoError(t, out.Close())
 
 	_, err = svc.RestoreBackupSafe(filename, "")
-	require.ErrorContains(t, err, "restore failed, previous state restored")
+	require.ErrorIs(t, err, ErrRestoreRolledBack)
+	require.ErrorContains(t, err, "The restore failed. Your previous files were put back")
 
 	assertNoRestoreTempFiles(t, tmpDir)
 }

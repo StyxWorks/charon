@@ -244,7 +244,8 @@ func TestRestoreBackupSafe_ApplyFailure_RollsBackToPreRestoreState(t *testing.T)
 	result, err := svc.RestoreBackupSafe(filename, "")
 	require.Error(t, err)
 	require.Nil(t, result)
-	assert.Contains(t, err.Error(), "restore failed, previous state restored")
+	assert.ErrorIs(t, err, ErrRestoreRolledBack)
+	assert.Contains(t, err.Error(), "The restore failed. Your previous files were put back")
 
 	// A pre_restore safety backup was created (S1) even though the overall
 	// restore failed and was rolled back (F2).

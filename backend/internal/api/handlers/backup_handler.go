@@ -55,6 +55,7 @@ type backupListEntry struct {
 	SHA256        string                  `json:"sha256,omitempty"`
 	Status        string                  `json:"status,omitempty"`
 	AppVersion    string                  `json:"app_version,omitempty"`
+	Completeness  string                  `json:"completeness"`
 	RemoteCopies  []backupRemoteCopyEntry `json:"remote_copies,omitempty"`
 }
 
@@ -98,7 +99,19 @@ func (h *BackupHandler) List(c *gin.Context) {
 	}
 
 	for _, f := range files {
-		entry := backupListEntry{Filename: f.Filename, Size: f.Size, Time: f.Time, Type: "manual", FormatVersion: 1}
+		parsed, _ := services.ParseBackupFilename(f.Filename)
+		completeness := parsed.Completeness
+		if completeness == "" {
+			completeness = services.BackupCompletenessUnknown
+		}
+		entry := backupListEntry{
+			Filename:      f.Filename,
+			Size:          f.Size,
+			Time:          f.Time,
+			Type:          "manual",
+			FormatVersion: 1,
+			Completeness:  completeness,
+		}
 		if rec, ok := recordsByFilename[f.Filename]; ok {
 			entry.UUID = rec.UUID
 			entry.Type = rec.Type
@@ -114,6 +127,18 @@ func (h *BackupHandler) List(c *gin.Context) {
 					remoteEntry.TargetName = copyRow.RemoteTarget.Name
 				}
 				entry.RemoteCopies = append(entry.RemoteCopies, remoteEntry)
+			}
+		} else {
+			entry.Encrypted = parsed.Encrypted
+			switch {
+			case parsed.Type != "":
+				entry.Type = parsed.Type
+			case parsed.Uploaded:
+				entry.Type = "uploaded"
+			case !parsed.Encrypted && strings.HasPrefix(f.Filename, "backup_"):
+				if manifestType, readable := services.ReadArchiveManifestType(filepath.Join(h.service.BackupDir, f.Filename)); readable && manifestType != "" {
+					entry.Type = manifestType
+				}
 			}
 		}
 		entries = append(entries, entry)
@@ -340,7 +365,23 @@ func (h *BackupHandler) GetJob(c *gin.Context) {
 
 	switch {
 	case job.Status == "completed" && job.Type == "create":
-		resp.Result = backupJobCreateResult{Filename: job.Filename, UUID: job.ResultUUID}
+		if job.ResultJSON != "" {
+			var createResult services.CreateBackupJobResult
+			if unmarshalErr := json.Unmarshal([]byte(job.ResultJSON), &createResult); unmarshalErr != nil {
+				logger.Log().WithError(unmarshalErr).WithField("job_uuid", job.UUID).Warn("failed to unmarshal create job result")
+				resp.Result = backupJobCreateResult{Filename: job.Filename, UUID: job.ResultUUID}
+			} else {
+				if createResult.Filename == "" {
+					createResult.Filename = job.Filename
+				}
+				if createResult.UUID == "" {
+					createResult.UUID = job.ResultUUID
+				}
+				resp.Result = createResult
+			}
+		} else {
+			resp.Result = backupJobCreateResult{Filename: job.Filename, UUID: job.ResultUUID}
+		}
 	case job.Status == "completed" && job.Type == "restore":
 		var restoreResult services.RestoreResult
 		if job.ResultJSON != "" {
@@ -442,6 +483,7 @@ func (h *BackupHandler) Upload(c *gin.Context) {
 	timestamp := time.Now().Format("2006-01-02_15-04-05")
 
 	var filename string
+	var uploadID string
 	var legacyFormat bool
 
 	switch kind {
@@ -453,11 +495,17 @@ func (h *BackupHandler) Upload(c *gin.Context) {
 		}
 		filename = wrapped
 	case uploadKindZip, uploadKindAge:
+		id, sfxErr := services.RandomBackupSuffix()
+		if sfxErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to generate uploaded backup filename"})
+			return
+		}
+		uploadID = id
 		ext := ".zip"
 		if kind == uploadKindAge {
 			ext = ".zip.age"
 		}
-		filename = fmt.Sprintf("uploaded_%s%s", timestamp, ext)
+		filename = fmt.Sprintf("uploaded_%s-%s%s", timestamp, uploadID, ext)
 		destPath := filepath.Join(h.service.BackupDir, filename)
 		if writeErr := os.WriteFile(destPath, fullContent, 0o600); writeErr != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to store uploaded file"})
@@ -479,6 +527,26 @@ func (h *BackupHandler) Upload(c *gin.Context) {
 		return
 	}
 	legacyFormat = validation.LegacyFormat
+
+	completeness := validation.Completeness
+	if completeness == "" {
+		completeness = services.BackupCompletenessUnknown
+	}
+	if kind != uploadKindSQLite && (completeness == services.BackupCompletenessComplete || completeness == services.BackupCompletenessIncomplete) {
+		targetName := services.FormatUploadedBackupFilename(timestamp, uploadID, completeness, kind == uploadKindAge)
+		srcPath := filepath.Join(h.service.BackupDir, filename)
+		dstPath := filepath.Join(h.service.BackupDir, targetName)
+		if renameErr := os.Rename(srcPath, dstPath); renameErr != nil {
+			logger.Log().WithError(renameErr).WithField("filename", util.SanitizeForLog(filename)).
+				Warn("Failed to rename uploaded backup archive with completeness marker; keeping as unknown")
+			completeness = services.BackupCompletenessUnknown
+		} else {
+			filename = targetName
+			if syncErr := services.SyncDir(h.service.BackupDir); syncErr != nil {
+				logger.Log().WithError(syncErr).Warn("Failed to sync backup directory after renaming uploaded archive")
+			}
+		}
+	}
 
 	sum, size, err := services.SHA256File(filepath.Join(h.service.BackupDir, filename))
 	record := &models.BackupRecord{
@@ -505,6 +573,7 @@ func (h *BackupHandler) Upload(c *gin.Context) {
 		"filename":      filename,
 		"uuid":          record.UUID,
 		"legacy_format": legacyFormat,
+		"completeness":  completeness,
 		"message":       "Backup uploaded and validated",
 	})
 }

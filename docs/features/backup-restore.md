@@ -25,19 +25,40 @@ Backups are `.zip` archives (optionally encrypted, see [Encrypting Backups](#enc
 | Component | Included |
 | ----------- | ---------- |
 | **Database** | All proxy hosts, redirects, streams, 404 hosts, DNS provider credentials, remote storage targets, and tunnel configs |
-| **SSL Certificates** | Let's Encrypt certificates and custom certificates |
+| **SSL Certificates** | Let's Encrypt certificates and custom certificates (from your configured `CHARON_CADDY_CONFIG_DIR`, or `data/caddy` by default; `caddy/dns-credentials` is deliberately left out because Charon recreates those key files automatically) |
 | **Access Lists** | All access control configurations |
 | **Users** | User accounts and permissions |
 | **Settings** | Application preferences and configurations |
-| **CrowdSec Config** | Security settings and custom rules |
+| **CrowdSec Config** | Security settings and custom rules (from your configured CrowdSec config folder) |
+
+Backups always follow a link on the root of your Caddy or CrowdSec folder itself, so setting `CHARON_CADDY_CONFIG_DIR` to a symlink works. Symlinked **subdirectories** inside either folder (such as `caddy/data` linked to another disk) are not followed and mark the backup **Incomplete** — mount the disk directly there or point `CHARON_CADDY_CONFIG_DIR` at it instead.
+
+Charon's own protected files — the live database (and its `-wal`/`-shm` sidecars), pending-restore files, and the backups folder (`BackupDir`) — are never included in an archive and can never be overwritten during a restore, even if a custom folder overlaps them. Excluding `caddy/dns-credentials` (#2488) and protected files never marks a backup incomplete.
+
+### Backup Completeness
+
+Each backup has one of three states, encoded directly in its filename (so it survives restores without needing a database change):
+
+```text
+backup_<timestamp>-<id>-<type>-<complete|incomplete>.zip[.age]
+uploaded_<timestamp>-<id>-<complete|incomplete>.zip[.age]
+```
+
+- **`complete`**: every readable file in the database, Caddy, and CrowdSec folders was archived.
+- **`incomplete`**: one or more files or folders could not be read (or a subdirectory was a symlink) and were skipped so the rest of the backup could still be saved. On **Tasks** → **Backups**, these entries show an **Incomplete** label with a tooltip advising you to check file permissions in Charon's data folder and make a new backup.
+- **`unknown`**: older backups created before completeness tracking (including raw database uploads). Charon never assumes they are complete and shows no label for them on the Backups page.
 
 ## Creating Backups
 
 ### Automatic Backups
 
-Charon creates a **scheduled** backup on the interval you configure (daily or weekly presets, or a custom cron expression) — see [Scheduling Backups](#scheduling-backups). It also creates an automatic **pre-restore safety backup** of your current state immediately before every restore, so a bad restore can always be undone; this pre-restore backup is never counted toward your regular retention limit.
+Charon creates a **scheduled** backup on the interval you configure (daily or weekly presets, or a custom cron expression) — see [Scheduling Backups](#scheduling-backups). It also creates an automatic **pre-restore safety backup** of your current state immediately before every restore, so a bad restore can always be undone; this pre-restore backup never expires and is never counted toward your regular retention limit.
 
 Charon also creates an automatic backup right before you **delete a certificate**, so you keep a safety copy of your configuration from that moment. It appears in your backup list labeled **Pre-delete**. Like your other backups, it is encrypted only if you have backup encryption turned on (see [Encrypting Backups](#encrypting-backups)).
+
+An unreadable file never aborts a **manual**, **scheduled**, or **`pre_restore`** backup: Charon keeps the database and every file it could read, marks the archive **Incomplete**, and warns you (if a `pre_restore` safety backup is incomplete, the restore still runs with a warning). By contrast, a **`pre_delete`** backup fails with `certificate_backup_incomplete` and deletes nothing if any file cannot be read.
+
+> **Known limit**: Until unused-certificate cleanup (#2357) narrows this check to only the certificates being deleted, an unreadable file anywhere in your Caddy or CrowdSec folder blocks certificate deletes (including uploaded certificates).
 
 If you try to delete a certificate while a backup or restore is still running, Charon shows a conflict message asking you to try again shortly. Wait a moment for the backup or restore to finish, then try the delete again.
 
@@ -52,7 +73,7 @@ To create a manual backup:
 3. Optionally check **Encrypt this backup** and set a passphrase (see [Encrypting Backups](#encrypting-backups))
 4. Optionally download the backup file for off-site storage
 
-Once you click **Create Backup**, the button shows a spinner with a short status message (like "Archiving files…") that updates as Charon works, and the page tells you when it's finished. This work happens in the background, so it's safe to leave the page open even on a large installation with a lot of data — Charon keeps going until it's done instead of your browser giving up partway through.
+Once you click **Create Backup**, the button shows a spinner with a short status message (like "Archiving files…") that updates as Charon works, and the page tells you when it's finished. If every file was included, you get a success message; if some files could not be read, Charon still saves the backup, marks it **Incomplete**, and shows a warning toast with the number of missing files. This work happens in the background, so it's safe to leave the page open even on a large installation with a lot of data — Charon keeps going until it's done instead of your browser giving up partway through.
 
 ## Restoring from Backup
 
@@ -83,7 +104,13 @@ If this would leave no enabled admin, the admins from the backup are enabled aga
 
 After updating to this version of Charon, everyone signs in once.
 
-In the rare case where Charon can't complete the restore at all — for example, disk space or file-permission problems that stop it from even queuing the finish-on-restart step — you'll see a clear error message instead of a false "success." Nothing was restored in that case. See [Disaster Recovery: If a Restore Fails Completely](disaster-recovery.md#if-a-restore-fails-completely) for what to do next.
+If applying a restore's files fails, Charon tries to put your previous files back using the `pre_restore` safety backup and reports the real outcome:
+
+- **`backup_restore_rolled_back`**: the restore failed, and all of your previous files were put back.
+- **`backup_restore_rolled_back_incomplete`**: the restore failed, and your previous files were put back except for some that could not be read before the restore. Charon names the safety backup so you can check those files.
+- **`backup_restore_rollback_failed`**: the restore failed and your previous files could not all be put back. Charon names the safety backup so you can restore it by hand.
+
+In the rare case where Charon can't complete the database step either — for example, disk space or file-permission problems that stop it from even queuing the finish-on-restart step — you'll see a clear error message instead of a false "success." Nothing was restored in that case. See [Disaster Recovery: If a Restore Fails Completely](disaster-recovery.md#if-a-restore-fails-completely) for what to do next.
 
 Have a backup file that isn't in the list — downloaded from remote storage, or from another machine? Use **Upload Backup** on the same page instead of steps 1–2; see [Disaster Recovery](disaster-recovery.md) for the full off-host and legacy-file walkthroughs.
 
@@ -111,8 +138,9 @@ Charon keeps a set number of backups so old ones don't fill your disk. It counts
 - **What cleanup never removes**:
   - The backup you just created.
   - A backup that is still being uploaded to remote storage. It waits until the upload finishes.
-  - **Pre-restore safety backups**, which Charon makes automatically right before you restore. They don't count toward your number. Delete them yourself from the list once you're sure you don't need them.
-  - **Pre-delete backups**, which Charon makes before you delete a certificate. They are kept in their own group and don't count toward your number. Charon keeps only the newest 7 of them.
+  - **The newest `complete` manual or scheduled backup** (or, if none is `complete`, the newest `unknown` one). Both local cleanup and per-target remote cleanup apply this same rule so a streak of `incomplete` backups can never push out your last good copy. Uploaded backups do not satisfy this rule because they may come from another instance.
+  - **`pre_restore` safety backups**, which Charon makes automatically right before you restore. They never expire — even after a restore — and don't count toward your number. Delete them yourself from the list once you're sure you don't need them.
+  - **`pre_delete` backups**, which Charon makes before you delete a certificate. They are kept in their own group and don't count toward your number. Charon keeps only the newest 7 of them.
 
 ## Scheduling Backups
 

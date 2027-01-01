@@ -23,6 +23,10 @@ import {
   DialogFooter,
   Label,
   Switch,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
   type Column,
 } from '../components/ui'
 import { useAuth } from '../hooks/useAuth'
@@ -86,8 +90,12 @@ export default function Backups() {
           ? { upload_to_remote: createUploadToRemote }
           : undefined,
       {
-        onSuccess: () => {
-          toast.success(t('backups.createSuccess'))
+        onSuccess: (result) => {
+          if (result?.completeness === 'incomplete') {
+            toast.warning(t('backups.createIncomplete', { count: result.missing_count ?? 0 }))
+          } else {
+            toast.success(t('backups.createSuccess'))
+          }
           setCreateDialogOpen(false)
         },
         onError: (error: Error) => toast.error(t('backups.createFailed', { error: error.message })),
@@ -144,9 +152,29 @@ export default function Backups() {
       cell: (backup) => {
         const typeKey = BACKUP_TYPE_KEYS[backup.type ?? 'manual'] ?? 'manual'
         return (
-          <Badge data-testid="backup-type-badge" variant={backup.type === 'uploaded' ? 'primary' : 'default'} size="sm">
-            {t(`backups.types.${typeKey}`)}
-          </Badge>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <Badge data-testid="backup-type-badge" variant={backup.type === 'uploaded' ? 'primary' : 'default'} size="sm">
+              {t(`backups.types.${typeKey}`)}
+            </Badge>
+            {backup.completeness === 'incomplete' && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    data-testid="backup-incomplete-badge"
+                    className="inline-flex rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                  >
+                    <Badge variant="warning" size="sm">
+                      {t('backups.completeness.incomplete')}
+                    </Badge>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs">
+                  {t('backups.completeness.incompleteTooltip')}
+                </TooltipContent>
+              </Tooltip>
+            )}
+          </div>
         )
       },
     },
@@ -229,11 +257,12 @@ export default function Backups() {
   ) : null
 
   return (
-    <PageShell
-      title={t('backups.title')}
-      description={t('backups.description')}
-      actions={headerActions}
-    >
+    <TooltipProvider delayDuration={300}>
+      <PageShell
+        title={t('backups.title')}
+        description={t('backups.description')}
+        actions={headerActions}
+      >
       {dbHealth?.status === 'corrupted' && (
         <Alert variant="error" title={t('backups.corruption.title')} data-testid="db-corruption-banner">
           <p>{t('backups.corruption.body')}</p>
@@ -371,6 +400,7 @@ export default function Backups() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </PageShell>
+      </PageShell>
+    </TooltipProvider>
   )
 }

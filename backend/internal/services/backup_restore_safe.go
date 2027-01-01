@@ -52,6 +52,8 @@ type BackupValidation struct {
 	CreatedAt             time.Time `json:"created_at,omitempty"`
 	DatabaseIntegrity     string    `json:"database_integrity"`
 	EncryptionKeyRequired bool      `json:"encryption_key_required"`
+	Completeness          string    `json:"completeness"`
+	MissingCount          *int      `json:"missing_count,omitempty"`
 	Warnings              []string  `json:"warnings,omitempty"`
 }
 
@@ -160,6 +162,14 @@ func (s *BackupService) validateBackupArchive(filename, passphrase string) (*val
 			Warn("Restoring/validating a legacy v1 backup archive with no manifest; skipping checksum verification")
 	}
 
+	// V4b: verify no non-database archive entry targets a protected Charon
+	// path (checked against the zip's own entries, covering v2 and legacy v1
+	// archives as well as validate/upload callers).
+	if targetErr := s.validateArchiveTargets(result.archivePath); targetErr != nil {
+		result.cleanup()
+		return nil, fmt.Errorf("%w: %s", ErrBackupValidationFailed, targetErr.Error())
+	}
+
 	// V5: extract the database (+ -wal/-shm) to a temp file.
 	restoreDBPath, err := s.extractDatabaseFromBackupWithSizes(result.archivePath, result.sizes)
 	if err != nil {
@@ -195,17 +205,32 @@ func (s *BackupService) ValidateBackup(filename, passphrase string) (*BackupVali
 		DatabaseIntegrity: "ok",
 	}
 
+	completeness := manifestCompleteness(validated.manifest)
+	result.Completeness = completeness
+
 	if validated.manifest != nil {
 		result.FormatVersion = validated.manifest.FormatVersion
 		result.AppVersion = validated.manifest.AppVersion
 		result.CreatedAt = validated.manifest.CreatedAt
 		result.EncryptionKeyRequired = validated.manifest.EncryptionKeyRequired
 
+		if validated.manifest.MissingCount != nil && *validated.manifest.MissingCount >= 0 {
+			mc := *validated.manifest.MissingCount
+			result.MissingCount = &mc
+			if mc > 0 {
+				result.Warnings = append(result.Warnings, fmt.Sprintf(incompleteArchiveWarningFmt, mc))
+			}
+		}
+
 		if msg := appVersionWarning(validated.manifest.AppVersion, version.Version); msg != "" {
 			result.Warnings = append(result.Warnings, msg)
 		}
 	} else {
 		result.FormatVersion = 1
+	}
+
+	if completeness == BackupCompletenessUnknown && s.isCustomCaddyDir() && archiveContainsCaddyEntries(validated.archivePath) {
+		result.Warnings = append(result.Warnings, staleCaddyFilesWarning)
 	}
 
 	return result, nil
@@ -283,33 +308,63 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 	defer validated.cleanup()
 
 	result := &RestoreResult{LegacyFormat: validated.legacyFormat}
+	restoredCompleteness := manifestCompleteness(validated.manifest)
+	if validated.manifest != nil && validated.manifest.MissingCount != nil && *validated.manifest.MissingCount > 0 {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(incompleteArchiveWarningFmt, *validated.manifest.MissingCount))
+	}
+	if restoredCompleteness == BackupCompletenessUnknown && s.isCustomCaddyDir() && archiveContainsCaddyEntries(validated.archivePath) {
+		result.Warnings = append(result.Warnings, staleCaddyFilesWarning)
+	}
 
 	// S1: safety backup of the CURRENT state before anything is mutated.
 	if progress != nil {
 		progress("creating_safety_backup")
 	}
-	preRestoreRecord, err := s.createBackupLocked(BackupOptions{Type: "pre_restore"})
+	preRestoreRes, err := s.createBackupLockedWithResult(BackupOptions{Type: "pre_restore"}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create pre-restore safety backup: %w", err)
 	}
+	preRestoreRecord := preRestoreRes.record
 	result.PreRestoreBackup = preRestoreRecord.Filename
+	if preRestoreRes.completeness == BackupCompletenessIncomplete {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(incompleteSafetyBackupWarningFmt, preRestoreRecord.Filename, preRestoreRes.missingCount))
+	}
 
 	// A1: apply everything except the DB entries into DataDir.
 	if progress != nil {
 		progress("applying_files")
 	}
-	skipEntries := map[string]struct{}{
-		s.DatabaseName:          {},
-		s.DatabaseName + "-wal": {},
-		s.DatabaseName + "-shm": {},
-	}
+	skipEntries := s.databaseSkipEntries()
 	if err := s.unzipWithSkipManifest(validated.archivePath, s.DataDir, skipEntries, validated.sizes); err != nil {
-		// F2: re-apply the known-good pre_restore archive, then fail loudly.
+		// F2: re-apply the known-good pre_restore archive, then report what happened.
 		preRestorePath := filepath.Join(s.BackupDir, preRestoreRecord.Filename)
 		if rerunErr := s.unzipWithSkip(preRestorePath, s.DataDir, skipEntries); rerunErr != nil {
 			logger.Log().WithError(rerunErr).Error("failed to restore previous state after apply failure")
+			return nil, &restoreOutcomeError{
+				sentinel: ErrRestoreRollbackFailed,
+				msg: fmt.Sprintf(
+					"The restore failed and your previous files could not all be put back. Restore the safety backup %q by hand (rollback error: %v): %s",
+					preRestoreRecord.Filename, rerunErr, err,
+				),
+				cause:      err,
+				extraCause: rerunErr,
+			}
 		}
-		return nil, fmt.Errorf("restore failed, previous state restored: %w", err)
+		if preRestoreRes.completeness == BackupCompletenessIncomplete {
+			return nil, &restoreOutcomeError{
+				sentinel: ErrRestoreRolledBackIncomplete,
+				msg: fmt.Sprintf(
+					"The restore failed. Your previous files were put back, except for some that could not be read before the restore. Check them (safety backup %q): %s",
+					preRestoreRecord.Filename, err,
+				),
+				cause: err,
+			}
+		}
+		return nil, &restoreOutcomeError{
+			sentinel: ErrRestoreRolledBack,
+			msg:      fmt.Sprintf("The restore failed. Your previous files were put back: %s", err),
+			cause:    err,
+		}
 	}
 
 	// A2: live rehydrate, mirroring the retry policy the handler used to
@@ -363,9 +418,19 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 			logger.Log().WithError(pendingErr).
 				WithField("pre_restore_backup", util.SanitizeForLog(preRestoreRecord.Filename)).
 				Error("restore could not be completed: live rehydrate failed and the pending-restore fallback also failed")
+			safetyNote := fmt.Sprintf(
+				"a pre-restore safety backup %q was created before this attempt and can be restored manually",
+				preRestoreRecord.Filename,
+			)
+			if preRestoreRes.completeness == BackupCompletenessIncomplete {
+				safetyNote = fmt.Sprintf(
+					"a pre-restore safety backup %q was created before this attempt and can be restored manually, though it is incomplete (%d file(s) could not be read before the restore)",
+					preRestoreRecord.Filename, preRestoreRes.missingCount,
+				)
+			}
 			unrecoverableErr = fmt.Errorf(
-				"%w: live database rehydrate failed (%v) and the durable pending-restore fallback also failed (%v); a pre-restore safety backup %q was created before this attempt and can be restored manually",
-				ErrRestoreUnrecoverable, rehydrateErr, pendingErr, preRestoreRecord.Filename,
+				"%w: live database rehydrate failed (%v) and the durable pending-restore fallback also failed (%v); %s",
+				ErrRestoreUnrecoverable, rehydrateErr, pendingErr, safetyNote,
 			)
 		} else {
 			result.DatabaseSwapPending = true
@@ -746,6 +811,29 @@ func sanityCheckSQLiteFile(dbPath string) error {
 	}
 
 	return nil
+}
+
+// restoreOutcomeError preserves the user-facing rollback message verbatim
+// while exposing the outcome sentinel, underlying apply error, and any
+// optional rollback error to errors.Is/errors.As (so backupErrorCode matches
+// the sentinel first and the permission audit sees permission errors from
+// either the apply or rollback failure).
+type restoreOutcomeError struct {
+	sentinel   error
+	msg        string
+	cause      error
+	extraCause error
+}
+
+func (e *restoreOutcomeError) Error() string {
+	return e.msg
+}
+
+func (e *restoreOutcomeError) Unwrap() []error {
+	if e.extraCause != nil {
+		return []error{e.sentinel, e.cause, e.extraCause}
+	}
+	return []error{e.sentinel, e.cause}
 }
 
 // isSQLiteTransientRestoreError mirrors

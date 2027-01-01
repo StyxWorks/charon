@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "バックアップを作成しましたが、{{count}} 件のファイルが読み取れず欠落しています。",
+    "createIncomplete_other": "バックアップを作成しましたが、{{count}} 件のファイルが読み取れず欠落しています。",
+    "completeness": {
+      "incomplete": "不完全",
+      "incompleteTooltip": "一部のファイルが読み取れず、このバックアップから欠落しています。Charon のデータフォルダーのファイル権限を確認し、新しいバックアップを作成してください。"
+    },
+    "restoreErrors": {
+      "rolledBack": "復元に失敗しました。以前のファイルは元に戻されました。",
+      "rolledBackIncomplete": "復元に失敗しました。以前のファイルは元に戻されましたが、復元前に読み取れなかった一部のファイルを除きます。確認してください。",
+      "rollbackFailed": "復元に失敗し、以前のファイルをすべて元に戻せませんでした。安全バックアップを手動で復元してください。",
+      "safetyBackup": "安全バックアップ: {{filename}}"
     }
   },
   "logs": {

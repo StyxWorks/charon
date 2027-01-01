@@ -114,7 +114,12 @@ describe('useCreateBackup', () => {
     const onError = vi.fn()
     act(() => result.current.mutate(undefined, { onError }))
 
-    await waitFor(() => expect(onError).toHaveBeenCalledWith(new Error('insufficient disk space')))
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(new Error('insufficient disk space'), {
+        message: 'insufficient disk space',
+        error_code: 'backup_insufficient_space',
+      })
+    )
     await waitFor(() => expect(result.current.isPending).toBe(false))
   })
 
@@ -191,7 +196,12 @@ describe('useRestoreBackup', () => {
     const onError = vi.fn()
     act(() => result.current.mutate({ filename: 'b.zip.age', passphrase: 'wrong' }, { onError }))
 
-    await waitFor(() => expect(onError).toHaveBeenCalledWith(new Error('wrong passphrase')))
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(new Error('wrong passphrase'), {
+        message: 'wrong passphrase',
+        error_code: 'backup_passphrase_invalid',
+      })
+    )
   })
 
   it('exposes reset() to clear job/callback state (mirrors useMutation.reset, used by RestoreDialog)', async () => {
@@ -200,6 +210,34 @@ describe('useRestoreBackup', () => {
     act(() => result.current.reset())
     expect(result.current.job).toBeUndefined()
     expect(result.current.isPending).toBe(false)
+  })
+
+  it('forwards backup job error_code for restore outcome errors', async () => {
+    vi.mocked(api.restoreBackup).mockResolvedValue({ job_id: 'job-6', type: 'restore', status: 'pending' })
+    vi.mocked(api.getBackupJob).mockResolvedValue({
+      job_id: 'job-6',
+      type: 'restore',
+      status: 'failed',
+      created_at: '2026-07-16T10:00:00Z',
+      error: {
+        message: 'The restore failed. Your previous files were put back: boom',
+        error_code: 'backup_restore_rolled_back',
+      },
+    })
+
+    const { result } = renderHook(() => useRestoreBackup(), { wrapper: createWrapper() })
+    const onError = vi.fn()
+    act(() => result.current.mutate({ filename: 'b.zip' }, { onError }))
+
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(
+        new Error('The restore failed. Your previous files were put back: boom'),
+        {
+          message: 'The restore failed. Your previous files were put back: boom',
+          error_code: 'backup_restore_rolled_back',
+        }
+      )
+    )
   })
 })
 

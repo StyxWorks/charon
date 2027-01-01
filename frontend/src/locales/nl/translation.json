@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Back-up gemaakt, maar {{count}} bestand kon niet worden gelezen en ontbreekt.",
+    "createIncomplete_other": "Back-up gemaakt, maar {{count}} bestanden konden niet worden gelezen en ontbreken.",
+    "completeness": {
+      "incomplete": "Onvolledig",
+      "incompleteTooltip": "Sommige bestanden konden niet worden gelezen en ontbreken in deze back-up. Controleer de bestandsmachtigingen in de gegevensmap van Charon en maak daarna een nieuwe back-up."
+    },
+    "restoreErrors": {
+      "rolledBack": "Het herstel is mislukt. Uw vorige bestanden zijn teruggezet.",
+      "rolledBackIncomplete": "Het herstel is mislukt. Uw vorige bestanden zijn teruggezet, behalve enkele die vóór het herstel niet gelezen konden worden. Controleer ze.",
+      "rollbackFailed": "Het herstel is mislukt en niet al uw vorige bestanden konden worden teruggezet. Zet de veiligheidsback-up handmatig terug.",
+      "safetyBackup": "Veiligheidsback-up: {{filename}}"
     }
   },
   "logs": {

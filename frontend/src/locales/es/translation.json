@@ -1784,6 +1784,18 @@
       "oauthConnectSuccess": "{{provider}} conectado correctamente",
       "oauthConnectDenied": "Se denegó la autorización",
       "oauthConnectError": "Error de autorización. Inténtelo de nuevo."
+    },
+    "createIncomplete_one": "Copia de seguridad creada, pero {{count}} archivo no se pudo leer y falta.",
+    "createIncomplete_other": "Copia de seguridad creada, pero {{count}} archivos no se pudieron leer y faltan.",
+    "completeness": {
+      "incomplete": "Incompleta",
+      "incompleteTooltip": "Algunos archivos no se pudieron leer y faltan en esta copia de seguridad. Compruebe los permisos de los archivos en la carpeta de datos de Charon y cree una nueva copia de seguridad."
+    },
+    "restoreErrors": {
+      "rolledBack": "La restauración falló. Se devolvieron sus archivos anteriores.",
+      "rolledBackIncomplete": "La restauración falló. Se devolvieron sus archivos anteriores, salvo algunos que no se pudieron leer antes de la restauración. Revíselos.",
+      "rollbackFailed": "La restauración falló y no se pudieron devolver todos sus archivos anteriores. Restaure la copia de seguridad previa manualmente.",
+      "safetyBackup": "Copia de seguridad previa: {{filename}}"
     }
   },
   "logs": {

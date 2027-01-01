@@ -1614,6 +1614,18 @@
       "oauthConnectSuccess": "{{provider}} connected successfully",
       "oauthConnectDenied": "Authorization was denied",
       "oauthConnectError": "Authorization failed. Please try again."
+    },
+    "createIncomplete_one": "Yedek oluşturuldu, ancak {{count}} dosya okunamadı ve eksik.",
+    "createIncomplete_other": "Yedek oluşturuldu, ancak {{count}} dosya okunamadı ve eksik.",
+    "completeness": {
+      "incomplete": "Eksik",
+      "incompleteTooltip": "Bazı dosyalar okunamadı ve bu yedekte eksik. Charon veri klasöründeki dosya izinlerini kontrol edin, ardından yeni bir yedek oluşturun."
+    },
+    "restoreErrors": {
+      "rolledBack": "Geri yükleme başarısız oldu. Önceki dosyalarınız geri konuldu.",
+      "rolledBackIncomplete": "Geri yükleme başarısız oldu. Geri yüklemeden önce okunamayan bazı dosyalar dışında önceki dosyalarınız geri konuldu. Onları kontrol edin.",
+      "rollbackFailed": "Geri yükleme başarısız oldu ve önceki dosyalarınızın tümü geri konulamadı. Güvenlik yedeğini elle geri yükleyin.",
+      "safetyBackup": "Güvenlik yedeği: {{filename}}"
     }
   },
   "logs": {

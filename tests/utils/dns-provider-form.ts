@@ -17,11 +17,36 @@ export async function openAddProviderDialog(page: Page): Promise<Locator> {
   return page.getByRole('dialog');
 }
 
+/** Waits for finite animations on locator to settle so popovers measure the final layout. */
+async function waitForFiniteAnimations(locator: Locator): Promise<void> {
+  await locator.evaluate((el) => {
+    const finite = el
+      .getAnimations()
+      .filter((anim) => anim.effect?.getComputedTiming().iterations !== Infinity);
+    return Promise.all(finite.map((anim) => anim.finished.catch(() => undefined)));
+  });
+}
+
 /** Picks a provider type in the open provider dialog. */
 export async function selectProviderType(page: Page, dialog: Locator, type: RegExp): Promise<void> {
+  // DialogContent animates scale/position on open; wait so Radix Popper anchors to the settled trigger.
+  await waitForFiniteAnimations(dialog);
   await dialog.getByRole('combobox', { name: /provider type/i }).click();
-  await page.getByRole('option', { name: type }).click();
-  await expect(page.getByRole('listbox')).toBeHidden();
+
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+  await waitForFiniteAnimations(listbox);
+
+  const option = listbox.getByRole('option', { name: type });
+  await option.scrollIntoViewIfNeeded();
+  await expect(option).toBeVisible();
+  // Let Radix SelectScrollUpButton/ScrollDownButton mount/unmount after scrolling before clicking.
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  );
+
+  await option.click();
+  await expect(listbox).toBeHidden();
 }
 
 /**

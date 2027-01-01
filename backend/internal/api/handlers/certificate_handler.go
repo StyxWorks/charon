@@ -514,9 +514,11 @@ const certificateDeleteBackupKind = "pre_delete"
 // A delete that finds a backup or restore running answers 409 with this error
 // text and code, and asks the client to retry after backupInProgressRetryAfter seconds.
 const (
-	backupInProgressDeleteMessage = "A backup or restore is running. Try again in a moment."
-	backupInProgressDeleteCode    = "backup_in_progress"
-	backupInProgressRetryAfter    = "5"
+	backupInProgressDeleteMessage      = "A backup or restore is running. Try again in a moment."
+	backupInProgressDeleteCode         = "backup_in_progress"
+	backupInProgressRetryAfter         = "5"
+	certificateBackupIncompleteMessage = "The backup before deletion was incomplete, so nothing was deleted."
+	certificateBackupIncompleteCode    = "certificate_backup_incomplete"
 )
 
 // errCertUsageCheck marks a failed in-use lookup so it keeps its own response message.
@@ -543,6 +545,11 @@ func (h *CertificateHandler) backupBeforeDelete(c *gin.Context) bool {
 			logger.Log().Info("certificate delete deferred: a backup or restore is running")
 			c.Header("Retry-After", backupInProgressRetryAfter)
 			c.JSON(http.StatusConflict, gin.H{"error": backupInProgressDeleteMessage, "error_code": backupInProgressDeleteCode})
+			return false
+		}
+		if errors.Is(err, services.ErrBackupIncomplete) {
+			logger.Log().Error("certificate delete aborted: pre-delete backup is incomplete")
+			c.JSON(http.StatusInternalServerError, gin.H{"error": certificateBackupIncompleteMessage, "error_code": certificateBackupIncompleteCode})
 			return false
 		}
 		logger.Log().WithError(err).Error("failed to create backup before deletion")

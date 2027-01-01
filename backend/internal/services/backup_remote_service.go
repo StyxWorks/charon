@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"path"
-	"sort"
 	"strings"
 	"time"
 
@@ -735,9 +734,9 @@ func (s *BackupRemoteService) failCopy(remoteCopy *models.BackupRemoteCopy, uplo
 	}
 }
 
-// pruneRemoteRetention deletes remote objects matching backup_*.zip* beyond
-// retentionCount, newest by LastModified first — only Charon-named keys are
-// ever considered (spec §3.7).
+// pruneRemoteRetention deletes remote objects matching backup_*.zip* using
+// selectBackupsToPrune, newest by LastModified first — only Charon-named
+// backup archives are ever considered (spec §3.7).
 func (s *BackupRemoteService) pruneRemoteRetention(ctx context.Context, uploader remotestorage.Uploader, pathPrefix string, retentionCount int) {
 	if retentionCount < 1 {
 		retentionCount = defaultRemoteRetentionCount
@@ -749,29 +748,32 @@ func (s *BackupRemoteService) pruneRemoteRetention(ctx context.Context, uploader
 		return
 	}
 
-	var candidates []remotestorage.RemoteObject
+	var candidates []retentionCandidate
 	for _, obj := range objects {
 		// Filter on Name (human-readable filename), never Key — Key is an
 		// opaque, provider-native locator (e.g. a Google Drive file ID,
 		// Commit 3) that may have no relationship to the filename at all.
 		// See RemoteObject's doc comment (spec §3.2, Issue #32 Phase 2).
-		base := obj.Name
-		if strings.HasPrefix(base, "backup_") && strings.Contains(base, ".zip") {
-			candidates = append(candidates, obj)
+		if !strings.HasPrefix(obj.Name, "backup_") {
+			continue
 		}
+		parsed, ok := parseBackupFilename(obj.Name)
+		if !ok {
+			continue
+		}
+		candidates = append(candidates, retentionCandidate{
+			key:          obj.Key,
+			name:         obj.Name,
+			modTime:      obj.LastModified,
+			backupType:   parsed.Type,
+			completeness: parsed.Completeness,
+			uploaded:     parsed.Uploaded,
+		})
 	}
 
-	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].LastModified.After(candidates[j].LastModified)
-	})
-
-	if len(candidates) <= retentionCount {
-		return
-	}
-
-	for _, obj := range candidates[retentionCount:] {
-		if err := uploader.Delete(ctx, obj.Key); err != nil {
-			logger.Log().WithError(err).WithField("key", util.SanitizeForLog(obj.Key)).
+	for _, victim := range selectBackupsToPrune(candidates, retentionCount) {
+		if err := uploader.Delete(ctx, victim.key); err != nil {
+			logger.Log().WithError(err).WithField("key", util.SanitizeForLog(victim.key)).
 				Warn("failed to prune old remote backup copy")
 		}
 	}

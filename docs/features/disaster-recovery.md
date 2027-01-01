@@ -86,8 +86,14 @@ run it before — a full migration, or rebuilding after the original disk is gon
      Charon directly — this is the only path for files you don't have direct
      filesystem access to place, and it's also how you restore old (pre-format-v2 or
      raw `.db`) files (see [Legacy and Upload-Only Backups](#legacy-and-upload-only-backups)).
-5. Click **Validate**, review any warnings (legacy format, encryption key required),
-   then click **Restore**.
+5. Click **Validate**, review any warnings (legacy format, encryption key required,
+   incomplete archive, or stale Caddy files), then click **Restore**.
+   - **Custom `CHARON_CADDY_CONFIG_DIR` warning:** If you restore an older (`unknown`)
+     archive that contains `caddy/**` files onto an instance with a custom
+     `CHARON_CADDY_CONFIG_DIR`, Charon warns you during both validation and restore
+     because those files may be stale copies from the unused default folder and will
+     overwrite your live Caddy directory. Confirm you actually want them before
+     restoring.
 6. If a restart is required to finish, restart the container/process once more.
 
 Your proxy hosts, certificates, users, and settings from the original host now
@@ -209,26 +215,39 @@ swap completed successfully.
 
 ## If a Restore Fails Completely
 
-Restores are designed to always land in one of two good outcomes: finished live, or
-queued to finish on your next restart (see above). In a genuine double-failure —
-for example, the disk is full or a permissions problem stops Charon from even
-writing the "finish this on restart" marker — Charon shows you a clear error
-message instead of telling you the restore succeeded. Nothing was restored in
-that case, and you'll know it.
+When applying a restore's files fails, Charon tries to put your previous files back
+from the `pre_restore` safety backup and reports one of three outcomes:
 
-If you see this error:
+- **`backup_restore_rolled_back`**: the restore failed and your previous files were
+  put back. Fix the underlying issue (usually disk space or file permissions) and try
+  again.
+- **`backup_restore_rolled_back_incomplete`**: the restore failed and your previous
+  files were put back, except for files that could not be read before the restore.
+  Check the named safety backup and any affected files (permissions or missing data)
+  before retrying.
+- **`backup_restore_rollback_failed`**: the restore failed and your previous files
+  could not all be put back. Stop making changes, fix the disk space or permission
+  problem, and restore the named safety backup by hand.
+
+Restores that get past applying files are designed to always land in one of two good
+outcomes: finished live, or queued to finish on your next restart (see above). In a
+genuine double-failure — for example, the disk is full or a permissions problem stops
+Charon from even writing the "finish this on restart" marker — Charon shows you a
+clear error message instead of telling you the restore succeeded. Nothing was
+restored in that case, and you'll know it.
+
+If you see one of these errors:
 
 1. Check what stopped it — usually free disk space or file permissions on your
    data directory.
 2. Fix the underlying problem.
-3. Try the restore again from the same backup file.
-4. If you'd rather back out entirely, Charon already made an automatic safety
-   backup of your previous state right before the restore attempt (see
-   [Backup Retention](backup-restore.md#backup-retention)) — restore that to get
-   back to exactly where you were before you started.
+3. Try the restore again from the same backup file — or, if rollback failed or you'd
+   rather back out entirely, restore the automatic `pre_restore` safety backup named
+   in the error message (see [Backup Retention](backup-restore.md#backup-retention)).
 
-That safety backup is never deleted by Charon's automatic cleanup, no matter how
-aggressive your retention settings are, so it will still be there if you need it.
+That safety backup never expires and is never deleted by Charon's automatic cleanup,
+no matter how aggressive your retention settings are, so it will still be there if
+you need it.
 
 ## Legacy and Upload-Only Backups
 
@@ -251,7 +270,7 @@ restored, but only through specific paths:
 | DNS/remote-storage credentials didn't come back after restore | [Encryption key mismatch](#the-encryption-key-problem) — re-enter them, or set the matching key and restore again |
 | Forgot the archive passphrase | [Unrecoverable](#lost-your-archive-passphrase-read-this-first) — use an older backup instead |
 | Restore says "restart required" | [Restart once](#restart-required-restores-boot-swap-behavior) — the database finishes swapping in on boot |
-| Restore shows an error instead of success | [Real failure](#if-a-restore-fails-completely) — fix the underlying problem (often disk space or permissions) and retry, or restore the automatic safety backup |
+| Restore shows an error instead of success | [Real failure](#if-a-restore-fails-completely) — check whether rollback completed (`backup_restore_rolled_back`), was incomplete (`backup_restore_rolled_back_incomplete`), or failed (`backup_restore_rollback_failed`); fix the cause and retry, or restore the named safety backup by hand |
 | Only have an old `.db` file | [Use Upload Backup](#legacy-and-upload-only-backups) |
 
 ## Related
