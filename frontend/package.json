@@ -133,7 +133,7 @@
     "@vitejs/plugin-react": {
       "vite": "^8.4.6"
     },
-    "katex": "^0.19.6"
+    "katex": "^0.19.7"
   },
   "allowScripts": {
     "unrs-resolver": false
