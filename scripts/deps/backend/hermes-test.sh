@@ -1,3 +1,4 @@
 #!/bin/bash
 
-scripts/deps/backend/hermes.sh --test
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+"$SCRIPT_DIR/hermes.sh" --test --provider <provider> "$@"
