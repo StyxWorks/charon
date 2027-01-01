@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/textproto"
 	"os"
 	"path/filepath"
@@ -957,11 +958,18 @@ func TestWriteEmailHeader_RejectsCRLFValue(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func allowLoopbackForMailTest(svc *MailService) {
+	svc.exactAllow = func() []netip.Addr {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}
+	}
+}
+
 func TestMailService_sendSSL_DialFailure(t *testing.T) {
 	t.Parallel()
 
 	db := setupMailTestDB(t)
 	svc := NewMailService(db)
+	allowLoopbackForMailTest(svc)
 
 	err := svc.sendSSL(
 		"127.0.0.1:1",
@@ -980,6 +988,7 @@ func TestMailService_sendSTARTTLS_DialFailure(t *testing.T) {
 
 	db := setupMailTestDB(t)
 	svc := NewMailService(db)
+	allowLoopbackForMailTest(svc)
 
 	err := svc.sendSTARTTLS(
 		"127.0.0.1:1",
@@ -1008,6 +1017,7 @@ func TestMailService_TestConnection_StartTLSSuccessWithAuth(t *testing.T) {
 
 	db := setupMailTestDB(t)
 	svc := NewMailService(db)
+	allowLoopbackForMailTest(svc)
 	require.NoError(t, svc.SaveSMTPConfig(&SMTPConfig{
 		Host:        host,
 		Port:        port,
@@ -1035,6 +1045,7 @@ func TestMailService_TestConnection_NoneSuccess(t *testing.T) {
 
 	db := setupMailTestDB(t)
 	svc := NewMailService(db)
+	allowLoopbackForMailTest(svc)
 	require.NoError(t, svc.SaveSMTPConfig(&SMTPConfig{
 		Host:        host,
 		Port:        port,
@@ -1060,6 +1071,7 @@ func TestMailService_SendEmail_STARTTLSSuccess(t *testing.T) {
 
 	db := setupMailTestDB(t)
 	svc := NewMailService(db)
+	allowLoopbackForMailTest(svc)
 	require.NoError(t, svc.SaveSMTPConfig(&SMTPConfig{
 		Host:        host,
 		Port:        port,
@@ -1090,6 +1102,7 @@ func TestMailService_SendEmail_SSLSuccess(t *testing.T) {
 
 	db := setupMailTestDB(t)
 	svc := NewMailService(db)
+	allowLoopbackForMailTest(svc)
 	require.NoError(t, svc.SaveSMTPConfig(&SMTPConfig{
 		Host:        host,
 		Port:        port,
