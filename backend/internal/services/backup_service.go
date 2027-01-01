@@ -217,9 +217,12 @@ type BackupService struct {
 	// restoreFixups are the data fix-ups that run after a live restore, in registration order (AddRestoreFixup).
 	restoreFixups []restoreFixup
 
-	// CrowdSecDir is the source directory backed up into the archive's
-	// crowdsec/** entries (spec §3.2). Wiring into the create path happens in
-	// Commit 3; this commit only threads the field through the constructor.
+	// CaddyDir is the configured Caddy directory (absolute, symlinks
+	// unresolved) backed up into caddy/** and restored from caddy/**.
+	CaddyDir string
+
+	// CrowdSecDir is the source/destination directory for crowdsec/** entries
+	// (absolute, symlinks unresolved, or "" when unset).
 	CrowdSecDir string
 
 	// db and secrets are threaded through so Commit 3's manifest
@@ -482,11 +485,24 @@ func NewBackupService(cfg *config.Config, db *gorm.DB, secrets crypto.VersionedC
 
 	uploadCtx, uploadCancel := context.WithCancel(context.Background())
 
+	dataDir := filepath.Dir(cfg.DatabasePath) // e.g. /app/data
+	caddyDir := strings.TrimSpace(cfg.CaddyConfigDir)
+	if caddyDir == "" {
+		caddyDir = filepath.Join(dataDir, "caddy")
+	}
+	caddyDir = absUnresolved(caddyDir)
+
+	crowdSecDir := strings.TrimSpace(cfg.Security.CrowdSecConfigDir)
+	if crowdSecDir != "" {
+		crowdSecDir = absUnresolved(crowdSecDir)
+	}
+
 	s := &BackupService{
-		DataDir:      filepath.Dir(cfg.DatabasePath), // e.g. /app/data
+		DataDir:      dataDir,
 		BackupDir:    backupDir,
 		DatabaseName: filepath.Base(cfg.DatabasePath),
-		CrowdSecDir:  cfg.Security.CrowdSecConfigDir,
+		CaddyDir:     caddyDir,
+		CrowdSecDir:  crowdSecDir,
 		Cron:         cron.New(),
 		db:           db,
 		secrets:      secrets,
@@ -1402,16 +1418,35 @@ func (s *BackupService) writeV2Archive(zipPath, dbSourcePath string, manifest *B
 		return fmt.Errorf("backup db: %w", zipErr)
 	}
 
-	caddyDir := filepath.Join(s.DataDir, "caddy")
-	if caddyErr := s.addDirToZipTracked(w, caddyDir, "caddy", &manifest.Contents); caddyErr != nil {
-		// It's possible caddy dir doesn't exist yet, which is fine
-		logger.Log().WithError(caddyErr).Warn("Warning: could not backup caddy dir")
+	caddyDir := s.effectiveCaddyDir()
+	crowdSecDir := s.effectiveCrowdSecDir()
+	sameCaddyAndCrowdSec := crowdSecDir != "" && isSameLocation(caddyDir, crowdSecDir)
+
+	var caddySkipDirs []string
+	if crowdSecDir != "" && !sameCaddyAndCrowdSec && isSameOrInside(crowdSecDir, caddyDir) {
+		caddySkipDirs = append(caddySkipDirs, crowdSecDir)
+	}
+	if caddyErr := s.addDirToZipWithSkips(w, caddyDir, "caddy", caddySkipDirs, &manifest.Contents); caddyErr != nil {
+		if errors.Is(caddyErr, errDirInsideBackupDir) {
+			logger.Log().WithError(caddyErr).Error("Configured caddy directory is inside backup directory; nothing archived from it")
+		} else {
+			// It's possible caddy dir doesn't exist yet, which is fine
+			logger.Log().WithError(caddyErr).Warn("Warning: could not backup caddy dir")
+		}
 	}
 
-	if strings.TrimSpace(s.CrowdSecDir) != "" {
-		if crowdsecErr := s.addDirToZipTracked(w, s.CrowdSecDir, "crowdsec", &manifest.Contents); crowdsecErr != nil {
-			// Tolerate absence exactly like the caddy dir above (spec §3.2).
-			logger.Log().WithError(crowdsecErr).Warn("Warning: could not backup crowdsec dir")
+	if crowdSecDir != "" && !sameCaddyAndCrowdSec {
+		var crowdSecSkipDirs []string
+		if isSameOrInside(caddyDir, crowdSecDir) {
+			crowdSecSkipDirs = append(crowdSecSkipDirs, caddyDir)
+		}
+		if crowdsecErr := s.addDirToZipWithSkips(w, crowdSecDir, "crowdsec", crowdSecSkipDirs, &manifest.Contents); crowdsecErr != nil {
+			if errors.Is(crowdsecErr, errDirInsideBackupDir) {
+				logger.Log().WithError(crowdsecErr).Error("Configured crowdsec directory is inside backup directory; nothing archived from it")
+			} else {
+				// Tolerate absence exactly like the caddy dir above (spec §3.2).
+				logger.Log().WithError(crowdsecErr).Warn("Warning: could not backup crowdsec dir")
+			}
 		}
 	}
 
@@ -1543,19 +1578,51 @@ func (s *BackupService) addDirToZip(w *zip.Writer, srcDir, zipBase string) error
 // archive under zipBase, tracking manifest entries when entries is non-nil
 // (see addToZipTracked). It leaves out the DNS credential files of the caddy folder.
 func (s *BackupService) addDirToZipTracked(w *zip.Writer, srcDir, zipBase string, entries *[]ManifestEntry) error {
-	return filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
+	return s.addDirToZipWithSkips(w, srcDir, zipBase, nil, entries)
+}
+
+// addDirToZipWithSkips resolves symlinks on srcDir before walking (so a
+// symlinked root is traversed without producing ".." archive paths), skips
+// protected Charon locations and any directory listed in skipDirs, and leaves
+// out caddy's DNS credential files.
+func (s *BackupService) addDirToZipWithSkips(w *zip.Writer, srcDir, zipBase string, skipDirs []string, entries *[]ManifestEntry) error {
+	if strings.TrimSpace(s.BackupDir) != "" && isSameOrInside(srcDir, s.BackupDir) {
+		return fmt.Errorf("%w: %s", errDirInsideBackupDir, srcDir)
+	}
+
+	resolvedRoot, err := filepath.EvalSymlinks(srcDir)
+	if err != nil {
+		return err
+	}
+	resolvedRoot = filepath.Clean(resolvedRoot)
+
+	return filepath.Walk(resolvedRoot, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
+		if s.isProtectedPath(path) {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		for _, skipDir := range skipDirs {
+			if isSameOrInside(path, skipDir) {
+				if info.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+		}
 		if info.IsDir() {
 			// These key files hold decrypted DNS credentials, and the next apply writes them again (GitHub #2488).
-			if zipBase == "caddy" && path == filepath.Join(srcDir, caddy.CredentialFilesDir) {
+			if zipBase == "caddy" && path == filepath.Join(resolvedRoot, caddy.CredentialFilesDir) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 
-		relPath, err := filepath.Rel(srcDir, path)
+		relPath, err := filepath.Rel(resolvedRoot, path)
 		if err != nil {
 			return err
 		}
@@ -2063,10 +2130,17 @@ func (s *BackupService) extractZip(src, dest string, skipEntries map[string]stru
 			return fmt.Errorf("archive entry %s is a symlink, which is not allowed", f.Name)
 		}
 
-		// Use SafeJoinPath to prevent directory traversal attacks
-		fpath, err := SafeJoinPath(dest, f.Name)
+		// Map to the configured target root (caddy/**, crowdsec/**, or defaultDest)
+		// after rejecting traversal escapes via SafeJoinPath.
+		fpath, err := s.resolveRestoreTarget(dest, f.Name)
 		if err != nil {
 			return fmt.Errorf("invalid file path in archive: %w", err)
+		}
+
+		// Repeat the protected-target check immediately before writing in case
+		// a directory or symlink changed after validation.
+		if s.isProtectedPath(fpath) {
+			return fmt.Errorf("archive entry %q targets a protected path", f.Name)
 		}
 
 		if f.FileInfo().IsDir() {

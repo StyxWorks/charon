@@ -160,6 +160,14 @@ func (s *BackupService) validateBackupArchive(filename, passphrase string) (*val
 			Warn("Restoring/validating a legacy v1 backup archive with no manifest; skipping checksum verification")
 	}
 
+	// V4b: verify no non-database archive entry targets a protected Charon
+	// path (checked against the zip's own entries, covering v2 and legacy v1
+	// archives as well as validate/upload callers).
+	if targetErr := s.validateArchiveTargets(result.archivePath); targetErr != nil {
+		result.cleanup()
+		return nil, fmt.Errorf("%w: %s", ErrBackupValidationFailed, targetErr.Error())
+	}
+
 	// V5: extract the database (+ -wal/-shm) to a temp file.
 	restoreDBPath, err := s.extractDatabaseFromBackupWithSizes(result.archivePath, result.sizes)
 	if err != nil {
@@ -298,11 +306,7 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 	if progress != nil {
 		progress("applying_files")
 	}
-	skipEntries := map[string]struct{}{
-		s.DatabaseName:          {},
-		s.DatabaseName + "-wal": {},
-		s.DatabaseName + "-shm": {},
-	}
+	skipEntries := s.databaseSkipEntries()
 	if err := s.unzipWithSkipManifest(validated.archivePath, s.DataDir, skipEntries, validated.sizes); err != nil {
 		// F2: re-apply the known-good pre_restore archive, then fail loudly.
 		preRestorePath := filepath.Join(s.BackupDir, preRestoreRecord.Filename)
