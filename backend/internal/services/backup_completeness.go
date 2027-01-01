@@ -2,6 +2,7 @@ package services
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -248,7 +249,7 @@ func logIncompleteBackup(backupType string, missing *missingTracker) {
 }
 
 func manifestCompleteness(manifest *BackupManifest) string {
-	if manifest == nil || manifest.MissingCount == nil {
+	if manifest == nil || manifest.MissingCount == nil || *manifest.MissingCount < 0 {
 		return BackupCompletenessUnknown
 	}
 	if *manifest.MissingCount > 0 {
@@ -257,18 +258,25 @@ func manifestCompleteness(manifest *BackupManifest) string {
 	return BackupCompletenessComplete
 }
 
-// ReadArchiveManifestType reads manifest.backup_type from an unencrypted backup
-// archive. readable is false when the archive file itself cannot be opened;
-// invalid zip archives or archives without a manifest return ("", true).
-func ReadArchiveManifestType(archivePath string) (backupType string, readable bool) {
-	f, err := os.Open(archivePath) // #nosec G304 -- server-controlled archive path inside BackupDir
-	if err != nil {
-		return "", false
+func isArchiveFormatError(err error) bool {
+	if errors.Is(err, zip.ErrFormat) {
+		return true
 	}
-	_ = f.Close()
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	return errors.As(err, &syntaxErr) || errors.As(err, &typeErr)
+}
 
+// ReadArchiveManifestType reads manifest.backup_type from an unencrypted backup
+// archive. readable is false when the archive cannot be read (OS/I/O or other
+// non-format errors); invalid zip archives, malformed manifests, or archives
+// without a manifest return ("", true).
+func ReadArchiveManifestType(archivePath string) (backupType string, readable bool) {
 	manifest, legacy, err := readBackupManifest(archivePath)
-	if err != nil || legacy || manifest == nil {
+	if err != nil {
+		return "", isArchiveFormatError(err)
+	}
+	if legacy || manifest == nil {
 		return "", true
 	}
 	return manifest.BackupType, true

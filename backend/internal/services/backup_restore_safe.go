@@ -214,7 +214,7 @@ func (s *BackupService) ValidateBackup(filename, passphrase string) (*BackupVali
 		result.CreatedAt = validated.manifest.CreatedAt
 		result.EncryptionKeyRequired = validated.manifest.EncryptionKeyRequired
 
-		if validated.manifest.MissingCount != nil {
+		if validated.manifest.MissingCount != nil && *validated.manifest.MissingCount >= 0 {
 			mc := *validated.manifest.MissingCount
 			result.MissingCount = &mc
 			if mc > 0 {
@@ -346,7 +346,8 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 					"The restore failed and your previous files could not all be put back. Restore the safety backup %q by hand (rollback error: %v): %s",
 					preRestoreRecord.Filename, rerunErr, err,
 				),
-				cause: err,
+				cause:      err,
+				extraCause: rerunErr,
 			}
 		}
 		if preRestoreRes.completeness == BackupCompletenessIncomplete {
@@ -813,13 +814,15 @@ func sanityCheckSQLiteFile(dbPath string) error {
 }
 
 // restoreOutcomeError preserves the user-facing rollback message verbatim
-// while exposing both the outcome sentinel and the underlying apply error to
-// errors.Is/errors.As (so backupErrorCode matches the sentinel first and the
-// permission audit still sees the original cause).
+// while exposing the outcome sentinel, underlying apply error, and any
+// optional rollback error to errors.Is/errors.As (so backupErrorCode matches
+// the sentinel first and the permission audit sees permission errors from
+// either the apply or rollback failure).
 type restoreOutcomeError struct {
-	sentinel error
-	msg      string
-	cause    error
+	sentinel   error
+	msg        string
+	cause      error
+	extraCause error
 }
 
 func (e *restoreOutcomeError) Error() string {
@@ -827,6 +830,9 @@ func (e *restoreOutcomeError) Error() string {
 }
 
 func (e *restoreOutcomeError) Unwrap() []error {
+	if e.extraCause != nil {
+		return []error{e.sentinel, e.cause, e.extraCause}
+	}
 	return []error{e.sentinel, e.cause}
 }
 

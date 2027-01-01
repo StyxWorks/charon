@@ -133,6 +133,8 @@ func (h *BackupHandler) List(c *gin.Context) {
 			switch {
 			case parsed.Type != "":
 				entry.Type = parsed.Type
+			case parsed.Uploaded:
+				entry.Type = "uploaded"
 			case !parsed.Encrypted && strings.HasPrefix(f.Filename, "backup_"):
 				if manifestType, readable := services.ReadArchiveManifestType(filepath.Join(h.service.BackupDir, f.Filename)); readable && manifestType != "" {
 					entry.Type = manifestType

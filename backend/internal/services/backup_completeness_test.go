@@ -878,11 +878,48 @@ func TestReadArchiveManifestType(t *testing.T) {
 	assert.False(t, readable)
 	assert.Empty(t, backupType)
 
+	// Directory path -> readable=false (os.Open would succeed, zip.OpenReader fails with EISDIR).
+	dirPath := filepath.Join(dir, "subdir.zip")
+	require.NoError(t, os.Mkdir(dirPath, 0o700))
+	backupType, readable = ReadArchiveManifestType(dirPath)
+	assert.False(t, readable)
+	assert.Empty(t, backupType)
+
 	// Invalid zip -> readable=true, empty type (treated as regular).
 	corrupt := filepath.Join(dir, "corrupt.zip")
 	writeFile(t, corrupt, "not-a-zip")
 	backupType, readable = ReadArchiveManifestType(corrupt)
 	assert.True(t, readable)
+	assert.Empty(t, backupType)
+
+	// Valid zip with malformed JSON manifest -> readable=true, empty type.
+	malformedJSON := filepath.Join(dir, "malformed-json.zip")
+	writeZipWithEntries(t, malformedJSON, map[string][]byte{
+		"manifest.json": []byte("{not valid json"),
+	}, false, "charon.db")
+	backupType, readable = ReadArchiveManifestType(malformedJSON)
+	assert.True(t, readable)
+	assert.Empty(t, backupType)
+
+	// Valid zip with wrong JSON field type in manifest -> readable=true, empty type.
+	wrongTypeJSON := filepath.Join(dir, "wrong-type-json.zip")
+	writeZipWithEntries(t, wrongTypeJSON, map[string][]byte{
+		"manifest.json": []byte(`{"backup_type": 123}`),
+	}, false, "charon.db")
+	backupType, readable = ReadArchiveManifestType(wrongTypeJSON)
+	assert.True(t, readable)
+	assert.Empty(t, backupType)
+
+	// Valid zip with manifest exceeding maxManifestSize (non-format error) -> readable=false.
+	oversizedManifest := filepath.Join(dir, "oversized-manifest.zip")
+	writeZipWithEntries(t, oversizedManifest, map[string][]byte{
+		"manifest.json": []byte(`{"format_version":2,"backup_type":"pre_restore","database_name":"charon.db"}`),
+	}, false, "charon.db")
+	prevMax := maxManifestSize
+	maxManifestSize = 16
+	backupType, readable = ReadArchiveManifestType(oversizedManifest)
+	maxManifestSize = prevMax
+	assert.False(t, readable)
 	assert.Empty(t, backupType)
 
 	// Legacy v1 zip (no manifest) -> readable=true, empty type.
@@ -958,4 +995,80 @@ func TestValidateAndRestore_LegacyV1ArchiveWithCaddyOnCustomDir_WarnsStaleFiles(
 	res, err := svc.RestoreBackupSafe(archiveName, "")
 	require.NoError(t, err)
 	assert.Contains(t, strings.Join(res.Warnings, " "), "custom Caddy")
+}
+
+func TestManifestCompleteness_NegativeMissingCount(t *testing.T) {
+	neg := -1
+	zero := 0
+	pos := 2
+
+	assert.Equal(t, BackupCompletenessUnknown, manifestCompleteness(nil))
+	assert.Equal(t, BackupCompletenessUnknown, manifestCompleteness(&BackupManifest{}))
+	assert.Equal(t, BackupCompletenessUnknown, manifestCompleteness(&BackupManifest{MissingCount: &neg}))
+	assert.Equal(t, BackupCompletenessComplete, manifestCompleteness(&BackupManifest{MissingCount: &zero}))
+	assert.Equal(t, BackupCompletenessIncomplete, manifestCompleteness(&BackupManifest{MissingCount: &pos}))
+}
+
+func writeZipEntryWithDigest(t *testing.T, zw *zip.Writer, name string, data []byte) ManifestEntry {
+	t.Helper()
+	w, err := zw.Create(name)
+	require.NoError(t, err)
+	cw := newChecksumWriter(w)
+	_, err = cw.Write(data)
+	require.NoError(t, err)
+	return cw.Entry(name)
+}
+
+func TestValidateBackup_NegativeMissingCountTreatedAsUnknown(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	customCaddy := filepath.Join(root, "custom-caddy")
+	require.NoError(t, os.MkdirAll(customCaddy, 0o700))
+	svc := newPathTestService(t, dataDir, customCaddy, "")
+
+	dbBytes, err := os.ReadFile(filepath.Join(dataDir, "charon.db")) // #nosec G304 -- test fixture
+	require.NoError(t, err)
+	caddyBytes := []byte(`{"old":true}`)
+	neg := -3
+
+	archiveName := "backup_2026-02-01_00-00-00.zip"
+	archivePath := filepath.Join(svc.BackupDir, archiveName)
+	f, err := os.Create(archivePath) // #nosec G304 -- test fixture
+	require.NoError(t, err)
+	zw := zip.NewWriter(f)
+	entries := []ManifestEntry{
+		writeZipEntryWithDigest(t, zw, "charon.db", dbBytes),
+		writeZipEntryWithDigest(t, zw, "caddy/caddy.json", caddyBytes),
+	}
+	manifest := BackupManifest{
+		FormatVersion: 2,
+		CreatedAt:     time.Now().UTC(),
+		AppVersion:    "test",
+		BackupType:    "manual",
+		DatabaseName:  "charon.db",
+		Contents:      entries,
+		MissingCount:  &neg,
+	}
+	raw, err := json.Marshal(manifest)
+	require.NoError(t, err)
+	mw, err := zw.Create("manifest.json")
+	require.NoError(t, err)
+	_, err = mw.Write(raw)
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	require.NoError(t, f.Close())
+
+	val, err := svc.ValidateBackup(archiveName, "")
+	require.NoError(t, err)
+	assert.Equal(t, BackupCompletenessUnknown, val.Completeness)
+	assert.Nil(t, val.MissingCount)
+	warnings := strings.Join(val.Warnings, " ")
+	assert.NotContains(t, warnings, "backup is incomplete")
+	assert.Contains(t, warnings, "custom Caddy")
+
+	res, err := svc.RestoreBackupSafe(archiveName, "")
+	require.NoError(t, err)
+	restoreWarnings := strings.Join(res.Warnings, " ")
+	assert.NotContains(t, restoreWarnings, "backup is incomplete")
+	assert.Contains(t, restoreWarnings, "custom Caddy")
 }

@@ -98,6 +98,12 @@ func TestBackupHandler_List_CompletenessAndFallbackType(t *testing.T) {
 	corrupt := "backup_2026-01-03_00-00-00.zip"
 	require.NoError(t, os.WriteFile(filepath.Join(svc.BackupDir, corrupt), []byte("not-a-zip"), 0o600))
 
+	// Unmarked uploaded archives without record -> unknown, type "uploaded".
+	unmarkedUpload := "uploaded_2026-01-04_00-00-00-deadbeef.zip"
+	require.NoError(t, os.WriteFile(filepath.Join(svc.BackupDir, unmarkedUpload), []byte("not-a-zip"), 0o600))
+	unmarkedUploadEnc := "uploaded_2026-01-05_00-00-00-deadbeef.zip.age"
+	require.NoError(t, os.WriteFile(filepath.Join(svc.BackupDir, unmarkedUploadEnc), []byte("enc"), 0o600))
+
 	// Complete file with DB record.
 	completeRec, err := svc.CreateBackupWithOptions(services.BackupOptions{Type: "manual"})
 	require.NoError(t, err)
@@ -126,6 +132,14 @@ func TestBackupHandler_List_CompletenessAndFallbackType(t *testing.T) {
 
 	assert.Equal(t, services.BackupCompletenessUnknown, byName[corrupt].Completeness)
 	assert.Equal(t, "manual", byName[corrupt].Type)
+
+	assert.Equal(t, services.BackupCompletenessUnknown, byName[unmarkedUpload].Completeness)
+	assert.Equal(t, "uploaded", byName[unmarkedUpload].Type)
+	assert.False(t, byName[unmarkedUpload].Encrypted)
+
+	assert.Equal(t, services.BackupCompletenessUnknown, byName[unmarkedUploadEnc].Completeness)
+	assert.Equal(t, "uploaded", byName[unmarkedUploadEnc].Type)
+	assert.True(t, byName[unmarkedUploadEnc].Encrypted)
 
 	assert.Equal(t, services.BackupCompletenessComplete, byName[completeRec.Filename].Completeness)
 	assert.Equal(t, "manual", byName[completeRec.Filename].Type)

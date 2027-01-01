@@ -275,6 +275,33 @@ func TestRestoreBackupSafe_ApplyFailure_Outcomes(t *testing.T) {
 		assert.Contains(t, restoreErr.Error(), preRestoreFilename)
 		assert.Contains(t, restoreErr.Error(), "rollback disk error")
 	})
+
+	t.Run("rollback failed with permission error only on rollback", func(t *testing.T) {
+		svc := newHardeningTestService(t)
+		record, err := svc.CreateBackupWithOptions(BackupOptions{Type: "manual"})
+		require.NoError(t, err)
+
+		origErr := errors.New("apply disk error")
+		rollbackErr := fmt.Errorf("restore caddy/config.json: %w", os.ErrPermission)
+		calls := 0
+		svc.extractZipFn = func(src, dest string, skipEntries map[string]struct{}, sizes map[string]int64) error {
+			calls++
+			if calls == 1 {
+				return origErr
+			}
+			return rollbackErr
+		}
+
+		result, restoreErr := svc.RestoreBackupSafe(record.Filename, "")
+		require.Error(t, restoreErr)
+		assert.Nil(t, result)
+		assert.Equal(t, 2, calls)
+		assert.ErrorIs(t, restoreErr, ErrRestoreRollbackFailed)
+		assert.ErrorIs(t, restoreErr, origErr)
+		assert.ErrorIs(t, restoreErr, rollbackErr)
+		assert.ErrorIs(t, restoreErr, os.ErrPermission)
+		assert.Equal(t, "backup_restore_rollback_failed", backupErrorCode(restoreErr))
+	})
 }
 
 func TestStartRestoreJob_ApplyFailure_PermissionError_WritesSecurityAudit(t *testing.T) {
