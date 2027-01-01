@@ -721,7 +721,7 @@ func TestBackup_StagingTempUsesBackupDir_IgnoresUnusableTMPDIR(t *testing.T) {
 
 	workZip := filepath.Join(svc.BackupDir, ".charon-backup-test1234.partial")
 	workStage := filepath.Join(svc.BackupDir, ".charon-backup-test1234-stage.partial")
-	outFile, err := os.OpenFile(workZip, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	outFile, err := os.OpenFile(workZip, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // G304: path is a t.TempDir() fixture
 	require.NoError(t, err)
 	zw := zip.NewWriter(outFile)
 	var entries []ManifestEntry
@@ -819,7 +819,7 @@ func TestValidateAndRestore_UnknownArchiveWithCaddyOnCustomDir_WarnsStaleFiles(t
 	require.NoError(t, os.MkdirAll(customCaddy, 0o700))
 	svc := newPathTestService(t, dataDir, customCaddy, "")
 
-	dbBytes, err := os.ReadFile(filepath.Join(dataDir, "charon.db"))
+	dbBytes, err := os.ReadFile(filepath.Join(dataDir, "charon.db")) //nolint:gosec // G304: path is a t.TempDir() fixture
 	require.NoError(t, err)
 	archiveName := "backup_2026-01-01_00-00-00.zip"
 	writeZipWithEntries(t, filepath.Join(svc.BackupDir, archiveName), map[string][]byte{

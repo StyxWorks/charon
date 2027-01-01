@@ -74,7 +74,7 @@ func TestBackupHandler_List_CompletenessAndFallbackType(t *testing.T) {
 	olderPreRestore := "backup_2026-01-01_00-00-00.zip"
 	oldBytes := func() []byte {
 		out := filepath.Join(t.TempDir(), "old.zip")
-		f, err := os.Create(out)
+		f, err := os.Create(out) //nolint:gosec // G304: path is a t.TempDir() fixture
 		require.NoError(t, err)
 		zw := zip.NewWriter(f)
 		raw, _ := json.Marshal(services.BackupManifest{FormatVersion: 2, BackupType: "pre_restore", DatabaseName: "charon.db"})
@@ -84,7 +84,7 @@ func TestBackupHandler_List_CompletenessAndFallbackType(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, zw.Close())
 		require.NoError(t, f.Close())
-		b, err := os.ReadFile(out)
+		b, err := os.ReadFile(out) //nolint:gosec // G304: path is a t.TempDir() fixture
 		require.NoError(t, err)
 		return b
 	}()
