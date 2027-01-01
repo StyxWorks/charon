@@ -236,6 +236,9 @@ type BackupService struct {
 	// fileOps abstracts filesystem access during backup archiving for tests.
 	fileOps backupFileOps
 
+	// readManifestType overrides ReadArchiveManifestType during cleanup tests.
+	readManifestType func(archivePath string) (backupType string, readable bool)
+
 	// db and secrets are threaded through so Commit 3's manifest
 	// (EncryptionKeyRequired), settings-driven reschedule, and
 	// remote-upload/BackupRecord persistence have what they need without a
@@ -686,12 +689,13 @@ func (s *BackupService) deferForMaintenance() bool {
 // a burst of certificate deletes cannot evict user backups.
 const maxPreDeleteBackups = DefaultBackupRetention
 
-// CleanupOldBackups prunes local archives to keep regular backups and
-// maxPreDeleteBackups pre_delete safety backups, newest first. pre_restore
-// archives and archives with an uploading remote copy are never pruned.
-// Returns the number of deleted backups. Record lookup failures abort the
-// prune, because without record types a pre_restore archive cannot be told
-// apart from a regular one.
+// CleanupOldBackups prunes local archives using selectBackupsToPrune: regular
+// backups keep the configured count plus the newest complete manual/scheduled
+// archive (or newest unknown archive if none is complete); pre_delete archives
+// keep maxPreDeleteBackups among themselves; pre_restore archives and archives
+// with an uploading remote copy are never pruned. Unreadable older unmarked
+// backup_*.zip archives are skipped for this pass. Record lookup failures
+// abort the prune so older pre_restore archives cannot be misclassified.
 func (s *BackupService) CleanupOldBackups(keep int) (int, error) {
 	if keep < 1 {
 		keep = 1 // Always keep at least one backup
@@ -715,39 +719,78 @@ func (s *BackupService) CleanupOldBackups(keep int) (int, error) {
 		return 0, fmt.Errorf("load uploading remote copies for cleanup: %w", err)
 	}
 
-	// ListBackups returns newest first, so each set keeps its leading entries.
-	var regular, preDelete []BackupFile
+	readManifestType := s.readManifestType
+	if readManifestType == nil {
+		readManifestType = ReadArchiveManifestType
+	}
+
+	candidates := make([]retentionCandidate, 0, len(backups))
 	for _, b := range backups {
 		if _, busy := uploading[b.Filename]; busy {
 			continue
 		}
-		switch types[b.Filename] {
-		case "pre_restore":
-			// Restore safety archives never auto-expire (spec §3.5 S1).
-		case "pre_delete":
-			preDelete = append(preDelete, b)
-		default:
-			regular = append(regular, b)
+		parsed, ok := parseBackupFilename(b.Filename)
+		if !ok {
+			continue
 		}
+
+		candidate := retentionCandidate{
+			key:          b.Filename,
+			name:         b.Filename,
+			modTime:      b.Time,
+			completeness: BackupCompletenessUnknown,
+			uploaded:     parsed.Uploaded,
+		}
+
+		switch {
+		case parsed.HasMarker:
+			candidate.backupType = parsed.Type
+			candidate.completeness = parsed.Completeness
+		case types[b.Filename] != "":
+			candidate.backupType = types[b.Filename]
+			if candidate.backupType == "uploaded" {
+				candidate.uploaded = true
+			}
+		case !parsed.Encrypted && strings.HasPrefix(b.Filename, "backup_"):
+			manifestType, readable := readManifestType(filepath.Join(s.BackupDir, b.Filename))
+			if !readable {
+				logger.Log().WithField("filename", util.SanitizeForLog(b.Filename)).
+					Warn("Skipping unreadable backup archive during cleanup")
+				continue
+			}
+			if manifestType == "" {
+				candidate.backupType = "manual"
+			} else {
+				candidate.backupType = manifestType
+				if manifestType == "uploaded" {
+					candidate.uploaded = true
+				}
+			}
+		default:
+			if parsed.Uploaded {
+				candidate.backupType = "uploaded"
+			} else {
+				candidate.backupType = "manual"
+			}
+		}
+
+		candidates = append(candidates, candidate)
 	}
 
-	return s.pruneOldest(regular, keep) + s.pruneOldest(preDelete, maxPreDeleteBackups), nil
+	return s.pruneBackups(selectBackupsToPrune(candidates, keep)), nil
 }
 
-// pruneOldest deletes every entry of newestFirst past the first keep and
-// returns how many were removed. A failed delete is logged and skipped.
-func (s *BackupService) pruneOldest(newestFirst []BackupFile, keep int) int {
-	if len(newestFirst) <= keep {
-		return 0
-	}
+// pruneBackups deletes each selected archive and returns how many were
+// removed. A failed delete is logged and skipped.
+func (s *BackupService) pruneBackups(victims []retentionCandidate) int {
 	deleted := 0
-	for _, backup := range newestFirst[keep:] {
-		if err := s.DeleteBackupAndRecords(backup.Filename); err != nil {
-			logger.Log().WithError(err).WithField("filename", util.SanitizeForLog(backup.Filename)).Warn("Failed to delete old backup")
+	for _, victim := range victims {
+		if err := s.DeleteBackupAndRecords(victim.name); err != nil {
+			logger.Log().WithError(err).WithField("filename", util.SanitizeForLog(victim.name)).Warn("Failed to delete old backup")
 			continue
 		}
 		deleted++
-		logger.Log().WithField("filename", util.SanitizeForLog(backup.Filename)).Debug("Deleted old backup")
+		logger.Log().WithField("filename", util.SanitizeForLog(victim.name)).Debug("Deleted old backup")
 	}
 	return deleted
 }
