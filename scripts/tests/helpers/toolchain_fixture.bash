@@ -51,6 +51,7 @@ tf_write_dockerfile() {
   local musl_version="${TF_MUSL_VERSION:-1.2.6-r3}"
   local zlib_version="${TF_ZLIB_VERSION:-1.4-r0}"
   local busybox_version="${TF_BUSYBOX_VERSION:-1.37.0-r32}"
+  local coraza_version="${TF_CORAZA_VERSION:-3.8.2}"
   local runtime_apk_line="${TF_RUNTIME_APK_LINE:-RUN apk add --no-cache --upgrade \"zlib=\${ZLIB_VERSION}\" \"musl>=\${MUSL_VERSION}\"}"
 
   cat > "$TF_DF" <<EOF
@@ -70,6 +71,7 @@ ARG CADDY_VERSION=${caddy_version}
 ARG CADDY_PATCH_SCENARIO=B
 ARG CADDY_SECURITY_VERSION=1.1.64
 ARG CORAZA_CADDY_VERSION=2.6.0
+ARG CORAZA_VERSION=${coraza_version}
 # renovate: datasource=go depName=github.com/zhangjiayin/caddy-geoip2
 ARG CADDY_GEOIP2_VERSION=${geoip2_version}
 # renovate: datasource=go depName=github.com/mholt/caddy-ratelimit
@@ -85,6 +87,7 @@ FROM --platform=\$BUILDPLATFORM \${GOLANG_IMAGE} AS caddy-inline
 ARG CADDY_VERSION
 ARG CADDY_SECURITY_VERSION
 ARG CORAZA_CADDY_VERSION
+ARG CORAZA_VERSION
 ARG XCADDY_VERSION=0.4.7
 ARG EXPR_LANG_VERSION
 ARG XNET_VERSION

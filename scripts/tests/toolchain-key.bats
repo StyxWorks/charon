@@ -4,7 +4,8 @@
 #
 #   * stable across a whitespace-only reformat OUTSIDE the two inline stages
 #   * changes when a `go get` line INSIDE caddy-inline changes
-#   * changes when a tracked ARG default (CADDY_VERSION / CADDY_GEOIP2_VERSION) moves
+#   * changes when a tracked ARG default (CADDY_VERSION / CADDY_GEOIP2_VERSION / CORAZA_VERSION) moves
+#   * tracks every global ARG imported by caddy-inline / crowdsec-inline / toolchain-runtime in Dockerfile
 #   * changes when the digest-pinned golang base moves
 #   * changes when the tonistiigi/xx pin moves
 #   * changes when the ALPINE_IMAGE pin moves
@@ -59,6 +60,46 @@ key_of() { bash "$TF_ROOT/scripts/toolchain-key.sh" "$TF_DF"; }
   tf_write_dockerfile
   after="$(key_of)"
   [ "$before" != "$after" ]
+}
+
+@test "changes when the CORAZA_VERSION default is bumped" {
+  before="$(key_of)"
+  export TF_CORAZA_VERSION=3.8.3
+  tf_write_dockerfile
+  after="$(key_of)"
+  [ "$before" != "$after" ]
+}
+
+@test "every global ARG imported by the toolchain stages is tracked by toolchain-key.sh" {
+  local repo_root="$BATS_TEST_DIRNAME/../.."
+  local df="$repo_root/Dockerfile"
+  local tk="$repo_root/scripts/toolchain-key.sh"
+  # shellcheck source=scripts/lib/dockerfile-stage.sh
+  source "$repo_root/scripts/lib/dockerfile-stage.sh"
+
+  local arg_re
+  arg_re="$(grep -E '^arg_re=' "$tk" | sed -E "s/^arg_re='\\^ARG \\(([^)]+)\\)='$/\\1/")"
+  [ -n "$arg_re" ]
+
+  local missing=""
+  local stage body name
+  for stage in caddy-inline crowdsec-inline toolchain-runtime; do
+    body="$(extract_stage "$stage" "$df")"
+    while IFS= read -r name; do
+      [[ -n "$name" ]] || continue
+      case "$name" in
+        TARGETOS|TARGETARCH|TARGETPLATFORM|BUILDPLATFORM|CHARON_TOOLCHAIN_TAG) continue ;;
+      esac
+      if ! printf '|%s|\n' "$arg_re" | grep -qF "|${name}|"; then
+        missing+="${stage}:${name} "
+      fi
+    done < <(grep -E '^ARG [A-Z0-9_]+$' <<<"$body" | awk '{print $2}')
+  done
+
+  if [[ -n "$missing" ]]; then
+    echo "Global ARGs imported by toolchain stages but missing from scripts/toolchain-key.sh arg_re: ${missing}" >&2
+    return 1
+  fi
 }
 
 @test "changes when the CADDY_GEOIP2_VERSION plugin pin is bumped (B4)" {
