@@ -76,6 +76,20 @@ func newDNSChangeFixture(t *testing.T) *dnsChangeFixture {
 	return f
 }
 
+// idleDB returns the database once every audit of the fixture's services is stored. The audit workers write in the
+// background, and gorm's list of create callbacks must not change while a create runs, so a create callback is
+// registered on the database this returns.
+func (f *dnsChangeFixture) idleDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	for _, audits := range []*SecurityService{
+		f.providers.(*dnsProviderService).securityService, f.credentials.(*credentialService).securityService,
+	} {
+		audits.Flush()
+		require.Zero(t, audits.pendingAudits.Load(), "an audit is still being written")
+	}
+	return f.db
+}
+
 func (f *dnsChangeFixture) storedProvider(t *testing.T, id uint) models.DNSProvider {
 	t.Helper()
 	var row models.DNSProvider
@@ -465,7 +479,7 @@ func TestDNSChanges_FailedStatementChangesNothing(t *testing.T) {
 							run = change.Undo
 						}
 						before := f.rows(t)
-						gormfault.InjectNth(t, f.db, op, table, nth, nil)
+						gormfault.InjectNth(t, f.idleDB(t), op, table, nth, nil)
 						err := run()
 						if err == nil {
 							break // the run has fewer statements of this kind than nth
