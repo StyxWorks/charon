@@ -43,8 +43,7 @@
 
   "ignoreDeps": [
     "github.com/golang-jwt/jwt/v5",
-    "@types/eslint-plugin-jsx-a11y",
-    "google.golang.org/grpc"
+    "@types/eslint-plugin-jsx-a11y"
   ],
 
   "minimumReleaseAge": null,

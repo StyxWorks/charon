@@ -60,32 +60,7 @@ weaker, just slower and unpinned. See `docs/ci/toolchain-image.md`.
 
 ## Known Vulnerabilities
 
-Last reviewed: 2026-12-30
-
----
-
-### [HIGH] CVE-2026-154739 / CVE-2026-154740 · SQLite FTS5 memory corruption
-
-| Field | Value |
-| --- | --- |
-| **ID** | CVE-2026-154739 / CVE-2026-154740 |
-| **Severity** | High |
-| **Status** | Awaiting Upstream (suppressed in `.grype.yaml`) |
-
-**What**
-Heap buffer overflows in SQLite's FTS5 full-text search, affecting every release up to 3.55.0. Alpine
-publishes no fixed `sqlite` / `sqlite-libs` package yet (3.54.1-r1 is the newest in v3.25).
-
-**Where**
-
-- Component: the `sqlite3` command-line tool and `sqlite-libs` in the image, used by operators and
-  `scripts/db-recovery.sh`
-- Target fix: an Alpine package, and a `modernc.org/sqlite` release, that include the upstream fixes
-
-**How**
-Charon does not run these packages itself. Its database engine is a separate pure-Go build of SQLite
-3.54.1, made from the same upstream source, and Charon creates and queries no FTS5 tables. Do not run
-`sqlite3` against a database file you do not trust. Review 2027-01-23.
+Last reviewed: 2027-01-02
 
 ---
 

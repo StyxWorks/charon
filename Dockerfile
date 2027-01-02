@@ -311,7 +311,6 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # Build the frontend using the BUILDPLATFORM to avoid arm64 musl Rollup native issues
 # renovate: datasource=docker depName=node
 FROM --platform=$BUILDPLATFORM node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend-builder
-RUN npm install -g npm@${NPM_VERSION} && npm cache clean --force
 WORKDIR /app/frontend
 
 # Copy frontend package files
@@ -327,18 +326,6 @@ RUN apk upgrade --no-cache && \
     npm install -g npm@${NPM_VERSION} --no-fund --no-audit \
         --fetch-retries=5 --fetch-retry-mintimeout=10000 && \
     npm cache clean --force
-
-# Patch CVE-2026-33671: picomatch ReDoS (fixed in 4.0.4) — bundled in Node.js 24.15.0 npm toolchain.
-# Remove when a patched Node.js 24 image is available.
-# hadolint ignore=DL3059
-RUN npm install -g picomatch@4.0.4 --no-fund --no-audit \
-        --fetch-retries=5 --fetch-retry-mintimeout=10000
-
-# Patch CVE-2026-12151: undici DoS via unbounded memory (fixed in 6.27.0) — bundled in Node.js 24.17.0 npm.
-# Remove when a patched Node.js 24 image ships undici >=6.27.0.
-# hadolint ignore=DL3059
-RUN npm install -g undici@6.27.0 --no-fund --no-audit \
-        --fetch-retries=5 --fetch-retry-mintimeout=10000
 
 RUN npm ci --ignore-scripts --fetch-retries=5 --fetch-retry-mintimeout=10000
 
@@ -368,7 +355,6 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # xx-apk installs packages for the TARGET architecture
 ARG TARGETPLATFORM
 ARG TARGETARCH
-ARG SQLITE_VERSION
 # hadolint ignore=DL3018
 RUN apk add --no-cache git clang lld
 # hadolint ignore=DL3059
