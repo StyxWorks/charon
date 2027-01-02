@@ -176,8 +176,9 @@ curl -X POST https://charon.example.com/api/v1/emergency/security-reset \
 # Expected response
 {
   "success": true,
-  "message": "All security modules have been disabled",
-  "disabled_modules": [...]
+  "message": "All security modules have been disabled. Please reconfigure security settings.",
+  "disabled_modules": [...],
+  "proxy_applied": true
 }
 ```
 

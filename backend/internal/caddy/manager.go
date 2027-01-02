@@ -1,6 +1,7 @@
 package caddy
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -9,7 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,15 +29,20 @@ import (
 	"github.com/styxworks/charon/backend/internal/security/selfhop"
 )
 
-// ErrRollbackFailed is wrapped into the ApplyConfig error when Caddy keeps its previous configuration after a failed
-// load and the rollback to the last good snapshot fails too.
+// ErrRollbackFailed is wrapped into the ApplyConfig error when the last saved snapshot could not be loaded: as the
+// rollback of a failed load, or in place of a first apply that could not read the security settings.
 var ErrRollbackFailed = errors.New("rollback also failed")
+
+// ErrDatabaseUnreadable is wrapped into the ApplyConfig error when the apply stopped because something it is built from
+// could not be read. Nothing new was sent to Caddy, and the same apply can work once the read does.
+var ErrDatabaseUnreadable = errors.New("could not read the database")
 
 // Test hooks to allow overriding OS and JSON functions
 var (
 	writeFileFunc        = os.WriteFile
 	readFileFunc         = os.ReadFile
 	removeFileFunc       = os.Remove
+	renameFunc           = os.Rename
 	readDirFunc          = os.ReadDir
 	statFunc             = os.Stat
 	jsonMarshalFunc      = json.MarshalIndent
@@ -123,8 +129,8 @@ type Manager struct {
 	geoIPState func() (path string, available bool)
 	// forwardAuthReady reports whether the sign-in gateway prerequisites are met. It is read at every apply. Nil means not ready.
 	forwardAuthReady func() bool
-	// forwardAuthCookieDomain returns the sign-in gateway cookie domain. It is read at every apply. Nil means none.
-	forwardAuthCookieDomain func() string
+	// forwardAuthCookieDomain returns the sign-in gateway cookie domain. It is read once per apply. Nil means none.
+	forwardAuthCookieDomain func() (string, error)
 	// enforcement is the report of the last successful apply. It is nil while an apply runs and after any failed one.
 	enforcement atomic.Pointer[EnforcementReport]
 	// lastApplied is the report of the last successful apply. Unlike enforcement it is not cleared when an apply starts
@@ -135,6 +141,8 @@ type Manager struct {
 	// upstreamResolver is the loopback answerer every reverse_proxy transport is pointed at when a config is loaded.
 	// Nil when the answerer is not running; the config is then loaded unchanged.
 	upstreamResolver atomic.Pointer[UpstreamResolver]
+	// startNotice is the last message refuseUnreadableSecurity logged, so repeated refusals log it once.
+	startNotice string
 	// stagingWarning limits the warning about untrusted staging certificates to one per process.
 	stagingWarning sync.Once
 }
@@ -226,13 +234,15 @@ func (m *Manager) SetForwardAuthReady(ready func() bool) {
 	m.forwardAuthReady = ready
 }
 
-// SetForwardAuthCookieDomain sets the source of the sign-in gateway cookie domain. It is read at every apply, so hosts under
-// the domain strip the gateway cookie as soon as the domain is saved.
-func (m *Manager) SetForwardAuthCookieDomain(domain func() string) {
+// SetForwardAuthCookieDomain sets the source of the sign-in gateway cookie domain. It is read once per apply, so hosts
+// under the domain strip the gateway cookie as soon as the domain is saved. An unset domain is "" without an error. An
+// error means the domain could not be read, and it stops the apply; see readSecurityState.
+func (m *Manager) SetForwardAuthCookieDomain(domain func() (string, error)) {
 	m.forwardAuthCookieDomain = domain
 }
 
-// ApplyConfig generates configuration from database, validates it, applies to Caddy with rollback on failure.
+// ApplyConfig generates configuration from database, validates it, applies to Caddy with rollback on failure. It stops
+// before it changes anything when the stored security state cannot be read; see refuseUnreadableSecurity.
 func (m *Manager) ApplyConfig(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -241,27 +251,29 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 	// Fetch all proxy hosts from database
 	var hosts []models.ProxyHost
 	if err := m.db.Preload("Locations").Preload("Certificate").Preload("AccessList").Preload("SecurityHeaderProfile").Preload("DNSProvider").Find(&hosts).Error; err != nil {
-		return fmt.Errorf("fetch proxy hosts: %w", err)
+		return fmt.Errorf("%w: fetch proxy hosts: %w", ErrDatabaseUnreadable, err)
+	}
+	// Read the security state before the first side effect, so an apply that stops here leaves every file as it was.
+	sec, secErr := m.readSecurityState(hosts)
+	if secErr != nil {
+		return m.refuseUnreadableSecurity(ctx, fmt.Errorf("%w: %w", ErrDatabaseUnreadable, secErr))
+	}
+	// Fetch all redirection hosts from database (peer resource to ProxyHost,
+	// see docs/plans/archive/2026-09-23_redirection-hosts-1367_spec.md §3/§4.2).
+	// A missing table (e.g. a test DB that only migrates ProxyHost) reads as one without rows.
+	var redirectHosts []models.RedirectionHost
+	redirectErr := m.db.Preload("Certificate").Preload("DNSProvider").Find(&redirectHosts).Error
+	if redirectErr != nil && !models.IsMissingTable(redirectErr, redirectionHostsTable) {
+		return fmt.Errorf("%w: fetch redirection hosts: %w", ErrDatabaseUnreadable, redirectErr)
 	}
 	// Hosts whose stored forward target reaches an agent listener are left out before anything else reads them.
 	fetched := hosts
 	kept, filterErr := dropRefusedForwardTargets(m.forwardGuard, hosts)
 	if filterErr != nil {
-		return filterErr
+		// The guard fails only when it cannot read the reserved ports.
+		return fmt.Errorf("%w: %w", ErrDatabaseUnreadable, filterErr)
 	}
 	hosts = kept
-
-	// Fetch all redirection hosts from database (peer resource to ProxyHost,
-	// see docs/plans/archive/2026-09-23_redirection-hosts-1367_spec.md §3/§4.2).
-	// A missing table (e.g. a test DB that only migrates ProxyHost) is
-	// tolerated — redirectHosts is left empty and GenerateConfig behaves
-	// exactly as it did before this feature.
-	var redirectHosts []models.RedirectionHost
-	if m.db.Migrator().HasTable(&models.RedirectionHost{}) {
-		if err := m.db.Preload("Certificate").Preload("DNSProvider").Find(&redirectHosts).Error; err != nil {
-			return fmt.Errorf("fetch redirection hosts: %w", err)
-		}
-	}
 
 	dnsProviders, dnsProviderConfigs := m.loadDNSProviders(hosts, redirectHosts)
 
@@ -313,9 +325,6 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 		})
 	}
 
-	// Compute effective security flags (re-read runtime overrides)
-	_, aclEnabled, wafEnabled, rateLimitEnabled, crowdsecEnabled := m.computeEffectiveFlags(ctx)
-
 	keepaliveIdle := ""
 	var keepaliveIdleSetting models.Setting
 	if err := m.db.Where("key = ?", settingCaddyKeepaliveIdle).First(&keepaliveIdleSetting).Error; err == nil {
@@ -332,42 +341,20 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 	// warn but allow initial startup to proceed. This prevents total lockout when
 	// the user has enabled Cerberus but hasn't configured admin_whitelist yet.
 	// The warning alerts them to configure it properly.
-	secCfg, secCfgErr := models.FindDefaultSecurityConfig(m.db)
-	if secCfgErr == nil {
-		if secCfg.Enabled && strings.TrimSpace(secCfg.AdminWhitelist) == "" {
-			logger.Log().Warn("Cerberus is enabled but admin_whitelist is empty. " +
-				"Security features that depend on admin whitelist will not function correctly. " +
-				"Please configure an admin whitelist via Settings → Security to enable full protection.")
-		}
+	if sec.config.Enabled && strings.TrimSpace(sec.config.AdminWhitelist) == "" {
+		logger.Log().Warn("Cerberus is enabled but admin_whitelist is empty. " +
+			"Security features that depend on admin whitelist will not function correctly. " +
+			"Please configure an admin whitelist via Settings → Security to enable full protection.")
 	}
 
-	// Load ruleset metadata (WAF/Coraza) for config generation
-	var rulesets []models.SecurityRuleSet
-	if err := m.db.Find(&rulesets).Error; err != nil {
-		// non-fatal: just log the error and continue with empty rules
-		logger.Log().WithError(err).Warn("failed to load rulesets for generate config")
-	}
-
-	// Load recent security decisions so they can be injected into the generated config
-	var decisions []models.SecurityDecision
-	if err := m.db.Order("created_at desc").Find(&decisions).Error; err != nil {
-		logger.Log().WithError(err).Warn("failed to load security decisions for generate config")
-	}
-
-	// Generate Caddy config
-	// Read admin whitelist for config generation so handlers can exclude admin IPs
-	var adminWhitelist string
-	if secCfg.AdminWhitelist != "" {
-		adminWhitelist = secCfg.AdminWhitelist
-	}
 	// Ensure ruleset files exist on disk and build a map of their paths for GenerateConfig
 	rulesetPaths := make(map[string]string)
-	if len(rulesets) > 0 {
+	if len(sec.ruleSets) > 0 {
 		corazaDir := filepath.Join(m.configDir, "coraza", "rulesets")
 		if err := os.MkdirAll(corazaDir, 0o700); err != nil {
 			logger.Log().WithError(err).Warn("failed to create coraza rulesets dir")
 		}
-		for _, rs := range rulesets {
+		for _, rs := range sec.ruleSets {
 			// A rule set without a rule line would load a WAF that blocks nothing. Skip it before the engine directives
 			// are prepended below, which would otherwise make the file look non-empty. Its old file is removed as stale.
 			if !models.HasRuleLines(rs.Content) {
@@ -400,7 +387,7 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 				engineMode := "On" // default to blocking
 				if rs.Mode == "detection" || rs.Mode == "monitor" {
 					engineMode = "DetectionOnly"
-				} else if rs.Mode == "" && strings.EqualFold(secCfg.WAFMode, "monitor") {
+				} else if rs.Mode == "" && strings.EqualFold(sec.config.WAFMode, "monitor") {
 					// No per-ruleset mode set, use global WAFMode
 					engineMode = "DetectionOnly"
 				}
@@ -470,9 +457,9 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 		geoPath, geoAvailable := m.geoIPState()
 		genOpts = append(genOpts, WithGeoIPDatabase(geoPath, geoAvailable))
 	}
-	genOpts = append(genOpts, WithTrustedProxies(m.trustedProxyRanges()))
+	genOpts = append(genOpts, WithTrustedProxies(sec.trustedProxies))
 	genOpts = append(genOpts, WithForwardAuth(m.forwardAuthIsReady()))
-	genOpts = append(genOpts, WithForwardAuthCookieDomain(m.forwardAuthCookieDomainValue()))
+	genOpts = append(genOpts, WithForwardAuthCookieDomain(sec.cookieDomain))
 
 	credentialFiles := MaterializeCredentialFiles(m.configDir, dnsProviderConfigs)
 	for ref, fileErr := range credentialFiles.Failures {
@@ -482,7 +469,7 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 		}).Warn("failed to write the key file of a DNS provider")
 	}
 
-	generatedConfig, err := generateConfigFunc(hosts, filepath.Join(m.configDir, "data"), acmeEmail, m.frontendDir, effectiveProvider, effectiveStaging, crowdsecEnabled, wafEnabled, rateLimitEnabled, aclEnabled, adminWhitelist, rulesets, rulesetPaths, decisions, &secCfg, dnsProviderConfigs, genOpts...)
+	generatedConfig, err := generateConfigFunc(hosts, filepath.Join(m.configDir, "data"), acmeEmail, m.frontendDir, effectiveProvider, effectiveStaging, sec.flags.CrowdSec, sec.flags.WAF, sec.flags.RateLimit, sec.flags.ACL, sec.config.AdminWhitelist, sec.ruleSets, rulesetPaths, sec.decisions, &sec.config, dnsProviderConfigs, genOpts...)
 	if err != nil {
 		return fmt.Errorf("generate config: %w", err)
 	}
@@ -491,10 +478,10 @@ func (m *Manager) ApplyConfig(ctx context.Context) error {
 
 	// Debug logging: WAF configuration state for troubleshooting integration issues
 	logger.Log().WithFields(map[string]any{
-		"waf_enabled":       wafEnabled,
-		"waf_mode":          secCfg.WAFMode,
-		"waf_rules_source":  secCfg.WAFRulesSource,
-		"ruleset_count":     len(rulesets),
+		"waf_enabled":       sec.flags.WAF,
+		"waf_mode":          sec.config.WAFMode,
+		"waf_rules_source":  sec.config.WAFRulesSource,
+		"ruleset_count":     len(sec.ruleSets),
 		"ruleset_paths_len": len(rulesetPaths),
 	}).Debug("WAF configuration state")
 	for rsName, rsPath := range rulesetPaths {
@@ -600,11 +587,10 @@ func sanitizeKeepaliveCount(value string) int {
 	return count
 }
 
-// saveSnapshot stores the config to disk with timestamp.
+// saveSnapshot stores the config to disk in a file of its own. The file gets its name only when it is complete, so a
+// write that is cut short never becomes the newest snapshot. The caller holds m.mu.
 func (m *Manager) saveSnapshot(conf *Config) (string, error) {
-	timestamp := time.Now().Unix()
-	filename := fmt.Sprintf("config-%d.json", timestamp)
-	path := filepath.Join(m.configDir, filename)
+	path := newSnapshotPath(m.configDir, time.Now())
 
 	configJSON, err := jsonMarshalFunc(conf, "", "  ")
 	if err != nil {
@@ -613,11 +599,22 @@ func (m *Manager) saveSnapshot(conf *Config) (string, error) {
 
 	configJSON = m.redactHopSecret(configJSON)
 
-	if err := writeFileFunc(path, configJSON, snapshotFileMode); err != nil {
+	if err := replaceFile(path, snapshotTempPattern, configJSON); err != nil {
 		return "", fmt.Errorf("write snapshot: %w", err)
 	}
 
 	return path, nil
+}
+
+// newSnapshotPath returns a snapshot path in dir that no file has. The name holds the time in nanoseconds, or the next
+// free number when that name is taken. A shared name would let a refused apply remove the snapshot of an accepted one.
+func newSnapshotPath(dir string, now time.Time) string {
+	for stamp := now.UnixNano(); ; stamp++ {
+		path := filepath.Join(dir, fmt.Sprintf("config-%d.json", stamp))
+		if _, err := os.Lstat(path); err != nil {
+			return path
+		}
+	}
 }
 
 // rollback loads the most recent snapshot from disk.
@@ -655,6 +652,12 @@ func (m *Manager) rollback(ctx context.Context) error {
 		return errSnapshotRefusedTarget
 	}
 
+	// The snapshot can come from other settings or an older version. Caddy must keep the admin address that Charon dials.
+	if conf.Admin == nil {
+		conf.Admin = &AdminConfig{}
+	}
+	conf.Admin.Listen = adminListenOrDefault(m.adminListen)
+
 	// Apply the snapshot
 	if err := m.load(ctx, &conf); err != nil {
 		if errors.Is(err, ErrUpstreamResolverUnusable) {
@@ -667,7 +670,8 @@ func (m *Manager) rollback(ctx context.Context) error {
 	return nil
 }
 
-// listSnapshots returns all snapshot file paths sorted by modification time.
+// listSnapshots returns all snapshot file paths, oldest first. The modification time decides. When it is equal, the time
+// in the name does: a longer number is newer, because older versions wrote seconds instead of nanoseconds.
 func (m *Manager) listSnapshots() ([]string, error) {
 	entries, err := readDirFunc(m.configDir)
 	if err != nil {
@@ -675,43 +679,64 @@ func (m *Manager) listSnapshots() ([]string, error) {
 	}
 
 	var snapshots []string
+	modTimes := make(map[string]time.Time, len(entries))
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
-		snapshots = append(snapshots, filepath.Join(m.configDir, entry.Name()))
+		path := filepath.Join(m.configDir, entry.Name())
+		info, statErr := statFunc(path)
+		if statErr != nil {
+			continue // The file is gone or cannot be used.
+		}
+		snapshots = append(snapshots, path)
+		modTimes[path] = info.ModTime()
 	}
 
-	// Sort by modification time
-	sort.Slice(snapshots, func(i, j int) bool {
-		infoI, _ := statFunc(snapshots[i])
-		infoJ, _ := statFunc(snapshots[j])
-		return infoI.ModTime().Before(infoJ.ModTime())
+	slices.SortFunc(snapshots, func(a, b string) int {
+		return cmp.Or(modTimes[a].Compare(modTimes[b]), cmp.Compare(len(a), len(b)), strings.Compare(a, b))
 	})
 
 	return snapshots, nil
 }
 
-// rotateSnapshots keeps only the N most recent snapshots.
+// rotateSnapshots keeps only the N most recent snapshots and removes leftover temporary files. The caller holds m.mu.
 func (m *Manager) rotateSnapshots(keep int) error {
 	snapshots, err := m.listSnapshots()
 	if err != nil {
 		return err
 	}
 
-	if len(snapshots) <= keep {
-		return nil
-	}
-
 	// Delete oldest snapshots
-	toDelete := snapshots[:len(snapshots)-keep]
+	toDelete := snapshots[:max(0, len(snapshots)-keep)]
 	for _, path := range toDelete {
 		if err := removeFileFunc(path); err != nil {
 			return fmt.Errorf("delete snapshot %s: %w", path, err)
 		}
 	}
 
-	return nil
+	return m.removeTempSnapshots()
+}
+
+// removeTempSnapshots removes the temporary files that a crash during saveSnapshot left behind. The caller holds m.mu, so
+// none of them is in use.
+func (m *Manager) removeTempSnapshots() error {
+	entries, err := readDirFunc(m.configDir)
+	if err != nil {
+		return fmt.Errorf("read config dir: %w", err)
+	}
+	var failures []error
+	for _, entry := range entries {
+		// snapshotTempPattern is a constant, well-formed pattern, so Match cannot return ErrBadPattern.
+		if matched, _ := filepath.Match(snapshotTempPattern, entry.Name()); !matched || !entry.Type().IsRegular() {
+			continue
+		}
+		path := filepath.Join(m.configDir, entry.Name())
+		if removeErr := removeFileFunc(path); removeErr != nil {
+			failures = append(failures, fmt.Errorf("delete temporary snapshot %s: %w", path, removeErr))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // maxStoredApplyErrorBytes bounds the apply message kept in the history. An apply and its rollback can both fail,
@@ -736,89 +761,20 @@ func (m *Manager) Ping(ctx context.Context) error {
 	return m.client.Ping(ctx)
 }
 
-// computeEffectiveFlags reads runtime settings to determine whether Cerberus
-// suite and each sub-component (ACL, WAF, RateLimit, CrowdSec) are effectively enabled.
-func (m *Manager) computeEffectiveFlags(_ context.Context) (cerbEnabled, aclEnabled, wafEnabled, rateLimitEnabled, crowdsecEnabled bool) {
-	// Start with base flags from static config (environment variables)
-	cerbEnabled = m.securityCfg.CerberusEnabled
-	wafEnabled = models.StaticWAFEnabled(m.securityCfg.WAFMode)
-	rateLimitEnabled = m.securityCfg.RateLimitMode == "enabled"
-	crowdsecEnabled = m.securityCfg.CrowdSecMode == "local"
-	aclEnabled = m.securityCfg.ACLMode == "enabled"
-
-	if m.db != nil {
-		// The default row, or the static config when no row exists. CrowdSec is resolved after the settings overrides.
-		crowdSecRow := models.SecurityConfig{CrowdSecMode: m.securityCfg.CrowdSecMode}
-
-		// Priority 1: Read from SecurityConfig table (DB overrides static config)
-		// A missing row leaves defaultRow zero, which has no opinion on any module.
-		var row *models.SecurityConfig
-		defaultRow := models.SecurityConfig{}
-		if sc, err := models.FindDefaultSecurityConfig(m.db); err == nil {
-			crowdSecRow = sc
-			row = &sc
-			defaultRow = sc
-		}
-
-		// Priority 2: Settings table overrides (for feature flags). Cerberus takes the row above, then the feature
-		// and legacy keys; boot reads the same decision through CerberusEnabledForProxy.
-		cerbEnabled = CerberusEnabledForProxy(m.db, m.securityCfg, row)
-
-		// WAF, rate limit and ACL: settings key, then the default row, then the static configuration.
-		wafRes, wafErr := models.ResolveWAF(m.db, defaultRow, wafEnabled)
-		logModuleReadError("waf", wafErr)
-		wafEnabled = wafRes.Enabled
-
-		rateLimitRes, rateLimitErr := models.ResolveRateLimit(m.db, defaultRow, rateLimitEnabled)
-		logModuleReadError("rate_limit", rateLimitErr)
-		rateLimitEnabled = rateLimitRes.Enabled
-
-		aclRes, aclErr := models.ResolveACL(m.db, aclEnabled)
-		logModuleReadError("acl", aclErr)
-		aclEnabled = aclRes.Enabled
-
-		// CrowdSec: the enabled setting, then the default row (shared with status and boot).
-		var crowdSecErr error
-		crowdsecEnabled, crowdSecErr = models.CrowdSecEnabled(m.db, crowdSecRow)
-		if crowdSecErr != nil {
-			logger.Log().WithError(crowdSecErr).Warn("Failed to read CrowdSec setting, using the default SecurityConfig row")
-		}
-	}
-
-	// ACL, WAF, RateLimit and CrowdSec should only be considered enabled if Cerberus is enabled.
-	if !cerbEnabled {
-		aclEnabled = false
-		wafEnabled = false
-		rateLimitEnabled = false
-		crowdsecEnabled = false
-	}
-
-	return cerbEnabled, aclEnabled, wafEnabled, rateLimitEnabled, crowdsecEnabled
-}
-
-// logModuleReadError records a failed settings or row read for one security module. The resolved state is used
-// either way, so the proxy config still builds.
-func logModuleReadError(module string, err error) {
-	if err == nil {
-		return
-	}
-	logger.Log().WithError(err).WithField("module", module).Warn("Failed to read security module setting, using the default SecurityConfig row or static configuration")
-}
-
 // trustedProxyRanges returns the proxy-layer trust list in force: the saved list when there is one, otherwise the
-// CHARON_TRUSTED_PROXIES environment list clamped to the accepted ranges, otherwise loopback only. A failed read of the
-// saved list trusts loopback only, so a database fault never widens trust.
-func (m *Manager) trustedProxyRanges() []string {
+// CHARON_TRUSTED_PROXIES environment list clamped to the accepted ranges, otherwise loopback only. A saved list that no
+// longer validates trusts loopback only. A failed read is returned and stops the apply, because every check of the proxy
+// layer uses the visitor address and either fallback could change which address that is.
+func (m *Manager) trustedProxyRanges() ([]string, error) {
 	stored, err := models.ReadTrustedProxiesSetting(m.db)
-	if err != nil {
-		logger.Log().WithError(err).Warn("Could not read the trusted proxy setting; only loopback is trusted for this apply")
-		return security.AlwaysTrustedProxies()
+	if err != nil && !models.IsMissingTable(err, models.SettingsTable) {
+		return nil, err
 	}
 	trust := security.EffectiveTrustedProxies(stored, m.securityCfg.TrustedProxies)
 	if trust.StoredError != nil {
 		logger.Log().WithError(trust.StoredError).Warn("Saved trusted proxy list no longer validates; only loopback is trusted until it is saved again")
 	}
-	return trust.Ranges
+	return trust.Ranges, nil
 }
 
 // warnDroppedEnvTrustedProxies logs once, at start, the CHARON_TRUSTED_PROXIES entries the proxy layer refuses. The
@@ -875,7 +831,7 @@ func (m *Manager) load(ctx context.Context, conf *Config) error {
 	if resolver := m.upstreamResolver.Load(); resolver != nil {
 		reserved, err := m.reservedPorts()
 		if err != nil {
-			return fmt.Errorf("read reserved ports: %w", err)
+			return fmt.Errorf("%w: read reserved ports: %w", ErrDatabaseUnreadable, err)
 		}
 		pass.resolver = resolver
 		pass.reserved = reserved
@@ -911,13 +867,4 @@ func (m *Manager) reservedPorts() (map[int]struct{}, error) {
 // not ready.
 func (m *Manager) forwardAuthIsReady() bool {
 	return m.forwardAuthReady != nil && m.forwardAuthReady()
-}
-
-// forwardAuthCookieDomainValue reads the sign-in gateway cookie domain from the configured source. Without a source there
-// is no domain.
-func (m *Manager) forwardAuthCookieDomainValue() string {
-	if m.forwardAuthCookieDomain == nil {
-		return ""
-	}
-	return m.forwardAuthCookieDomain()
 }

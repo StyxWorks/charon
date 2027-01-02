@@ -1661,7 +1661,7 @@ A host with a path prefix cannot have locations. For such a host, a list with at
   }
   ```
 
-- Caddy refused the new configuration. The previous host and its locations are kept. Administrators also get Caddy's reason in the text. Other callers get a fixed text.
+- Caddy refused the new configuration, or Charon could not build it because its security settings could not be read. The previous host and its locations are kept. Administrators also get the reason in the text. Other callers get a fixed text.
 
   ```json
   {

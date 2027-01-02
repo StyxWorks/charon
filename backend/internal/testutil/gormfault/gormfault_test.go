@@ -140,3 +140,15 @@ func TestIsInjected_FalseForOrdinaryErrors(t *testing.T) {
 	assert.False(t, gormfault.IsInjected(nil))
 	assert.False(t, gormfault.IsInjected(gorm.ErrRecordNotFound))
 }
+
+func TestFailTableLookups_HasTableAnswersNoTable(t *testing.T) {
+	db := newFaultDB(t)
+	require.True(t, db.Migrator().HasTable(&item{}))
+
+	gormfault.FailTableLookups(t, db)
+
+	assert.False(t, db.Migrator().HasTable(&item{}), "the failed lookup reads as a missing table")
+	var all []item
+	require.NoError(t, db.Find(&all).Error, "ordinary queries run")
+	assert.Len(t, all, 2)
+}

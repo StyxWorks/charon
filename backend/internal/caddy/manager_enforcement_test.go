@@ -13,14 +13,16 @@ import (
 	"github.com/styxworks/charon/backend/internal/models"
 )
 
-// switchableCaddyClient records loads and fails them while loadErr is set.
+// switchableCaddyClient counts loads, keeps the last configuration it was sent, and fails loads while loadErr is set.
 type switchableCaddyClient struct {
 	loadErr error
 	loads   int
+	last    *Config
 }
 
-func (c *switchableCaddyClient) Load(_ context.Context, _ *Config) error {
+func (c *switchableCaddyClient) Load(_ context.Context, cfg *Config) error {
 	c.loads++
+	c.last = cfg
 	return c.loadErr
 }
 

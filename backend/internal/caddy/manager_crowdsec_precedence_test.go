@@ -1,7 +1,6 @@
 package caddy
 
 import (
-	"context"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"testing"
 
@@ -85,7 +84,7 @@ func TestComputeEffectiveFlags_CrowdSecPrecedenceMatrix(t *testing.T) {
 			db := openCrowdSecPrecedenceDB(t, tc)
 			manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true})
 
-			_, _, _, _, crowdSecOn := manager.computeEffectiveFlags(context.Background())
+			crowdSecOn := storedFlags(t, manager).CrowdSec
 
 			require.Equal(t, tc.wantOn && !tc.cerberusOff, crowdSecOn)
 		})

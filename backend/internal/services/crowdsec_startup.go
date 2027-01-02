@@ -48,14 +48,16 @@ func WithCerberusCheck(on func() bool) ReconcileOption {
 }
 
 // ProxyCerberusCheck returns a check for WithCerberusCheck that applies the proxy's own Cerberus decision to the
-// current default SecurityConfig row and the settings table.
+// current default SecurityConfig row and the settings table. A value that cannot be read is skipped, so the next source
+// answers: the check only chooses a boot note, and the proxy apply reports the failed read.
 func ProxyCerberusCheck(db *gorm.DB, static config.SecurityConfig) func() bool {
 	return func() bool {
 		var row *models.SecurityConfig
 		if sc, err := models.FindDefaultSecurityConfig(db); err == nil {
 			row = &sc
 		}
-		return caddy.CerberusEnabledForProxy(db, static, row)
+		on, _ := caddy.CerberusEnabledForProxy(db, static, row)
+		return on
 	}
 }
 

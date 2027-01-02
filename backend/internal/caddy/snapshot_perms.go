@@ -13,6 +13,8 @@ const (
 	snapshotFileMode os.FileMode = 0o600
 	// snapshotGlob matches the rollback snapshot files written by saveSnapshot.
 	snapshotGlob = "config-*.json"
+	// snapshotTempPattern names a snapshot while it is written. Neither snapshotGlob nor listSnapshots matches it.
+	snapshotTempPattern = ".snapshot-*"
 )
 
 // Test hooks for the filesystem calls whose failures cannot be triggered reliably

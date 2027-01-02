@@ -3,21 +3,23 @@ package caddy
 import (
 	"context"
 	"encoding/json"
-	"github.com/styxworks/charon/backend/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"github.com/styxworks/charon/backend/internal/config"
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/testutil"
+	"github.com/styxworks/charon/backend/internal/testutil/gormfault"
 )
 
 // TestManager_ApplyConfig_NoRedirectionHostTable confirms ApplyConfig still
 // works against a DB that has never migrated RedirectionHost (e.g. every
-// pre-existing manager_test.go/manager_additional_test.go setup) — the
-// HasTable guard in ApplyConfig must make this a no-op, not an error.
+// pre-existing manager_test.go/manager_additional_test.go setup): a missing
+// table reads as one without rows, not as an error.
 func TestManager_ApplyConfig_NoRedirectionHostTable(t *testing.T) {
 	caddyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -119,4 +121,31 @@ func TestManager_ApplyConfig_RedirectionHostsFetchError(t *testing.T) {
 	err := manager.ApplyConfig(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "fetch redirection hosts")
+}
+
+// TestManager_ApplyConfig_UnreadableRedirectionHostsStopsApply: when the redirects cannot be read, the apply returns an
+// error and the running configuration, which holds the redirect, stays in use.
+func TestManager_ApplyConfig_UnreadableRedirectionHostsStopsApply(t *testing.T) {
+	db, _ := openSecuredHostDB(t)
+	require.NoError(t, db.Create(&models.RedirectionHost{
+		DomainNames: "old.example.com", TargetURL: "https://new.example.com", StatusCode: 301, Enabled: true,
+	}).Error)
+	dir := t.TempDir()
+	client := &switchableCaddyClient{}
+	manager := newSecuredManager(client, db, dir)
+	require.NoError(t, manager.ApplyConfig(context.Background()))
+	running, filesBefore := client.last, readTree(t, dir)
+	require.NotEmpty(t, routesFor(running, "old.example.com"))
+
+	changeStoredConfig(t, db)
+	gormfault.FailTableLookups(t, db)
+	gormfault.Inject(t, db, gormfault.Query, "redirection_hosts", nil)
+	err := manager.ApplyConfig(context.Background())
+
+	require.ErrorContains(t, err, "fetch redirection hosts")
+	require.ErrorIs(t, err, ErrDatabaseUnreadable)
+	assert.True(t, gormfault.IsInjected(err), "the read error is kept: %v", err)
+	assert.Equal(t, 1, client.loads, "nothing is sent to the proxy")
+	assert.Same(t, running, client.last)
+	assert.Equal(t, filesBefore, readTree(t, dir))
 }

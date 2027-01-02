@@ -581,14 +581,14 @@ curl -X POST http://localhost:8080/api/v1/emergency/security-reset \
 # Expected response: 200 OK
 # {
 #   "success": true,
-#   "message": "All security modules have been disabled",
+#   "message": "All security modules have been disabled. Please reconfigure security settings.",
 #   "disabled_modules": [
-#     "feature.cerberus.enabled",
+#     "security.crowdsec.enabled",
 #     "security.acl.enabled",
 #     "security.waf.enabled",
-#     "security.rate_limit.enabled",
-#     "security.crowdsec.enabled"
-#   ]
+#     "security.rate_limit.enabled"
+#   ],
+#   "proxy_applied": true
 # }
 ```
 

@@ -205,9 +205,6 @@ func TestManager_Rollback_Success(t *testing.T) {
 	snapshots, _ := manager.listSnapshots()
 	assert.Len(t, snapshots, 1)
 
-	// Sleep to ensure different timestamp for next snapshot
-	time.Sleep(1100 * time.Millisecond)
-
 	// 2. Apply another config (will fail at Caddy level)
 	host2 := models.ProxyHost{
 		UUID:        "uuid-2",
@@ -320,32 +317,23 @@ func TestComputeEffectiveFlags_DefaultsNoDB(t *testing.T) {
 	secCfg := config.SecurityConfig{CerberusEnabled: true, ACLMode: "enabled", WAFMode: "enabled", RateLimitMode: "enabled", CrowdSecMode: "local"}
 	manager := NewManager(nil, nil, "", "", false, secCfg)
 
-	cerb, acl, waf, rl, cs := manager.computeEffectiveFlags(context.Background())
-	require.True(t, cerb)
-	require.True(t, acl)
-	require.True(t, waf)
-	require.True(t, rl)
-	require.True(t, cs)
+	flags, err := manager.computeEffectiveFlags(nil)
+	require.NoError(t, err)
+	require.Equal(t, moduleFlags{Cerberus: true, ACL: true, WAF: true, RateLimit: true, CrowdSec: true}, flags)
 
 	// If Cerberus disabled, all subcomponents must be disabled
 	secCfg.CerberusEnabled = false
 	manager = NewManager(nil, nil, "", "", false, secCfg)
-	cerb, acl, waf, rl, cs = manager.computeEffectiveFlags(context.Background())
-	require.False(t, cerb)
-	require.False(t, acl)
-	require.False(t, waf)
-	require.False(t, rl)
-	require.False(t, cs)
+	flags, err = manager.computeEffectiveFlags(nil)
+	require.NoError(t, err)
+	require.Equal(t, moduleFlags{}, flags)
 
 	// Unknown/unrecognized CrowdSec mode should disable CrowdSec in computed flags
 	secCfg = config.SecurityConfig{CerberusEnabled: true, ACLMode: "enabled", WAFMode: "enabled", RateLimitMode: "enabled", CrowdSecMode: "unknown"}
 	manager = NewManager(nil, nil, "", "", false, secCfg)
-	cerb, acl, waf, rl, cs = manager.computeEffectiveFlags(context.Background())
-	require.True(t, cerb)
-	require.True(t, acl)
-	require.True(t, waf)
-	require.True(t, rl)
-	require.False(t, cs)
+	flags, err = manager.computeEffectiveFlags(nil)
+	require.NoError(t, err)
+	require.Equal(t, moduleFlags{Cerberus: true, ACL: true, WAF: true, RateLimit: true}, flags)
 }
 
 // Removed combined DB overrides test - replaced by smaller, focused DB tests
@@ -361,12 +349,7 @@ func TestComputeEffectiveFlags_DB_CerberusDisabled(t *testing.T) {
 	res := db.Create(&models.Setting{Key: "feature.cerberus.enabled", Value: "false"})
 	require.NoError(t, res.Error)
 
-	cerb, acl, waf, rl, cs := manager.computeEffectiveFlags(context.Background())
-	require.False(t, cerb)
-	require.False(t, acl)
-	require.False(t, waf)
-	require.False(t, rl)
-	require.False(t, cs)
+	require.Equal(t, moduleFlags{}, storedFlags(t, manager))
 }
 
 // TestComputeEffectiveFlags_DB_ACLDisables: replaced by TestComputeEffectiveFlags_DB_ACLTrueAndFalse
@@ -382,7 +365,7 @@ func TestComputeEffectiveFlags_DB_CrowdSecEnabledFalse(t *testing.T) {
 	res := db.Create(&models.Setting{Key: models.CrowdSecEnabledSettingKey, Value: "false"})
 	require.NoError(t, res.Error)
 
-	_, _, _, _, cs := manager.computeEffectiveFlags(context.Background())
+	cs := storedFlags(t, manager).CrowdSec
 	require.False(t, cs)
 }
 
@@ -395,7 +378,7 @@ func TestComputeEffectiveFlags_DB_CrowdSecEnabledUnknown(t *testing.T) {
 
 	res := db.Create(&models.Setting{Key: models.CrowdSecEnabledSettingKey, Value: "unknown"})
 	require.NoError(t, res.Error)
-	_, _, _, _, cs := manager.computeEffectiveFlags(context.Background())
+	cs := storedFlags(t, manager).CrowdSec
 	require.False(t, cs)
 }
 
@@ -408,7 +391,7 @@ func TestComputeEffectiveFlags_DB_CrowdSecEnabledTrue(t *testing.T) {
 
 	res := db.Create(&models.Setting{Key: models.CrowdSecEnabledSettingKey, Value: "true"})
 	require.NoError(t, res.Error)
-	_, _, _, _, cs := manager.computeEffectiveFlags(context.Background())
+	cs := storedFlags(t, manager).CrowdSec
 	require.True(t, cs)
 }
 
@@ -422,14 +405,14 @@ func TestComputeEffectiveFlags_DB_ACLTrueAndFalse(t *testing.T) {
 	// Set acl true
 	res := db.Create(&models.Setting{Key: "security.acl.enabled", Value: "true"})
 	require.NoError(t, res.Error)
-	_, acl, _, _, _ := manager.computeEffectiveFlags(context.Background())
+	acl := storedFlags(t, manager).ACL
 	require.True(t, acl)
 
 	// Set acl false
 	db.Where("key = ?", "security.acl.enabled").Delete(&models.Setting{})
 	res = db.Create(&models.Setting{Key: "security.acl.enabled", Value: "false"})
 	require.NoError(t, res.Error)
-	_, acl, _, _, _ = manager.computeEffectiveFlags(context.Background())
+	acl = storedFlags(t, manager).ACL
 	require.False(t, acl)
 }
 
@@ -444,7 +427,7 @@ func TestComputeEffectiveFlags_DB_WAFMonitor(t *testing.T) {
 	res := db.Create(&models.SecurityConfig{Name: "default", Enabled: true, WAFMode: "monitor"})
 	require.NoError(t, res.Error)
 
-	_, _, waf, _, _ := manager.computeEffectiveFlags(context.Background())
+	waf := storedFlags(t, manager).WAF
 	require.True(t, waf) // Should still be true (enabled)
 }
 

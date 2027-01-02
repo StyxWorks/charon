@@ -1123,7 +1123,7 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # The database lives in /app/geoip, outside the data volume, so a volume mounted over /app/data does not hide it.
 # Operators can place a newer copy in /app/data/geoip, which takes precedence. The build does not fail: the image
 # then ships without a database and country access lists refuse requests.
-ARG GEOLITE2_COUNTRY_SHA256=693c29da33f7e439593c34f7d0ad78626450379905c014997e6d45939f9a4603
+ARG GEOLITE2_COUNTRY_SHA256=1aaba33184114816978b9b5997336a2139940ce54b1e2395fcc7bc2e8605dc11
 RUN mkdir -p /app/geoip && \
     db=/app/geoip/GeoLite2-Country.mmdb && \
     bundled=false && \

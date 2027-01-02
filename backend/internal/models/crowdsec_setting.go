@@ -30,8 +30,7 @@ func readTrimmedSetting(db *gorm.DB, key string) (value string, found bool, err 
 
 	var setting Setting
 	if queryErr := db.Where("key = ?", key).Limit(1).Find(&setting).Error; queryErr != nil {
-		// The table check runs only on failure: the happy path stays one query per key on hot status and config reads.
-		if !db.Migrator().HasTable(&Setting{}) {
+		if IsMissingTable(queryErr, SettingsTable) {
 			return "", false, nil
 		}
 		return "", false, fmt.Errorf("read %s setting: %w", key, queryErr)
@@ -128,7 +127,7 @@ func readSettingRow(tx *gorm.DB, key string) (value string, exists bool, err err
 	var setting Setting
 	res := tx.Where("key = ?", key).Limit(1).Find(&setting)
 	if res.Error != nil {
-		if !tx.Migrator().HasTable(&Setting{}) {
+		if IsMissingTable(res.Error, SettingsTable) {
 			return "", false, nil
 		}
 		return "", false, fmt.Errorf("read %s setting: %w", key, res.Error)
@@ -151,7 +150,8 @@ func upsertCrowdSecEnabledSetting(tx *gorm.DB, value string) error {
 
 // CrowdSecEnabled is the single CrowdSec decision used by the proxy config, the status endpoint and boot
 // reconciliation. It applies the settings override first and falls back to the default row (mode "local").
-// On a query error it returns the row decision together with the error, so callers can log it and carry on.
+// On a query error it returns the row decision together with the error. Status and boot log it and use that decision;
+// a proxy apply stops on it.
 func CrowdSecEnabled(db *gorm.DB, cfg SecurityConfig) (bool, error) {
 	rowEnabled := CrowdSecRowEnabled(cfg)
 	enabled, found, err := CrowdSecSettingOverride(db)

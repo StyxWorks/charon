@@ -1,7 +1,6 @@
 package caddy
 
 import (
-	"context"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"testing"
 
@@ -23,7 +22,7 @@ func TestComputeEffectiveFlags_DB_SecurityConfigWAFDisabled(t *testing.T) {
 	res := db.Create(&models.SecurityConfig{Name: "default", Enabled: true, WAFMode: "disabled"})
 	require.NoError(t, res.Error)
 
-	_, _, waf, _, _ := manager.computeEffectiveFlags(context.Background())
+	waf := storedFlags(t, manager).WAF
 	require.False(t, waf)
 }
 
@@ -39,7 +38,7 @@ func TestComputeEffectiveFlags_DB_RateLimitFromBooleanField(t *testing.T) {
 	res := db.Create(&models.SecurityConfig{Name: "default", Enabled: true, RateLimitEnable: true, RateLimitMode: ""})
 	require.NoError(t, res.Error)
 
-	_, _, _, rl, _ := manager.computeEffectiveFlags(context.Background())
+	rl := storedFlags(t, manager).RateLimit
 	require.True(t, rl)
 }
 
@@ -55,7 +54,7 @@ func TestComputeEffectiveFlags_DB_CrowdSecModeFromSecurityConfig(t *testing.T) {
 	res := db.Create(&models.SecurityConfig{Name: "default", Enabled: true, CrowdSecMode: "local"})
 	require.NoError(t, res.Error)
 
-	_, _, _, _, cs := manager.computeEffectiveFlags(context.Background())
+	cs := storedFlags(t, manager).CrowdSec
 	require.True(t, cs)
 }
 
@@ -71,6 +70,6 @@ func TestComputeEffectiveFlags_DB_LegacyCerberusKey(t *testing.T) {
 	res := db.Create(&models.Setting{Key: "security.cerberus.enabled", Value: "true"})
 	require.NoError(t, res.Error)
 
-	cerb, _, _, _, _ := manager.computeEffectiveFlags(context.Background())
+	cerb := storedFlags(t, manager).Cerberus
 	require.True(t, cerb)
 }

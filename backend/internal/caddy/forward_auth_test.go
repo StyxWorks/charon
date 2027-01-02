@@ -463,14 +463,6 @@ func TestForwardAuth_CookieScopedHost(t *testing.T) {
 	assert.False(t, (&generateConfigOptions{}).cookieScopedHost([]string{"app.example.com"}), "no domain scopes nothing")
 }
 
-func TestManager_ForwardAuthCookieDomainValue(t *testing.T) {
-	assert.Empty(t, (&Manager{}).forwardAuthCookieDomainValue(), "without a source there is no domain")
-
-	m := &Manager{}
-	m.SetForwardAuthCookieDomain(func() string { return "example.com" })
-	assert.Equal(t, "example.com", m.forwardAuthCookieDomainValue())
-}
-
 // A terminal route replaces the rest of its handler chain with an empty handler (modules/caddyhttp/routes.go in Caddy
 // v2.11), so the upstream never runs. No handler the gateway adds may contain one: the cookie removal subroute in
 // particular must fall through to the upstream.

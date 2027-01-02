@@ -1274,24 +1274,43 @@ func rulesetIncludeDirective(handler map[string]any, rulesetPaths map[string]str
 // non-blank directives string, or a ruleset_name that resolves in rulesetPaths. It only reads the host. The handler
 // itself is built by the advanced_config processing in GenerateConfig.
 func hostHasOwnWAFHandler(host *models.ProxyHost, rulesetPaths map[string]string) bool {
+	return slices.ContainsFunc(advancedConfigHandlers(host), func(handler map[string]any) bool {
+		return isWAFHandlerWithDirectives(handler, rulesetPaths)
+	})
+}
+
+// hostNamesRuleset reports whether a handler in the host's advanced_config selects a rule set by name. Such a handler is
+// generated whether or not the WAF is switched on, and it needs the rule set.
+func hostNamesRuleset(host *models.ProxyHost) bool {
+	return slices.ContainsFunc(advancedConfigHandlers(host), func(handler map[string]any) bool {
+		name, _ := handler["ruleset_name"].(string)
+		return name != ""
+	})
+}
+
+// advancedConfigHandlers returns the handler objects in the host's advanced_config, which is one object or a list of
+// them. Anything else gives none.
+func advancedConfigHandlers(host *models.ProxyHost) []map[string]any {
 	if host == nil || host.AdvancedConfig == "" {
-		return false
+		return nil
 	}
 	var parsed any
 	if err := json.Unmarshal([]byte(host.AdvancedConfig), &parsed); err != nil {
-		return false
+		return nil
 	}
 	switch v := parsed.(type) {
 	case map[string]any:
-		return isWAFHandlerWithDirectives(v, rulesetPaths)
+		return []map[string]any{v}
 	case []any:
-		for _, it := range v {
-			if m, ok := it.(map[string]any); ok && isWAFHandlerWithDirectives(m, rulesetPaths) {
-				return true
+		handlers := make([]map[string]any, 0, len(v))
+		for _, item := range v {
+			if handler, ok := item.(map[string]any); ok {
+				handlers = append(handlers, handler)
 			}
 		}
+		return handlers
 	}
-	return false
+	return nil
 }
 
 // isWAFHandlerWithDirectives reports whether one advanced_config handler is a WAF handler that has directives.

@@ -98,6 +98,11 @@ func TestEmergencyServer_Health(t *testing.T) {
 	assert.NotEmpty(t, body["time"], "Time should be present")
 }
 
+// acceptingProxy is a proxy manager whose applies always work.
+type acceptingProxy struct{}
+
+func (acceptingProxy) ApplyConfig(context.Context) error { return nil }
+
 func TestEmergencyServer_SecurityReset(t *testing.T) {
 	db := setupTestDB(t)
 
@@ -111,7 +116,7 @@ func TestEmergencyServer_SecurityReset(t *testing.T) {
 		BindAddress: "127.0.0.1:0",
 	}
 
-	server := NewEmergencyServer(db, cfg)
+	server := NewEmergencyServerWithDeps(db, cfg, acceptingProxy{}, nil, nil)
 	err := server.Start()
 	require.NoError(t, err, "Server should start successfully")
 	defer func() { _ = server.Stop(context.Background()) }()
@@ -143,6 +148,7 @@ func TestEmergencyServer_SecurityReset(t *testing.T) {
 	assert.NotNil(t, body["disabled_modules"], "Disabled modules should be present")
 	assert.Len(t, body["disabled_modules"], 4, "ACL, WAF, rate limit and the CrowdSec enabled key are disabled")
 	assert.Equal(t, "All security modules have been disabled. Please reconfigure security settings.", body["message"])
+	assert.Equal(t, true, body["proxy_applied"])
 }
 
 func TestEmergencyServer_BasicAuth(t *testing.T) {

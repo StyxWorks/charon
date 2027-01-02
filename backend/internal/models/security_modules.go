@@ -58,8 +58,8 @@ func DefaultSecurityConfigOrZero(db *gorm.DB) (SecurityConfig, error) {
 // when there is none, so an empty row has no opinion), then the static configuration. Callers apply the Cerberus-off
 // gate themselves.
 //
-// A query error on the settings key is returned together with the decision the remaining sources give, so callers
-// can log it and carry on. A nil db skips the settings key.
+// A query error on the settings key is returned together with the decision the remaining sources give. The status
+// endpoint and the middleware log it and use that decision; a proxy apply stops on it. A nil db skips the settings key.
 func ResolveModule(db *gorm.DB, key string, row SecurityConfig, rowOn ModuleRowDecision, static bool) (ModuleResolution, error) {
 	value, present, keyErr := readTrimmedSetting(db, key)
 	if keyErr == nil && present {

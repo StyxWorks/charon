@@ -22,6 +22,14 @@ func openModuleResolutionDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+// storedFlags returns the module flags an apply would use, and fails the test when they cannot be read.
+func storedFlags(t *testing.T, m *Manager) moduleFlags {
+	t.Helper()
+	state, err := m.readSecurityState(nil)
+	require.NoError(t, err)
+	return state.flags
+}
+
 // The proxy resolves each module as: recognised settings key, then the default security config row,
 // then the static configuration. Only the "true" and "false" key values are recognised.
 
@@ -33,7 +41,7 @@ func TestSecurityModuleResolution_KeyTrueEnablesWAFOverDisabledRow(t *testing.T)
 	require.NoError(t, db.Create(&models.Setting{Key: "security.waf.enabled", Value: "true", Category: "security", Type: "bool"}).Error)
 
 	manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true})
-	_, _, wafEnabled, _, _ := manager.computeEffectiveFlags(context.Background())
+	wafEnabled := storedFlags(t, manager).WAF
 	require.True(t, wafEnabled)
 }
 
@@ -45,7 +53,7 @@ func TestSecurityModuleResolution_KeyFalseDisablesWAFOverBlockRow(t *testing.T) 
 	require.NoError(t, db.Create(&models.Setting{Key: "security.waf.enabled", Value: "false", Category: "security", Type: "bool"}).Error)
 
 	manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true})
-	_, _, wafEnabled, _, _ := manager.computeEffectiveFlags(context.Background())
+	wafEnabled := storedFlags(t, manager).WAF
 	require.False(t, wafEnabled)
 }
 
@@ -57,7 +65,7 @@ func TestSecurityModuleResolution_UnrecognisedKeyValueFallsThroughToRow(t *testi
 	require.NoError(t, db.Create(&models.Setting{Key: "security.waf.enabled", Value: "maybe", Category: "security", Type: "bool"}).Error)
 
 	manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true})
-	_, _, wafEnabled, _, _ := manager.computeEffectiveFlags(context.Background())
+	wafEnabled := storedFlags(t, manager).WAF
 	require.True(t, wafEnabled)
 }
 
@@ -69,7 +77,7 @@ func TestSecurityModuleResolution_RateLimitKeyFalseOverridesEnabledRow(t *testin
 	require.NoError(t, db.Create(&models.Setting{Key: "security.rate_limit.enabled", Value: "false", Category: "security", Type: "bool"}).Error)
 
 	manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true})
-	_, _, _, rateLimitEnabled, _ := manager.computeEffectiveFlags(context.Background())
+	rateLimitEnabled := storedFlags(t, manager).RateLimit
 	require.False(t, rateLimitEnabled)
 }
 
@@ -79,12 +87,12 @@ func TestSecurityModuleResolution_AbsentRowUsesStaticWAFMode(t *testing.T) {
 	db := openModuleResolutionDB(t)
 
 	manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true, WAFMode: "block"})
-	_, _, wafEnabled, _, _ := manager.computeEffectiveFlags(context.Background())
+	wafEnabled := storedFlags(t, manager).WAF
 	require.True(t, wafEnabled, "static block mode with no row")
 
 	disabledStatic := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true, WAFMode: "disabled"})
 	require.NoError(t, db.Create(&models.Setting{Key: "security.waf.enabled", Value: "true", Category: "security", Type: "bool"}).Error)
-	_, _, wafEnabled, _, _ = disabledStatic.computeEffectiveFlags(context.Background())
+	wafEnabled = storedFlags(t, disabledStatic).WAF
 	require.True(t, wafEnabled, "true key over disabled static mode with no row")
 }
 
@@ -98,11 +106,7 @@ func TestSecurityModuleResolution_CerberusOffForcesModulesOff(t *testing.T) {
 	}
 
 	manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: false, ACLMode: "enabled"})
-	cerbEnabled, aclEnabled, wafEnabled, rateLimitEnabled, _ := manager.computeEffectiveFlags(context.Background())
-	require.False(t, cerbEnabled)
-	require.False(t, aclEnabled)
-	require.False(t, wafEnabled)
-	require.False(t, rateLimitEnabled)
+	require.Equal(t, moduleFlags{}, storedFlags(t, manager))
 }
 
 // TestSecurityModuleResolution_ACLKeyEnablesOverStatic pins that a "true" ACL key turns ACL on over a static
@@ -113,23 +117,20 @@ func TestSecurityModuleResolution_ACLKeyEnablesOverStatic(t *testing.T) {
 	require.NoError(t, db.Create(&models.Setting{Key: models.SecurityACLEnabledSettingKey, Value: " True ", Category: "security", Type: "bool"}).Error)
 
 	manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true, ACLMode: "disabled"})
-	cerbEnabled, aclEnabled, _, _, _ := manager.computeEffectiveFlags(context.Background())
-	require.True(t, cerbEnabled)
-	require.True(t, aclEnabled)
+	require.Equal(t, moduleFlags{Cerberus: true, ACL: true}, storedFlags(t, manager))
 }
 
-// TestSecurityModuleResolution_SettingsReadFailureUsesRowAndStatic pins that a failed settings read does not change
-// the other sources: the WAF follows the default row and the rate limit follows the static configuration.
-func TestSecurityModuleResolution_SettingsReadFailureUsesRowAndStatic(t *testing.T) {
+// TestSecurityModuleResolution_SettingsReadFailureReturnsError pins that a failed settings read ends the resolution:
+// neither the default row nor the static configuration decides in place of a key that could not be read.
+func TestSecurityModuleResolution_SettingsReadFailureReturnsError(t *testing.T) {
 	db := openModuleResolutionDB(t)
 	require.NoError(t, db.Create(&models.SecurityConfig{Name: models.DefaultSecurityConfigName, Enabled: true, WAFMode: "block"}).Error)
 	failSettingsQueries(db)
 
 	manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: true, RateLimitMode: "enabled"})
-	_, aclEnabled, wafEnabled, rateLimitEnabled, _ := manager.computeEffectiveFlags(context.Background())
-	require.True(t, wafEnabled, "row block mode decides when the settings read fails")
-	require.True(t, rateLimitEnabled, "static rate limit decides when the settings read fails")
-	require.False(t, aclEnabled)
+	state, err := manager.readSecurityState(nil)
+	require.ErrorContains(t, err, "read security settings")
+	require.Equal(t, securityState{}, state, "no partial state is returned")
 }
 
 // failSettingsQueries makes every query against the settings table fail.

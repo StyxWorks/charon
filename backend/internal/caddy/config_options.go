@@ -56,10 +56,17 @@ func resolveGenerateConfigOptions(opts []GenerateConfigOption) *generateConfigOp
 			opt(resolved)
 		}
 	}
-	if resolved.adminListen == "" {
-		resolved.adminListen = charonconfig.CaddyAdminListen(charonconfig.DefaultCaddyAdminAPI())
-	}
+	resolved.adminListen = adminListenOrDefault(resolved.adminListen)
 	return resolved
+}
+
+// adminListenOrDefault returns listen, or the address of the default admin socket when listen is empty. Every
+// configuration sent to Caddy uses it, so Caddy always serves the admin endpoint Charon dials.
+func adminListenOrDefault(listen string) string {
+	if listen == "" {
+		return charonconfig.CaddyAdminListen(charonconfig.DefaultCaddyAdminAPI())
+	}
+	return listen
 }
 
 // WithAdminListen sets the admin.listen value of the generated config. Pass the

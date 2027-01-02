@@ -156,7 +156,8 @@ func readReaderAnswers(t *testing.T, db *gorm.DB, static config.SecurityConfig) 
 	if sc, err := models.FindDefaultSecurityConfig(db); err == nil {
 		row = &sc
 	}
-	proxy := caddy.CerberusEnabledForProxy(db, static, row)
+	proxy, err := caddy.CerberusEnabledForProxy(db, static, row)
+	require.NoError(t, err)
 	require.Equal(t, proxy, services.ProxyCerberusCheck(db, static)(), "boot proxy check must match the apply path")
 
 	h := NewSecurityHandler(static, db, nil)
