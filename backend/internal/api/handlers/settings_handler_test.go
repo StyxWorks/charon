@@ -1088,6 +1088,7 @@ func TestSettingsHandler_TestSMTPConfig_NotConfigured(t *testing.T) {
 }
 
 func TestSettingsHandler_TestSMTPConfig_Success(t *testing.T) {
+	t.Setenv("CHARON_ENV", "test")
 	handler, db := setupSettingsHandlerWithMail(t)
 
 	host, port := startTestSMTPServer(t)
@@ -1177,6 +1178,7 @@ func TestSettingsHandler_SendTestEmail_NotConfigured(t *testing.T) {
 }
 
 func TestSettingsHandler_SendTestEmail_Success(t *testing.T) {
+	t.Setenv("CHARON_ENV", "test")
 	handler, db := setupSettingsHandlerWithMail(t)
 
 	host, port := startTestSMTPServer(t)

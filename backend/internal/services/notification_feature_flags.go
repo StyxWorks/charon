@@ -66,11 +66,14 @@ func (s *NotificationService) SetProviderTypeEnabled(providerType string, enable
 	return spec.Type, true, nil
 }
 
-// readBoolSetting returns a stored boolean setting. A missing row means fallback; any other read error is returned
-// with fallback.
-func (s *NotificationService) readBoolSetting(key string, fallback bool) (bool, error) {
+// readBoolSetting returns a stored boolean setting. A missing row or nil db means fallback; any other read error
+// is returned with fallback.
+func readBoolSetting(db *gorm.DB, key string, fallback bool) (bool, error) {
+	if db == nil {
+		return fallback, nil
+	}
 	var setting models.Setting
-	err := s.DB.Where("key = ?", key).First(&setting).Error
+	err := db.Where("key = ?", key).First(&setting).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return fallback, nil
 	}
@@ -78,6 +81,12 @@ func (s *NotificationService) readBoolSetting(key string, fallback bool) (bool, 
 		return fallback, err
 	}
 	return parseFeatureFlag(setting.Value), nil
+}
+
+// readBoolSetting returns a stored boolean setting. A missing row means fallback; any other read error is returned
+// with fallback.
+func (s *NotificationService) readBoolSetting(key string, fallback bool) (bool, error) {
+	return readBoolSetting(s.DB, key, fallback)
 }
 
 // saveBoolSetting creates or replaces a stored boolean setting.

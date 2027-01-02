@@ -2,8 +2,11 @@ package handlers
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -16,6 +19,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/caddy"
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/network"
 	"github.com/styxworks/charon/backend/internal/security"
 	"github.com/styxworks/charon/backend/internal/services"
 	"github.com/styxworks/charon/backend/internal/utils"
@@ -1040,6 +1044,13 @@ func (h *SettingsHandler) UpdateSMTPConfig(c *gin.Context) {
 		return
 	}
 
+	host, err := services.ValidateSMTPHost(req.Host)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid SMTP host"})
+		return
+	}
+	req.Host = host
+
 	// If password is masked (i.e., unchanged), keep the existing password
 	if req.Password == "********" || req.Password == "" {
 		existingConfig, err := h.MailService.GetSMTPConfig()
@@ -1063,11 +1074,57 @@ func (h *SettingsHandler) UpdateSMTPConfig(c *gin.Context) {
 		if respondPermissionError(c, h.SecuritySvc, "smtp_save_failed", err, h.DataRoot) {
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save SMTP configuration: " + err.Error()})
+		logger.Log().WithError(err).Error("failed to save SMTP configuration")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save SMTP configuration"})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "SMTP configuration saved successfully"})
+}
+
+func sanitizeSMTPError(err error, fallback string) string {
+	switch {
+	case errors.Is(err, services.ErrSMTPPrivateDestinationDisabled):
+		return "SMTP server is on a private network and private destinations are off. Enable 'Allow private network destinations' in Notification Settings to connect."
+	case errors.Is(err, services.ErrSMTPAddressBlocked), errors.Is(err, network.ErrBlockedAddress):
+		return "SMTP server address is not allowed"
+	case errors.Is(err, services.ErrSMTPNotConfigured):
+		return services.ErrSMTPNotConfigured.Error()
+	case errors.Is(err, services.ErrSMTPInvalidConfig):
+		return err.Error()
+	case errors.Is(err, services.ErrTooManyRecipients):
+		return services.ErrTooManyRecipients.Error()
+	case errors.Is(err, services.ErrInvalidRecipient):
+		return services.ErrInvalidRecipient.Error()
+	case errors.Is(err, services.ErrSMTPAuthFailed):
+		return "SMTP authentication failed"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "SMTP connection timed out"
+	case errors.Is(err, context.Canceled):
+		return "SMTP request cancelled"
+	}
+
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "SMTP connection timed out"
+	}
+
+	var unknownAuth x509.UnknownAuthorityError
+	var certInvalid x509.CertificateInvalidError
+	var hostErr x509.HostnameError
+	var recordErr tls.RecordHeaderError
+	if errors.As(err, &unknownAuth) || errors.As(err, &certInvalid) || errors.As(err, &hostErr) || errors.As(err, &recordErr) {
+		return "TLS handshake failed with SMTP server"
+	}
+
+	switch {
+	case strings.HasPrefix(err.Error(), "STARTTLS failed"):
+		return "STARTTLS negotiation failed"
+	case strings.HasPrefix(err.Error(), "SSL connection failed"):
+		return "SSL/TLS connection failed"
+	default:
+		return fallback
+	}
 }
 
 // TestSMTPConfig tests the SMTP connection.
@@ -1077,9 +1134,10 @@ func (h *SettingsHandler) TestSMTPConfig(c *gin.Context) {
 	}
 
 	if err := h.MailService.TestConnection(); err != nil {
+		logger.Log().WithError(err).Warn("SMTP connection test failed")
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
-			"error":   err.Error(),
+			"error":   sanitizeSMTPError(err, "Failed to connect to SMTP server"),
 		})
 		return
 	}
@@ -1125,9 +1183,10 @@ func (h *SettingsHandler) SendTestEmail(c *gin.Context) {
 	// SendEmail enforces validateEmailRecipients + net/mail.ParseAddress + rejectCRLF as defence-in-depth.
 	// Suppression annotations are on the SMTP sinks in mail_service.go.
 	if err := h.MailService.SendEmail(c.Request.Context(), []string{req.To}, "Charon - Test Email", htmlBody); err != nil {
+		logger.Log().WithError(err).Warn("SMTP test email failed")
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
-			"error":   err.Error(),
+			"error":   sanitizeSMTPError(err, "Failed to send test email"),
 		})
 		return
 	}

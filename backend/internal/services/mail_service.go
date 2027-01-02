@@ -10,14 +10,19 @@ import (
 	"html"
 	"html/template"
 	"mime"
+	"net"
 	"net/mail"
+	"net/netip"
 	"net/smtp"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/styxworks/charon/backend/internal/crypto"
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/network"
 	"github.com/styxworks/charon/backend/internal/util"
 	"gorm.io/gorm"
 )
@@ -31,6 +36,27 @@ var ErrTooManyRecipients = errors.New("too many recipients: maximum is 20")
 
 // ErrInvalidRecipient is returned when a recipient address fails RFC 5322 validation.
 var ErrInvalidRecipient = errors.New("invalid recipient address")
+
+// ErrSMTPNotConfigured is returned when SMTP host configuration is missing.
+var ErrSMTPNotConfigured = errors.New("SMTP not configured")
+
+// ErrSMTPInvalidConfig is returned when saved or submitted SMTP settings are invalid.
+var ErrSMTPInvalidConfig = errors.New("invalid SMTP configuration")
+
+// ErrSMTPAddressBlocked is returned when the configured SMTP destination is refused by outbound address policy.
+var ErrSMTPAddressBlocked = errors.New("SMTP server address is not allowed")
+
+// ErrSMTPPrivateDestinationDisabled is returned when an SMTP destination is refused only because it resolves
+// to a private network address and the private-network opt-in is off.
+var ErrSMTPPrivateDestinationDisabled = errors.New("SMTP server is on a private network and private destinations are off")
+
+// ErrSMTPAuthFailed is returned when SMTP authentication fails.
+var ErrSMTPAuthFailed = errors.New("authentication failed")
+
+const (
+	smtpDialTimeout    = 10 * time.Second
+	smtpSessionTimeout = 30 * time.Second
+)
 
 //go:embed templates/*
 var emailTemplates embed.FS
@@ -165,7 +191,13 @@ type SMTPConfig struct {
 type MailService struct {
 	db *gorm.DB
 	// secrets seals and opens the stored SMTP password. Nil when no encryption key is configured.
-	secrets crypto.VersionedCipher
+	secrets       crypto.VersionedCipher
+	envAllowHTTP  bool
+	reservedGuard *ReservedListenerGuard
+	// exactAllow is a test-only per-instance seam for local listener tests; nil in production.
+	exactAllow func() []netip.Addr
+	// lookupIP is a test-only per-instance seam for DNS resolution tests; nil in production.
+	lookupIP func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // MailServiceOption configures a MailService at construction time.
@@ -181,7 +213,13 @@ func WithMailSecretCipher(c crypto.VersionedCipher) MailServiceOption {
 
 // NewMailService creates a new mail service instance.
 func NewMailService(db *gorm.DB, opts ...MailServiceOption) *MailService {
-	s := &MailService{db: db}
+	s := &MailService{
+		db:           db,
+		envAllowHTTP: resolveNotifyAllowHTTP(),
+	}
+	if db != nil {
+		s.reservedGuard = NewReservedListenerGuard(db)
+	}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -361,63 +399,254 @@ func (s *MailService) IsConfigured() bool {
 	return config.Host != "" && config.FromAddress != ""
 }
 
+// ValidateSMTPHost validates and normalizes an SMTP host name or IP literal.
+// Matched brackets around a valid IPv6 literal are stripped so net.JoinHostPort
+// and TLS ServerName receive the canonical address form.
+func ValidateSMTPHost(raw string) (string, error) {
+	host := strings.TrimSpace(raw)
+	if host == "" {
+		return "", ErrSMTPNotConfigured
+	}
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		inner := host[1 : len(host)-1]
+		if net.ParseIP(inner) == nil {
+			return "", fmt.Errorf("%w: invalid SMTP host", ErrSMTPInvalidConfig)
+		}
+		return inner, nil
+	}
+	for _, r := range host {
+		if r <= 0x20 || r == 0x7f || r == '/' || r == '\\' || r == '@' {
+			return "", fmt.Errorf("%w: invalid SMTP host", ErrSMTPInvalidConfig)
+		}
+	}
+	return host, nil
+}
+
+func normalizeSMTPConfig(config *SMTPConfig) (host string, port int, encryption string, err error) {
+	host, err = ValidateSMTPHost(config.Host)
+	if err != nil {
+		return "", 0, "", err
+	}
+	if config.Port < 1 || config.Port > 65535 {
+		return "", 0, "", fmt.Errorf("%w: invalid SMTP port", ErrSMTPInvalidConfig)
+	}
+	switch config.Encryption {
+	case "ssl", "starttls", "none":
+		encryption = config.Encryption
+	case "":
+		encryption = "none"
+	default:
+		return "", 0, "", fmt.Errorf("%w: unsupported SMTP encryption mode", ErrSMTPInvalidConfig)
+	}
+	return host, config.Port, encryption, nil
+}
+
+func (s *MailService) privateDestinationsAllowed() bool {
+	if s.db == nil {
+		return false
+	}
+	allow, _ := readBoolSetting(s.db, NotificationAllowPrivateDestinationsKey, false)
+	return allow
+}
+
+func (s *MailService) addressPolicy() notifyAddressPolicy {
+	return resolveNotifyAddressPolicy(s.envAllowHTTP, true, s.privateDestinationsAllowed())
+}
+
+func (s *MailService) dialPolicyFor(policy notifyAddressPolicy) network.AddressPolicy {
+	dp := policy.dialPolicy()
+	if s.exactAllow != nil {
+		extra := s.exactAllow()
+		combined := make([]netip.Addr, 0, len(dp.AllowExact)+len(extra))
+		combined = append(combined, dp.AllowExact...)
+		combined = append(combined, extra...)
+		dp.AllowExact = combined
+	}
+	return dp
+}
+
+func (s *MailService) dialGuards() []network.DialGuard {
+	if s.reservedGuard == nil {
+		return nil
+	}
+	return []network.DialGuard{s.reservedGuard.Check}
+}
+
+func (s *MailService) dialSMTPConn(ctx context.Context, host string, port int, policy notifyAddressPolicy) (net.Conn, error) {
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	dialer := network.NewGuardedDialer(
+		smtpDialTimeout,
+		func() network.AddressPolicy { return s.dialPolicyFor(policy) },
+		s.dialGuards()...,
+	)
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		if errors.Is(err, network.ErrBlockedAddress) {
+			return nil, s.classifyBlockedSMTPAddress(ctx, host, port, policy)
+		}
+		return nil, err
+	}
+	return conn, nil
+}
+
+func (s *MailService) classifyBlockedSMTPAddress(ctx context.Context, host string, port int, policy notifyAddressPolicy) error {
+	if !policy.privateNetworks && s.blockedOnlyByPrivatePolicy(ctx, host, port, policy) {
+		return fmt.Errorf("%w: %w", ErrSMTPPrivateDestinationDisabled, network.ErrBlockedAddress)
+	}
+	return fmt.Errorf("%w: %w", ErrSMTPAddressBlocked, network.ErrBlockedAddress)
+}
+
+func (s *MailService) blockedOnlyByPrivatePolicy(ctx context.Context, host string, port int, current notifyAddressPolicy) bool {
+	if port < 1 || port > 65535 {
+		return false
+	}
+	widened := current
+	widened.privateNetworks = true
+	currentDial := s.dialPolicyFor(current)
+	widenedDial := s.dialPolicyFor(widened)
+	guards := s.dialGuards()
+	portNum := uint16(port)
+
+	if addr, err := netip.ParseAddr(host); err == nil {
+		dest := netip.AddrPortFrom(addr, portNum)
+		return network.CheckDestination(dest, currentDial, guards...) != nil &&
+			network.CheckDestination(dest, widenedDial, guards...) == nil
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	lookup := s.lookupIP
+	if lookup == nil {
+		lookup = func(ctx context.Context, h string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", h)
+		}
+	}
+	addrs, err := lookup(lookupCtx, host)
+	if err != nil || len(addrs) == 0 {
+		return false
+	}
+
+	var allowedWithWidened bool
+	for _, addr := range addrs {
+		dest := netip.AddrPortFrom(addr, portNum)
+		if network.CheckDestination(dest, currentDial, guards...) == nil {
+			return false
+		}
+		if network.CheckDestination(dest, widenedDial, guards...) == nil {
+			allowedWithWidened = true
+		}
+	}
+	return allowedWithWidened
+}
+
+func smtpConnectErrorPrefix(encryption string) string {
+	if encryption == "ssl" {
+		return "SSL connection failed"
+	}
+	return "SMTP connection failed"
+}
+
+func closeSMTPConn(conn net.Conn) {
+	if err := conn.Close(); err != nil {
+		logger.Log().WithError(err).Warn("failed to close smtp conn")
+	}
+}
+
+func closeSMTPClient(client *smtp.Client) {
+	if err := client.Close(); err != nil {
+		logger.Log().WithError(err).Warn("failed to close smtp client")
+	}
+}
+
+func (s *MailService) openSMTPClient(ctx context.Context, host string, port int, encryption string) (*smtp.Client, func(), error) {
+	prefix := smtpConnectErrorPrefix(encryption)
+	conn, err := s.dialSMTPConn(ctx, host, port, s.addressPolicy())
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", prefix, err)
+	}
+
+	deadline := time.Now().Add(smtpSessionTimeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	if deadlineErr := conn.SetDeadline(deadline); deadlineErr != nil {
+		closeSMTPConn(conn)
+		return nil, nil, fmt.Errorf("%s: %w", prefix, deadlineErr)
+	}
+	rawConn := conn
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = rawConn.SetDeadline(time.Now())
+	})
+
+	if encryption == "ssl" {
+		tlsConn := tls.Client(conn, &tls.Config{
+			ServerName: host,
+			MinVersion: tls.VersionTLS12,
+		})
+		if handshakeErr := tlsConn.HandshakeContext(ctx); handshakeErr != nil {
+			stopCancel()
+			closeSMTPConn(tlsConn)
+			return nil, nil, fmt.Errorf("SSL connection failed: %w", handshakeErr)
+		}
+		conn = tlsConn
+	}
+
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		stopCancel()
+		closeSMTPConn(conn)
+		return nil, nil, fmt.Errorf("%s: %w", prefix, err)
+	}
+
+	if encryption == "starttls" {
+		tlsConfig := &tls.Config{
+			ServerName: host,
+			MinVersion: tls.VersionTLS12,
+		}
+		if err := client.StartTLS(tlsConfig); err != nil {
+			stopCancel()
+			closeSMTPClient(client)
+			return nil, nil, fmt.Errorf("STARTTLS failed: %w", err)
+		}
+	}
+
+	cleanup := func() {
+		stopCancel()
+		closeSMTPClient(client)
+	}
+	return client, cleanup, nil
+}
+
 // TestConnection tests the SMTP connection without sending an email.
 func (s *MailService) TestConnection() error {
+	return s.testConnection(context.Background())
+}
+
+func (s *MailService) testConnection(ctx context.Context) error {
 	config, err := s.GetSMTPConfig()
 	if err != nil {
 		return err
 	}
 
-	if config.Host == "" {
-		return errors.New("SMTP host not configured")
+	host, port, encryption, err := normalizeSMTPConfig(config)
+	if err != nil {
+		return err
 	}
 
-	addr := fmt.Sprintf("%s:%d", config.Host, config.Port)
+	testCtx, cancel := context.WithTimeout(ctx, smtpSessionTimeout)
+	defer cancel()
 
-	// Try to connect based on encryption type
-	switch config.Encryption {
-	case "ssl":
-		tlsConfig := &tls.Config{
-			ServerName: config.Host,
-			MinVersion: tls.VersionTLS12,
-		}
-		conn, err := tls.Dial("tcp", addr, tlsConfig)
-		if err != nil {
-			return fmt.Errorf("SSL connection failed: %w", err)
-		}
-		defer func() {
-			if err := conn.Close(); err != nil {
-				logger.Log().WithError(err).Warn("failed to close tls conn")
-			}
-		}()
+	client, cleanup, err := s.openSMTPClient(testCtx, host, port, encryption)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 
-	case "starttls", "none", "":
-		client, err := smtp.Dial(addr)
-		if err != nil {
-			return fmt.Errorf("SMTP connection failed: %w", err)
-		}
-		defer func() {
-			if err := client.Close(); err != nil {
-				logger.Log().WithError(err).Warn("failed to close smtp client")
-			}
-		}()
-
-		if config.Encryption == "starttls" {
-			tlsConfig := &tls.Config{
-				ServerName: config.Host,
-				MinVersion: tls.VersionTLS12,
-			}
-			if err := client.StartTLS(tlsConfig); err != nil {
-				return fmt.Errorf("STARTTLS failed: %w", err)
-			}
-		}
-
-		// Try authentication if credentials are provided
-		if config.Username != "" && config.Password != "" {
-			auth := smtp.PlainAuth("", config.Username, config.Password, config.Host)
-			if err := client.Auth(auth); err != nil {
-				return fmt.Errorf("authentication failed: %w", err)
-			}
+	// Try authentication if credentials are provided
+	if config.Username != "" && config.Password != "" {
+		auth := smtp.PlainAuth("", config.Username, config.Password, host)
+		if err := client.Auth(auth); err != nil {
+			return fmt.Errorf("%w: %w", ErrSMTPAuthFailed, err)
 		}
 	}
 
@@ -436,8 +665,9 @@ func (s *MailService) SendEmail(ctx context.Context, to []string, subject, htmlB
 		return err
 	}
 
-	if config.Host == "" {
-		return errors.New("SMTP not configured")
+	host, port, encryption, err := normalizeSMTPConfig(config)
+	if err != nil {
+		return err
 	}
 
 	// Validate and encode subject once for all recipients
@@ -456,10 +686,9 @@ func (s *MailService) SendEmail(ctx context.Context, to []string, subject, htmlB
 		return fmt.Errorf("invalid from address: %w", err)
 	}
 
-	addr := fmt.Sprintf("%s:%d", config.Host, config.Port)
 	var auth smtp.Auth
 	if config.Username != "" && config.Password != "" {
-		auth = smtp.PlainAuth("", config.Username, config.Password, config.Host)
+		auth = smtp.PlainAuth("", config.Username, config.Password, host)
 	}
 
 	htmlBody = sanitizeEmailContent(htmlBody)
@@ -490,19 +719,8 @@ func (s *MailService) SendEmail(ctx context.Context, to []string, subject, htmlB
 		}
 		toEnvelope := parsedEnvAddr.Address
 
-		switch config.Encryption {
-		case "ssl":
-			if err := s.sendSSL(addr, config, auth, fromEnvelope, toEnvelope, msg); err != nil {
-				return err
-			}
-		case "starttls":
-			if err := s.sendSTARTTLS(addr, config, auth, fromEnvelope, toEnvelope, msg); err != nil {
-				return err
-			}
-		default:
-			if err := smtp.SendMail(addr, auth, fromEnvelope, []string{sanitizeSMTPAddress(toEnvelope)}, msg); err != nil {
-				return err
-			}
+		if err := s.sendMessage(ctx, host, port, encryption, auth, fromEnvelope, toEnvelope, msg); err != nil {
+			return err
 		}
 	}
 
@@ -625,36 +843,19 @@ func sanitizeEmailContent(body string) string {
 	}, body)
 }
 
-// sendSSL sends email using direct SSL/TLS connection.
-func (s *MailService) sendSSL(addr string, config *SMTPConfig, auth smtp.Auth, fromEnvelope, toEnvelope string, msg []byte) error {
-	tlsConfig := &tls.Config{
-		ServerName: config.Host,
-		MinVersion: tls.VersionTLS12,
-	}
+func (s *MailService) sendMessage(ctx context.Context, host string, port int, encryption string, auth smtp.Auth, fromEnvelope, toEnvelope string, msg []byte) error {
+	sendCtx, cancel := context.WithTimeout(ctx, smtpSessionTimeout)
+	defer cancel()
 
-	conn, err := tls.Dial("tcp", addr, tlsConfig)
+	client, cleanup, err := s.openSMTPClient(sendCtx, host, port, encryption)
 	if err != nil {
-		return fmt.Errorf("SSL connection failed: %w", err)
+		return err
 	}
-	defer func() {
-		if closeErr := conn.Close(); closeErr != nil {
-			logger.Log().WithError(closeErr).Warn("failed to close tls conn")
-		}
-	}()
-
-	client, err := smtp.NewClient(conn, config.Host)
-	if err != nil {
-		return fmt.Errorf("failed to create SMTP client: %w", err)
-	}
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			logger.Log().WithError(closeErr).Warn("failed to close smtp client")
-		}
-	}()
+	defer cleanup()
 
 	if auth != nil {
 		if authErr := client.Auth(auth); authErr != nil {
-			return fmt.Errorf("authentication failed: %w", authErr)
+			return fmt.Errorf("%w: %w", ErrSMTPAuthFailed, authErr)
 		}
 	}
 
@@ -682,55 +883,45 @@ func (s *MailService) sendSSL(addr string, config *SMTPConfig, auth smtp.Auth, f
 	return client.Quit()
 }
 
+func parseLegacySMTPAddr(addr string, config *SMTPConfig) (host string, port int, err error) {
+	rawHost, portStr, splitErr := net.SplitHostPort(addr)
+	if splitErr != nil {
+		return "", 0, fmt.Errorf("%w: invalid SMTP host", ErrSMTPInvalidConfig)
+	}
+	port, err = strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return "", 0, fmt.Errorf("%w: invalid SMTP port", ErrSMTPInvalidConfig)
+	}
+	if config != nil && strings.TrimSpace(config.Host) != "" {
+		host, err = ValidateSMTPHost(config.Host)
+		if err != nil {
+			return "", 0, err
+		}
+		return host, port, nil
+	}
+	host, err = ValidateSMTPHost(rawHost)
+	if err != nil {
+		return "", 0, err
+	}
+	return host, port, nil
+}
+
+// sendSSL sends email using direct SSL/TLS connection.
+func (s *MailService) sendSSL(addr string, config *SMTPConfig, auth smtp.Auth, fromEnvelope, toEnvelope string, msg []byte) error {
+	host, port, err := parseLegacySMTPAddr(addr, config)
+	if err != nil {
+		return fmt.Errorf("SSL connection failed: %w", err)
+	}
+	return s.sendMessage(context.Background(), host, port, "ssl", auth, fromEnvelope, toEnvelope, msg)
+}
+
 // sendSTARTTLS sends email using STARTTLS.
 func (s *MailService) sendSTARTTLS(addr string, config *SMTPConfig, auth smtp.Auth, fromEnvelope, toEnvelope string, msg []byte) error {
-	client, err := smtp.Dial(addr)
+	host, port, err := parseLegacySMTPAddr(addr, config)
 	if err != nil {
 		return fmt.Errorf("SMTP connection failed: %w", err)
 	}
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			logger.Log().WithError(closeErr).Warn("failed to close smtp client")
-		}
-	}()
-
-	tlsConfig := &tls.Config{
-		ServerName: config.Host,
-		MinVersion: tls.VersionTLS12,
-	}
-
-	if startTLSErr := client.StartTLS(tlsConfig); startTLSErr != nil {
-		return fmt.Errorf("STARTTLS failed: %w", startTLSErr)
-	}
-
-	if auth != nil {
-		if authErr := client.Auth(auth); authErr != nil {
-			return fmt.Errorf("authentication failed: %w", authErr)
-		}
-	}
-
-	if mailErr := client.Mail(fromEnvelope); mailErr != nil {
-		return fmt.Errorf("MAIL FROM failed: %w", mailErr)
-	}
-
-	if rcptErr := client.Rcpt(sanitizeSMTPAddress(toEnvelope)); rcptErr != nil {
-		return fmt.Errorf("RCPT TO failed: %w", rcptErr)
-	}
-
-	w, err := client.Data()
-	if err != nil {
-		return fmt.Errorf("DATA failed: %w", err)
-	}
-
-	if _, err := w.Write(msg); err != nil {
-		return fmt.Errorf("failed to write message: %w", err)
-	}
-
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("failed to close data writer: %w", err)
-	}
-
-	return client.Quit()
+	return s.sendMessage(context.Background(), host, port, "starttls", auth, fromEnvelope, toEnvelope, msg)
 }
 
 // SendInvite sends an invitation email to a new user.
