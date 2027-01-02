@@ -196,6 +196,8 @@ type MailService struct {
 	reservedGuard *ReservedListenerGuard
 	// exactAllow is a test-only per-instance seam for local listener tests; nil in production.
 	exactAllow func() []netip.Addr
+	// lookupIP is a test-only per-instance seam for DNS resolution tests; nil in production.
+	lookupIP func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 // MailServiceOption configures a MailService at construction time.
@@ -513,7 +515,13 @@ func (s *MailService) blockedOnlyByPrivatePolicy(ctx context.Context, host strin
 
 	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	addrs, err := net.DefaultResolver.LookupNetIP(lookupCtx, "ip", host)
+	lookup := s.lookupIP
+	if lookup == nil {
+		lookup = func(ctx context.Context, h string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", h)
+		}
+	}
+	addrs, err := lookup(lookupCtx, host)
 	if err != nil || len(addrs) == 0 {
 		return false
 	}

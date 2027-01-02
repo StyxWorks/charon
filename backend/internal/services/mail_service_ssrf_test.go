@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/netip"
 	"strconv"
@@ -364,4 +365,199 @@ func TestReadBoolSetting_NilDB(t *testing.T) {
 	got, err := readBoolSetting(nil, NotificationAllowPrivateDestinationsKey, false)
 	require.NoError(t, err)
 	assert.False(t, got)
+}
+
+func TestMailService_NilDBHelpers(t *testing.T) {
+	t.Parallel()
+
+	svc := NewMailService(nil)
+	assert.False(t, svc.privateDestinationsAllowed())
+	assert.Nil(t, svc.dialGuards())
+
+	_, _, _, err := normalizeSMTPConfig(&SMTPConfig{Host: "   ", Port: 587, Encryption: "none"})
+	require.ErrorIs(t, err, ErrSMTPNotConfigured)
+}
+
+func TestMailService_BlockedOnlyByPrivatePolicy_Branches(t *testing.T) {
+	t.Parallel()
+
+	svc := NewMailService(setupMailTestDB(t))
+	svc.envAllowHTTP = false
+	current := svc.addressPolicy()
+
+	// Out-of-range port short-circuits to false.
+	assert.False(t, svc.blockedOnlyByPrivatePolicy(context.Background(), "10.0.0.5", 0, current))
+	assert.False(t, svc.blockedOnlyByPrivatePolicy(context.Background(), "10.0.0.5", 70000, current))
+
+	// Default resolver path (nil lookupIP) handles lookup failure gracefully.
+	assert.False(t, svc.blockedOnlyByPrivatePolicy(context.Background(), "nonexistent.invalid", 587, current))
+
+	// Lookup error returns false.
+	svc.lookupIP = func(_ context.Context, _ string) ([]netip.Addr, error) {
+		return nil, errors.New("dns failure")
+	}
+	assert.False(t, svc.blockedOnlyByPrivatePolicy(context.Background(), "mail.internal", 587, current))
+
+	// Empty lookup result returns false.
+	svc.lookupIP = func(_ context.Context, _ string) ([]netip.Addr, error) {
+		return nil, nil
+	}
+	assert.False(t, svc.blockedOnlyByPrivatePolicy(context.Background(), "mail.internal", 587, current))
+
+	// Private-only hostname returns true.
+	svc.lookupIP = func(_ context.Context, _ string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+	}
+	assert.True(t, svc.blockedOnlyByPrivatePolicy(context.Background(), "mail.internal", 587, current))
+
+	// Hostname with any address allowed by current policy returns false.
+	svc.lookupIP = func(_ context.Context, _ string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("10.0.0.5")}, nil
+	}
+	assert.False(t, svc.blockedOnlyByPrivatePolicy(context.Background(), "mail.internal", 587, current))
+}
+
+func TestMailService_OpenSMTPClient_TLSAndStartTLSFailures(t *testing.T) {
+	t.Parallel()
+
+	// Plain TCP server returning a valid SMTP banner with no STARTTLS capability.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 2; i++ {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			_, _ = conn.Write([]byte("220 localhost ESMTP\r\n"))
+			reader := bufio.NewReader(conn)
+			for {
+				line, readErr := reader.ReadString('\n')
+				if readErr != nil {
+					break
+				}
+				cmd := strings.ToUpper(strings.TrimSpace(line))
+				if strings.HasPrefix(cmd, "EHLO") || strings.HasPrefix(cmd, "HELO") {
+					_, _ = conn.Write([]byte("250 localhost\r\n"))
+				} else if strings.HasPrefix(cmd, "QUIT") {
+					_, _ = conn.Write([]byte("221 Bye\r\n"))
+					break
+				}
+			}
+			_ = conn.Close()
+		}
+	}()
+
+	host, portStr, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+	port, err := strconv.Atoi(portStr)
+	require.NoError(t, err)
+
+	svc := NewMailService(setupMailTestDB(t))
+	allowLoopbackForMailTest(svc)
+
+	_, _, sslErr := svc.openSMTPClient(context.Background(), host, port, "ssl")
+	require.Error(t, sslErr)
+	assert.Contains(t, sslErr.Error(), "SSL connection failed")
+
+	_, _, startTLSErr := svc.openSMTPClient(context.Background(), host, port, "starttls")
+	require.Error(t, startTLSErr)
+	assert.Contains(t, startTLSErr.Error(), "STARTTLS failed")
+
+	<-done
+}
+
+func TestMailService_SendMessage_AuthFailure(t *testing.T) {
+	t.Parallel()
+
+	tlsConf := newTestTLSConfigShared(t)
+	trustTestCertificate(t, nil)
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", tlsConf)
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = conn.Write([]byte("220 localhost ESMTP\r\n"))
+		reader := bufio.NewReader(conn)
+		for {
+			line, readErr := reader.ReadString('\n')
+			if readErr != nil {
+				return
+			}
+			cmd := strings.ToUpper(strings.TrimSpace(line))
+			switch {
+			case strings.HasPrefix(cmd, "EHLO"):
+				_, _ = conn.Write([]byte("250-localhost\r\n250 AUTH PLAIN\r\n"))
+			case strings.HasPrefix(cmd, "AUTH"):
+				_, _ = conn.Write([]byte("535 Authentication credentials invalid\r\n"))
+			case cmd == "*":
+				_, _ = conn.Write([]byte("501 Authentication cancelled\r\n"))
+			case strings.HasPrefix(cmd, "QUIT"):
+				_, _ = conn.Write([]byte("221 Bye\r\n"))
+				return
+			}
+		}
+	}()
+
+	host, portStr, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+	port, err := strconv.Atoi(portStr)
+	require.NoError(t, err)
+
+	db := setupMailTestDB(t)
+	svc := NewMailService(db)
+	allowLoopbackForMailTest(svc)
+	require.NoError(t, svc.SaveSMTPConfig(&SMTPConfig{
+		Host:        host,
+		Port:        port,
+		Username:    "user",
+		Password:    "wrong",
+		FromAddress: "sender@example.com",
+		Encryption:  "ssl",
+	}))
+
+	err = svc.SendEmail(context.Background(), []string{"recipient@example.com"}, "Subj", "Body")
+	require.ErrorIs(t, err, ErrSMTPAuthFailed)
+}
+
+func TestMailService_ParseLegacySMTPAddrAndSendErrors(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := parseLegacySMTPAddr("no-port", nil)
+	require.ErrorIs(t, err, ErrSMTPInvalidConfig)
+
+	for _, bad := range []string{"smtp.example.com:0", "smtp.example.com:abc", "smtp.example.com:70000"} {
+		_, _, err = parseLegacySMTPAddr(bad, nil)
+		require.ErrorIs(t, err, ErrSMTPInvalidConfig, "addr=%q", bad)
+	}
+
+	_, _, err = parseLegacySMTPAddr("smtp.example.com:25", &SMTPConfig{Host: "bad host"})
+	require.ErrorIs(t, err, ErrSMTPInvalidConfig)
+
+	host, port, err := parseLegacySMTPAddr("203.0.113.10:25", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.10", host)
+	assert.Equal(t, 25, port)
+
+	_, _, err = parseLegacySMTPAddr("bad host:25", &SMTPConfig{})
+	require.ErrorIs(t, err, ErrSMTPInvalidConfig)
+
+	svc := NewMailService(setupMailTestDB(t))
+	err = svc.sendSSL("no-port", nil, nil, "a@example.com", "b@example.com", []byte("msg"))
+	require.ErrorIs(t, err, ErrSMTPInvalidConfig)
+	assert.Contains(t, err.Error(), "SSL connection failed")
+
+	err = svc.sendSTARTTLS("no-port", nil, nil, "a@example.com", "b@example.com", []byte("msg"))
+	require.ErrorIs(t, err, ErrSMTPInvalidConfig)
+	assert.Contains(t, err.Error(), "SMTP connection failed")
 }
