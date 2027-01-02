@@ -1285,9 +1285,8 @@ RUN chmod +x /docker-entrypoint.sh
 # Hub mirror retry helper, sourced by the startup script (sourced, not executed, so no chmod)
 COPY .docker/cscli-hub-mirror.sh /usr/local/lib/charon/cscli-hub-mirror.sh
 
-# Copy utility scripts (used for DB recovery and maintenance)
-COPY --chown=charon:charon scripts/ /app/scripts/
-RUN chmod +x /app/scripts/db-recovery.sh
+# Copy utility script (used for DB recovery and maintenance)
+COPY --chown=charon:charon --chmod=0755 scripts/db-recovery.sh /app/scripts/db-recovery.sh
 
 # License notices for bundled third-party software
 COPY --chown=charon:charon THIRD_PARTY_NOTICES.md /app/THIRD_PARTY_NOTICES.md

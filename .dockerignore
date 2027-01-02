@@ -164,8 +164,8 @@ dist/
 # -----------------------------------------------------------------------------
 # Build-only helper scripts — used by .github/workflows/toolchain-image.yml and
 # the quality-checks.yml verify-toolchain-pin / bats jobs from a plain checkout,
-# never from inside a built container. The Dockerfile's `COPY scripts/` would
-# otherwise ship them into /app/scripts/ in the runtime image.
+# never from inside a built container. Excluded to keep the build context small
+# (the Dockerfile copies only scripts/db-recovery.sh into /app/scripts/).
 # -----------------------------------------------------------------------------
 scripts/tests/
 scripts/ci/
