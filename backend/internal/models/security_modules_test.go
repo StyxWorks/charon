@@ -112,6 +112,8 @@ func TestModuleEnabled_TruthTable(t *testing.T) {
 			got, err := models.WAFEnabled(db, row, tc.static)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.want, models.WAFEnabledFromSetting(tc.setting, row, tc.static),
+				"a value the caller already read gives the same decision")
 		})
 	}
 }

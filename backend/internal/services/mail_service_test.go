@@ -1034,7 +1034,7 @@ func TestMailService_TestConnection_StartTLSSuccessWithAuth(t *testing.T) {
 func TestMailService_TestConnection_NoneSuccess(t *testing.T) {
 	t.Parallel()
 
-	tlsConf, _ := newTestTLSConfig(t)
+	tlsConf := newTestTLSConfig(t)
 	addr, cleanup := startMockSMTPServer(t, tlsConf, false, false)
 	defer cleanup()
 
@@ -1138,7 +1138,7 @@ func TestMailService_SendEmail_ContextCancelled(t *testing.T) {
 	assert.Contains(t, err.Error(), "context cancelled")
 }
 
-func newTestTLSConfig(t *testing.T) (cfg *tls.Config, caPEM []byte) {
+func newTestTLSConfig(t *testing.T) *tls.Config {
 	t.Helper()
 
 	caKey, err := rsa.GenerateKey(rand.Reader, 3072)
@@ -1155,10 +1155,6 @@ func newTestTLSConfig(t *testing.T) (cfg *tls.Config, caPEM []byte) {
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 	}
-
-	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
-	require.NoError(t, err)
-	caPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
 
 	leafKey, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
@@ -1186,7 +1182,7 @@ func newTestTLSConfig(t *testing.T) (cfg *tls.Config, caPEM []byte) {
 	cert, err := tls.X509KeyPair(leafCertPEM, leafKeyPEM)
 	require.NoError(t, err)
 
-	return &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}, caPEM
+	return &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 }
 
 func trustTestCertificate(t *testing.T, _ []byte) {

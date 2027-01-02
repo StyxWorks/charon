@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/styxworks/charon/backend/internal/api/middleware"
 	"github.com/styxworks/charon/backend/internal/config"
@@ -19,6 +23,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/security/selfhop"
 	"github.com/styxworks/charon/backend/internal/services"
 	"github.com/styxworks/charon/backend/internal/testutil"
+	"github.com/styxworks/charon/backend/internal/testutil/gormfault"
 )
 
 // guardCountryService returns a GeoIP service that resolves every address to the United States, for country-list guard
@@ -102,6 +107,157 @@ func TestManagementAccessGet_ReadErrorIs500(t *testing.T) {
 	h := NewManagementAccessHandler(db, "", nil)
 	w := guardDo(t, guardRouter(t, http.MethodGet, "/security/management-access", h.Get), http.MethodGet, "/security/management-access", "")
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+// unreadableSwitchDB returns a database whose access control switch is on and cannot be read. A list is chosen for
+// Charon's own interface when chosen is true. "office" admits the caller and "elsewhere" does not.
+func unreadableSwitchDB(t *testing.T, chosen bool) *gorm.DB {
+	t.Helper()
+	db := aclGuardDB(t, nil)
+	require.NoError(t, db.Create(&models.Setting{Key: models.SecurityACLEnabledSettingKey, Value: "true", Category: "security", Type: "bool"}).Error)
+	require.NoError(t, db.Create(&models.AccessList{UUID: "office", Name: "office", Type: "whitelist", Enabled: true, IPRules: aclGuardRules("192.0.2.0/24")}).Error)
+	require.NoError(t, db.Create(&models.AccessList{UUID: "elsewhere", Name: "elsewhere", Type: "whitelist", Enabled: true, IPRules: aclGuardRules("203.0.113.0/24")}).Error)
+	if chosen {
+		require.NoError(t, services.WriteManagementLists(db, []string{"office"}))
+	}
+	gormfault.Inject(t, db, gormfault.Query, "settings", gormfault.VarIs(models.SecurityACLEnabledSettingKey))
+	return db
+}
+
+// TestManagementAccessGet_UnreadableACLSwitch: with the access control switch unreadable, the handler reports the
+// failure instead of answering that chosen lists are not enforced. Without a choice the switch does not matter.
+func TestManagementAccessGet_UnreadableACLSwitch(t *testing.T) {
+	const path = "/security/management-access"
+	h := NewManagementAccessHandler(unreadableSwitchDB(t, true), "", nil)
+	w := guardDo(t, guardRouter(t, http.MethodGet, path, h.Get), http.MethodGet, path, "")
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+
+	h = NewManagementAccessHandler(unreadableSwitchDB(t, false), "", nil)
+	w = guardDo(t, guardRouter(t, http.MethodGet, path, h.Get), http.MethodGet, path, "")
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.JSONEq(t, `{"lists":[],"enforced":false}`, w.Body.String())
+}
+
+// TestManagementAccessPut_UnreadableACLSwitch: a choice that cannot be judged is not saved. No choice, and any choice
+// of an emergency bypass request, cannot lock the caller out, so they are saved without the switch.
+func TestManagementAccessPut_UnreadableACLSwitch(t *testing.T) {
+	const path = "/security/management-access"
+	cases := map[string]struct {
+		bypass     bool
+		body       string
+		wantStatus int
+		wantStored []string
+		wantBody   string
+		wantLogged bool
+	}{
+		"a list": {
+			body: `{"list_uuids":["elsewhere"]}`, wantStatus: http.StatusInternalServerError, wantStored: []string{"office"},
+			wantBody: `{"error":"failed to check management access"}`, wantLogged: true,
+		},
+		"no list": {
+			body: `{"list_uuids":[]}`, wantStatus: http.StatusOK, wantStored: nil, wantBody: `{"lists":[],"enforced":false}`,
+		},
+		"no list, bypass": {
+			bypass: true, body: `{"list_uuids":[]}`, wantStatus: http.StatusOK, wantStored: nil,
+			wantBody: `{"lists":[],"enforced":false}`,
+		},
+		"a list, bypass": {
+			bypass: true, body: `{"list_uuids":["elsewhere"]}`, wantStatus: http.StatusOK, wantStored: []string{"elsewhere"},
+			wantBody:   `{"lists":[{"uuid":"elsewhere","name":"elsewhere","type":"whitelist","enabled":true}],"enforced":false}`,
+			wantLogged: true,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			db := unreadableSwitchDB(t, true)
+			logs := captureLogrusOutput(t)
+			h := NewManagementAccessHandler(db, "", nil)
+			r := guardRouter(t, http.MethodPut, path, func(c *gin.Context) {
+				if tc.bypass {
+					c.Set(middleware.EmergencyBypassContextKey, true)
+				}
+				h.Put(c)
+			})
+
+			w := guardDo(t, r, http.MethodPut, path, tc.body)
+			assert.Equal(t, tc.wantStatus, w.Code)
+			assert.JSONEq(t, tc.wantBody, w.Body.String())
+			stored, err := services.ManagementListUUIDs(db)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tc.wantStored, stored)
+			assert.Equal(t, tc.wantLogged, strings.Contains(logs.String(), "injected query failure"), logs.String())
+		})
+	}
+}
+
+// TestManagementGuard_UnreadableACLSwitch: the other guarded changes need the switch only when a list is chosen, and
+// neither for a bypass request nor for the change that switches access control on.
+func TestManagementGuard_UnreadableACLSwitch(t *testing.T) {
+	guard := func(t *testing.T, chosen bool) managementGuard {
+		t.Helper()
+		return newManagementGuard(unreadableSwitchDB(t, chosen), "", nil)
+	}
+
+	c, w := aclGuardContext(t, http.MethodPost, "")
+	assert.True(t, refuseAdminAllowList(c, guard(t, true), ""))
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+
+	c, w = aclGuardContext(t, http.MethodPost, "")
+	assert.False(t, refuseAdminAllowList(c, guard(t, false), ""), "no list is chosen")
+	assert.Empty(t, w.Body.String())
+
+	c, w = aclGuardContext(t, http.MethodPost, "")
+	c.Set(middleware.EmergencyBypassContextKey, true)
+	assert.False(t, refuseAdminAllowList(c, guard(t, true), ""), "a bypass request")
+	assert.Empty(t, w.Body.String())
+
+	c, _ = aclGuardContext(t, http.MethodPost, "")
+	assert.True(t, allowACLEnable(c, guard(t, true)), "the change decides the switch, and the list admits the caller")
+}
+
+// TestGeoIPReplace_UnreadableACLSwitch: a country database is replaced without the switch when no list is chosen. With
+// a chosen list the change cannot be judged, and the old database stays.
+func TestGeoIPReplace_UnreadableACLSwitch(t *testing.T) {
+	for name, chosen := range map[string]bool{"a list is chosen": true, "no list is chosen": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newGeoIPDBFixture(t, geoipDBOptions{})
+			if chosen {
+				require.NoError(t, services.WriteManagementLists(f.db, []string{"office"}))
+			}
+			gormfault.Inject(t, f.db, gormfault.Query, "settings", gormfault.VarIs(models.SecurityACLEnabledSettingKey))
+
+			w := f.replace(validUpload(t, 1_700_000_000))
+			assert.Equal(t, !chosen, w.Code == http.StatusOK, "%d %s", w.Code, w.Body.String())
+			_, err := os.Stat(f.dataPath)
+			assert.Equal(t, chosen, os.IsNotExist(err), "the uploaded database is installed only when it could be judged")
+		})
+	}
+}
+
+// TestGeoIPReplace_JudgesTheUploadWhileAccessControlIsOn: a country database that puts the caller outside the chosen
+// list is refused while access control is on, and installed while it is off.
+func TestGeoIPReplace_JudgesTheUploadWhileAccessControlIsOn(t *testing.T) {
+	for name, aclOn := range map[string]bool{"access control on": true, "access control off": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newGeoIPDBFixture(t, geoipDBOptions{})
+			require.NoError(t, f.db.Create(&models.AccessList{UUID: "germany", Name: "Germany", Type: "geo_whitelist", Enabled: true, CountryCodes: "DE"}).Error)
+			require.NoError(t, services.WriteManagementLists(f.db, []string{"germany"}))
+			require.NoError(t, f.db.Create(&models.Setting{
+				Key: models.SecurityACLEnabledSettingKey, Value: strconv.FormatBool(aclOn), Category: "security", Type: "bool",
+			}).Error)
+
+			w := f.replace(validUpload(t, 1_700_000_000)) // places every address in the United States
+			_, err := os.Stat(f.dataPath)
+			if aclOn {
+				assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+				assert.Equal(t, codeManagementLockout, guardCode(t, w))
+				assert.ErrorIs(t, err, os.ErrNotExist, "the upload is not installed")
+				return
+			}
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.NoError(t, err, "the upload is installed")
+		})
+	}
 }
 
 func TestManagementAccessPut_Guard1RefusesLockout(t *testing.T) {

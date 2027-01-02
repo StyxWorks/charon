@@ -422,7 +422,7 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 
 	// Choose the access lists that protect Charon's own interface, once, from the previous settings (an upgrade keeps
 	// today's effective result). A failure is retried on the next start.
-	if err := services.SeedManagementListsOnce(db, services.ACLEnabled(services.SettingGetter(db), cfg.Security)); err != nil {
+	if err := seedManagementLists(db, cfg.Security); err != nil {
 		logger.Log().WithError(err).Warn("Failed to choose the management access lists — continuing startup, retried on the next start")
 	}
 
@@ -493,6 +493,10 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	if cerb == nil {
 		cerb = cerberus.New(cfg.Security, db)
 	}
+	// Read once after the steps above that can change the stored security state, so the whole state is in memory when the
+	// database fails later. The first request still reads it again, so a change made later in the start-up is not missed.
+	cerb.ReadStoredState()
+	cerb.InvalidateCache()
 
 	router.GET("/api/v1/health", cerb.RateLimitMiddleware(), handlers.HealthHandler)
 	// gin does not route HEAD to a GET route, so HEAD is registered explicitly:
@@ -589,6 +593,11 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 	for _, fixup := range credentialRestoreFixups(secrets) {
 		backupService.AddRestoreFixup(fixup.name, fixup.run)
 	}
+	// Comes after every fix-up that can write settings, so the next request is judged by the restored state.
+	backupService.AddRestoreFixup("security_settings_cache", func(context.Context, *gorm.DB) error {
+		cerb.InvalidateCache()
+		return nil
+	})
 	backupService.SetRemoteUploadHook(backupRemoteService.TriggerUpload) // spec §3.7
 	if gate != nil {
 		// Scheduled backups wait (not dropped) while an optimization is pending.
@@ -1661,6 +1670,16 @@ func reapplyProxyConfig(mgr proxyConfigReapplier) {
 // goroutine, so the caller never waits for Caddy.
 func backgroundReapply(mgr proxyConfigReapplier) func() {
 	return func() { go reapplyProxyConfig(mgr) }
+}
+
+// seedManagementLists runs the one-time choice of the management access lists. It needs the access control switch: when
+// that cannot be read, nothing is chosen or stored, so the next start makes the choice.
+func seedManagementLists(db *gorm.DB, static config.SecurityConfig) error {
+	aclOn, err := services.StoredACLEnabled(db, static)
+	if err != nil {
+		return err
+	}
+	return services.SeedManagementListsOnce(db, aclOn)
 }
 
 // warnUnrecognisedCerberusSwitches logs one warning per Cerberus switch key that holds a value other than true or false.

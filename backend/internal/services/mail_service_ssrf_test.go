@@ -197,7 +197,7 @@ func TestMailService_TestConnection_UnknownEncryptionErrors(t *testing.T) {
 func TestMailService_ReservedPortGuardBlocksDial(t *testing.T) {
 	t.Parallel()
 
-	tlsConf, _ := newTestTLSConfig(t)
+	tlsConf := newTestTLSConfig(t)
 	addr, cleanup := startMockSMTPServer(t, tlsConf, false, false)
 	defer cleanup()
 
@@ -229,7 +229,7 @@ func TestMailService_ReservedPortGuardBlocksDial(t *testing.T) {
 func TestMailService_SendEmail_NoneSuccess(t *testing.T) {
 	t.Parallel()
 
-	tlsConf, _ := newTestTLSConfig(t)
+	tlsConf := newTestTLSConfig(t)
 	addr, cleanup := startMockSMTPServer(t, tlsConf, false, false)
 	defer cleanup()
 

@@ -16,6 +16,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/security"
+	"github.com/styxworks/charon/backend/internal/testutil/gormfault"
 )
 
 func managementTestDB(t *testing.T) *gorm.DB {
@@ -81,15 +82,20 @@ func TestACLEnabled(t *testing.T) {
 	assert.False(t, ACLEnabled(setting("", false), config.SecurityConfig{ACLMode: "disabled"}))
 }
 
-func TestSettingGetter(t *testing.T) {
+func TestStoredACLEnabled(t *testing.T) {
 	db := managementTestDB(t)
-	get := SettingGetter(db)
-	_, ok := get("security.acl.enabled")
-	assert.False(t, ok)
-	require.NoError(t, db.Create(&models.Setting{Key: "security.acl.enabled", Value: "true"}).Error)
-	value, ok := get("security.acl.enabled")
-	assert.True(t, ok)
-	assert.Equal(t, "true", value)
+	on, err := StoredACLEnabled(db, config.SecurityConfig{ACLMode: "enabled"})
+	require.NoError(t, err)
+	assert.True(t, on, "no stored switch uses the static mode")
+
+	require.NoError(t, db.Create(&models.Setting{Key: models.SecurityACLEnabledSettingKey, Value: "false"}).Error)
+	on, err = StoredACLEnabled(db, config.SecurityConfig{ACLMode: "enabled"})
+	require.NoError(t, err)
+	assert.False(t, on, "a stored off beats the static mode")
+
+	gormfault.Inject(t, db, gormfault.Query, "settings", nil)
+	_, err = StoredACLEnabled(db, config.SecurityConfig{ACLMode: "enabled"})
+	require.Error(t, err, "a failed read is not taken for a switch that is not stored")
 }
 
 func TestSeedManagementListsOnce_Matrix(t *testing.T) {

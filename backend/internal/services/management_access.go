@@ -49,7 +49,7 @@ type ManagementVerdict struct {
 }
 
 // ACLEnabled reports whether access control is on. The runtime switch in the settings wins; without one the static
-// configuration decides. getSetting is the settings lookup (a cache in the middleware, the database elsewhere).
+// configuration decides. getSetting is the settings lookup, for example a cache. StoredACLEnabled reads the database.
 func ACLEnabled(getSetting func(key string) (string, bool), cfg config.SecurityConfig) bool {
 	if val, ok := getSetting(models.SecurityACLEnabledSettingKey); ok {
 		return strings.EqualFold(val, "true")
@@ -57,16 +57,15 @@ func ACLEnabled(getSetting func(key string) (string, bool), cfg config.SecurityC
 	return cfg.ACLMode == "enabled"
 }
 
-// SettingGetter returns a settings lookup that reads the database for each key.
-func SettingGetter(db *gorm.DB) func(key string) (string, bool) {
-	return func(key string) (string, bool) {
-		var row models.Setting
-		err := db.Where("key = ?", key).First(&row).Error
-		if err != nil {
-			return "", false
-		}
-		return row.Value, true
+// StoredACLEnabled is ACLEnabled with the runtime switch read from the database. A failed read is returned as an error,
+// so the caller does not take it for a switch that is not stored.
+func StoredACLEnabled(db *gorm.DB, cfg config.SecurityConfig) (bool, error) {
+	var row models.Setting
+	err := db.Where("key = ?", models.SecurityACLEnabledSettingKey).First(&row).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, fmt.Errorf("read %s setting: %w", models.SecurityACLEnabledSettingKey, err)
 	}
+	return ACLEnabled(func(string) (string, bool) { return row.Value, err == nil }, cfg), nil
 }
 
 // ParseManagementListUUIDs decodes the stored management set, a JSON array of access-list UUIDs. Blank and duplicate

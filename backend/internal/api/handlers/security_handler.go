@@ -1190,9 +1190,9 @@ func upsertSetting(db *gorm.DB, setting models.Setting) error {
 func allowACLEnable(c *gin.Context, guard managementGuard) bool {
 	st, err := guard.current(callerAddress(c))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check management access"})
+		respondCheckFailed(c, err)
 		return false
 	}
-	st.aclOn = true
+	st.turnsACLOn = true
 	return !guard.refuses(c, st)
 }

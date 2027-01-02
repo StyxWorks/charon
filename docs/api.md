@@ -420,7 +420,7 @@ The access lists that protect Charon's own interface, shown on the Access Lists 
 | `GET /security/management-access` | Management users | Returns the chosen lists (`uuid`, `name`, `type`, `enabled`) and `enforced`, which is true when access control is on and at least one chosen list is enabled. |
 | `PUT /security/management-access` | Admin | Body `{"list_uuids": ["..."]}`. An empty list means not restricted. |
 
-Errors: `400` with `management_list_unknown` (names the `uuid`) or `access_list_invalid`; `403` with `management_access_would_lock_out` when the change would lock you out. Deleting an access list that is chosen here returns `409` with `access_list_in_use`. Replacing or reloading the country database returns `409` with `management_access_would_lock_out` when the calling admin would be refused, and the old database stays in use.
+Errors: `400` with `management_list_unknown` (names the `uuid`) or `access_list_invalid`; `403` with `management_access_would_lock_out` when the change would lock you out. Deleting an access list that is chosen here returns `409` with `access_list_in_use`. Replacing or reloading the country database returns `409` with `management_access_would_lock_out` when the calling admin would be refused, and the old database stays in use. If Charon cannot read a setting that the request needs, the answer is `500` and nothing is changed.
 
 ---
 
