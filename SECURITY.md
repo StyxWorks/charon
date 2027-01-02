@@ -87,6 +87,31 @@ Review 2027-01-23.
 
 ---
 
+### [HIGH] CVE-2026-159452 · SQLite FTS5
+
+| Field | Value |
+| --- | --- |
+| **ID** | CVE-2026-159452 |
+| **Severity** | High |
+| **Status** | Awaiting Upstream (suppressed for `sqlite` and `sqlite-libs` in `.grype.yaml`) |
+
+**What**
+A heap overflow in SQLite's FTS5 full-text search, fixed in SQLite 3.55.0. Alpine publishes no fixed build yet
+(`sqlite` 3.54.1-r2 is the newest in v3.25).
+
+**Where**
+
+- Component: Alpine's `sqlite` (the `sqlite3` command-line tool) and `sqlite-libs` packages.
+- Target fix: an Alpine `sqlite` build that includes the upstream fix, or the removal of both packages (#2560).
+
+**How**
+The flaw needs a crafted FTS5 index and a column-filtered `MATCH` query. Charon has no FTS5 tables, and its server does
+not use these packages. No program in the image loads the library, and only the database recovery script runs the tool,
+by hand, on Charon's own database.
+Review 2027-01-23.
+
+---
+
 ## Security Features
 
 ### Server-Side Request Forgery (SSRF) Protection
