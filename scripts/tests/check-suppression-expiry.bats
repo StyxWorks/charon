@@ -282,19 +282,18 @@ EOF
 }
 
 @test "20 live tree: real repository files report their current state" {
-  # Documents reality rather than asserting a clean tree. The nine dated
-  # suppressions are: 6 grype, 2 SECURITY.md, 1 CodeQL. At 2026-12-30 all are
-  # current. At 2027-01-24 the six grype entries (4 SQLite, 2 BusyBox) and the
-  # two SECURITY.md entries (2027-01-23) have passed. The CodeQL entry is due
+  # Documents reality rather than asserting a clean tree. The four dated
+  # suppressions are: 2 grype (BusyBox), 1 SECURITY.md (BusyBox), 1 CodeQL.
+  # At 2026-12-30 all are current. At 2027-01-24 the two grype entries and the
+  # SECURITY.md entry (2027-01-23) have passed. The CodeQL entry is due
   # 2027-03-29.
   run env TODAY=2026-12-30 bash "$SCRIPT_UNDER_TEST"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"9 dated entries checked, 0 failing."* ]]
+  [[ "$output" == *"4 dated entries checked, 0 failing."* ]]
 
   run env TODAY=2027-01-24 bash "$SCRIPT_UNDER_TEST"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"9 dated entries checked, 8 failing."* ]]
-  [[ "$output" == *"SECURITY.md: [HIGH] CVE-2026-154739"* ]]
+  [[ "$output" == *"4 dated entries checked, 3 failing."* ]]
   [[ "$output" == *"SECURITY.md: [HIGH] CVE-2026-157324"* ]]
   [[ "$output" != *"codeql-suppressions.yml"* ]]
 
