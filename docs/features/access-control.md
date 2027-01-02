@@ -129,6 +129,10 @@ If you prefer not to use the card, you can place the file yourself:
 
 For where to get a map and how to fix a missing one, see [Country Access Lists Are Not Being Enforced](../troubleshooting/geoip-database.md).
 
+#### Where the Included Map Comes From
+
+This product includes GeoLite Data created by MaxMind, available from <https://www.maxmind.com>.
+
 ### Entries Required for Allow Lists
 
 - An **enabled allow list** needs at least one entry, such as an IP address, an IP range or a country. Charon will not save an enabled allow list that is empty.
