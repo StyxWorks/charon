@@ -311,6 +311,7 @@ jobs:
             ALPINE_IMAGE=${{ steps.alpine.outputs.image }}
             CADDY_BUILDER_SRC=toolchain-prebuilt
             CROWDSEC_BUILDER_SRC=toolchain-prebuilt
+            REQUIRE_GEOIP_DB=true
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: true

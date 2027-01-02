@@ -81,6 +81,13 @@ build_log() {
   grep -q "^digest=sha256:" "$GITHUB_OUTPUT"
 }
 
+@test "every platform build fails without the country database" {
+  export BUILD_ARCH=arm64 IS_FORK_PR=true
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -qF -- "--build-arg REQUIRE_GEOIP_DB=true" <<< "$(build_log)"
+}
+
 @test "fork PR amd64 loads the image locally and never pushes" {
   export BUILD_ARCH=amd64 IS_FORK_PR=true HAS_DOCKERHUB_TOKEN=true
   run bash "$SCRIPT"

@@ -16,7 +16,8 @@ branches). Its digests and their `caddy-crowdsec-<hash>` key tags are protected,
 everything they reference (platform children, attestations, signatures).
 
 - A release tag whose `Dockerfile` never mentions the toolchain predates it and is skipped
-  (logged). A tag or expected branch that mentions it but has no single well-formed
+  (logged). So is a `geolite2-country-YYYYMMDD` tag, which names a country database and not a
+  Charon build. Any other tag, or expected branch, that mentions it but has no single well-formed
   `ARG CHARON_TOOLCHAIN_TAG` / `ARG CHARON_TOOLCHAIN_DIGEST` pair fails closed.
 - Fails closed (no deletions for the toolchain image, exit 1) when the checkout is shallow
   (`fetch-depth: 0` is set for this matrix entry), a fetch fails, an expected branch is

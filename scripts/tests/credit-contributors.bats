@@ -144,6 +144,12 @@ make_history_repo() {
   [ "$output" = "$(printf 'tag=v1.2.3\nmode=add\non_missing=skip')" ]
 }
 
+@test "resolve-target credits nobody for a country database release" {
+  run_cc resolve-target --event release --event-tag geolite2-country-20261229 --repo StyxWorks/charon
+  [ "$status" -eq 0 ]
+  [ "$output" = "tag=" ]
+}
+
 @test "resolve-target refuses a release tag that is not vX.Y.Z" {
   run_cc resolve-target --event release --event-tag 1.2.3 --repo StyxWorks/charon
   [ "$status" -eq 2 ]

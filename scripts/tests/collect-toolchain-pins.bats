@@ -144,6 +144,25 @@ EOF
   [[ "$output" == *"skipped refs/tags/v0.1.0: predates the toolchain image"* ]]
 }
 
+@test "a country database tag pins nothing, whatever its Dockerfile says" {
+  base_refs
+  write_pin 6 106; snapshot; git -C "$REPO" tag geolite2-country-20261229
+  printf 'FROM scratch\n# built from ghcr.io/styxworks/charon-toolchain\n' > "$REPO/Dockerfile"
+  snapshot; git -C "$REPO" tag geolite2-country-20270105
+  run_collect
+  [ "$status" -eq 0 ]
+  [[ "$(pins)" != *"geolite2-country"* ]]
+  [[ "$output" == *"skipped refs/tags/geolite2-country-20261229: a country database, not a Charon build"* ]]
+}
+
+@test "a tag that only resembles a country database tag is still read" {
+  base_refs
+  write_pin 6 106; snapshot; git -C "$REPO" tag geolite2-country-20261229-rc1
+  run_collect
+  [ "$status" -eq 0 ]
+  pins | grep -qF "refs/tags/geolite2-country-20261229-rc1"
+}
+
 @test "a release tag that mentions the toolchain but has no digest pin fails closed" {
   base_refs
   printf 'FROM scratch\n# built from ghcr.io/styxworks/charon-toolchain\n' > "$REPO/Dockerfile"

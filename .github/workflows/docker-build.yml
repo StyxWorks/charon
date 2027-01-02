@@ -552,7 +552,7 @@ jobs:
   # toolchain image (see PR #1300); the builder stages were
   # always $BUILDPLATFORM cross-compiled (never QEMU-emulated) regardless. QEMU on
   # build-arm64 still runs only the final arm64 stage's RUN lines (apk, setcap,
-  # GeoIP fetch, verification).
+  # verification).
   #
   # NOTE on retry mechanism: docker/build-push-action cannot be nested inside
   # nick-fields/retry (retry's `command:` only accepts a shell string, not a `uses:`

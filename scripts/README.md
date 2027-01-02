@@ -93,6 +93,13 @@ shellcheck scripts/generate-changelog.sh scripts/ci/*.sh
 The smoke script needs a running Docker daemon and a published or PR image.
 See `docs/issues/whats-new-changelog-manual-test-plan.md` for the manual steps.
 
+## Country Database Script (CI)
+
+`ci/geolite2-release.sh` keeps our own copy of the GeoLite2-Country database, which every image build downloads. The
+weekly workflow `update-geolite2.yml` runs it. Its subcommands are listed in the header comment; see
+[Country Database Updates](../docs/maintenance/geolite2-checksum-update.md) for how the pieces fit together. Shell tests:
+`scripts/tests/geolite2-release.bats` and `scripts/tests/dockerfile-geoip-database.bats`.
+
 ## CI/CD Workflows
 
 Changes to these scripts may trigger CI workflows:

@@ -26,6 +26,8 @@ set -euo pipefail
 readonly CLI_NAME="release-assets"
 # shellcheck source=lib/cli-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/cli-common.sh"
+# shellcheck source=lib/geolite2-tag.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/geolite2-tag.sh"
 
 readonly UPSTREAM_REPO="StyxWorks/charon"
 readonly IMAGE="ghcr.io/styxworks/charon"
@@ -174,18 +176,21 @@ cmd_release_state() {
 
 # Lists published-or-draft releases that are still drafts after the max age.
 # Prints a ::error:: line with the recovery dispatch for each one, and exits 1
-# if any were found.
+# if any were found. Country database drafts have their own workflow.
 cmd_stale_drafts() {
   parse_flags --now --max-age -- "$@"
   local now="${FLAGS[--now]:-$(date +%s)}" max_age="${FLAGS[--max-age]:-$DEFAULT_MAX_DRAFT_AGE}"
   [[ "$now" =~ ^[0-9]+$ && "$max_age" =~ ^[0-9]+$ ]] || die_usage "--now and --max-age must be integers"
 
-  local cutoff=$(( now - max_age )) tag found=0
+  local cutoff=$(( now - max_age )) tag recovery found=0
   while IFS= read -r tag; do
     [[ -n "$tag" ]] || continue
     found=1
-    local version="${tag#v}"
-    echo "::error::Draft ${tag} is older than $(( max_age / 3600 )) h. Recover with: gh workflow run release-assets.yml --ref main -f version=${version} -f mode=publish"
+    recovery="release-assets.yml --ref main -f version=${tag#v} -f mode=publish"
+    if [[ "$tag" =~ $GEOLITE2_TAG_RE ]]; then
+      recovery="update-geolite2.yml --ref main"
+    fi
+    echo "::error::Draft ${tag} is older than $(( max_age / 3600 )) h. Recover with: gh workflow run ${recovery}"
   done < <(jq -r --argjson cutoff "$cutoff" \
     '.[] | select(.isDraft == true) | select((.createdAt | fromdateiso8601) < $cutoff) | .tagName')
   if (( found )); then

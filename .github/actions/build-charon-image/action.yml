@@ -14,10 +14,6 @@ inputs:
     description: Image tag to load locally.
     required: false
     default: charon:local
-  ci:
-    description: Value passed as the CI build-arg.
-    required: false
-    default: 'false'
   builder-src:
     description: >-
       Which source the Caddy / CrowdSec binaries come from:
@@ -82,7 +78,7 @@ runs:
         load: true
         tags: ${{ inputs.tag }}
         build-args: |
-          CI=${{ inputs.ci }}
+          REQUIRE_GEOIP_DB=true
           CADDY_BUILDER_SRC=${{ steps.srcsel.outputs.caddy }}
           CROWDSEC_BUILDER_SRC=${{ steps.srcsel.outputs.crowdsec }}
         cache-from: type=gha,scope=charon-integration-image

@@ -40,7 +40,6 @@ jobs:
       - name: Build Docker image (Local)
         uses: ./.github/actions/build-charon-image
         with:
-          ci: 'true'
           # Fork PRs cannot pull the private toolchain image -> compile inline.
           builder-src: ${{ (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository) && 'inline' || 'prebuilt' }}
           # Registry token only for same-repository builds; fork PRs build inline and get none.

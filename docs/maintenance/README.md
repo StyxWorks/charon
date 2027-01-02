@@ -4,25 +4,21 @@ This directory contains operational maintenance guides for keeping Charon runnin
 
 ## Available Guides
 
-### [GeoLite2 Database Checksum Update](geolite2-checksum-update.md)
+### [Country Database Updates (GeoLite2)](geolite2-checksum-update.md)
 
-**When to use:** Docker build fails with GeoLite2-Country.mmdb checksum mismatch
+**When to use:** A Docker build says "no country database", or the weekly database update failed
 
 **Topics covered:**
 
-- Automated weekly checksum verification workflow
-- Manual checksum update procedures (5 minutes)
-- Verification script for checking upstream changes
-- Troubleshooting common checksum issues
-- Alternative sources if upstream mirrors are unavailable
+- Where the bundled country database comes from
+- The weekly update workflow and its pull request
+- Why old copies are deleted, and when
+- Fixing a failed build or a failed update
 
-**Quick fix:**
+**Quick command:**
 
 ```bash
-# Download and update checksum automatically
-NEW_CHECKSUM=$(curl -fsSL "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb" | sha256sum | cut -d' ' -f1)
-sed -i "s/ARG GEOLITE2_COUNTRY_SHA256=.*/ARG GEOLITE2_COUNTRY_SHA256=${NEW_CHECKSUM}/" Dockerfile
-docker build --no-cache -t test .
+gh workflow run update-geolite2.yml --ref main
 ```
 
 ---
@@ -54,7 +50,3 @@ Found a maintenance issue not covered here? Please:
 - **[Runbooks](../runbooks/)** — Emergency procedures and incident response
 - **[Configuration](../configuration/)** — Setup and configuration guides
 - **[Development](../development/)** — Developer environment and workflows
-
----
-
-**Last Updated:** February 2, 2026
