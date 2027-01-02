@@ -1131,14 +1131,16 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # Note: In production, users should provide their own MaxMind license key
 # This uses the publicly available GeoLite2 database
 # In CI, timeout quickly rather than retrying to save build time
-# The download is checked against GEOLITE2_COUNTRY_SHA256; a mismatch only prints a warning because the upstream copy
-# changes between hash updates. A failed or empty download prints a warning and writes the marker
-# /app/geoip/.missing so the runtime can report it. The database lives in /app/geoip, outside the data volume, so a
-# volume mounted over /app/data does not hide it. Operators can place a newer copy in /app/data/geoip, which takes
-# precedence. The build does not fail: the image then ships without a database and country access lists refuse requests.
+# The download is checked against GEOLITE2_COUNTRY_SHA256. A mismatch, failed download, or empty download
+# discards the file, prints a warning, and writes /app/geoip/GeoLite2-Country.mmdb.placeholder and
+# /app/geoip/.missing so the image never ships unverified bytes and the runtime can report the missing database.
+# The database lives in /app/geoip, outside the data volume, so a volume mounted over /app/data does not hide it.
+# Operators can place a newer copy in /app/data/geoip, which takes precedence. The build does not fail: the image
+# then ships without a database and country access lists refuse requests.
 ARG GEOLITE2_COUNTRY_SHA256=693c29da33f7e439593c34f7d0ad78626450379905c014997e6d45939f9a4603
 RUN mkdir -p /app/geoip && \
     db=/app/geoip/GeoLite2-Country.mmdb && \
+    bundled=false && \
     if [ "$CI" = "true" ] || [ "$CI" = "1" ]; then \
         echo "⏱️  CI detected - quick download (10s timeout, no retries)"; \
         wget_opts="-T 10"; \
@@ -1150,11 +1152,14 @@ RUN mkdir -p /app/geoip && \
         && [ -s "$db" ]; then \
         if echo "${GEOLITE2_COUNTRY_SHA256}  $db" | sha256sum -c - >/dev/null 2>&1; then \
             echo "✅ GeoIP downloaded and checksum verified"; \
+            bundled=true; \
         else \
-            echo "WARNING: GeoLite2-Country checksum differs from GEOLITE2_COUNTRY_SHA256 (the upstream copy was updated); keeping the downloaded database." >&2; \
+            echo "WARNING: GeoLite2-Country checksum differs from GEOLITE2_COUNTRY_SHA256; discarding unverified database (run .github/workflows/update-geolite2.yml to refresh the pin)." >&2; \
         fi; \
     else \
         echo "WARNING: GeoLite2-Country database not bundled (download failed or empty)." >&2; \
+    fi && \
+    if [ "$bundled" != "true" ]; then \
         echo "WARNING: The image has no GeoIP database. Country access lists will refuse requests until one is provided in /app/data/geoip or at CHARON_GEOIP_DB_PATH." >&2; \
         rm -f "$db"; \
         touch /app/geoip/GeoLite2-Country.mmdb.placeholder /app/geoip/.missing; \
