@@ -30,7 +30,15 @@ const (
 
 	// MinTokenLength is the minimum required length for the emergency token
 	MinTokenLength = 32
+
+	// Messages of a completed emergency reset. The second one is used when the proxy did not take over the settings.
+	msgEmergencyResetDone            = "All security modules have been disabled. Please reconfigure security settings."
+	msgEmergencyResetProxyNotUpdated = "The security modules are switched off in the settings, " +
+		"but the proxy could not be updated. Existing restrictions may still apply. Check the server logs."
 )
+
+// errNoProxyManager is the apply result of a handler that has no proxy manager.
+var errNoProxyManager = errors.New("no proxy manager is available")
 
 // EmergencyHandler handles emergency security reset operations
 type EmergencyHandler struct {
@@ -247,7 +255,21 @@ func (h *EmergencyHandler) performSecurityReset(c *gin.Context, clientIP string,
 		return
 	}
 
-	h.syncSecurityState(c.Request.Context())
+	if applyErr := h.syncSecurityState(c.Request.Context()); applyErr != nil {
+		details := fmt.Sprintf("Disabled modules: %v, but the proxy could not be updated; "+
+			"existing restrictions may still apply", disabledModules)
+		h.logEnhancedAudit(clientIP, "emergency_reset_proxy_not_updated", details, false, time.Since(startTime))
+		logger.Log().WithFields(logrus.Fields{
+			"ip":               util.SanitizeForLog(clientIP),
+			"action":           "emergency_reset_proxy_not_updated",
+			"disabled_modules": disabledModules,
+			"duration_ms":      time.Since(startTime).Milliseconds(),
+			"error":            util.SanitizeForLog(applyErr.Error()),
+		}).Error("EMERGENCY SECURITY RESET: security modules are switched off in the settings, " +
+			"but the proxy could not be updated; existing restrictions may still apply")
+		respondEmergencyReset(c, msgEmergencyResetProxyNotUpdated, disabledModules, false)
+		return
+	}
 
 	// Log successful reset
 	h.logEnhancedAudit(clientIP, "emergency_reset_success", fmt.Sprintf("Disabled modules: %v", disabledModules), true, time.Since(startTime))
@@ -258,10 +280,16 @@ func (h *EmergencyHandler) performSecurityReset(c *gin.Context, clientIP string,
 		"duration_ms":      time.Since(startTime).Milliseconds(),
 	}).Warn("EMERGENCY SECURITY RESET: All security modules disabled")
 
+	respondEmergencyReset(c, msgEmergencyResetDone, disabledModules, true)
+}
+
+// respondEmergencyReset answers a reset whose settings were saved. proxyApplied says whether the proxy took them over.
+func respondEmergencyReset(c *gin.Context, message string, disabledModules []string, proxyApplied bool) {
 	c.JSON(http.StatusOK, gin.H{
 		"success":          true,
-		"message":          "All security modules have been disabled. Please reconfigure security settings.",
+		"message":          message,
 		"disabled_modules": disabledModules,
+		"proxy_applied":    proxyApplied,
 	})
 }
 
@@ -428,17 +456,16 @@ func (h *EmergencyHandler) logEnhancedAudit(actor, action, details string, succe
 	}
 }
 
-func (h *EmergencyHandler) syncSecurityState(ctx context.Context) {
+// syncSecurityState makes the API and the proxy use the saved settings. A nil result means the proxy runs them.
+// Without a proxy manager the proxy was not reached, so that is an error too.
+func (h *EmergencyHandler) syncSecurityState(ctx context.Context) error {
 	if h.cerberus != nil {
 		h.cerberus.InvalidateCache()
 	}
 	if h.caddyManager == nil {
-		return
+		return errNoProxyManager
 	}
-
-	if err := applyProxyConfigDetached(ctx, h.caddyManager, proxyApplyTimeout); err != nil {
-		logger.Log().WithError(err).Warn("Failed to reload Caddy config after emergency reset")
-	}
+	return applyProxyConfigDetached(ctx, h.caddyManager, proxyApplyTimeout)
 }
 
 // GenerateToken generates a new emergency token with expiration policy

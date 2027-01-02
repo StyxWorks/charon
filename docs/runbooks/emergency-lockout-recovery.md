@@ -161,9 +161,11 @@ curl -X POST https://charon.example.com/api/v1/emergency/security-reset \
     "security.waf.enabled",
     "security.rate_limit.enabled"
   ],
-  "timestamp": "2026-01-26T10:30:45Z"
+  "proxy_applied": true
 }
 ```
+
+`proxy_applied` tells you whether the proxy took over the change. When it is `false`, the security modules are switched off in the settings, but existing restrictions may still apply. Check the server logs for the reason.
 
 #### Step 3: Wait for Settings Propagation
 
@@ -351,10 +353,13 @@ curl -X POST http://localhost:2020/emergency/security-reset \
 ```json
 {
   "success": true,
-  "message": "All security modules have been disabled",
-  "disabled_modules": [...]
+  "message": "All security modules have been disabled. Please reconfigure security settings.",
+  "disabled_modules": [...],
+  "proxy_applied": true
 }
 ```
+
+If `proxy_applied` is `false`, existing restrictions may still apply. Check the server logs for the reason.
 
 #### Step 6: Verify Access Restored
 

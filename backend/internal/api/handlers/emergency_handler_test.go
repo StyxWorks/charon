@@ -198,7 +198,7 @@ func TestEmergencySecurityReset_Success(t *testing.T) {
 // The framework switch is not one of them: it stays on.
 func TestEmergencySecurityReset_PinsResponseAndDisabledValues(t *testing.T) {
 	db := setupEmergencyTestDB(t)
-	handler := NewEmergencyHandler(db)
+	handler := NewEmergencyHandlerWithDeps(db, &mockCaddyManager{}, nil)
 	t.Cleanup(handler.Close)
 	router := setupEmergencyRouter(handler)
 
@@ -230,9 +230,11 @@ func TestEmergencySecurityReset_PinsResponseAndDisabledValues(t *testing.T) {
 		Success         bool     `json:"success"`
 		Message         string   `json:"message"`
 		DisabledModules []string `json:"disabled_modules"`
+		ProxyApplied    bool     `json:"proxy_applied"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	assert.True(t, body.Success)
+	assert.True(t, body.ProxyApplied)
 	assert.Equal(t, "All security modules have been disabled. Please reconfigure security settings.", body.Message)
 	assert.ElementsMatch(t, []string{
 		"security.acl.enabled",
