@@ -249,7 +249,7 @@ func (h *TrustedProxyHandler) refuseTrustChange(c *gin.Context, stored *string) 
 	guard := newManagementGuard(h.db, h.aclMode, h.geoip)
 	st, err := guard.current(callerAddressUnder(c, parseTrustedRanges(trust.Ranges)))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check management access"})
+		respondCheckFailed(c, err)
 		return true
 	}
 	return guard.refuses(c, st)

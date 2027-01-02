@@ -61,19 +61,22 @@ func DefaultSecurityConfigOrZero(db *gorm.DB) (SecurityConfig, error) {
 // A query error on the settings key is returned together with the decision the remaining sources give. The status
 // endpoint and the middleware log it and use that decision; a proxy apply stops on it. A nil db skips the settings key.
 func ResolveModule(db *gorm.DB, key string, row SecurityConfig, rowOn ModuleRowDecision, static bool) (ModuleResolution, error) {
-	value, present, keyErr := readTrimmedSetting(db, key)
-	if keyErr == nil && present {
-		if on, recognised := parseModuleSetting(value); recognised {
-			return ModuleResolution{Enabled: on, FromSetting: true}, nil
-		}
-	}
+	value, _, keyErr := readTrimmedSetting(db, key)
+	return resolveModuleValue(value, row, rowOn, static), wrapModuleError(key, keyErr)
+}
 
+// resolveModuleValue is the decision of ResolveModule for a settings value that was already read. An empty value means
+// the key is not stored or could not be read.
+func resolveModuleValue(value string, row SecurityConfig, rowOn ModuleRowDecision, static bool) ModuleResolution {
+	if on, recognized := ParseModuleSettingValue(value); recognized {
+		return ModuleResolution{Enabled: on, FromSetting: true}
+	}
 	if rowOn != nil {
 		if on, set := rowOn(row); set {
-			return ModuleResolution{Enabled: on}, wrapModuleError(key, keyErr)
+			return ModuleResolution{Enabled: on}
 		}
 	}
-	return ModuleResolution{Enabled: static}, wrapModuleError(key, keyErr)
+	return ModuleResolution{Enabled: static}
 }
 
 // parseModuleSetting interprets a trimmed settings value. Only "true" and "false" (case-insensitive) are recognised.
@@ -201,6 +204,12 @@ func ResolveACL(db *gorm.DB, static bool) (ModuleResolution, error) {
 func WAFEnabled(db *gorm.DB, row SecurityConfig, static bool) (bool, error) {
 	res, err := ResolveWAF(db, row, static)
 	return res.Enabled, err
+}
+
+// WAFEnabledFromSetting returns the resolved WAF state for a WAF settings value that the caller already read, for
+// example from a cache. An empty value means the key is not stored. See ResolveWAF.
+func WAFEnabledFromSetting(value string, row SecurityConfig, static bool) bool {
+	return resolveModuleValue(value, row, wafRowDecision, static).Enabled
 }
 
 // RateLimitEnabled returns the resolved rate-limit state; see ResolveRateLimit.

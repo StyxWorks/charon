@@ -7,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
-	"github.com/styxworks/charon/backend/internal/config"
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
 	"github.com/styxworks/charon/backend/internal/services"
@@ -48,7 +47,7 @@ type managementListSummary struct {
 type managementAccessResponse struct {
 	Lists []managementListSummary `json:"lists"`
 	// Enforced reports whether the chosen lists are applied now: access control is on and at least one chosen list is
-	// enabled.
+	// enabled. It is also false in the answer to a saved change when the switch cannot be read.
 	Enforced bool `json:"enforced"`
 }
 
@@ -60,7 +59,17 @@ func (h *ManagementAccessHandler) Get(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read management access"})
 		return
 	}
-	h.respond(c, http.StatusOK, uuids)
+	applies, err := h.guard().applies(managementState{lists: uuids})
+	if err != nil {
+		logger.Log().WithError(err).Error("Failed to read the access control switch")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read management access"})
+		return
+	}
+	h.respond(c, uuids, applies)
+}
+
+func (h *ManagementAccessHandler) guard() managementGuard {
+	return newManagementGuard(h.db, h.aclMode, h.geoip)
 }
 
 // Put replaces the chosen lists. A choice that would refuse the caller is refused before the write.
@@ -75,10 +84,10 @@ func (h *ManagementAccessHandler) Put(c *gin.Context) {
 		return
 	}
 
-	guard := newManagementGuard(h.db, h.aclMode, h.geoip)
+	guard := h.guard()
 	st, err := guard.current(callerAddress(c))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check management access"})
+		respondCheckFailed(c, err)
 		return
 	}
 	st.lists = uuids
@@ -97,7 +106,13 @@ func (h *ManagementAccessHandler) Put(c *gin.Context) {
 	if h.cerb != nil {
 		h.cerb.InvalidateCache()
 	}
-	h.respond(c, http.StatusOK, uuids)
+	// The choice is saved, so an unreadable switch no longer fails the request. Without the switch, the answer does not
+	// claim that the lists are applied.
+	applies, err := guard.applies(st)
+	if err != nil {
+		logger.Log().WithError(err).Warn("The management access choice was saved, but the access control switch cannot be read")
+	}
+	h.respond(c, uuids, applies)
 }
 
 // knownUUIDs returns the de-duplicated choice. A UUID that names no access list answers 400 and ok is false.
@@ -120,8 +135,9 @@ func (h *ManagementAccessHandler) knownUUIDs(c *gin.Context, requested []string)
 	return uuids, true
 }
 
-// respond writes the chosen lists in their stored order, with the enforcement state.
-func (h *ManagementAccessHandler) respond(c *gin.Context, status int, uuids []string) {
+// respond writes the chosen lists in their stored order, with the enforcement state. applies is the answer of
+// managementGuard.applies.
+func (h *ManagementAccessHandler) respond(c *gin.Context, uuids []string, applies bool) {
 	accessSvc := services.NewAccessListService(h.db)
 	lists := make([]managementListSummary, 0, len(uuids))
 	enabledChosen := false
@@ -133,6 +149,5 @@ func (h *ManagementAccessHandler) respond(c *gin.Context, status int, uuids []st
 		lists = append(lists, managementListSummary{UUID: acl.UUID, Name: acl.Name, Type: acl.Type, Enabled: acl.Enabled})
 		enabledChosen = enabledChosen || acl.Enabled
 	}
-	aclOn := services.ACLEnabled(services.SettingGetter(h.db), config.SecurityConfig{ACLMode: h.aclMode})
-	c.JSON(status, managementAccessResponse{Lists: lists, Enforced: aclOn && enabledChosen})
+	c.JSON(http.StatusOK, managementAccessResponse{Lists: lists, Enforced: applies && enabledChosen})
 }

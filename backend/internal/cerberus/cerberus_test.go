@@ -30,6 +30,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 func setupFullTestDB(t *testing.T) *gorm.DB {
 	db := testutil.OpenMemoryDB(t)
 	require.NoError(t, db.AutoMigrate(
+		&models.SecurityConfig{},
 		&models.Setting{},
 		&models.AccessList{},
 	))

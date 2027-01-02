@@ -184,6 +184,8 @@ Some traffic is never checked against these lists:
 
 Country lists on Charon's own interface follow the same **Allow local network visitors** switch as proxy-host country lists. Country lists that already protected Charon's own interface when you upgraded start with the switch off, so they keep refusing local network visitors until you turn it on yourself. Charon's log names these lists.
 
+**If Charon cannot read its settings,** for example because the database is damaged, it keeps using the lists it read last. If it has just started and has not read them yet, the lists are not applied, so you can still reach the sign-in page. Signing in is still required. Charon writes a warning to its log in both cases. To repair a damaged database, see [Database Recovery](../database-maintenance.md#database-recovery).
+
 **Lock-out protection.** Charon refuses any change that would lock you out, and shows the message "This change would lock you out of Charon." Add your address to the admin whitelist, or choose a different list, then try again. These changes are refused:
 
 - saving the Management access choice;

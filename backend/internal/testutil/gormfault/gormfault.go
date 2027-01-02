@@ -50,7 +50,7 @@ func Inject(t testing.TB, db *gorm.DB, op Op, table string, match func(tx *gorm.
 // statements run normally. n == 0 fails every matching statement, like Inject.
 func InjectNth(t testing.TB, db *gorm.DB, op Op, table string, n int, match func(tx *gorm.DB) bool) {
 	t.Helper()
-	seen := 0
+	var seen atomic.Int64 // statements may run in parallel
 	fn := func(tx *gorm.DB) {
 		if tx.Statement.Table != table {
 			return
@@ -58,8 +58,8 @@ func InjectNth(t testing.TB, db *gorm.DB, op Op, table string, n int, match func
 		if match != nil && !match(tx) {
 			return
 		}
-		seen++
-		if n != 0 && seen != n {
+		count := seen.Add(1)
+		if n != 0 && count != int64(n) {
 			return
 		}
 		_ = tx.AddError(fmt.Errorf("injected %s failure on %s: %w", op, table, errInjected))

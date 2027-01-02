@@ -1,8 +1,10 @@
 package testutil
 
 import (
+	"bytes"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -233,4 +236,26 @@ func CloseDB(t testing.TB, db *gorm.DB) {
 	if err := sqlDB.Close(); err != nil {
 		t.Fatalf("close database: %v", err)
 	}
+}
+
+// DamageTable overwrites the root page of a table in the database file at path, so every read of its rows fails with
+// "database disk image is malformed". The schema and the other tables stay readable. db must be the only user of the
+// file; its connections are dropped, so the next statement reads the file again.
+func DamageTable(t testing.TB, db *gorm.DB, path, table string) {
+	t.Helper()
+	var rootPage, pageSize int64
+	require.NoError(t, db.Raw("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = ?", table).Scan(&rootPage).Error)
+	require.Positive(t, rootPage, "table %s must exist", table)
+	require.NoError(t, db.Raw("PRAGMA page_size").Scan(&pageSize).Error)
+	require.NoError(t, db.Exec("PRAGMA wal_checkpoint(TRUNCATE)").Error)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxIdleConns(0)
+	defer sqlDB.SetMaxIdleConns(1)
+
+	file, err := os.OpenFile(path, os.O_RDWR, 0o600) // #nosec G304 -- the test's own database file
+	require.NoError(t, err)
+	_, err = file.WriteAt(bytes.Repeat([]byte{0xff}, int(pageSize)), (rootPage-1)*pageSize)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
 }

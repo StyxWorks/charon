@@ -53,7 +53,8 @@ func (g managementGuard) accessService() *services.AccessListService {
 // managementState is the access state the guard judges: the stored state with the part under review replaced.
 type managementState struct {
 	clientAddr string
-	aclOn      bool
+	// turnsACLOn is set when the change under review switches access control on. Otherwise the stored switch decides.
+	turnsACLOn bool
 	lists      []string
 	admin      []string
 	// override is the proposed state of one list in the management set, when a list is being edited.
@@ -68,17 +69,36 @@ func (g managementGuard) current(clientAddr string) (managementState, error) {
 	}
 	return managementState{
 		clientAddr: clientAddr,
-		aclOn:      services.ACLEnabled(services.SettingGetter(g.db), config.SecurityConfig{ACLMode: g.aclMode}),
 		lists:      lists,
 		admin:      g.accessService().AdminWhitelistRanges(),
 	}, nil
 }
 
-// refuses reports whether the proposed state would refuse the caller. When it would, the response is written and
-// refuses returns true. A stored list that cannot be used is answered 400 with the list named; an unusable caller
-// address counts as a lock-out.
+// applies reports whether the lists of st are applied: one is chosen and access control is on. The stored switch is read
+// only when it decides, so a state that cannot refuse anyone never fails because the switch cannot be read.
+func (g managementGuard) applies(st managementState) (bool, error) {
+	if len(st.lists) == 0 {
+		return false, nil
+	}
+	if st.turnsACLOn {
+		return true, nil
+	}
+	return services.StoredACLEnabled(g.db, config.SecurityConfig{ACLMode: g.aclMode})
+}
+
+// refuses reports whether the proposed state would refuse the caller. When it would, or when that cannot be decided, the
+// response is written and refuses returns true. A stored list that cannot be used is answered 400 with the list named;
+// an unusable caller address counts as a lock-out.
 func (g managementGuard) refuses(c *gin.Context, st managementState) bool {
-	if middleware.IsEmergencyBypass(c) || !st.aclOn || len(st.lists) == 0 {
+	if middleware.IsEmergencyBypass(c) {
+		return false
+	}
+	applies, err := g.applies(st)
+	if err != nil {
+		respondCheckFailed(c, err)
+		return true
+	}
+	if !applies {
 		return false
 	}
 	verdict, err := g.accessService().EvaluateManagement(st.lists, st.clientAddr, st.admin, st.override)
@@ -89,12 +109,17 @@ func (g managementGuard) refuses(c *gin.Context, st managementState) bool {
 	case errors.As(err, &listErr):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "an access list chosen for Charon's own interface cannot be used", "error_code": codeAccessListInvalid, "list": listErr.List})
 	case err != nil && !errors.Is(err, services.ErrUnusableClientAddress):
-		logger.Log().WithField("error", util.SanitizeForLog(err.Error())).Error("Management access check failed")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check management access"})
+		respondCheckFailed(c, err)
 	default:
 		respondCoded(c, http.StatusForbidden, codeManagementLockout, msgManagementLockout, nil)
 	}
 	return true
+}
+
+// respondCheckFailed logs and answers a change that could not be judged.
+func respondCheckFailed(c *gin.Context, err error) {
+	logger.Log().WithField("error", util.SanitizeForLog(err.Error())).Error("Management access check failed")
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check management access"})
 }
 
 // callerAddress is the address the proxy decided on for this request, as the management checks read it.
@@ -122,7 +147,7 @@ func callerAddressUnder(c *gin.Context, trusted []netip.Prefix) string {
 func refuseAdminAllowList(c *gin.Context, guard managementGuard, proposed string) bool {
 	st, err := guard.current(callerAddress(c))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check management access"})
+		respondCheckFailed(c, err)
 		return true
 	}
 	st.admin = network.SplitAddressList(proposed)
@@ -142,5 +167,9 @@ func (h *SecurityHandler) geoipChangeContext(c *gin.Context) context.Context {
 	if err != nil {
 		return services.WithCandidateGuard(ctx, func(string) error { return err })
 	}
-	return services.WithCandidateGuard(ctx, services.ManagementCandidateCheck(h.db, st.lists, st.clientAddr, st.admin, st.aclOn))
+	applies, err := guard.applies(st)
+	if err != nil {
+		return services.WithCandidateGuard(ctx, func(string) error { return err })
+	}
+	return services.WithCandidateGuard(ctx, services.ManagementCandidateCheck(h.db, st.lists, st.clientAddr, st.admin, applies))
 }
