@@ -19,6 +19,8 @@ const (
 	CredentialFilesDir = "dns-credentials"
 	// credentialFileMode restricts key files to their owner. Caddy runs as the same user as Charon.
 	credentialFileMode os.FileMode = 0o600
+	// credentialTempPattern names a key file while it is written.
+	credentialTempPattern = ".key-*"
 )
 
 // CredentialRef names a set of credentials: a provider's own, or one of its zone credentials.
@@ -121,7 +123,10 @@ func writeCredentialFile(configDir, providerType string, content []byte) (string
 	if holdsContent(path, content) && chmodIfNeeded(path, credentialFileMode) == nil {
 		return path, nil
 	}
-	return path, replaceFile(path, content)
+	if err := replaceFile(path, credentialTempPattern, content); err != nil {
+		return path, fmt.Errorf("write credential file: %w", err)
+	}
+	return path, nil
 }
 
 // holdsContent reports whether path is a regular file, not a link, with exactly this content.
@@ -134,20 +139,22 @@ func holdsContent(path string, content []byte) bool {
 	return err == nil && bytes.Equal(existing, content)
 }
 
-// replaceFile writes content to a temporary file next to path and renames it, so Caddy never reads half a file.
-func replaceFile(path string, content []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".key-*") // created with mode 0600
+// replaceFile writes content to a temporary file next to path and renames it, so path never names half a file. Only the
+// owner can read the file. tempPattern names the temporary file, as in os.CreateTemp.
+func replaceFile(path, tempPattern string, content []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), tempPattern)
 	if err != nil {
-		return fmt.Errorf("create credential file: %w", err)
+		return fmt.Errorf("create temporary file: %w", err)
 	}
-	_, err = tmp.Write(content)
+	// CreateTemp set the mode to 0600, and writing to the existing file keeps it. Sync covers this write too.
+	err = writeFileFunc(tmp.Name(), content, credentialFileMode)
 	err = errors.Join(err, tmp.Sync(), tmp.Close())
 	if err == nil {
-		err = os.Rename(tmp.Name(), path)
+		err = renameFunc(tmp.Name(), path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("write credential file: %w", err)
+		return err
 	}
 	return nil
 }

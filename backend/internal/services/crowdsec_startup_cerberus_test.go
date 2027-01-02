@@ -10,6 +10,7 @@ import (
 	"github.com/styxworks/charon/backend/internal/config"
 	"github.com/styxworks/charon/backend/internal/logger"
 	"github.com/styxworks/charon/backend/internal/models"
+	"github.com/styxworks/charon/backend/internal/testutil/gormfault"
 )
 
 // TestReconcileCrowdSecOnStartup_CerberusCheck pins the boot note: the engine follows the CrowdSec setting only,
@@ -100,6 +101,23 @@ func TestProxyCerberusCheck(t *testing.T) {
 			assert.Equal(t, tc.wantOnOK, check())
 		})
 	}
+}
+
+// TestProxyCerberusCheck_UnreadableValuesUseNextSource pins that the boot check skips a value it cannot read: the row
+// answers for unreadable switch keys, and the static configuration for an unreadable row.
+func TestProxyCerberusCheck_UnreadableValuesUseNextSource(t *testing.T) {
+	db := setupCrowdsecTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Setting{}))
+	require.NoError(t, db.Create(&models.SecurityConfig{Name: models.DefaultSecurityConfigName, Enabled: true}).Error)
+	require.NoError(t, db.Create(&models.Setting{Key: models.CerberusFeatureSettingKey, Value: "false"}).Error)
+	check := ProxyCerberusCheck(db, config.SecurityConfig{CerberusEnabled: false})
+	require.False(t, check(), "the stored switch decides while it can be read")
+
+	gormfault.Inject(t, db, gormfault.Query, "settings", nil)
+	assert.True(t, check(), "the row answers")
+
+	gormfault.Inject(t, db, gormfault.Query, "security_configs", nil)
+	assert.False(t, check(), "the static configuration answers")
 }
 
 // TestReconcileCrowdSecOnStartup_ProxyCerberusCheckLogsWhenSuiteOff runs boot with the real proxy check: the

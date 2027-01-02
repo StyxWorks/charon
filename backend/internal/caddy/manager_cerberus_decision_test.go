@@ -1,7 +1,6 @@
 package caddy
 
 import (
-	"context"
 	"github.com/styxworks/charon/backend/internal/testutil"
 	"strings"
 	"testing"
@@ -91,7 +90,7 @@ func TestComputeEffectiveFlags_CerberusKeyMatrix(t *testing.T) {
 			db := openCerberusDecisionDB(t, tc)
 			manager := NewManager(nil, db, "", "", false, config.SecurityConfig{CerberusEnabled: tc.static})
 
-			cerbOn, _, _, _, _ := manager.computeEffectiveFlags(context.Background())
+			cerbOn := storedFlags(t, manager).Cerberus
 
 			require.Equal(t, tc.wantOn, cerbOn)
 		})

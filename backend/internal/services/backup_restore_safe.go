@@ -471,8 +471,8 @@ func (s *BackupService) restoreBackupSafeLockedWithProgress(filename, passphrase
 	if s.caddyReloader != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		if reloadErr := s.caddyReloader.ApplyConfig(ctx); reloadErr != nil {
-			// F4: log and report caddy_reloaded=false; Caddy's own manager
-			// has already rolled itself back.
+			// F4: log and report caddy_reloaded=false. After a failed apply
+			// Caddy keeps its previous configuration or gets it back.
 			logger.Log().WithError(reloadErr).Warn("failed to reload caddy config after restore")
 		} else {
 			result.CaddyReloaded = true

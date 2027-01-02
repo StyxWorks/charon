@@ -6,6 +6,7 @@
 package gormfault
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -77,6 +78,17 @@ func InjectNth(t testing.TB, db *gorm.DB, op Op, table string, n int, match func
 		err = db.Callback().Create().Before("gorm:create").Register(name, fn)
 	}
 	require.NoError(t, err, "gormfault: register %s fault on %s", op, table)
+}
+
+// FailTableLookups makes the query behind Migrator().HasTable fail. HasTable drops that error and answers "no table", so a
+// test can show that code does not take an unreadable database for an empty one.
+func FailTableLookups(t testing.TB, db *gorm.DB) {
+	t.Helper()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	name := fmt.Sprintf("gormfault:lookup:%d", faultSeq.Add(1))
+	err := db.Callback().Row().Before("gorm:row").Register(name, func(tx *gorm.DB) { tx.Statement.Context = canceled })
+	require.NoError(t, err, "gormfault: register table lookup fault")
 }
 
 // errInjected marks every error this package creates, so tests can tell an injected failure apart.

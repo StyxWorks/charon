@@ -3,6 +3,7 @@ package routes
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/styxworks/charon/backend/internal/security"
 	"github.com/styxworks/charon/backend/internal/security/selfhop"
@@ -53,11 +54,19 @@ type caddyBootstrapper interface {
 	ApplyConfig(ctx context.Context) error
 }
 
+// maxInitialApplyAttempts is how often the start-up apply is tried while the database cannot be read.
+const maxInitialApplyAttempts = 5
+
 // applyInitialCaddyConfig waits for Caddy to respond (up to timeout), then applies the
 // stored configuration. It returns early, without applying, if ctx is cancelled.
 //
+// An apply that could not read the database is tried again at the next interval, within
+// the same timeout and at most maxInitialApplyAttempts times in total, so a brief read
+// failure does not leave an old configuration, or none, in use. Any other apply error
+// is final. Only the first and the last failure are logged.
+//
 // onDone (may be nil) is called exactly once on every exit path: true when the
-// configuration was applied, false on timeout, cancellation or an apply error.
+// configuration was applied, false on timeout, cancellation or a final apply error.
 // The database maintenance gate uses it as its "config applied" readiness
 // signal, so it must never be skipped.
 func applyInitialCaddyConfig(ctx context.Context, mgr caddyBootstrapper, timeout, interval time.Duration, onDone func(applied bool)) {
@@ -72,12 +81,21 @@ func applyInitialCaddyConfig(ctx context.Context, mgr caddyBootstrapper, timeout
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
+	attempts := 0
+	var applyErr error
+	logFailed := func() {
+		logger.Log().WithError(applyErr).WithField("attempts", attempts).Error("Failed to apply initial Caddy config")
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-deadline:
-			logger.Log().Warn("Timeout waiting for Caddy to be ready")
+			if applyErr != nil {
+				logFailed()
+			} else {
+				logger.Log().Warn("Timeout waiting for Caddy to be ready")
+			}
 			return
 		case <-ticker.C:
 			if err := mgr.Ping(ctx); err != nil {
@@ -86,13 +104,20 @@ func applyInitialCaddyConfig(ctx context.Context, mgr caddyBootstrapper, timeout
 			if ctx.Err() != nil {
 				return
 			}
-			if err := mgr.ApplyConfig(ctx); err != nil {
-				logger.Log().WithError(err).Error("Failed to apply initial Caddy config")
-			} else {
+			attempts++
+			applyErr = mgr.ApplyConfig(ctx)
+			if applyErr == nil {
 				applied = true
 				logger.Log().Info("Successfully applied initial Caddy config")
+				return
 			}
-			return
+			if attempts == maxInitialApplyAttempts || !errors.Is(applyErr, caddy.ErrDatabaseUnreadable) {
+				logFailed()
+				return
+			}
+			if attempts == 1 {
+				logger.Log().WithError(applyErr).Warn("Initial Caddy config could not read the database; trying again")
+			}
 		}
 	}
 }
@@ -1471,15 +1496,9 @@ func RegisterWithDeps(ctx context.Context, router *gin.Engine, db *gorm.DB, cfg 
 			status, err := forwardAuthService.Status()
 			return err == nil && status.Ready
 		})
-		// Hosts under the cookie domain strip the gateway cookie whether or not the gateway check is built. A read error leaves
-		// the domain unset for that apply.
-		caddyManager.SetForwardAuthCookieDomain(func() string {
-			domain, err := forwardAuthService.CookieDomain()
-			if err != nil {
-				return ""
-			}
-			return domain
-		})
+		// Hosts under the cookie domain strip the gateway cookie whether or not the gateway check is built. A read error stops
+		// the apply.
+		caddyManager.SetForwardAuthCookieDomain(forwardAuthService.CookieDomain)
 		proxyHostHandler.SetForwardAuth(forwardAuthService)
 		authHandler.SetForwardAuth(forwardAuthService)
 		forwardAuthHandler := handlers.NewForwardAuthHandler(forwardAuthService, caddyManager)

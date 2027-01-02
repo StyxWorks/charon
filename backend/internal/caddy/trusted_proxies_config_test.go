@@ -70,37 +70,52 @@ func TestManagerTrustedProxyRanges(t *testing.T) {
 	db := trustedProxyManagerDB(t)
 	env := []string{"10.9.9.9", "0.0.0.0/0"}
 	m := NewManager(nil, db, t.TempDir(), "", false, config.SecurityConfig{TrustedProxies: env})
+	ranges := func(t *testing.T) []string {
+		t.Helper()
+		got, err := m.trustedProxyRanges()
+		require.NoError(t, err)
+		return got
+	}
 
 	t.Run("environment list is clamped when nothing is saved", func(t *testing.T) {
-		assert.Equal(t, []string{"127.0.0.1/32", "::1/128", "10.9.9.9/32"}, m.trustedProxyRanges())
+		assert.Equal(t, []string{"127.0.0.1/32", "::1/128", "10.9.9.9/32"}, ranges(t))
 	})
 
 	t.Run("saved list replaces the environment list", func(t *testing.T) {
 		saved := "172.18.0.5/32"
 		require.NoError(t, models.WriteTrustedProxiesSetting(db, &saved))
-		assert.Equal(t, []string{"127.0.0.1/32", "::1/128", "172.18.0.5/32"}, m.trustedProxyRanges())
+		assert.Equal(t, []string{"127.0.0.1/32", "::1/128", "172.18.0.5/32"}, ranges(t))
 	})
 
 	t.Run("invalid saved list trusts loopback only", func(t *testing.T) {
 		invalid := "0.0.0.0/0"
 		require.NoError(t, models.WriteTrustedProxiesSetting(db, &invalid))
-		assert.Equal(t, security.AlwaysTrustedProxies(), m.trustedProxyRanges())
+		assert.Equal(t, security.AlwaysTrustedProxies(), ranges(t))
 	})
 
 	t.Run("removing the saved list restores the environment list", func(t *testing.T) {
 		require.NoError(t, models.WriteTrustedProxiesSetting(db, nil))
-		assert.Equal(t, []string{"127.0.0.1/32", "::1/128", "10.9.9.9/32"}, m.trustedProxyRanges())
+		assert.Equal(t, []string{"127.0.0.1/32", "::1/128", "10.9.9.9/32"}, ranges(t))
+	})
+
+	t.Run("a missing settings table means nothing is saved", func(t *testing.T) {
+		require.NoError(t, db.Migrator().DropTable(&models.Setting{}))
+		assert.Equal(t, []string{"127.0.0.1/32", "::1/128", "10.9.9.9/32"}, ranges(t))
 	})
 }
 
-func TestManagerTrustedProxyRanges_ReadErrorTrustsLoopbackOnly(t *testing.T) {
+// TestManagerTrustedProxyRanges_ReadErrorIsReturned: a failed read gives no list at all, neither the environment list nor
+// loopback alone, so the apply stops.
+func TestManagerTrustedProxyRanges_ReadErrorIsReturned(t *testing.T) {
 	db := trustedProxyManagerDB(t)
 	m := NewManager(nil, db, t.TempDir(), "", false, config.SecurityConfig{TrustedProxies: []string{"10.9.9.9"}})
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	require.NoError(t, sqlDB.Close())
 
-	assert.Equal(t, security.AlwaysTrustedProxies(), m.trustedProxyRanges(), "a failed read must not widen trust")
+	ranges, err := m.trustedProxyRanges()
+	require.ErrorContains(t, err, security.TrustedProxiesSettingKey)
+	assert.Nil(t, ranges)
 }
 
 func TestWarnDroppedEnvTrustedProxies(t *testing.T) {

@@ -224,7 +224,7 @@ func TestCredentialFiles_UnusableDirectory(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 
-	require.Error(t, replaceFile(filepath.Join(outside, "missing", "key.json"), nil))
+	require.Error(t, replaceFile(filepath.Join(outside, "missing", "key.json"), credentialTempPattern, nil))
 }
 
 func TestCredentialFiles_DirectoryModeCannotBeCorrected(t *testing.T) {
