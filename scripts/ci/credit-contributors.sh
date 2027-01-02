@@ -32,6 +32,8 @@ set -euo pipefail
 readonly CLI_NAME="credit-contributors"
 # shellcheck source=lib/cli-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/cli-common.sh"
+# shellcheck source=lib/geolite2-tag.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/geolite2-tag.sh"
 
 readonly TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
 readonly VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
@@ -341,6 +343,11 @@ cmd_resolve_target() {
   local tag
   case "$event" in
     release)
+      # A country database copy has no contributors; no tag means nothing to credit.
+      if [[ "$event_tag" =~ $GEOLITE2_TAG_RE ]]; then
+        echo "tag="
+        return 0
+      fi
       require_tag "$event_tag"
       print_target "$event_tag" add skip
       ;;

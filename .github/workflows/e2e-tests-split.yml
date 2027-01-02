@@ -277,6 +277,7 @@ jobs:
             VERSION=dev
             CADDY_BUILDER_SRC=${{ (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository) && 'caddy-inline' || 'toolchain-prebuilt' }}
             CROWDSEC_BUILDER_SRC=${{ (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name != github.repository) && 'crowdsec-inline' || 'toolchain-prebuilt' }}
+            REQUIRE_GEOIP_DB=true
 
       - name: Save Docker image
         if: steps.resolve-image.outputs.image_source == 'build'

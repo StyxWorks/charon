@@ -1051,6 +1051,42 @@ FROM ${CHARON_TOOLCHAIN_IMAGE}@${CHARON_TOOLCHAIN_DIGEST} AS toolchain-prebuilt
 FROM ${CADDY_BUILDER_SRC}    AS caddy-builder
 FROM ${CROWDSEC_BUILDER_SRC} AS crowdsec-builder
 
+# ---- Country database (MaxMind GeoLite2-Country) ----
+# Downloads our own copy, a release of this repository pinned by tag and SHA-256, so a provider update cannot break a
+# build. scripts/ci/geolite2-release.sh publishes the copies and moves both ARGs together; do not edit one of them alone.
+# See docs/maintenance/geolite2-checksum-update.md.
+#
+# A file that does not match the checksum is never kept. Without a verified file, a build with REQUIRE_GEOIP_DB=true (every
+# CI build) fails. Any other build warns and leaves GeoLite2-Country.mmdb.placeholder and .missing in its place, so that
+# Charon can report the missing database.
+FROM --platform=$BUILDPLATFORM ${ALPINE_IMAGE} AS geoip-database
+ARG GEOLITE2_RELEASE_TAG=geolite2-country-20261229
+ARG GEOLITE2_COUNTRY_SHA256=1aaba33184114816978b9b5997336a2139940ce54b1e2395fcc7bc2e8605dc11
+ARG REQUIRE_GEOIP_DB=false
+WORKDIR /app/geoip
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
+RUN db=GeoLite2-Country.mmdb; \
+    url="https://github.com/StyxWorks/charon/releases/download/${GEOLITE2_RELEASE_TAG}/${db}"; \
+    for attempt in 1 2 3; do \
+        if ! wget -q -T 30 -O "$db" "$url"; then \
+            reason="could not download ${url}"; \
+        elif ! echo "${GEOLITE2_COUNTRY_SHA256}  ${db}" | sha256sum -c - >/dev/null 2>&1; then \
+            reason="${url} does not match GEOLITE2_COUNTRY_SHA256"; \
+        else \
+            echo "Country database ${GEOLITE2_RELEASE_TAG} downloaded and verified"; \
+            exit 0; \
+        fi; \
+        rm -f "$db"; \
+        echo "Attempt ${attempt} of 3: ${reason}" >&2; \
+        [ "$attempt" = 3 ] || sleep 5; \
+    done; \
+    if [ "$REQUIRE_GEOIP_DB" = "true" ]; then \
+        echo "ERROR: no country database: ${reason}. To publish a missing release, run .github/workflows/update-geolite2.yml." >&2; \
+        exit 1; \
+    fi; \
+    echo "WARNING: building without a country database: ${reason}. Country access lists are not enforced until one is provided in /app/data/geoip or at CHARON_GEOIP_DB_PATH." >&2; \
+    touch "${db}.placeholder" .missing
+
 # ---- Final Runtime with Caddy ----
 FROM ${ALPINE_IMAGE}
 WORKDIR /app
@@ -1113,48 +1149,13 @@ RUN addgroup -g 1000 -S charon && \
 
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
-# Download MaxMind GeoLite2 Country database
-# Note: In production, users should provide their own MaxMind license key
-# This uses the publicly available GeoLite2 database
-# In CI, timeout quickly rather than retrying to save build time
-# The download is checked against GEOLITE2_COUNTRY_SHA256. A mismatch, failed download, or empty download
-# discards the file, prints a warning, and writes /app/geoip/GeoLite2-Country.mmdb.placeholder and
-# /app/geoip/.missing so the image never ships unverified bytes and the runtime can report the missing database.
-# The database lives in /app/geoip, outside the data volume, so a volume mounted over /app/data does not hide it.
-# Operators can place a newer copy in /app/data/geoip, which takes precedence. The build does not fail: the image
-# then ships without a database and country access lists refuse requests.
-ARG GEOLITE2_COUNTRY_SHA256=1aaba33184114816978b9b5997336a2139940ce54b1e2395fcc7bc2e8605dc11
-RUN mkdir -p /app/geoip && \
-    db=/app/geoip/GeoLite2-Country.mmdb && \
-    bundled=false && \
-    if [ "$CI" = "true" ] || [ "$CI" = "1" ]; then \
-        echo "⏱️  CI detected - quick download (10s timeout, no retries)"; \
-        wget_opts="-T 10"; \
-    else \
-        echo "Local - full download (30s timeout, 3 retries)"; \
-        wget_opts="-T 30 -t 4"; \
-    fi && \
-    if wget -qO "$db" $wget_opts "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb" \
-        && [ -s "$db" ]; then \
-        if echo "${GEOLITE2_COUNTRY_SHA256}  $db" | sha256sum -c - >/dev/null 2>&1; then \
-            echo "✅ GeoIP downloaded and checksum verified"; \
-            bundled=true; \
-        else \
-            echo "WARNING: GeoLite2-Country checksum differs from GEOLITE2_COUNTRY_SHA256; discarding unverified database (run .github/workflows/update-geolite2.yml to refresh the pin)." >&2; \
-        fi; \
-    else \
-        echo "WARNING: GeoLite2-Country database not bundled (download failed or empty)." >&2; \
-    fi && \
-    if [ "$bundled" != "true" ]; then \
-        echo "WARNING: The image has no GeoIP database. Country access lists will refuse requests until one is provided in /app/data/geoip or at CHARON_GEOIP_DB_PATH." >&2; \
-        rm -f "$db"; \
-        touch /app/geoip/GeoLite2-Country.mmdb.placeholder /app/geoip/.missing; \
-    fi && \
-    chown -R charon:charon /app/geoip
+# The country database lives in /app/geoip, outside the data volume, so a volume mounted over /app/data does not hide
+# it. Operators can place a newer copy in /app/data/geoip, which takes precedence.
+COPY --from=geoip-database --chown=charon:charon /app/geoip /app/geoip
 
 # Remove OpenSSL (libcrypto3/libssl3) and apk tooling from the runtime image. The rationale and the
 # leftover assertion live in the shared script (also used by toolchain-runtime); the script is bind-mounted
-# so it never lands in the image. Must stay after the GeoLite download above, the last apk/HTTPS use here.
+# so it never lands in the image. Must stay after the last apk use above.
 RUN --mount=type=bind,source=.docker/scripts,target=/tmp/charon-build,ro \
     sh /tmp/charon-build/strip-openssl.sh
 
@@ -1302,7 +1303,7 @@ RUN mkdir -p /app/plugins && chmod 755 /app/plugins
 
 # Security: Set ownership of all application directories to non-root charon user.
 # The large /app payloads (binary, frontend, scripts, GeoIP DB) are chowned where they are
-# created (COPY --chown / the GeoIP RUN) — a recursive chown of /app here would re-store
+# created (COPY --chown) — a recursive chown of /app here would re-store
 # them in a second layer on every release. Only the small, root-created dirs need it.
 # Note: /etc/crowdsec will be created as a symlink at runtime, not owned directly
 # Note: /app/plugins has 755 permissions (NOT world-writable) for security

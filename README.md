@@ -27,7 +27,7 @@ Step-by-step help: [Moving Charon to StyxWorks](https://styxworks.github.io/char
     <img src="https://img.shields.io/docker/pulls/styxworks/charon.svg" alt="Docker Pulls">
   </a>
   <a href="https://github.com/StyxWorks/charon/releases">
-    <img src="https://img.shields.io/github/v/release/StyxWorks/charon?include_prereleases" alt="Latest Release">
+    <img src="https://img.shields.io/github/v/release/StyxWorks/charon" alt="Latest Release">
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License">
@@ -355,6 +355,8 @@ No premium tiers. No feature paywalls. No usage limits. Everything you see is yo
 
 Charon is 100% free and open source under the MIT License. Some bundled components have their own
 licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+This product includes GeoLite Data created by MaxMind, available from <https://www.maxmind.com>.
 
 No premium tiers. No locked features. No usage limits.
 

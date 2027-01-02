@@ -27,6 +27,29 @@ ignore:
       No fixed package. Same BusyBox build as busybox; the httpd code is not reachable from it.
     expiry: "2027-01-23"
 
+  # CVE-2026-159452: SQLite FTS5 heap overflow. Fixed in SQLite 3.55.0; no fixed Alpine package (v3.25 sqlite is 3.54.1-r2).
+  # Severity: HIGH — Packages: sqlite and sqlite-libs 3.54.1-r2 (Alpine v3.25)
+  # Status: It takes a crafted FTS5 index and a column-filtered MATCH query. Charon has no FTS5 tables and its server does
+  # not use these packages. No program in the image loads the library, and only scripts/db-recovery.sh runs the sqlite3
+  # tool, by hand, on Charon's own database.
+  #
+  # Review: Revisit once Alpine publishes a fixed sqlite, or once GitHub #2560 removes the packages from the image; then
+  # remove these entries and the SECURITY.md entry.
+  - vulnerability: CVE-2026-159452
+    package:
+      name: sqlite
+      type: apk
+    reason: |
+      No fixed package. Charon has no FTS5 tables and runs no MATCH queries; only the recovery script uses the tool.
+    expiry: "2027-01-23"
+  - vulnerability: CVE-2026-159452
+    package:
+      name: sqlite-libs
+      type: apk
+    reason: |
+      No fixed package. No program in the image loads this library; the sqlite3 tool has its own copy built in.
+    expiry: "2027-01-23"
+
 # Output configuration (optional)
 # These settings can be overridden via CLI flags
 output: json

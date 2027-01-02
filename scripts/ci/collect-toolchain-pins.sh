@@ -8,7 +8,8 @@
 #   - origin/main, origin/development, origin/nightly: must pin
 #   - origin/bot/bump-toolchain-image*: open bump PR branches, must pin
 #   - every release tag: a tag whose Dockerfile never mentions the toolchain image predates it
-#     and is skipped (logged); a tag that mentions it must pin
+#     and is skipped (logged); a tag that mentions it must pin. Tags of our country database
+#     copies are skipped: they name a data file, not a Charon build.
 # Every other remote branch is lenient: a well-formed pin is protected; a branch with no
 # toolchain reference is skipped; a branch that mentions the toolchain but has an unreadable
 # pin warns and protects each toolchain digest it mentions (tag "-"). Lenient refs never fail.
@@ -23,6 +24,9 @@
 #   TOOLCHAIN_PINS_SKIP_FETCH=1    do not fetch first (tests only)
 
 set -euo pipefail
+
+# shellcheck source=lib/geolite2-tag.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/geolite2-tag.sh"
 
 REPO_DIR=${REPO_DIR:-.}
 REMOTE=${TOOLCHAIN_PINS_REMOTE:-origin}
@@ -147,7 +151,12 @@ done
 
 tag_refs=$(list_refs refs/tags)
 while IFS= read -r ref; do
-  [[ -n "$ref" ]] && add_pin "$ref" no
+  [[ -z "$ref" ]] && continue
+  if [[ "${ref#refs/tags/}" =~ $GEOLITE2_TAG_RE ]]; then
+    echo "$LOG_PREFIX skipped $ref: a country database, not a Charon build" >&2
+    continue
+  fi
+  add_pin "$ref" no
 done <<< "$tag_refs"
 
 remote_refs=$(list_refs "refs/remotes/$REMOTE/")

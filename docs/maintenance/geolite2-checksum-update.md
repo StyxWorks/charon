@@ -1,358 +1,102 @@
-# GeoLite2 Database Checksum Update Guide
+# Country Database Updates (GeoLite2)
 
-## Overview
+Charon images include a country database, MaxMind's GeoLite2-Country. Access lists use it to allow or block visitors by country. This guide is for maintainers. It explains how the database gets into the image and what to do when something goes wrong.
 
-Charon uses the [MaxMind GeoLite2-Country database](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) for geographic IP information. When the upstream database is updated, the checksum in the Dockerfile must be updated to match the new file.
+Running Charon and only want a newer database? See [Country Access Lists Are Not Being Enforced](../troubleshooting/geoip-database.md).
 
-**Automated Updates:** Charon includes a GitHub Actions workflow that checks for upstream changes weekly and creates pull requests automatically.
+## How It Works
 
-**Manual Updates:** Follow this guide if the automated workflow fails or you need to update immediately.
+Builds download **our own copy** of the database. Each copy is a [release in this repository](https://github.com/StyxWorks/charon/releases) named after the day MaxMind built the database, for example `geolite2-country-20261229`. Nobody needs to install these releases.
 
----
-
-## When to Update
-
-Update the checksum when:
-
-1. **Docker build fails** with the following error:
-
-   ```text
-   sha256sum: /app/geoip/GeoLite2-Country.mmdb: FAILED
-   sha256sum: WARNING: 1 computed checksum did NOT match
-   ```
-
-2. **Automated workflow creates a PR** (happens weekly on Mondays at 2 AM UTC)
-
-3. **GitHub Actions build fails** with checksum mismatch
-
----
-
-## Automated Workflow (Recommended)
-
-Charon includes a GitHub Actions workflow that automatically:
-
-- Checks for upstream GeoLite2 database changes weekly
-- Calculates the new checksum
-- Creates a pull request with the update
-- Validates Dockerfile syntax
-
-**Workflow File:** [`.github/workflows/update-geolite2.yml`](../../.github/workflows/update-geolite2.yml)
-
-**Schedule:** Mondays at 2 AM UTC (weekly)
-
-**Manual Trigger:**
-
-```bash
-gh workflow run update-geolite2.yml
-```
-
-### Reviewing Automated PRs
-
-When the workflow creates a PR:
-
-1. **Review the checksum change** in the PR description
-2. **Verify the checksums** match the upstream file (see verification below)
-3. **Wait for CI checks** to pass (build, tests, security scans)
-4. **Merge the PR** if all checks pass
-
----
-
-## Manual Update (5 Minutes)
-
-### Step 1: Download and Calculate Checksum
-
-```bash
-# Download the database file
-curl -fsSL "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb" \
-  -o /tmp/geolite2-test.mmdb
-
-# Calculate SHA256 checksum
-sha256sum /tmp/geolite2-test.mmdb
-
-# Example output:
-# 436135ee98a521da715a6d483951f3dbbd62557637f2d50d1987fc048874bd5d  /tmp/geolite2-test.mmdb
-```
-
-### Step 2: Update Dockerfile
-
-**File:** [`Dockerfile`](../../Dockerfile) (line ~352)
-
-**Find this line:**
+Two lines in the `Dockerfile` choose the copy. They always change together:
 
 ```dockerfile
-ARG GEOLITE2_COUNTRY_SHA256=<old-checksum>
+ARG GEOLITE2_RELEASE_TAG=geolite2-country-20261229
+ARG GEOLITE2_COUNTRY_SHA256=1aaba33184114816978b9b5997336a2139940ce54b1e2395fcc7bc2e8605dc11
 ```
 
-**Replace with the new checksum:**
+A published copy never changes, so a new database from MaxMind cannot break a build. We do not download from the provider ([P3TERX/GeoLite.mmdb](https://github.com/P3TERX/GeoLite.mmdb)) during a build, because it replaces its file without notice and keeps only the last two.
 
-```dockerfile
-ARG GEOLITE2_COUNTRY_SHA256=436135ee98a521da715a6d483951f3dbbd62557637f2d50d1987fc048874bd5d
-```
+A file that does not match the checksum is never used. What happens then depends on the build:
 
-**Using sed (automated):**
+| Build | Database missing or wrong |
+| --- | --- |
+| CI (passes `REQUIRE_GEOIP_DB=true`) | The build fails and says why. |
+| Your own `docker build` | The build prints a warning and makes an image without the database. Country lists are not enforced until you add one. |
+
+## The Weekly Update
+
+The workflow [`update-geolite2.yml`](../../.github/workflows/update-geolite2.yml) runs every Sunday at 2 AM UTC. It does this:
+
+1. Downloads the provider's file and checks it: right kind of database, sensible size and date, and the same checksum as the provider's own release.
+2. Publishes it as a new release, if that database has no release yet.
+3. Opens a pull request into `development` that moves the two lines.
+4. Deletes old copies (see [Old Copies Must Go](#old-copies-must-go)).
+
+Review the pull request, wait for its checks, and merge it.
+
+If a scheduled run fails, it opens an issue. Later failures are added to the same issue as comments. Builds keep working in the meantime, with the copy they already use.
+
+### Start It by Hand
 
 ```bash
-NEW_CHECKSUM=$(curl -fsSL "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb" | sha256sum | cut -d' ' -f1)
-
-sed -i "s/ARG GEOLITE2_COUNTRY_SHA256=.*/ARG GEOLITE2_COUNTRY_SHA256=${NEW_CHECKSUM}/" Dockerfile
+gh workflow run update-geolite2.yml --ref main
 ```
 
-### Step 3: Verify the Change
+Running it again is always safe. If an earlier run stopped halfway, the next one finishes the work.
+
+You can also run it on your own branch with `--ref <branch>`. It then only publishes the database. It opens no pull request and deletes nothing.
+
+## Old Copies Must Go
+
+MaxMind's license says that an old version must be destroyed within 30 days after a newer one comes out. The workflow therefore deletes a copy when both of these are true:
+
+- the next newer database is at least 21 days old;
+- `main`, `development` and `nightly` no longer use the old copy.
+
+If a branch still uses it, the workflow keeps the copy and shows a warning with the branch names and the deadline. Bring the newer lines to those branches, then start the workflow again.
+
+This also means that an old version of Charon, built from its source a few weeks later, no longer finds its database. Your own build still works, with the warning described above. You can [add a database yourself](../troubleshooting/geoip-database.md).
+
+## When Something Goes Wrong
+
+### A Build Says "no country database"
+
+Look at the address in the message, and check whether that release exists:
 
 ```bash
-# Verify the checksum was updated
-grep "GEOLITE2_COUNTRY_SHA256" Dockerfile
-
-# Expected output:
-# ARG GEOLITE2_COUNTRY_SHA256=436135ee98a521da715a6d483951f3dbbd62557637f2d50d1987fc048874bd5d
+gh release list --repo StyxWorks/charon --limit 1000 | grep geolite2-country
 ```
 
-### Step 4: Test Build
+- **The release is missing, and the branch is old:** the copy was deleted. Merge `development` into the branch.
+- **The release is missing, and the branch has the newest lines:** the copy was not published yet. Start the workflow with `--ref <branch>`.
+- **The checksum does not match:** the two lines do not belong together. Set them again as shown below.
+- **The release exists and the checksum is right:** the download failed. Run the build again.
+
+### Move the Lines by Hand
+
+Use the values that the workflow printed in the log of its **Publish** step:
 
 ```bash
-# Clean build environment (recommended)
-docker builder prune -af
-
-# Build without cache to ensure checksum is verified
-docker build --no-cache --pull \
-  --platform linux/amd64 \
-  --build-arg VERSION=test-checksum \
-  -t charon:test-checksum \
-  .
-
-# Verify build succeeded and container starts
-docker run --rm charon:test-checksum /app/charon --version
+scripts/ci/geolite2-release.sh pin --tag geolite2-country-YYYYMMDD --sha256 <checksum>
 ```
 
-**Expected output:**
-
-```text
-✅ GeoLite2-Country.mmdb: OK
-✅ Successfully tagged charon:test-checksum
-```
-
-### Step 5: Commit and Push
+Then check that the database can be downloaded. This builds only that small part of the image:
 
 ```bash
-git add Dockerfile
-git commit -m "fix(docker): update GeoLite2-Country.mmdb checksum
-
-The upstream GeoLite2 database file was updated, requiring a checksum update.
-
-Old: <old-checksum>
-New: <new-checksum>
-
-Fixes: #<issue-number>
-Resolves: Docker build checksum mismatch"
-
-git push origin <branch-name>
+docker build --target geoip-database --build-arg REQUIRE_GEOIP_DB=true .
 ```
 
----
+### The Workflow Refuses the Provider's File
 
-## Verification Script
+The log says which check failed. If the checksum differs from the provider's release, the provider may be in the middle of an update. Try again an hour later. If it keeps failing, look at the provider's repository before you do anything else, and never skip a check. If the file looks tampered with, follow [Security Incident Response](../security-incident-response.md).
 
-Use this script to check if the Dockerfile checksum matches the upstream file:
+### "holds a different file than the provider's"
 
-```bash
-#!/bin/bash
-# verify-geolite2-checksum.sh
+The provider published two different files with the same build date. Our release cannot be changed, so nothing is updated. The next database gets a new date, and the workflow continues with that one.
 
-set -euo pipefail
+## License
 
-DOCKERFILE_CHECKSUM=$(grep "ARG GEOLITE2_COUNTRY_SHA256=" Dockerfile | cut -d'=' -f2)
-UPSTREAM_CHECKSUM=$(curl -fsSL "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb" | sha256sum | cut -d' ' -f1)
+This product includes GeoLite Data created by MaxMind, available from <https://www.maxmind.com>.
 
-echo "Dockerfile: $DOCKERFILE_CHECKSUM"
-echo "Upstream:   $UPSTREAM_CHECKSUM"
-
-if [ "$DOCKERFILE_CHECKSUM" = "$UPSTREAM_CHECKSUM" ]; then
-  echo "✅ Checksum matches"
-  exit 0
-else
-  echo "❌ Checksum mismatch - update required"
-  echo ""
-  echo "Run: sed -i 's/ARG GEOLITE2_COUNTRY_SHA256=.*/ARG GEOLITE2_COUNTRY_SHA256=$UPSTREAM_CHECKSUM/' Dockerfile"
-  exit 1
-fi
-```
-
-**Make executable:**
-
-```bash
-chmod +x scripts/verify-geolite2-checksum.sh
-```
-
-**Run verification:**
-
-```bash
-./scripts/verify-geolite2-checksum.sh
-```
-
----
-
-## Troubleshooting
-
-### Issue: Build Still Fails After Update
-
-**Symptoms:**
-
-- Checksum verification fails
-- "FAILED" error persists
-
-**Solutions:**
-
-1. **Clear Docker build cache:**
-
-   ```bash
-   docker builder prune -af
-   ```
-
-2. **Verify the checksum was committed:**
-
-   ```bash
-   git show HEAD:Dockerfile | grep "GEOLITE2_COUNTRY_SHA256"
-   ```
-
-3. **Re-download and verify upstream file:**
-
-   ```bash
-   curl -fsSL "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb" -o /tmp/test.mmdb
-   sha256sum /tmp/test.mmdb
-   diff <(echo "$EXPECTED_CHECKSUM") <(sha256sum /tmp/test.mmdb | cut -d' ' -f1)
-   ```
-
-### Issue: Upstream File Unavailable (404)
-
-**Symptoms:**
-
-- `curl` returns 404 Not Found
-- Automated workflow fails with `download_failed` error
-
-**Investigation Steps:**
-
-1. **Check upstream repository:**
-   - Visit: <https://github.com/P3TERX/GeoLite.mmdb>
-   - Verify the file still exists at the raw URL
-   - Check for repository status or announcements
-
-2. **Check MaxMind status:**
-   - Visit: <https://status.maxmind.com/>
-   - Check for service outages or maintenance
-
-**Temporary Solutions:**
-
-1. **Use cached Docker layer** (if available):
-
-   ```bash
-   docker build --cache-from ghcr.io/styxworks/charon:latest -t charon:latest .
-   ```
-
-2. **Use local copy** (temporary):
-
-   ```bash
-   # Download from a working container
-   docker run --rm ghcr.io/styxworks/charon:latest cat /app/geoip/GeoLite2-Country.mmdb > /tmp/GeoLite2-Country.mmdb
-
-   # Calculate checksum
-   sha256sum /tmp/GeoLite2-Country.mmdb
-   ```
-
-3. **Alternative source** (if P3TERX mirror is down):
-   - Official MaxMind downloads require a license key
-   - Consider [MaxMind GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) signup (free)
-
-### Issue: Checksum Mismatch on Re-download
-
-**Symptoms:**
-
-- Checksum calculated locally differs from what's in the Dockerfile
-- Checksum changes between downloads
-
-**Investigation Steps:**
-
-1. **Verify file integrity:**
-
-   ```bash
-   # Download multiple times and compare
-   for i in {1..3}; do
-     curl -fsSL "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb" | sha256sum
-   done
-   ```
-
-2. **Check for CDN caching issues:**
-   - Wait 5 minutes and retry
-   - Try from different network locations
-
-3. **Verify no MITM proxy:**
-
-   ```bash
-   # Download via HTTPS and verify certificate
-   curl -v -fsSL "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb" -o /tmp/test.mmdb 2>&1 | grep "CN="
-   ```
-
-**If confirmed as supply chain attack:**
-
-- **STOP** and do not proceed
-- Report to security team
-- See [Security Incident Response](../security-incident-response.md)
-
-### Issue: Multi-Platform Build Fails (arm64)
-
-**Symptoms:**
-
-- `linux/amd64` build succeeds
-- `linux/arm64` build fails with checksum error
-
-**Investigation:**
-
-1. **Verify upstream file is architecture-agnostic:**
-   - GeoLite2 `.mmdb` files are data files, not binaries
-   - Should be identical across all platforms
-
-2. **Check buildx platform emulation:**
-
-   ```bash
-   docker buildx ls
-   docker buildx inspect
-   ```
-
-3. **Test arm64 build explicitly:**
-
-   ```bash
-   docker buildx build --platform linux/arm64 --load -t test-arm64 .
-   ```
-
----
-
-## Additional Resources
-
-- **Automated Workflow:** [`.github/workflows/update-geolite2.yml`](../../.github/workflows/update-geolite2.yml)
-- **Implementation Plan:** [`docs/plans/current_spec.md`](../plans/current_spec.md)
-- **QA Report:** [`docs/reports/qa_report.md`](../reports/qa_report.md)
-- **Dockerfile:** [`Dockerfile`](../../Dockerfile) (line ~352)
-- **MaxMind GeoLite2:** <https://dev.maxmind.com/geoip/geolite2-free-geolocation-data>
-- **P3TERX Mirror:** <https://github.com/P3TERX/GeoLite.mmdb>
-
----
-
-## Historical Context
-
-**Issue:** Docker build failures due to checksum mismatch (February 2, 2026)
-
-**Root Cause:** The upstream GeoLite2 database file was updated by MaxMind, but the Dockerfile still referenced the old SHA256 checksum. When Docker's multi-stage build tried to verify the checksum, it failed and aborted the build, causing cascade failures in subsequent `COPY` commands that referenced earlier build stages.
-
-**Solution:** Updated one line in `Dockerfile` (line 352) with the correct checksum and implemented an automated workflow to prevent future occurrences.
-
-**Build Failure URL:** <https://github.com/StyxWorks/charon/actions/runs/21584236523/job/62188372617>
-
-**Related PRs:**
-
-- Fix implementation: (link to PR)
-- Automated workflow addition: (link to PR)
-
----
-
-**Last Updated:** February 2, 2026
-**Maintainer:** Charon Development Team
-**Status:** Active
+The [GeoLite license](https://www.maxmind.com/en/geolite/eula) lets us share the database under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as long as we give this credit and delete old versions in time.

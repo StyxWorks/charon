@@ -81,7 +81,7 @@ jobs:
           set -euo pipefail
           make build-offline \
             DOCKER_BUILD="docker buildx build" \
-            BUILD_OFFLINE_ARGS="--platform linux/amd64 --load --pull --cache-from type=gha,scope=build-offline --cache-to type=gha,mode=max,scope=build-offline"
+            BUILD_OFFLINE_ARGS="--build-arg REQUIRE_GEOIP_DB=true --platform linux/amd64 --load --pull --cache-from type=gha,scope=build-offline --cache-to type=gha,mode=max,scope=build-offline"
 
       - name: Smoke-check the from-source binaries landed in the image
         run: |

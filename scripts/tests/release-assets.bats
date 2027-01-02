@@ -217,6 +217,15 @@ NOW=1800000000
   [[ "$output" == *"gh workflow run release-assets.yml --ref main -f version=1.2.3 -f mode=publish"* ]]
 }
 
+@test "stale-drafts sends an old country database draft to its own workflow" {
+  created="$(date -u -d "@$(( NOW - 10800 ))" +%Y-%m-%dT%H:%M:%SZ)"
+  run bash -c "echo '[{\"tagName\":\"geolite2-country-20261229\",\"isDraft\":true,\"createdAt\":\"$created\"}]' | bash '$SCRIPT' stale-drafts --now $NOW"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::Draft geolite2-country-20261229 is older than 2 h"* ]]
+  [[ "$output" == *"gh workflow run update-geolite2.yml --ref main"* ]]
+  [[ "$output" != *"release-assets.yml"* ]]
+}
+
 @test "stale-drafts ignores old published releases" {
   run bash -c "echo '[{\"tagName\":\"v1.2.2\",\"isDraft\":false,\"createdAt\":\"2020-01-01T00:00:00Z\"}]' | bash '$SCRIPT' stale-drafts --now $NOW"
   [ "$status" -eq 0 ]
